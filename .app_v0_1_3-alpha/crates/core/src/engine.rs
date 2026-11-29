@@ -186,9 +186,13 @@ impl Engine {
     }
 
     fn hier_to_geometry(&self) -> Geometry {
-        let objects: Vec<ObjectGeom> = self
-            .hier
-            .live_objects()
+        // z-порядок отрисовки: объекты с большим z_order попадают в конец вектора
+        // и рисуются поверх остальных. Внутренние индексы ObjectIx и параллельные
+        // массивы иерархии не меняются — сортировка касается только выходного
+        // Vec<ObjectGeom>.
+        let mut live: Vec<ObjectIx> = self.hier.live_objects().collect();
+        live.sort_by_key(|&oix| self.hier.object(oix).z_order);
+        let objects: Vec<ObjectGeom> = live.into_iter()
             .map(|oix| {
                 let o = self.hier.object(oix);
                 // Собираем метрики из дочерних объектов (Container → Metric).

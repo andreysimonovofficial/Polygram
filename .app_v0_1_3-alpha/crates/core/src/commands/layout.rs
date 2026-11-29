@@ -15,6 +15,16 @@ pub fn handle_move_object(
     if let Some(p) = engine.hier.object(oix).parent {
         engine.expand_department_to_fit(p);
     }
+    // z-порядок: перемещённый объект поднимается на верхний слой (поверх всех остальных).
+    let max_z = engine
+        .hier
+        .objects
+        .iter()
+        .filter(|o| o.alive)
+        .map(|o| o.z_order)
+        .max()
+        .unwrap_or(0);
+    engine.hier.objects[oix.idx()].z_order = max_z + 1;
     engine.rev += 1;
     Ok(Applied {
         rev: engine.rev,

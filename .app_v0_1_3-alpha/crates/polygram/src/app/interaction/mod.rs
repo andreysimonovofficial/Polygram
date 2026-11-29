@@ -429,3 +429,47 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
         app.rename_input.clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polygram_core::{layout::Rect, types::NodeKind};
+
+    fn test_object(id: &str, rect: Rect, kind: NodeKind) -> ObjectGeom {
+        ObjectGeom {
+            ix: 0,
+            id: id.to_owned(),
+            name: id.to_owned(),
+            kind,
+            rect,
+            direction: None,
+            requests: Vec::new(),
+            results: Vec::new(),
+            parent: None,
+            icon: String::new(),
+        }
+    }
+
+    /// Отступ в одну клетку сохраняется: при клике рядом с объектом возвращается
+    /// клетка, у которой отступ от существующего объекта ровно одна клетка.
+    #[test]
+    fn cell_with_one_cell_gap_keeps_one_cell_distance() {
+        // Существующий объект занимает клетку (10, 10) размером 34×34.
+        let objects = vec![test_object("o1", Rect::new(10, 10, 34, 34), NodeKind::Department)];
+        // Клик вплотную справа (клетка 44, 10) — без отступа.
+        let (cx, cy) = cell_with_one_cell_gap(&objects, 44, 10, 34, 34);
+        // Новый объект должен иметь отступ в одну клетку от существующего.
+        let padded = Rect::new(cx - 1, cy - 1, 34 + 2, 34 + 2);
+        assert!(
+            objects.iter().all(|o| !padded.overlaps(&o.rect)),
+            "должен оставаться отступ в одну клетку от существующего объекта"
+        );
+    }
+
+    /// Свободная клетка используется без сдвига (отступ и так есть).
+    #[test]
+    fn cell_with_one_cell_gap_uses_free_cell_as_is() {
+        let objects: Vec<ObjectGeom> = Vec::new();
+        assert_eq!(cell_with_one_cell_gap(&objects, 100, 100, 34, 34), (100, 100));
+    }
+}

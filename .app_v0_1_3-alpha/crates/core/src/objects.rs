@@ -11,6 +11,11 @@ pub struct ObjectData {
     pub parent: Option<ObjectIx>,
     pub children: Vec<ObjectIx>,
     pub direction: Option<ContainerDirection>,
+    /// Порядок отрисовки (z-индекс): объекты с большим `z_order` рисуются поверх
+    /// объектов с меньшим. Присваивается при создании (новейший поверх всех) и
+    /// при каждом перемещении (`Command::MoveObject`), чтобы последний
+    /// перетащенный объект оставался на верхнем слое.
+    pub z_order: u32,
     /// Для узла tipo Metric — индекс в `object_metrics` (EntryIx).
     pub entry_ix: Option<EntryIx>,
     pub requests: Vec<EntryIx>,

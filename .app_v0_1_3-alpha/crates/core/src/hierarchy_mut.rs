@@ -24,6 +24,15 @@ impl Hierarchy {
             return Err(crate::error::EngineError::ObjectNotFound(format!("duplicate id {ext_id}")));
         }
         let ix = ObjectIx(self.objects.len() as u32);
+        // z-порядок: новый объект помещается поверх всех существующих.
+        let z_order = self
+            .objects
+            .iter()
+            .filter(|o| o.alive)
+            .map(|o| o.z_order)
+            .max()
+            .map(|m| m + 1)
+            .unwrap_or(0);
         self.objects.push(ObjectData {
             ix,
             id: ext_id.clone(),
@@ -37,6 +46,7 @@ impl Hierarchy {
             entry_ix: None,
             alive: true,
             icon: String::new(),
+            z_order,
         });
         self.children.push(Vec::new());
         self.by_ext_object.insert(ext_id, ix);
@@ -146,6 +156,14 @@ impl Hierarchy {
         self.by_ext_entry.insert((oix, entry_id.clone()), eix);
         // Создаём объект-метрику в общем массиве объектов.
         let metric_ix = ObjectIx(self.objects.len() as u32);
+        let metric_z_order = self
+            .objects
+            .iter()
+            .filter(|o| o.alive)
+            .map(|o| o.z_order)
+            .max()
+            .map(|m| m + 1)
+            .unwrap_or(0);
         self.objects.push(ObjectData {
             ix: metric_ix,
             id: entry_id.clone(),
@@ -159,6 +177,7 @@ impl Hierarchy {
             entry_ix: Some(eix),
             alive: true,
             icon: String::new(),
+            z_order: metric_z_order,
         });
         self.children.push(Vec::new());
         self.objects[oix.idx()].children.push(metric_ix);
