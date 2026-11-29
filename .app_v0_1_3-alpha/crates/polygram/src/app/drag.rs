@@ -273,6 +273,17 @@ impl PolygramApp {
                                         .unwrap_or((obj.rect.x, obj.rect.y))
                                     };
                                     if already_in_dept {
+                                        // Уведомление о наложении (Случай 2): процесс уже внутри
+                                        // отдела и наслаивается на другой процесс в том же отделе.
+                                        // Проверяем до apply_batch, пока `over_id` ещё заимствован.
+                                        let obj_rect = obj.rect;
+                                        let has_overlap = self.canvas.objects.iter().any(|o| {
+                                            o.id != id
+                                                && o.kind == NodeKind::Process
+                                                && o.parent.as_deref() == Some(over_id.as_str())
+                                                && o.rect.overlaps(&obj_rect)
+                                        });
+
                                         if drop_cell != start_cell {
                                             self.apply_batch(vec![Command::MoveObject {
                                                 object: id.clone(),
@@ -288,6 +299,16 @@ impl PolygramApp {
                                                 o.rect.x = start_cell.0;
                                                 o.rect.y = start_cell.1;
                                             }
+                                        }
+                                        // Случай 1 (процесс в отдел как нового родителя)
+                                        // обрабатывается диалогом place_object_confirm выше —
+                                        // уведомления там нет.
+                                        if has_overlap {
+                                            self.overlap_notification =
+                                                Some(OverlapNotification {
+                                                    object_id: id,
+                                                    original_cell: start_cell,
+                                                });
                                         }
                                         self.clear_drag_state();
                                         return;
