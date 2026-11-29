@@ -17,6 +17,7 @@ use polygram_core::{
     Command,
     geometry::{ObjectGeom},
     layout::Rect as CoreRect,
+    runtime::Published,
     types::{Direction, NodeKind},
 };
 use crate::app::{OverlapNotification, PolygramApp};
@@ -229,107 +230,119 @@ impl PolygramApp {
     /// чья позиция изменилась. Отдел перевозит детей, не входящих в группу.
     /// Для одного Процесса, брошенного в другой отдел — открыть диалог подтверждения
     /// переноса (сохранение старого поведения).
+    ///
+    /// Уведомление о наложении и жёлтая рамка отображаются только после сброса (Drop),
+    /// никогда во время перетаскивания (Drag). Источник истины — жёлтая рамка:
+    /// пересечение экранных прямоугольников объектов. Уведомление использует тот же
+    /// триггер и ту же функцию, что и рамка. Исключений нет (уже внутри отдела,
+    /// процесс в отделе как родитель и т.п. не проверяются).
     pub(crate) fn end_drag_objects(&mut self) {
         if self.drag_objects.is_empty() {
             self.drag_start_screen = None;
             return;
         }
-        // Наложение разрешено по умолчанию; уведомление сбрасывается перед
-        // обработкой сброса и устанавливается ниже — только после Drop.
         self.overlap_notification = None;
         let drag_set: HashSet<&str> =
             self.drag_objects.iter().map(|s| s.as_str()).collect();
 
-        // Один объект (Процесс или Отдел) над Отделом — диалог «Поместить Объект в Объект».
-        // Процесс в Процесс и Отдел в Процесс запрещены.
+        // Один объект над отделом — диалог репарентинга «Поместить Объект в Объект».
+        // Это отдельный UX-поток; уведомление о наложении считается по тому же
+        // триггеру, что и жёлтая рамка (пересечение экранных прямоугольников),
+        // без исключений.
         if self.drag_objects.len() == 1 {
             let id = self.drag_objects[0].clone();
             if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id) {
-                if obj.kind == NodeKind::Process || obj.kind == NodeKind::Department {
+                if matches!(obj.kind, NodeKind::Process | NodeKind::Department) {
                     if let Some(over_id) = &self.drag_over {
                         if let Some(over_obj) = self.canvas.objects.iter().find(|o| o.id == *over_id)
                         {
-                            match over_obj.kind {
-                                NodeKind::Department => {
-                                    let start_cell =
-                                        self.drag_start_cells.get(0).copied().unwrap_or((0, 0));
-                                    let object_size = (obj.rect.w, obj.rect.h);
-                                    let already_in_dept = self.canvas.objects.iter().any(|o| {
-                                        o.id == id && o.parent.as_deref() == Some(over_id)
-                                    });
-                                    let drop_cell = if already_in_dept {
-                                        // Процесс уже находится в отделе: перемещаем на фактическую
-                                        // позицию курсора (привязанную к сетке в update_drag_objects),
-                                        // а не на первую свободную клетку отдела.
-                                        (obj.rect.x, obj.rect.y)
-                                    } else {
-                                        find_free_cell_in_dept_local(
-                                            &self.canvas.objects,
-                                            over_id,
-                                            object_size.0,
-                                            object_size.1,
-                                            &id,
-                                        )
-                                        .unwrap_or((obj.rect.x, obj.rect.y))
-                                    };
-                                    if already_in_dept {
-                                        // Уведомление о наложении (Случай 2): процесс уже внутри
-                                        // отдела и наслаивается на другой процесс в том же отделе.
-                                        // Проверяем до apply_batch, пока `over_id` ещё заимствован.
-                                        let obj_rect = obj.rect;
-                                        let has_overlap = self.canvas.objects.iter().any(|o| {
-                                            o.id != id
-                                                && o.kind == NodeKind::Process
-                                                && o.parent.as_deref() == Some(over_id.as_str())
-                                                && o.rect.overlaps(&obj_rect)
-                                        });
-
-                                        if drop_cell != start_cell {
-                                            self.apply_batch(vec![Command::MoveObject {
-                                                object: id.clone(),
-                                                at: [drop_cell.0, drop_cell.1],
-                                            }]);
-                                        } else {
-                                            if let Some(o) = self
-                                                .canvas
-                                                .objects
-                                                .iter_mut()
-                                                .find(|o| o.id == id)
-                                            {
-                                                o.rect.x = start_cell.0;
-                                                o.rect.y = start_cell.1;
-                                            }
-                                        }
-                                        // Случай 1 (процесс в отдел как нового родителя)
-                                        // обрабатывается диалогом place_object_confirm выше —
-                                        // уведомления там нет.
-                                        if has_overlap {
-                                            self.overlap_notification =
-                                                Some(OverlapNotification {
-                                                    object_id: id,
-                                                    original_cell: start_cell,
-                                                });
-                                        }
-                                        self.clear_drag_state();
-                                        return;
+                            if matches!(over_obj.kind, NodeKind::Department) {
+                                let start_cell =
+                                    self.drag_start_cells.get(0).copied().unwrap_or((0, 0));
+                                let object_size = (obj.rect.w, obj.rect.h);
+                                let already_in_dept = self.canvas.objects.iter().any(|o| {
+                                    o.id == id && o.parent.as_deref() == Some(over_id)
+                                });
+                                let drop_cell = if already_in_dept {
+                                    // Процесс уже находится в отделе: перемещаем на фактическую
+                                    // позицию курсора (привязанную к сетке в update_drag_objects),
+                                    // а не на первую свободную клетку отдела.
+                                    (obj.rect.x, obj.rect.y)
+                                } else {
+                                    find_free_cell_in_dept_local(
+                                        &self.canvas.objects,
+                                        over_id,
+                                        object_size.0,
+                                        object_size.1,
+                                        &id,
+                                    )
+                                    .unwrap_or((obj.rect.x, obj.rect.y))
+                                };
+                                let over_id_owned = over_id.clone();
+                                // Триггер уведомления = триггер жёлтой рамки:
+                                // пересечение экранных прямоугольников объектов на момент Drop.
+                                let overlaps = self.screen_rect_overlaps_any(&id, obj);
+                                let object_name = obj.name.clone();
+                                let object_kind = obj.kind;
+                                let target_name = over_obj.name.clone();
+                                let target_kind = over_obj.kind;
+                                if already_in_dept {
+                                    if drop_cell != start_cell {
+                                        self.apply_batch(vec![Command::MoveObject {
+                                            object: id.clone(),
+                                            at: [drop_cell.0, drop_cell.1],
+                                        }]);
+                                    } else if let Some(o) = self
+                                        .canvas
+                                        .objects
+                                        .iter_mut()
+                                        .find(|o| o.id == id)
+                                    {
+                                        o.rect.x = start_cell.0;
+                                        o.rect.y = start_cell.1;
                                     }
-                                    let object_name = obj.name.clone();
-                                    let target_name = over_obj.name.clone();
                                     self.dialogs.place_object_confirm =
                                         Some(PlaceObjectConfirmData {
                                             object_id: id.clone(),
                                             object_name,
-                                            object_kind: obj.kind,
-                                            target_id: over_id.clone(),
+                                            object_kind,
+                                            target_id: over_id_owned.clone(),
                                             target_name,
-                                            target_kind: over_obj.kind,
+                                            target_kind,
                                             drop_cell,
                                             start_cell,
                                         });
-                                    self.cancel_drag();
+                                    self.clear_drag_state();
+                                    if overlaps {
+                                        self.overlap_notification = Some(OverlapNotification {
+                                            object_id: id,
+                                            original_cell: start_cell,
+                                        });
+                                    }
                                     return;
                                 }
-                                _ => {}
+                                // Не в отделе: откроем диалог репарентинга.
+                                // cancel_drag сбросит координаты на стартовые (на случай отмены диалога),
+                                // а уведомление установим после него.
+                                self.dialogs.place_object_confirm =
+                                    Some(PlaceObjectConfirmData {
+                                        object_id: id.clone(),
+                                        object_name,
+                                        object_kind,
+                                        target_id: over_id_owned.clone(),
+                                        target_name,
+                                        target_kind,
+                                        drop_cell,
+                                        start_cell,
+                                    });
+                                self.cancel_drag();
+                                if overlaps {
+                                    self.overlap_notification = Some(OverlapNotification {
+                                        object_id: id,
+                                        original_cell: start_cell,
+                                    });
+                                }
+                                return;
                             }
                         }
                     }
@@ -380,21 +393,17 @@ impl PolygramApp {
 
         // Уведомление о наложении и жёлтая рамка отображаются только после сброса (Drop),
         // никогда во время перетаскивания (Drag). Только для одного объекта.
-        // Перетаскивание в Отдел обрабатывается отдельным диалогом выше — уведомления там нет.
         // `Command::MoveObject` поднимает перетащенный объект на верхний слой (z_order = max + 1),
         // поэтому он оказывается самым верхним при наложении — уведомление и жёлтая пунктирная
         // рамка отображаются на одном и том же объекте (`drag_objects[0]`).
+        // Единственное условие показа уведомления — наложение (пересечение экранных
+        // прямоугольников объектов) после Drop. Исключений нет.
         if self.drag_objects.len() == 1 {
             let id = self.drag_objects[0].clone();
             if let Some(obj) = self.canvas.objects.iter().find(|o| {
                 o.id == id && matches!(o.kind, NodeKind::Process | NodeKind::Department)
             }) {
-                let has_overlap = self
-                    .canvas
-                    .objects
-                    .iter()
-                    .any(|o| o.id != id && o.rect.overlaps(&obj.rect));
-                if has_overlap {
+                if self.screen_rect_overlaps_any(&id, obj) {
                     let original_cell = self
                         .drag_start_cells
                         .get(0)
@@ -409,6 +418,39 @@ impl PolygramApp {
         }
 
         self.clear_drag_state();
+    }
+
+    /// Экранный прямоугольник объекта (тот же, что используется для жёлтой пунктирной рамки):
+    /// Процесс — карточка 512 × динамическая высота; прочие виды — рамка в пикселях экрана.
+    pub(crate) fn object_screen_rect(&self, obj: &ObjectGeom, published: &Published) -> egui::Rect {
+        let zoom = self.canvas.camera.zoom;
+        let screen_pos = self.canvas.cell_to_screen(obj.rect.x, obj.rect.y);
+        match obj.kind {
+            NodeKind::Process => {
+                let card_w = 512.0 * zoom;
+                let card_h =
+                    polygram_canvas::paint::object::process_total_height(obj, &published.dynamic, zoom, card_w);
+                egui::Rect::from_min_size(screen_pos, egui::Vec2::new(card_w, card_h))
+            }
+            _ => {
+                let r = &obj.rect;
+                egui::Rect::from_min_size(
+                    screen_pos,
+                    egui::Vec2::new(r.w as f32 * self.canvas.cell_px(), r.h as f32 * self.canvas.cell_px()),
+                )
+            }
+        }
+    }
+
+    /// Пересекается ли экранный прямоугольник `obj` с экранным прямоугольником
+    /// любого другого объекта. Это триггер жёлтой пунктирной рамки и уведомления
+    /// о наложении: источник истины — рамка, где рамка, там и уведомление.
+    pub(crate) fn screen_rect_overlaps_any(&self, exclude_id: &str, obj: &ObjectGeom) -> bool {
+        let published = self.published();
+        let rect = self.object_screen_rect(obj, &published);
+        self.canvas.objects.iter().any(|o| {
+            o.id != exclude_id && rect.intersects(self.object_screen_rect(o, &published))
+        })
     }
 
     /// Найти горячую зону показателя под заданной экранной позицией.

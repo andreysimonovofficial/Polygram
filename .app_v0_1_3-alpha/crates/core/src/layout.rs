@@ -204,6 +204,13 @@ impl Layout {
         self.place(o, r);
     }
 
+    /// Найти ближайшую свободную клетку spiral-ом от (cx, cy) в клетках сетки.
+    /// Возвращает клетку с минимальным квадратом расстояния от (cx, cy), в которую
+    /// объект размером w×h клеток можно разместить без пересечения с другими
+    /// объектами (`ignore` исключается из проверки). Поиск ведётся кольцами
+    /// radius = 1..=max_radius; внутри кольца выбирается ближайшая к центру
+    /// клетка, поэтому объект не улетает в сторону, а сдвигается на минимально
+    /// возможное расстояние.
     pub fn find_free_near(
         &self,
         w: i32,
@@ -217,25 +224,44 @@ impl Layout {
         if free(cx, cy) {
             return Some((cx, cy));
         }
+        let mut best: Option<((i32, i32), i32)> = None; // (клетка, dist_sq)
         for r in 1..=max_radius {
+            let mut ring_best: Option<((i32, i32), i32)> = None;
+            // Верхняя и нижняя стороны кольца (включая углы).
             for dx in -r..=r {
-                if free(cx + dx, cy - r) {
-                    return Some((cx + dx, cy - r));
-                }
-                if free(cx + dx, cy + r) {
-                    return Some((cx + dx, cy + r));
+                for y in [cy - r, cy + r] {
+                    if free(cx + dx, y) {
+                        let d = dx * dx + r * r;
+                        if ring_best.map_or(true, |(_, bd)| d < bd) {
+                            ring_best = Some(((cx + dx, y), d));
+                        }
+                    }
                 }
             }
+            // Левая и правая стороны кольца (углы уже проверены выше).
             for dy in (-r + 1)..r {
-                if free(cx - r, cy + dy) {
-                    return Some((cx - r, cy + dy));
+                for x in [cx - r, cx + r] {
+                    if free(x, cy + dy) {
+                        let d = r * r + dy * dy;
+                        if ring_best.map_or(true, |(_, bd)| d < bd) {
+                            ring_best = Some(((x, cy + dy), d));
+                        }
+                    }
                 }
-                if free(cx + r, cy + dy) {
-                    return Some((cx + r, cy + dy));
+            }
+            if let Some((cell, d)) = ring_best {
+                if best.map_or(true, |(_, bd)| d < bd) {
+                    best = Some((cell, d));
+                }
+                // Клетки любого следующего кольца находятся на расстоянии не
+                // ближе (r+1)^2. Если наша лучшая клетка уже ближе или равна
+                // этому порогу, дальше искать не нужно.
+                if d <= (r + 1) * (r + 1) {
+                    return Some(cell);
                 }
             }
         }
-        None
+        best.map(|(c, _)| c)
     }
 
     pub fn find_free_in_parent(&self, parent: ObjectIx, w: i32, h: i32) -> Option<(i32, i32)> {
@@ -264,5 +290,40 @@ impl Layout {
                 return (gx, gy);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ObjectIx;
+
+    fn layout_with(objects: Vec<(ObjectIx, Rect)>) -> Layout {
+        let mut layout = Layout::new();
+        layout.ensure(objects.len());
+        for (ix, r) in objects {
+            layout.place(ix, r);
+        }
+        layout
+    }
+
+    #[test]
+    fn find_free_near_returns_center_when_free() {
+        let layout = layout_with(vec![]);
+        assert_eq!(layout.find_free_near(1, 1, 10, 10, None, 5), Some((10, 10)));
+    }
+
+    #[test]
+    fn find_free_near_returns_nearest_by_distance_not_spiral_order() {
+        // Центральная клетка (10,10) занята. Ближайшие свободные клетки — на
+        // расстоянии 2: (10,8), (8,10), (12,10), (10,12). В старом спиральном
+        // порядке первой свободной клеткой кольца r=2 был угол (8,8) на
+        // расстоянии sqrt(8)≈2.83; правильный ответ — клетка на расстоянии 2.
+        let layout = layout_with(vec![(ObjectIx(0), Rect::new(10, 10, 1, 1))]);
+        let result = layout.find_free_near(1, 1, 10, 10, None, 20);
+        assert!(result.is_some());
+        let (x, y) = result.unwrap();
+        let dist_sq = (x - 10) * (x - 10) + (y - 10) * (y - 10);
+        assert_eq!(dist_sq, 4, "ожидалась ближайшая клетка на расстоянии 2, получен ({x},{y})");
     }
 }

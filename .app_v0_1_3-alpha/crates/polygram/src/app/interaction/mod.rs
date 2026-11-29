@@ -195,10 +195,13 @@ pub fn context_menu(
             });
 
             // Проверка наложения после создания: пересекается ли новый отдел с другим объектом?
-            let new_rect = Rect::new(cx, cy, 34, 34);
-            let has_overlap = app.canvas.objects.iter().any(|o| {
-                o.id != id && o.rect.overlaps(&new_rect)
-            });
+            // Источник истины — жёлтая рамка: пересечение экранных прямоугольников объектов.
+            let has_overlap = app
+                .canvas
+                .objects
+                .iter()
+                .find(|o| o.id == id)
+                .map_or(false, |new_obj| app.screen_rect_overlaps_any(&id, new_obj));
 
             if has_overlap {
                 app.overlap_notification = Some(crate::app::OverlapNotification {
@@ -231,10 +234,13 @@ pub fn context_menu(
             });
 
             // Проверка наложения после создания: пересекается ли новый процесс с другим объектом?
-            let new_rect = Rect::new(cx, cy, w as i32, h as i32);
-            let has_overlap = app.canvas.objects.iter().any(|o| {
-                o.id != id && o.rect.overlaps(&new_rect)
-            });
+            // Источник истины — жёлтая рамка: пересечение экранных прямоугольников объектов.
+            let has_overlap = app
+                .canvas
+                .objects
+                .iter()
+                .find(|o| o.id == id)
+                .map_or(false, |new_obj| app.screen_rect_overlaps_any(&id, new_obj));
 
             if has_overlap {
                 app.overlap_notification = Some(crate::app::OverlapNotification {
