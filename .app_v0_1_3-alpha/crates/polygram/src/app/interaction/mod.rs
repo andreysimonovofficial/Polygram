@@ -21,10 +21,7 @@ pub fn context_menu(
         return;
     };
 
-    let mut items: Vec<(&str, egui_lucide::Lucide)> = vec![
-        ("Создать Процесс", egui_lucide::Lucide::SquareEqual),
-        ("Создать Отдел", egui_lucide::Lucide::Group),
-    ];
+    let mut items: Vec<(&str, egui_lucide::Lucide)> = vec![];
     let mut add_metric_request = false;
     let mut add_metric_result = false;
     let mut open_metrics = false;
@@ -38,12 +35,15 @@ pub fn context_menu(
                 items.push(("Показатели", egui_lucide::Lucide::Settings));
                 items.push(("Переименовать", egui_lucide::Lucide::Pencil));
             } else if obj.kind == polygram_core::types::NodeKind::Department {
-                items.push(("Настроить иконку", egui_lucide::Lucide::Image));
-                items.push(("Переименовать", egui_lucide::Lucide::Pencil));
                 items.push(("Создать Процесс в отделе", egui_lucide::Lucide::SquareEqual));
                 items.push(("Создать Подотдел в Отделе", egui_lucide::Lucide::Group));
+                items.push(("Настроить иконку", egui_lucide::Lucide::Image));
+                items.push(("Переименовать", egui_lucide::Lucide::Pencil));
             }
         }
+    } else {
+        items.push(("Создать Процесс", egui_lucide::Lucide::SquareEqual));
+        items.push(("Создать Отдел", egui_lucide::Lucide::Group));
     }
     let mut close = false;
     let mut create_department = false;
