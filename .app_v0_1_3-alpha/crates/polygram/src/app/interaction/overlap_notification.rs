@@ -1,11 +1,14 @@
 //! Уведомление о наложении объекта.
-//! Отображается поверх карточки только что созданного объекта, когда он
-//! пересекается с другим объектом на холсте.
+//! Отображается поверх карточки объекта, когда он пересекается с другим
+//! объектом на холсте — как при создании нового объекта (ПКМ на пустом
+//! месте), так и при перетаскивании уже существующего объекта за шапку.
 //!
 //! Содержит текст "Наложение объекта. Переместить объект в ближайшее
 //! свободное место?" и единственную кнопку "Да". При нажатии "Да" объект
 //! перемещается в ближайшую клетку без пересечения (поиск spiral-ом по
 //! клеткам сетки через `Layout::find_free_near`).
+//!
+//! Уведомление не модальное: за ним нет тёмного фона. Кнопка "Да" белая.
 
 use crate::app::{OverlapNotification, PolygramApp};
 use polygram_core::{Command, types::ObjectIx};
@@ -23,6 +26,7 @@ const BUTTON_H: f32 = 28.0;
 /// Обработать уведомление о наложении: показать поверх карточки объекта
 /// текст и кнопку "Да". При нажатии "Да" переместить объект в ближайшее
 /// свободное место.
+/// Уведомление не модальное (нет тёмного фона за ним), кнопка "Да" белая.
 pub fn handle_overlap_notification(
     app: &mut PolygramApp,
     ctx: &Context,
@@ -57,14 +61,6 @@ pub fn handle_overlap_notification(
         card_rect.center().y - NOTIFICATION_H / 2.0,
     );
 
-    // Затемнённый фон под уведомлением (полупрозрачный).
-    let screen_rect = ctx.viewport_rect();
-    ctx.layer_painter(egui::LayerId::background()).rect_filled(
-        screen_rect,
-        0.0,
-        Color32::from_black_alpha(100),
-    );
-
     egui::Window::new("")
         .title_bar(false)
         .resizable(false)
@@ -89,6 +85,7 @@ pub fn handle_overlap_notification(
                 let button = egui::Button::new(
                     egui::RichText::new("Да").color(Color32::from_rgb(0x1E, 0x1E, 0x1E)),
                 )
+                .fill(Color32::WHITE)
                 .min_size(egui::vec2(BUTTON_W, BUTTON_H));
                 if ui.add(button).clicked() {
                     move_to_nearest_free(app, &notification);

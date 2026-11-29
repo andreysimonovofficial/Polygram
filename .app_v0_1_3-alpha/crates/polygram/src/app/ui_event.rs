@@ -126,6 +126,7 @@ impl PolygramApp {
                         self.drag_ghost = ghost;
                     } else {
                         self.update_drag_objects(ui, cur);
+                        self.check_drag_overlap();
                     }
                 }
             }
