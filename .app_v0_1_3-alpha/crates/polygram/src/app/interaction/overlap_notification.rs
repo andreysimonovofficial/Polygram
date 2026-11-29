@@ -44,6 +44,14 @@ pub fn handle_overlap_notification(
     ctx: &Context,
     published: &polygram_core::runtime::Published,
 ) {
+    // Уведомление и жёлтая рамка показываются только после сброса (Drop),
+    // никогда во время перетаскивания (Drag). Во время Drag drag_objects не пуст —
+    // очищаем уведомления и выходим, чтобы не показывать их рано.
+    if !app.drag_objects.is_empty() {
+        app.overlap_notifications.clear();
+        return;
+    }
+
     // Пересчитать наложения по текущему состоянию холста.
     // Каждый объект, чей экранный прямоугольник пересекает другой объект,
     // получает своё уведомление.

@@ -283,6 +283,10 @@ impl PolygramApp {
                                 let target_name = over_obj.name.clone();
                                 let target_kind = over_obj.kind;
                                 if already_in_dept {
+                                    // Процесс уже находится в отделе: перемещаем на фактическую
+                                    // позицию курсора (привязанную к сетке в update_drag_objects),
+                                    // а не на первую свободную клетку отдела.
+                                    // Репарентинг не требуется — он уже дочерний элемент.
                                     if drop_cell != start_cell {
                                         self.apply_batch(vec![Command::MoveObject {
                                             object: id.clone(),
@@ -297,17 +301,6 @@ impl PolygramApp {
                                         o.rect.x = start_cell.0;
                                         o.rect.y = start_cell.1;
                                     }
-                                    self.dialogs.place_object_confirm =
-                                        Some(PlaceObjectConfirmData {
-                                            object_id: id.clone(),
-                                            object_name,
-                                            object_kind,
-                                            target_id: over_id_owned.clone(),
-                                            target_name,
-                                            target_kind,
-                                            drop_cell,
-                                            start_cell,
-                                        });
                                     self.clear_drag_state();
                                     return;
                                 }
@@ -418,6 +411,8 @@ impl PolygramApp {
             o.id != exclude_id
                 && !(o.kind == NodeKind::Department
                     && obj.parent.as_deref() == Some(o.id.as_str()))
+                && !(obj.kind == NodeKind::Department
+                    && o.parent.as_deref() == Some(obj.id.as_str()))
                 && rect.intersects(self.object_screen_rect(o, &published))
         })
     }

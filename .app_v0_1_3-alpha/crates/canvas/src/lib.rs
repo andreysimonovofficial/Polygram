@@ -352,43 +352,57 @@ impl Canvas {
         // и уведомление показываются только после сброса (Drop).
         let mut is_overlap: Vec<bool> = vec![false; self.objects.len()];
         if !suppress_overlap {
-            let process_indices: Vec<usize> = self
-                .objects
-                .iter()
-                .enumerate()
-                .filter(|(_, o)| o.kind == NodeKind::Process)
-                .map(|(i, _)| i)
-                .collect();
-            for ai in 0..process_indices.len() {
-                for bi in (ai + 1)..process_indices.len() {
-                    let ia = process_indices[ai];
-                    let ib = process_indices[bi];
-                    let oa = &self.objects[ia];
-                    let ob = &self.objects[ib];
-                    let mut pos_a = self.cell_to_screen(oa.rect.x, oa.rect.y);
-                    let mut pos_b = self.cell_to_screen(ob.rect.x, ob.rect.y);
-                    if let Some((shift, ids)) = &drag_visual {
-                        if ids.contains(&oa.id) {
-                            pos_a = pos_a + *shift;
-                        }
-                        if ids.contains(&ob.id) {
-                            pos_b = pos_b + *shift;
-                        }
+            // Экранный прямоугольник объекта (тот же, что для жёлтой пунктирной рамки):
+            // Процесс — карточка 512 × динамическая высота; прочие виды — рамка в пикселях экрана.
+            // Учитывает текущее визуальное смещение при перетаскивании (drag_visual).
+            let screen_rect_of = |o: &ObjectGeom| -> Rect {
+                let mut screen_pos = self.cell_to_screen(o.rect.x, o.rect.y);
+                if let Some((shift, ids)) = &drag_visual {
+                    if ids.contains(&o.id) {
+                        screen_pos = screen_pos + *shift;
                     }
-                    let card_w = 512.0 * zoom;
-                    let rect_a = Rect::from_min_size(
-                        pos_a,
-                        Vec2::new(card_w, crate::paint::object::process_total_height(oa, dynamic, zoom, card_w)),
-                    );
-                    let rect_b = Rect::from_min_size(
-                        pos_b,
-                        Vec2::new(card_w, crate::paint::object::process_total_height(ob, dynamic, zoom, card_w)),
-                    );
+                }
+                match o.kind {
+                    NodeKind::Process => Rect::from_min_size(
+                        screen_pos,
+                        Vec2::new(
+                            512.0 * zoom,
+                            crate::paint::object::process_total_height(o, dynamic, zoom, 512.0 * zoom),
+                        ),
+                    ),
+                    _ => Rect::from_min_size(
+                        screen_pos,
+                        Vec2::new(
+                            o.rect.w as f32 * cell_px,
+                            o.rect.h as f32 * cell_px,
+                        ),
+                    ),
+                }
+            };
+            // Наложение процесса: пересечение его карточки с любым другим объектом
+            // (включая Отдел). Жёлтая рамка и уведомление — одна пара, где рамка,
+            // там и уведомление. Исключение: процесс, который является прямым
+            // дочерним элементом отдела (obj.parent == id отдела), не считается
+            // наложенным на этот отдел.
+            for (ia, oa) in self.objects.iter().enumerate() {
+                if oa.kind != NodeKind::Process {
+                    continue;
+                }
+                let rect_a = screen_rect_of(oa);
+                for (ib, ob) in self.objects.iter().enumerate() {
+                    if ia == ib {
+                        continue;
+                    }
+                    // Прямой дочерний процесс внутри этого отдела — не наложение.
+                    if ob.kind == NodeKind::Department
+                        && oa.parent.as_deref() == Some(ob.id.as_str())
+                    {
+                        continue;
+                    }
+                    let rect_b = screen_rect_of(ob);
                     if rect_a.intersects(rect_b) {
-                        // Оба пересекающихся объекта получают жёлтую рамку:
-                        // уведомление и рамка — по одному на каждый объект.
                         is_overlap[ia] = true;
-                        is_overlap[ib] = true;
+                        break;
                     }
                 }
             }
