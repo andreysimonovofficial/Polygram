@@ -92,22 +92,11 @@ pub fn handle_add_object(
     };
     let (ix, gx, gy) = match at {
         Some([x, y]) => {
-            let rect = Rect::new(x, y, w, h);
-            let placed = if engine.layout.is_free(&rect, parent_ix) {
-                (x, y)
-            } else if let Some(p) = parent_ix {
-                match engine.layout.find_free_in_parent(p, w, h) {
-                    Some((nx, ny)) => (nx, ny),
-                    None => {
-                        return Err(crate::error::EngineError::CellOccupied { gx: x, gy: y });
-                    }
-                }
-            } else {
-                return Err(crate::error::EngineError::CellOccupied { gx: x, gy: y });
-            };
+            // Наложение разрешено по умолчанию: объект размещается в указанных
+            // координатах независимо от наличия других объектов nearby.
             let ix = engine.hier.add_object(id, name, kind, parent_ix, direction)?;
             engine.sync_sizes();
-            (ix, placed.0, placed.1)
+            (ix, x, y)
         }
         None => {
             let ix = engine.hier.add_object(id, name, kind, parent_ix, direction)?;

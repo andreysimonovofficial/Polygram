@@ -18,6 +18,7 @@ fn obj(id: &str, x: i32, y: i32, w: i32, h: i32, kind: NodeKind) -> ObjectGeom {
         requests: vec![],
         results: vec![],
         parent: None,
+        icon: String::new(),
     }
 }
 
@@ -350,6 +351,7 @@ fn metric_drop_target_already_has_entry_only_connects() {
             }],
             results: vec![],
             parent: None,
+            icon: String::new(),
         },
     ]);
 
@@ -382,6 +384,7 @@ fn dept_obj(id: &str, x: i32, y: i32, w: i32, h: i32) -> ObjectGeom {
         requests: vec![],
         results: vec![],
         parent: None,
+        icon: String::new(),
     }
 }
 
@@ -396,6 +399,7 @@ fn proc_obj(id: &str, x: i32, y: i32, w: i32, h: i32) -> ObjectGeom {
         requests: vec![],
         results: vec![],
         parent: None,
+        icon: String::new(),
     }
 }
 
@@ -438,6 +442,7 @@ fn container_obj(
             })
             .collect(),
         parent: None,
+        icon: String::new(),
     }
 }
 
@@ -452,6 +457,7 @@ fn metric_obj(id: &str, x: i32, y: i32, w: i32, h: i32, dir: ContainerDirection)
         requests: vec![],
         results: vec![],
         parent: None,
+        icon: String::new(),
     }
 }
 

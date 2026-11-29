@@ -3,10 +3,13 @@
 pub mod add_metric;
 pub mod container_menu;
 pub mod cover_modal;
+pub mod overlap_notification;
 pub mod place_object;
 pub mod rename;
 
-use polygram_core::id_allocator::allocate_id;
+use polygram_core::{
+    id_allocator::allocate_id, types::NodeKind, Rect,
+};
 
 /// Контекстное меню по правой кнопке мыши на холсте.
 pub fn context_menu(
@@ -178,6 +181,7 @@ pub fn context_menu(
             let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
+
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
                 name,
@@ -187,6 +191,19 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
+
+            // Проверка наложения после создания: пересекается ли новый отдел с другим объектом?
+            let new_rect = Rect::new(cx, cy, 34, 34);
+            let has_overlap = app.canvas.objects.iter().any(|o| {
+                o.id != id && o.rect.overlaps(&new_rect)
+            });
+
+            if has_overlap {
+                app.overlap_notification = Some(crate::app::OverlapNotification {
+                    object_id: id,
+                    original_cell: (cx, cy),
+                });
+            }
         }
         app.right_click = None;
     }
@@ -197,6 +214,9 @@ pub fn context_menu(
             let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Процесс {}", id);
+
+            let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
+
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
                 name,
@@ -206,6 +226,19 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
+
+            // Проверка наложения после создания: пересекается ли новый процесс с другим объектом?
+            let new_rect = Rect::new(cx, cy, w as i32, h as i32);
+            let has_overlap = app.canvas.objects.iter().any(|o| {
+                o.id != id && o.rect.overlaps(&new_rect)
+            });
+
+            if has_overlap {
+                app.overlap_notification = Some(crate::app::OverlapNotification {
+                    object_id: id,
+                    original_cell: (cx, cy),
+                });
+            }
         }
         app.right_click = None;
     }

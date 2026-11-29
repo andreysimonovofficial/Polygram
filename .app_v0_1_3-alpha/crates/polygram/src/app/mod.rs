@@ -28,6 +28,17 @@ mod hit_test;
 mod selection;
 mod ui_event;
 
+/// Состояние уведомления о наложении только что созданного объекта.
+/// Хранит ID объекта и исходную клетку создания, чтобы при нажатии "Да"
+/// переместить объект в ближайшую свободную клетку.
+#[derive(Clone, Debug)]
+pub struct OverlapNotification {
+    /// ID объекта, который наложился на другой объект при создании.
+    pub object_id: String,
+    /// Исходная клетка создания объекта (координаты сетки).
+    pub original_cell: (i32, i32),
+}
+
 /// Главное состояние приложения Polygram.
 pub struct PolygramApp {
     canvas: Canvas,
@@ -81,6 +92,10 @@ pub struct PolygramApp {
     dialogs: dialogs::DialogState,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
+    /// Уведомление о наложении только что созданного объекта на другой объект.
+    /// Содержит ID объекта и исходную клетку создания. Отображается поверх карточки
+    /// с кнопкой "Да" для перемещения в ближайшее свободное место.
+    overlap_notification: Option<OverlapNotification>,
 }
 
 impl PolygramApp {
@@ -111,6 +126,7 @@ impl PolygramApp {
             selection_box_start: None,
             dialogs: dialogs::DialogState::new(),
             cached_geometry: None,
+            overlap_notification: None,
         }
     }
 
@@ -197,6 +213,7 @@ impl eframe::App for PolygramApp {
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
+        interaction::overlap_notification::handle_overlap_notification(self, ui.ctx(), &published);
 
         // request_repaint() НЕ вызывается безусловно каждый кадр.
         // Вызывается только при реальном изменении состояния:

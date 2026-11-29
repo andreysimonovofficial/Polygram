@@ -81,6 +81,19 @@ impl Engine {
     pub fn geometry_rev(&self) -> u64 {
         self.geo_rev
     }
+    /// Поиск ближайшей свободной клетки spiral-ом от (cx, cy) в клетках сетки.
+    /// `ignore` — объект, которого нужно игнорировать при проверке пересечения.
+    pub fn find_free_near(
+        &self,
+        w: i32,
+        h: i32,
+        cx: i32,
+        cy: i32,
+        ignore: Option<ObjectIx>,
+        max_radius: i32,
+    ) -> Option<(i32, i32)> {
+        self.layout.find_free_near(w, h, cx, cy, ignore, max_radius)
+    }
     pub fn hierarchy(&self) -> &Hierarchy {
         &self.hier
     }
