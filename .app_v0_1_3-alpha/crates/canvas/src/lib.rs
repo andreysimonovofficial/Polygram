@@ -239,7 +239,10 @@ impl Canvas {
         id
     }
 
-    /// Main render function: background + dot grid + department frames + process cards.
+    /// Main render function: background, dot grid, department frames and process cards.
+    /// `suppress_overlap` — подавить вычисление наложения (жёлтая пунктирная рамка);
+    /// устанавливается в `true` во время перетаскивания (Drag), так как рамка и
+    /// уведомление о наложении показываются только после сброса (Drop).
     pub fn paint(
         &mut self,
         ui: &mut egui::Ui,
@@ -247,6 +250,9 @@ impl Canvas {
         hovered_object: Option<&str>,
         selected_objects: &[String],
         drag_visual: Option<(egui::Vec2, &HashSet<String>)>,
+        // Подавить вычисление наложения (жёлтой пунктирной рамки): true во время
+        // перетаскивания (Drag); рамка и уведомление показываются только после Drop.
+        suppress_overlap: bool,
     ) {
         let painter = ui.painter();
         let clip_rect = ui.clip_rect();
@@ -341,42 +347,46 @@ impl Canvas {
         // Process cards with containers.
         // Вычислить наложения процессов: для каждой пары пересекающихся процессов
         // самая верхняя — объект с бóльшим индексом в self.objects (z-порядок).
-        let process_indices: Vec<usize> = self
-            .objects
-            .iter()
-            .enumerate()
-            .filter(|(_, o)| o.kind == NodeKind::Process)
-            .map(|(i, _)| i)
-            .collect();
+        // Во время перетаскивания (Drag) наложение не вычисляется: жёлтая рамка
+        // и уведомление показываются только после сброса (Drop).
         let mut is_top_overlap: Vec<bool> = vec![false; self.objects.len()];
-        for ai in 0..process_indices.len() {
-            for bi in (ai + 1)..process_indices.len() {
-                let ia = process_indices[ai];
-                let ib = process_indices[bi];
-                let oa = &self.objects[ia];
-                let ob = &self.objects[ib];
-                let mut pos_a = self.cell_to_screen(oa.rect.x, oa.rect.y);
-                let mut pos_b = self.cell_to_screen(ob.rect.x, ob.rect.y);
-                if let Some((shift, ids)) = &drag_visual {
-                    if ids.contains(&oa.id) {
-                        pos_a = pos_a + *shift;
+        if !suppress_overlap {
+            let process_indices: Vec<usize> = self
+                .objects
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.kind == NodeKind::Process)
+                .map(|(i, _)| i)
+                .collect();
+            for ai in 0..process_indices.len() {
+                for bi in (ai + 1)..process_indices.len() {
+                    let ia = process_indices[ai];
+                    let ib = process_indices[bi];
+                    let oa = &self.objects[ia];
+                    let ob = &self.objects[ib];
+                    let mut pos_a = self.cell_to_screen(oa.rect.x, oa.rect.y);
+                    let mut pos_b = self.cell_to_screen(ob.rect.x, ob.rect.y);
+                    if let Some((shift, ids)) = &drag_visual {
+                        if ids.contains(&oa.id) {
+                            pos_a = pos_a + *shift;
+                        }
+                        if ids.contains(&ob.id) {
+                            pos_b = pos_b + *shift;
+                        }
                     }
-                    if ids.contains(&ob.id) {
-                        pos_b = pos_b + *shift;
+                    let card_w = 512.0 * zoom;
+                    let rect_a = Rect::from_min_size(
+                        pos_a,
+                        Vec2::new(card_w, crate::paint::object::process_total_height(oa, dynamic, zoom, card_w)),
+                    );
+                    let rect_b = Rect::from_min_size(
+                        pos_b,
+                        Vec2::new(card_w, crate::paint::object::process_total_height(ob, dynamic, zoom, card_w)),
+                    );
+                    if rect_a.intersects(rect_b) {
+                        let top = if ia > ib { ia } else { ib };
+                        is_top_overlap[top] = true;
                     }
-                }
-                let card_w = 512.0 * zoom;
-                let rect_a = Rect::from_min_size(
-                    pos_a,
-                    Vec2::new(card_w, crate::paint::object::process_total_height(oa, dynamic, zoom, card_w)),
-                );
-                let rect_b = Rect::from_min_size(
-                    pos_b,
-                    Vec2::new(card_w, crate::paint::object::process_total_height(ob, dynamic, zoom, card_w)),
-                );
-                if rect_a.intersects(rect_b) {
-                    let top = if ia > ib { ia } else { ib };
-                    is_top_overlap[top] = true;
                 }
             }
         }

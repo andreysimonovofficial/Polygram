@@ -8,7 +8,7 @@ pub mod place_object;
 pub mod rename;
 
 use polygram_core::{
-    id_allocator::allocate_id, types::NodeKind, Rect,
+    geometry::ObjectGeom, id_allocator::allocate_id, types::NodeKind, Rect,
 };
 
 /// Контекстное меню по правой кнопке мыши на холсте.
@@ -178,6 +178,8 @@ pub fn context_menu(
     if create_department {
         if let Some(pos) = app.right_click {
             let (cx, cy) = app.canvas.screen_to_cell(pos);
+            let (cx, cy) =
+                cell_with_one_cell_gap(&app.canvas.objects, cx, cy, 34, 34);
             let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
@@ -216,6 +218,7 @@ pub fn context_menu(
             let name = format!("Процесс {}", id);
 
             let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
+            let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
 
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
@@ -350,6 +353,47 @@ pub fn context_menu(
     }
 
     app.menu_just_opened = false;
+}
+
+/// Вычислить клетку размещения нового объекта с отступом в одну клетку
+/// от существующих объектов.
+/// Возвращает исходную клетку клика, если подходящей клетки с отступом не
+/// найти — наложение разрешено по умолчанию, уведомление покажется отдельно
+/// после создания.
+fn cell_with_one_cell_gap(
+    objects: &[ObjectGeom],
+    cx: i32,
+    cy: i32,
+    w: i32,
+    h: i32,
+) -> (i32, i32) {
+    let free = |x: i32, y: i32| -> bool {
+        let padded = Rect::new(x - 1, y - 1, w + 2, h + 2);
+        objects.iter().all(|o| !padded.overlaps(&o.rect))
+    };
+    if free(cx, cy) {
+        return (cx, cy);
+    }
+    // Spiral-поиск ближайшей клетки с отступом в одну клетку от всех объектов.
+    for radius in 1..=200 {
+        for dx in -radius..=radius {
+            if free(cx + dx, cy - radius) {
+                return (cx + dx, cy - radius);
+            }
+            if free(cx + dx, cy + radius) {
+                return (cx + dx, cy + radius);
+            }
+        }
+        for dy in (-radius + 1)..radius {
+            if free(cx - radius, cy + dy) {
+                return (cx - radius, cy + dy);
+            }
+            if free(cx + radius, cy + dy) {
+                return (cx + radius, cy + dy);
+            }
+        }
+    }
+    (cx, cy)
 }
 
 /// Диалог переименования отдела (модальное окно).

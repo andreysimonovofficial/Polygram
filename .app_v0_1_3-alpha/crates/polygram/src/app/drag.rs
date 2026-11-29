@@ -225,49 +225,6 @@ impl PolygramApp {
         }
     }
 
-    /// Обнаружить наложение перетаскиваемого объекта на другой объект во время драга.
-    /// Если перетаскивается один Процесс или Отдел и его клетка пересекается с другим
-    /// объектом — установить `overlap_notification` (исходная клетка — клетка начала
-    /// драга), иначе — сбросить. Уведомление отображается поверх карточки с кнопкой
-    /// "Да" для перемещения в ближайшую свободную клетку.
-    pub(crate) fn check_drag_overlap(&mut self) {
-        if self.drag_objects.len() != 1 {
-            self.overlap_notification = None;
-            return;
-        }
-        let id = self.drag_objects[0].clone();
-        let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id) else {
-            self.overlap_notification = None;
-            return;
-        };
-        let is_draggable_object = matches!(
-            obj.kind,
-            polygram_core::types::NodeKind::Process | polygram_core::types::NodeKind::Department
-        );
-        if !is_draggable_object {
-            self.overlap_notification = None;
-            return;
-        }
-        let has_overlap = self
-            .canvas
-            .objects
-            .iter()
-            .any(|o| o.id != id && o.rect.overlaps(&obj.rect));
-        if has_overlap {
-            let original_cell = self
-                .drag_start_cells
-                .get(0)
-                .copied()
-                .unwrap_or((obj.rect.x, obj.rect.y));
-            self.overlap_notification = Some(OverlapNotification {
-                object_id: id,
-                original_cell,
-            });
-        } else {
-            self.overlap_notification = None;
-        }
-    }
-
     /// Завершить перетаскивание группы объектов: применить MoveObject для каждого,
     /// чья позиция изменилась. Отдел перевозит детей, не входящих в группу.
     /// Для одного Процесса, брошенного в другой отдел — открыть диалог подтверждения
@@ -277,8 +234,8 @@ impl PolygramApp {
             self.drag_start_screen = None;
             return;
         }
-        // Наложение разрешается только во время драга; после сброса позиции
-        // объект уже не пересекается (или открыт отдельный диалог/отмена).
+        // Наложение разрешено по умолчанию; уведомление сбрасывается перед
+        // обработкой сброса и устанавливается ниже — только после Drop.
         self.overlap_notification = None;
         let drag_set: HashSet<&str> =
             self.drag_objects.iter().map(|s| s.as_str()).collect();
@@ -351,11 +308,6 @@ impl PolygramApp {
                                     self.cancel_drag();
                                     return;
                                 }
-                                NodeKind::Process => {
-                                    // Запрещено: Процесс в Процесс или Отдел в Процесс.
-                                    self.cancel_drag();
-                                    return;
-                                }
                                 _ => {}
                             }
                         }
@@ -404,6 +356,34 @@ impl PolygramApp {
         } else {
             self.apply_batch(cmds);
         }
+
+        // Уведомление о наложении и жёлтая рамка отображаются только после сброса (Drop),
+        // никогда во время перетаскивания (Drag). Только для одного объекта.
+        // Перетаскивание в Отдел обрабатывается отдельным диалогом выше — уведомления там нет.
+        if self.drag_objects.len() == 1 {
+            let id = self.drag_objects[0].clone();
+            if let Some(obj) = self.canvas.objects.iter().find(|o| {
+                o.id == id && matches!(o.kind, NodeKind::Process | NodeKind::Department)
+            }) {
+                let has_overlap = self
+                    .canvas
+                    .objects
+                    .iter()
+                    .any(|o| o.id != id && o.rect.overlaps(&obj.rect));
+                if has_overlap {
+                    let original_cell = self
+                        .drag_start_cells
+                        .get(0)
+                        .copied()
+                        .unwrap_or((obj.rect.x, obj.rect.y));
+                    self.overlap_notification = Some(OverlapNotification {
+                        object_id: id,
+                        original_cell,
+                    });
+                }
+            }
+        }
+
         self.clear_drag_state();
     }
 

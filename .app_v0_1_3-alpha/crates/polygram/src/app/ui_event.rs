@@ -68,6 +68,7 @@ impl PolygramApp {
             self.right_click_object.as_deref(),
             &self.selected_objects,
             drag_shift.map(|shift| (shift, drag_ids)),
+            !self.drag_objects.is_empty(),
         );
 
         if !canvas_response.hovered() {
@@ -126,7 +127,6 @@ impl PolygramApp {
                         self.drag_ghost = ghost;
                     } else {
                         self.update_drag_objects(ui, cur);
-                        self.check_drag_overlap();
                     }
                 }
             }
