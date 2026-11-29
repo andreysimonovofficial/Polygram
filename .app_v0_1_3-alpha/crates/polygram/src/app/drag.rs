@@ -445,11 +445,19 @@ impl PolygramApp {
     /// Пересекается ли экранный прямоугольник `obj` с экранным прямоугольником
     /// любого другого объекта. Это триггер жёлтой пунктирной рамки и уведомления
     /// о наложении: источник истины — рамка, где рамка, там и уведомление.
+    ///
+    /// Исключение: если объект `obj` является дочерним для Отдела `o`
+    /// (`o.kind == Department` и `o.id == obj.parent`), пересечение с этим
+    /// отделом не считается наложением — дочерний объект внутри своего отдела
+    /// не блокируется уведомлением и жёлтой рамкой.
     pub(crate) fn screen_rect_overlaps_any(&self, exclude_id: &str, obj: &ObjectGeom) -> bool {
         let published = self.published();
         let rect = self.object_screen_rect(obj, &published);
         self.canvas.objects.iter().any(|o| {
-            o.id != exclude_id && rect.intersects(self.object_screen_rect(o, &published))
+            o.id != exclude_id
+                && !(o.kind == NodeKind::Department
+                    && obj.parent.as_deref() == Some(o.id.as_str()))
+                && rect.intersects(self.object_screen_rect(o, &published))
         })
     }
 
