@@ -96,10 +96,13 @@ pub struct PolygramApp {
     dialogs: dialogs::DialogState,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
-    /// Уведомление о наложении объекта на другой объект (создание или перетаскивание).
-    /// Содержит ID объекта и исходную клетку. Отображается поверх карточки
-    /// с кнопкой "Да" для перемещения в ближайшее свободное место.
-    overlap_notification: Option<OverlapNotification>,
+    /// Уведомления о наложении объектов на другие объекты (создание или перетаскивание).
+    /// Одно уведомление на каждый объект, у которого есть жёлтая пунктирная рамка
+    /// (экранный прямоугольник пересекает другой объект). Каждое уведомление содержит
+    /// ID объекта и исходную клетку; отображается поверх карточки с кнопкой "Да"
+    /// для перемещения в ближайшее свободное место. Количество уведомлений равно
+    /// количеству жёлтых рамок.
+    overlap_notifications: Vec<OverlapNotification>,
 }
 
 impl PolygramApp {
@@ -130,7 +133,7 @@ impl PolygramApp {
             selection_box_start: None,
             dialogs: dialogs::DialogState::new(),
             cached_geometry: None,
-            overlap_notification: None,
+            overlap_notifications: Vec::new(),
         }
     }
 

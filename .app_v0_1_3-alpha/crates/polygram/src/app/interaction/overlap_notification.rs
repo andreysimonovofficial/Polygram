@@ -9,6 +9,11 @@
 //! клеткам сетки через `Layout::find_free_near`).
 //!
 //! Уведомление не модальное: за ним нет тёмного фона. Кнопка "Да" белая.
+//!
+//! Каждый объект с наложением получает своё уведомление со своим уникальным
+//! Widget ID (`format!("overlap_notification_{}", object_id)`), поэтому в
+//! одном кадре не может быть двух вызовов `egui::Widget` с одинаковым ID —
+//! паника egui устранена.
 
 use crate::app::{OverlapNotification, PolygramApp};
 use polygram_core::{Command, types::ObjectIx};
@@ -23,75 +28,121 @@ const NOTIFICATION_H: f32 = 80.0;
 const BUTTON_W: f32 = 80.0;
 const BUTTON_H: f32 = 28.0;
 
-/// Обработать уведомление о наложении: показать поверх карточки объекта
-/// текст и кнопку "Да". При нажатии "Да" переместить объект в ближайшее
-/// свободное место.
-/// Уведомление не модальное (нет тёмного фона за ним), кнопка "Да" белая.
+/// Обработать уведомления о наложении: показать по одному на каждый объект,
+/// у которого есть жёлтая пунктирная рамка (экранный прямоугольник пересекает
+/// другой объект). Источник истины — жёлтая рамка: где рамка, там уведомление.
+/// Количество уведомлений равно количеству жёлтых рамок.
+///
+/// Каждое уведомление рендерится в своём `egui::Window` с уникальным Widget ID
+/// на основе ID объекта (`format!("overlap_notification_{}", object_id)`),
+/// чтобы в одном кадре не было двух вызовов `egui::Widget` с одинаковым ID
+/// (паника egui устранена).
+///
+/// При нажатии "Да" объект перемещается в ближайшую свободную клетку.
 pub fn handle_overlap_notification(
     app: &mut PolygramApp,
     ctx: &Context,
     published: &polygram_core::runtime::Published,
 ) {
-    let Some(notification) = app.overlap_notification.clone() else {
-        return;
-    };
-
-    // Найти объект в canvas по ID.
-    let Some(obj) = app
+    // Пересчитать наложения по текущему состоянию холста.
+    // Каждый объект, чей экранный прямоугольник пересекает другой объект,
+    // получает своё уведомление.
+    let overlaps: Vec<String> = app
         .canvas
         .objects
         .iter()
-        .find(|o| o.id == notification.object_id)
-    else {
-        // Объект удалён — сбрасываем уведомление.
-        app.overlap_notification = None;
-        return;
-    };
+        .filter(|o| app.screen_rect_overlaps_any(&o.id, o))
+        .map(|o| o.id.clone())
+        .collect();
 
-    // Вычислить экранный rect карточки объекта.
-    let zoom = app.canvas.camera.zoom;
-    let screen_pos = app.canvas.cell_to_screen(obj.rect.x, obj.rect.y);
-    let card_w = 512.0 * zoom;
-    let card_h = process_total_height(obj, &published.dynamic, zoom, card_w);
-    let card_rect = EguiRect::from_min_size(screen_pos, Vec2::new(card_w, card_h));
-
-    // Центрируем уведомление по карточке объекта.
-    let notify_pos = Pos2::new(
-        card_rect.center().x - NOTIFICATION_W / 2.0,
-        card_rect.center().y - NOTIFICATION_H / 2.0,
-    );
-
-    egui::Window::new("")
-        .title_bar(false)
-        .resizable(false)
-        .collapsible(false)
-        .fixed_pos(notify_pos)
-        .fixed_size([NOTIFICATION_W, NOTIFICATION_H])
-        .frame(
-            egui::Frame::new()
-                .fill(Color32::from_rgb(0x1E, 0x1E, 0x1E))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(0xFF, 0xD7, 0x00)))
-                .corner_radius(egui::CornerRadius::same(8))
-                .inner_margin(egui::Margin::same(16)),
-        )
-        .show(ctx, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    egui::RichText::new("Наложение объекта. Переместить объект в ближайшее свободное место?")
-                        .color(Color32::WHITE)
-                        .size(14.0),
-                );
-                ui.add_space(12.0);
-                let button = egui::Button::new(
-                    egui::RichText::new("Да").color(Color32::from_rgb(0x1E, 0x1E, 0x1E)),
-                )
-                .fill(Color32::WHITE)
-                .min_size(egui::vec2(BUTTON_W, BUTTON_H));
-                if ui.add(button).clicked() {
-                    move_to_nearest_free(app, &notification);
-                }
-            });
+    // Сформировать уведомления для всех накладывающихся объектов (без дублей по object_id).
+    // Сохраняем original_cell из уже существующего уведомления, если оно было.
+    let mut new_notifications: Vec<OverlapNotification> = Vec::with_capacity(overlaps.len());
+    for object_id in &overlaps {
+        let obj = app
+            .canvas
+            .objects
+            .iter()
+            .find(|o| o.id == *object_id)
+            .expect("объект из холста");
+        let original_cell = app
+            .overlap_notifications
+            .iter()
+            .find(|n| n.object_id == *object_id)
+            .map(|n| n.original_cell)
+            .unwrap_or((obj.rect.x, obj.rect.y));
+        new_notifications.push(OverlapNotification {
+            object_id: object_id.clone(),
+            original_cell,
         });
+    }
+    app.overlap_notifications = new_notifications;
+
+    // Отрендерить каждое уведомление со своим уникальным Widget ID.
+    let mut clicked_notification: Option<OverlapNotification> = None;
+    for notification in &app.overlap_notifications {
+        let id = format!("overlap_notification_{}", notification.object_id);
+
+        // Найти объект для геометрии карточки.
+        let Some(obj) = app
+            .canvas
+            .objects
+            .iter()
+            .find(|o| o.id == notification.object_id)
+        else {
+            continue;
+        };
+
+        // Вычислить экранный rect карточки объекта.
+        let zoom = app.canvas.camera.zoom;
+        let screen_pos = app.canvas.cell_to_screen(obj.rect.x, obj.rect.y);
+        let card_w = 512.0 * zoom;
+        let card_h = process_total_height(obj, &published.dynamic, zoom, card_w);
+        let card_rect = EguiRect::from_min_size(screen_pos, Vec2::new(card_w, card_h));
+
+        // Центрируем уведомление по карточке объекта.
+        let notify_pos = Pos2::new(
+            card_rect.center().x - NOTIFICATION_W / 2.0,
+            card_rect.center().y - NOTIFICATION_H / 2.0,
+        );
+
+        egui::Window::new(&id)
+            .title_bar(false)
+            .resizable(false)
+            .collapsible(false)
+            .fixed_pos(notify_pos)
+            .fixed_size([NOTIFICATION_W, NOTIFICATION_H])
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(0x1E, 0x1E, 0x1E))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(0xFF, 0xD7, 0x00)))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::same(16)),
+            )
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new("Наложение объекта. Переместить объект в ближайшее свободное место?")
+                            .color(Color32::WHITE)
+                            .size(14.0),
+                    );
+                    ui.add_space(12.0);
+                    let button = egui::Button::new(
+                        egui::RichText::new("Да").color(Color32::from_rgb(0x1E, 0x1E, 0x1E)),
+                    )
+                    .fill(Color32::WHITE)
+                    .min_size(egui::vec2(BUTTON_W, BUTTON_H));
+                    if ui.add(button).clicked() {
+                        clicked_notification = Some(notification.clone());
+                    }
+                });
+            });
+    }
+
+    // Применить перемещение для объекта, по которому нажали "Да".
+    if let Some(notification) = clicked_notification {
+        move_to_nearest_free(app, &notification);
+    }
 }
 
 /// Переместить объект в ближайшую свободную клетку.
@@ -103,7 +154,6 @@ fn move_to_nearest_free(app: &mut PolygramApp, notification: &OverlapNotificatio
         .iter()
         .find(|o| o.id == notification.object_id)
     else {
-        app.overlap_notification = None;
         return;
     };
 
@@ -134,5 +184,7 @@ fn move_to_nearest_free(app: &mut PolygramApp, notification: &OverlapNotificatio
         });
     }
 
-    app.overlap_notification = None;
+    // Убрать уведомление для перемещённого объекта (остальные остаются).
+    app.overlap_notifications
+        .retain(|n| n.object_id != notification.object_id);
 }

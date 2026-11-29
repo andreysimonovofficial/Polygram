@@ -346,10 +346,11 @@ impl Canvas {
 
         // Process cards with containers.
         // Вычислить наложения процессов: для каждой пары пересекающихся процессов
-        // самая верхняя — объект с бóльшим индексом в self.objects (z-порядок).
+        // оба объекта помечаются как накладывающиеся (жёлтая пунктирная рамка и
+        // уведомление — на каждом объекте, где есть наложение).
         // Во время перетаскивания (Drag) наложение не вычисляется: жёлтая рамка
         // и уведомление показываются только после сброса (Drop).
-        let mut is_top_overlap: Vec<bool> = vec![false; self.objects.len()];
+        let mut is_overlap: Vec<bool> = vec![false; self.objects.len()];
         if !suppress_overlap {
             let process_indices: Vec<usize> = self
                 .objects
@@ -384,8 +385,10 @@ impl Canvas {
                         Vec2::new(card_w, crate::paint::object::process_total_height(ob, dynamic, zoom, card_w)),
                     );
                     if rect_a.intersects(rect_b) {
-                        let top = if ia > ib { ia } else { ib };
-                        is_top_overlap[top] = true;
+                        // Оба пересекающихся объекта получают жёлтую рамку:
+                        // уведомление и рамка — по одному на каждый объект.
+                        is_overlap[ia] = true;
+                        is_overlap[ib] = true;
                     }
                 }
             }
@@ -459,7 +462,7 @@ impl Canvas {
                 zoom,
                 mouse_pos,
                 is_selected,
-                is_top_overlap[ix],
+                is_overlap[ix],
             );
             self.add_metric_hotspots.extend(result.add_hotspots);
             self.container_menu_hotspots.extend(result.menu_hotspots);

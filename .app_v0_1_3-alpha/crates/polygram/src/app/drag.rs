@@ -20,7 +20,7 @@ use polygram_core::{
     runtime::Published,
     types::{Direction, NodeKind},
 };
-use crate::app::{OverlapNotification, PolygramApp};
+use crate::app::PolygramApp;
 use crate::app::interaction::place_object::PlaceObjectConfirmData;
 
 pub(crate) mod container_drag;
@@ -123,8 +123,6 @@ impl PolygramApp {
             }
         }
         self.clear_drag_state();
-        // Наложение больше не актуально после отмены драга.
-        self.overlap_notification = None;
     }
 
     /// Применить текущую позицию курсора ко всем перетаскиваемым объектам
@@ -241,7 +239,6 @@ impl PolygramApp {
             self.drag_start_screen = None;
             return;
         }
-        self.overlap_notification = None;
         let drag_set: HashSet<&str> =
             self.drag_objects.iter().map(|s| s.as_str()).collect();
 
@@ -281,7 +278,6 @@ impl PolygramApp {
                                 let over_id_owned = over_id.clone();
                                 // Триггер уведомления = триггер жёлтой рамки:
                                 // пересечение экранных прямоугольников объектов на момент Drop.
-                                let overlaps = self.screen_rect_overlaps_any(&id, obj);
                                 let object_name = obj.name.clone();
                                 let object_kind = obj.kind;
                                 let target_name = over_obj.name.clone();
@@ -313,12 +309,6 @@ impl PolygramApp {
                                             start_cell,
                                         });
                                     self.clear_drag_state();
-                                    if overlaps {
-                                        self.overlap_notification = Some(OverlapNotification {
-                                            object_id: id,
-                                            original_cell: start_cell,
-                                        });
-                                    }
                                     return;
                                 }
                                 // Не в отделе: откроем диалог репарентинга.
@@ -336,12 +326,6 @@ impl PolygramApp {
                                         start_cell,
                                     });
                                 self.cancel_drag();
-                                if overlaps {
-                                    self.overlap_notification = Some(OverlapNotification {
-                                        object_id: id,
-                                        original_cell: start_cell,
-                                    });
-                                }
                                 return;
                             }
                         }
@@ -391,32 +375,9 @@ impl PolygramApp {
             self.apply_batch(cmds);
         }
 
-        // Уведомление о наложении и жёлтая рамка отображаются только после сброса (Drop),
-        // никогда во время перетаскивания (Drag). Только для одного объекта.
-        // `Command::MoveObject` поднимает перетащенный объект на верхний слой (z_order = max + 1),
-        // поэтому он оказывается самым верхним при наложении — уведомление и жёлтая пунктирная
-        // рамка отображаются на одном и том же объекте (`drag_objects[0]`).
-        // Единственное условие показа уведомления — наложение (пересечение экранных
-        // прямоугольников объектов) после Drop. Исключений нет.
-        if self.drag_objects.len() == 1 {
-            let id = self.drag_objects[0].clone();
-            if let Some(obj) = self.canvas.objects.iter().find(|o| {
-                o.id == id && matches!(o.kind, NodeKind::Process | NodeKind::Department)
-            }) {
-                if self.screen_rect_overlaps_any(&id, obj) {
-                    let original_cell = self
-                        .drag_start_cells
-                        .get(0)
-                        .copied()
-                        .unwrap_or((obj.rect.x, obj.rect.y));
-                    self.overlap_notification = Some(OverlapNotification {
-                        object_id: id,
-                        original_cell,
-                    });
-                }
-            }
-        }
-
+        // Уведомления о наложении пересчитываются реактивно в
+        // `handle_overlap_notification` на основе текущего состояния холста:
+        // где жёлтая пунктирная рамка, там уведомление (по одному на объект).
         self.clear_drag_state();
     }
 

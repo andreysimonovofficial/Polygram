@@ -194,21 +194,6 @@ pub fn context_menu(
                 author: None,
             });
 
-            // Проверка наложения после создания: пересекается ли новый отдел с другим объектом?
-            // Источник истины — жёлтая рамка: пересечение экранных прямоугольников объектов.
-            let has_overlap = app
-                .canvas
-                .objects
-                .iter()
-                .find(|o| o.id == id)
-                .map_or(false, |new_obj| app.screen_rect_overlaps_any(&id, new_obj));
-
-            if has_overlap {
-                app.overlap_notification = Some(crate::app::OverlapNotification {
-                    object_id: id,
-                    original_cell: (cx, cy),
-                });
-            }
         }
         app.right_click = None;
     }
@@ -233,21 +218,6 @@ pub fn context_menu(
                 author: None,
             });
 
-            // Проверка наложения после создания: пересекается ли новый процесс с другим объектом?
-            // Источник истины — жёлтая рамка: пересечение экранных прямоугольников объектов.
-            let has_overlap = app
-                .canvas
-                .objects
-                .iter()
-                .find(|o| o.id == id)
-                .map_or(false, |new_obj| app.screen_rect_overlaps_any(&id, new_obj));
-
-            if has_overlap {
-                app.overlap_notification = Some(crate::app::OverlapNotification {
-                    object_id: id,
-                    original_cell: (cx, cy),
-                });
-            }
         }
         app.right_click = None;
     }
