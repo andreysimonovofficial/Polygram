@@ -3,7 +3,6 @@
 pub mod add_metric;
 pub mod container_menu;
 pub mod cover_modal;
-pub mod overlap_notification;
 pub mod place_object;
 pub mod rename;
 
@@ -41,12 +40,16 @@ pub fn context_menu(
             } else if obj.kind == polygram_core::types::NodeKind::Department {
                 items.push(("Настроить иконку", egui_lucide::Lucide::Image));
                 items.push(("Переименовать", egui_lucide::Lucide::Pencil));
+                items.push(("Создать Процесс в отделе", egui_lucide::Lucide::SquareEqual));
+                items.push(("Создать Подотдел в Отделе", egui_lucide::Lucide::Group));
             }
         }
     }
     let mut close = false;
     let mut create_department = false;
     let mut create_process = false;
+    let mut create_process_in_department = false;
+    let mut create_department_in_department = false;
     let mut rename = false;
     let mut open_cover_modal = false;
 
@@ -160,6 +163,10 @@ pub fn context_menu(
                         create_process = true;
                     } else if *item == "Переименовать" {
                         rename = true;
+                    } else if *item == "Создать Процесс в отделе" {
+                        create_process_in_department = true;
+                    } else if *item == "Создать Подотдел в Отделе" {
+                        create_department_in_department = true;
                     } else if *item == "Добавить в Запрос" {
                         add_metric_request = true;
                     } else if *item == "Добавить в Результат" {
@@ -220,6 +227,52 @@ pub fn context_menu(
 
         }
         app.right_click = None;
+    }
+
+    if create_process_in_department {
+        if let Some(pos) = app.right_click {
+            if let Some(department_id) = &app.right_click_object {
+                let (cx, cy) = app.canvas.screen_to_cell(pos);
+                let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+                let id = allocate_id(&existing_ids);
+                let name = format!("Процесс {}", id);
+
+                app.apply_cmd(polygram_core::Command::AddObject {
+                    id: Some(id.clone()),
+                    name,
+                    kind: polygram_core::types::NodeKind::Process,
+                    at: Some([cx, cy]),
+                    parent: Some(department_id.clone()),
+                    direction: None,
+                    author: None,
+                });
+            }
+        }
+        app.right_click = None;
+        app.right_click_object = None;
+    }
+
+    if create_department_in_department {
+        if let Some(pos) = app.right_click {
+            if let Some(department_id) = &app.right_click_object {
+                let (cx, cy) = app.canvas.screen_to_cell(pos);
+                let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+                let id = allocate_id(&existing_ids);
+                let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
+
+                app.apply_cmd(polygram_core::Command::AddObject {
+                    id: Some(id.clone()),
+                    name,
+                    kind: polygram_core::types::NodeKind::Department,
+                    at: Some([cx, cy]),
+                    parent: Some(department_id.clone()),
+                    direction: None,
+                    author: None,
+                });
+            }
+        }
+        app.right_click = None;
+        app.right_click_object = None;
     }
 
     if rename {

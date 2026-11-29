@@ -20,8 +20,6 @@ pub enum EngineError {
     EdgeExists,
     #[error("связь не найдена")]
     EdgeNotFound,
-    #[error("ячейка занята: gx={gx}, gy={gy}")]
-    CellOccupied { gx: i32, gy: i32 },
 }
 
 pub type Result<T> = std::result::Result<T, EngineError>;

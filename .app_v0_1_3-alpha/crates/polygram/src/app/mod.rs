@@ -28,21 +28,6 @@ mod hit_test;
 mod selection;
 mod ui_event;
 
-/// Состояние уведомления о наложении объекта на другой объект.
-/// Устанавливается при создании объекта (ПКМ на пустом месте) и при
-/// перетаскивании уже существующего объекта за шапку, когда объект
-/// пересекается с другим объектом на холсте.
-/// Хранит ID объекта и исходную клетку, чтобы при нажатии "Да"
-/// переместить объект в ближайшую свободную клетку.
-#[derive(Clone, Debug)]
-pub struct OverlapNotification {
-    /// ID объекта, который наложился на другой объект (при создании или перетаскивании).
-    pub object_id: String,
-    /// Исходная клетка (координаты сетки): точка создания при ПКМ или
-    /// клетка начала перетаскивания. Отсчёт ближайшей свободной клетки ведётся отсюда.
-    pub original_cell: (i32, i32),
-}
-
 /// Главное состояние приложения Polygram.
 pub struct PolygramApp {
     canvas: Canvas,
@@ -96,13 +81,6 @@ pub struct PolygramApp {
     dialogs: dialogs::DialogState,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
-    /// Уведомления о наложении объектов на другие объекты (создание или перетаскивание).
-    /// Одно уведомление на каждый объект, у которого есть жёлтая пунктирная рамка
-    /// (экранный прямоугольник пересекает другой объект). Каждое уведомление содержит
-    /// ID объекта и исходную клетку; отображается поверх карточки с кнопкой "Да"
-    /// для перемещения в ближайшее свободное место. Количество уведомлений равно
-    /// количеству жёлтых рамок.
-    overlap_notifications: Vec<OverlapNotification>,
 }
 
 impl PolygramApp {
@@ -133,7 +111,6 @@ impl PolygramApp {
             selection_box_start: None,
             dialogs: dialogs::DialogState::new(),
             cached_geometry: None,
-            overlap_notifications: Vec::new(),
         }
     }
 
@@ -220,7 +197,6 @@ impl eframe::App for PolygramApp {
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
-        interaction::overlap_notification::handle_overlap_notification(self, ui.ctx(), &published);
 
         // request_repaint() НЕ вызывается безусловно каждый кадр.
         // Вызывается только при реальном изменении состояния:
