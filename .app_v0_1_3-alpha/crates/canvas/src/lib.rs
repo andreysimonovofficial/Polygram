@@ -384,6 +384,11 @@ impl Canvas {
             // там и уведомление. Исключение: процесс, который является прямым
             // дочерним элементом отдела (obj.parent == id отдела), не считается
             // наложенным на этот отдел.
+            // Сначала определяем процессы с «реальным» наложением: пересечение с
+            // другим процессом или с отделом, который не является его прямым
+            // родителем. Пересечение только со своим родительским отделом не
+            // считается наложением.
+            let mut has_real_overlap: Vec<bool> = vec![false; self.objects.len()];
             for (ia, oa) in self.objects.iter().enumerate() {
                 if oa.kind != NodeKind::Process {
                     continue;
@@ -393,7 +398,7 @@ impl Canvas {
                     if ia == ib {
                         continue;
                     }
-                    // Прямой дочерний процесс внутри этого отдела — не наложение.
+                    // Пропускаем пересечение с прямым родительским отделом.
                     if ob.kind == NodeKind::Department
                         && oa.parent.as_deref() == Some(ob.id.as_str())
                     {
@@ -401,9 +406,58 @@ impl Canvas {
                     }
                     let rect_b = screen_rect_of(ob);
                     if rect_a.intersects(rect_b) {
-                        is_overlap[ia] = true;
+                        has_real_overlap[ia] = true;
                         break;
                     }
+                }
+            }
+            // Наложения Grupp (острова): процессы связаны цепочкой прямых
+            // пересечений карточек процесс-процесс. В каждом острове рамка и
+            // уведомление только на самом верхнем объекте (с наибольшим
+            // индексом — отрисовывается последним, поверх остальных
+            // компонента). Отдельные острова на разных частях холста — каждый
+            // со своей рамкой.
+            let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); self.objects.len()];
+            for (ia, oa) in self.objects.iter().enumerate() {
+                if oa.kind != NodeKind::Process || !has_real_overlap[ia] {
+                    continue;
+                }
+                let rect_a = screen_rect_of(oa);
+                for (ib, ob) in self.objects.iter().enumerate() {
+                    if ia == ib
+                        || ob.kind != NodeKind::Process
+                        || !has_real_overlap[ib]
+                    {
+                        continue;
+                    }
+                    let rect_b = screen_rect_of(ob);
+                    if rect_a.intersects(rect_b) {
+                        adjacency[ia].push(ib);
+                        adjacency[ib].push(ia);
+                    }
+                }
+            }
+            let mut visited: Vec<bool> = vec![false; self.objects.len()];
+            for start in 0..self.objects.len() {
+                if visited[start] || !has_real_overlap[start] {
+                    continue;
+                }
+                // BFS по компоненте связности процессов.
+                let mut component: Vec<usize> = Vec::new();
+                let mut queue: Vec<usize> = vec![start];
+                visited[start] = true;
+                while let Some(idx) = queue.pop() {
+                    component.push(idx);
+                    for &nb in &adjacency[idx] {
+                        if !visited[nb] {
+                            visited[nb] = true;
+                            queue.push(nb);
+                        }
+                    }
+                }
+                // Верхний объект компонента — с наибольшим индексом.
+                if let Some(&top) = component.iter().max() {
+                    is_overlap[top] = true;
                 }
             }
         }

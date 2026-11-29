@@ -53,15 +53,77 @@ pub fn handle_overlap_notification(
     }
 
     // Пересчитать наложения по текущему состоянию холста.
-    // Каждый объект, чей экранный прямоугольник пересекает другой объект,
-    // получает своё уведомление.
-    let overlaps: Vec<String> = app
+    // Наложения Grupp (острова): процессы связаны цепочкой прямых
+    // пересечений карточек процесс-процесс. В каждом острове уведомление
+    // только на самом верхнем объекте (с наибольшим индексом — отрисовывается
+    // последним, поверх остальных компонента). Отдельные острова на разных
+    // частях холста — каждый со своим уведомлением.
+    // screen_rect_overlaps_any уже исключает пересечение с прямым
+    // родительским отделом, поэтому дочерний процесс отдела не попадает в
+    // список наложений.
+    let real_overlap_ids: Vec<String> = app
         .canvas
         .objects
         .iter()
+        .filter(|o| o.kind == polygram_core::types::NodeKind::Process)
         .filter(|o| app.screen_rect_overlaps_any(&o.id, o))
         .map(|o| o.id.clone())
         .collect();
+
+    let real_indices: Vec<usize> = app
+        .canvas
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.kind == polygram_core::types::NodeKind::Process)
+        .filter(|(_, o)| real_overlap_ids.iter().any(|id| id == &o.id))
+        .map(|(i, _)| i)
+        .collect();
+
+    // Парное пересечение процесс-процесс для построения adjacency.
+    let screen_rect_of = |obj: &polygram_core::geometry::ObjectGeom| {
+        app.object_screen_rect(obj, published)
+    };
+
+    let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); app.canvas.objects.len()];
+    for &ia in &real_indices {
+        let oa = &app.canvas.objects[ia];
+        let rect_a = screen_rect_of(oa);
+        for &ib in &real_indices {
+            if ia == ib {
+                continue;
+            }
+            let ob = &app.canvas.objects[ib];
+            let rect_b = screen_rect_of(ob);
+            if rect_a.intersects(rect_b) {
+                adjacency[ia].push(ib);
+            }
+        }
+    }
+
+    // BFS компоненты, берём верхний (макс. индекс) из каждой.
+    let mut visited: Vec<bool> = vec![false; app.canvas.objects.len()];
+    let mut overlaps: Vec<String> = Vec::new();
+    for &start in &real_indices {
+        if visited[start] {
+            continue;
+        }
+        let mut component: Vec<usize> = Vec::new();
+        let mut queue: Vec<usize> = vec![start];
+        visited[start] = true;
+        while let Some(idx) = queue.pop() {
+            component.push(idx);
+            for &nb in &adjacency[idx] {
+                if !visited[nb] {
+                    visited[nb] = true;
+                    queue.push(nb);
+                }
+            }
+        }
+        if let Some(&top) = component.iter().max() {
+            overlaps.push(app.canvas.objects[top].id.clone());
+        }
+    }
 
     // Сформировать уведомления для всех накладывающихся объектов (без дублей по object_id).
     // Сохраняем original_cell из уже существующего уведомления, если оно было.
