@@ -3,6 +3,7 @@
 pub mod add_metric;
 pub mod container_menu;
 pub mod cover_modal;
+pub mod overlap_notification;
 pub mod place_object;
 pub mod rename;
 
@@ -16,6 +17,7 @@ pub fn context_menu(
     ctx: &egui::Context,
     published: &polygram_core::runtime::Published,
     theme: polygram_canvas::Theme,
+    screen_bounds: &crate::app::interaction::overlap_notification::ScreenCellBounds,
 ) {
     let Some(pos) = app.right_click else {
         return;
@@ -190,7 +192,6 @@ pub fn context_menu(
             let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
-
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
                 name,
@@ -200,6 +201,12 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
+            crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                app,
+                &[id.clone()],
+                published,
+                screen_bounds,
+            );
 
         }
         app.right_click = None;
@@ -224,6 +231,12 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
+            crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                app,
+                &[id.clone()],
+                published,
+                screen_bounds,
+            );
 
         }
         app.right_click = None;
@@ -246,6 +259,13 @@ pub fn context_menu(
                     direction: None,
                     author: None,
                 });
+                crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                    app,
+                    &[id.clone()],
+                    published,
+                    screen_bounds,
+                );
+
             }
         }
         app.right_click = None;
@@ -269,6 +289,12 @@ pub fn context_menu(
                     direction: None,
                     author: None,
                 });
+                crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                    app,
+                    &[id.clone()],
+                    published,
+                    screen_bounds,
+                );
             }
         }
         app.right_click = None;
@@ -389,7 +415,7 @@ pub fn context_menu(
 /// Возвращает исходную клетку клика, если подходящей клетки с отступом не
 /// найти — наложение разрешено по умолчанию, уведомление покажется отдельно
 /// после создания.
-fn cell_with_one_cell_gap(
+pub(crate) fn cell_with_one_cell_gap(
     objects: &[ObjectGeom],
     cx: i32,
     cy: i32,

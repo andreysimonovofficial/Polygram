@@ -47,6 +47,8 @@ pub struct PolygramApp {
     pub selected_objects: Vec<String>,
     /// Объекты, которые сейчас перетаскиваются (один или группа выделенных).
     drag_objects: Vec<String>,
+    /// Уведомления о наложении объектов с предложением перемещения в ближайшее свободное место.
+    overlap_notifications: Vec<crate::app::interaction::overlap_notification::OverlapNotification>,
     /// Смещение курсора относительно левого верхнего угла каждого объекта в клетках.
     drag_offsets: Vec<(f32, f32)>,
     /// Начальная позиция мыши при начале драга (экран).
@@ -96,6 +98,7 @@ impl PolygramApp {
             menu_just_opened: false,
             selected_objects: Vec::new(),
             drag_objects: Vec::new(),
+            overlap_notifications: Vec::new(),
             drag_offsets: Vec::new(),
             drag_start_screen: None,
             drag_start_cells: Vec::new(),
@@ -191,12 +194,28 @@ impl eframe::App for PolygramApp {
         });
 
         // Диалоги после панели (вне CentralPanel).
-        interaction::context_menu(self, ui.ctx(), &published, self.canvas.theme);
+        // Границы экрана в клетках для уведомления о наложении.
+        let clip = ui.clip_rect();
+        let camera = &self.canvas.camera;
+        let cell_size = self.canvas.cell_size;
+        let world_left = camera.offset.x + clip.left() / camera.zoom;
+        let world_right = camera.offset.x + clip.right() / camera.zoom;
+        let world_top = camera.offset.y + clip.top() / camera.zoom;
+        let world_bottom = camera.offset.y + clip.bottom() / camera.zoom;
+        let screen_bounds =
+            crate::app::interaction::overlap_notification::ScreenCellBounds {
+                min_x: (world_left / cell_size).floor() as i32,
+                max_x: (world_right / cell_size).ceil() as i32,
+                min_y: (world_top / cell_size).floor() as i32,
+                max_y: (world_bottom / cell_size).ceil() as i32,
+            };
+        interaction::context_menu(self, ui.ctx(), &published, self.canvas.theme, &screen_bounds);
         interaction::add_metric::handle_add_metric_dialog(self, ui.ctx(), &published);
         interaction::rename_dialog(self, ui.ctx());
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
+        interaction::overlap_notification::handle_overlap_notifications(self, ui.ctx(), &published);
 
         // request_repaint() НЕ вызывается безусловно каждый кадр.
         // Вызывается только при реальном изменении состояния:
