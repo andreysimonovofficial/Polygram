@@ -34,7 +34,7 @@ pub fn paint_department_frame(
     if !is_hovered {
         // === Обложка отдела ===
         // Фон полностью перекрывает площадь отдела.
-        painter.rect_filled(rect_px, corner_radius, theme.object_bg);
+        painter.rect_filled(rect_px, corner_radius, Color32::from_rgb(30, 30, 30));
         // Контур обложки.
         painter.rect_stroke(
             rect_px,
