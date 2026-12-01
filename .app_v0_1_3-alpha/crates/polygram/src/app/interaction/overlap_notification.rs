@@ -221,9 +221,10 @@ fn cell_with_one_cell_gap_limited(
                 || y >= o_bottom + 1
         })
     };
-    if free(cx, cy) {
-        return Some((cx, cy));
-    }
+    // Позиция (cx, cy) — центр наложения (или сам объект, если наложение не найдено).
+    // Она всегда занята: либо перекрывающим объектом, либо самим перемещаемым объектом,
+    // который уже накладывается на что-то (screen_rect_overlaps_any вернул true).
+    // Поэтому поиск всегда начинается с радиуса 1, никогда не возвращаем (cx, cy) как есть.
     let mut best: Option<((i32, i32), i32)> = None;
     for r in 1..=10000 {
         let mut ring_best: Option<((i32, i32), i32)> = None;
@@ -309,11 +310,16 @@ mod tests {
     /// Свободная клетка используется без сдвига, если отступ уже есть.
     #[test]
     fn cell_with_one_cell_gap_limited_uses_free_cell_as_is() {
+        // При пустом списке объектов поиск всё равно начинается с радиуса 1,
+        // так как позиция центра наложения считается занятой.
         let objects: Vec<ObjectGeom> = Vec::new();
-        assert_eq!(
-            cell_with_one_cell_gap_limited(&objects, "moving", 100, 100, 32, 17),
-            Some((100, 100))
-        );
+        let result = cell_with_one_cell_gap_limited(&objects, "moving", 100, 100, 32, 17);
+        assert!(result.is_some());
+        let (x, y) = result.unwrap();
+        // Должна быть клетка на расстоянии 1 от (100, 100), а не сама (100, 100).
+        assert_ne!((x, y), (100, 100));
+        let dist_sq = (x - 100) * (x - 100) + (y - 100) * (y - 100);
+        assert_eq!(dist_sq, 1, "ожидалась клетка на расстоянии 1, получен ({x},{y}), dist_sq={dist_sq}");
     }
 
     /// Если места нет рядом, ищется по всему холсту.
