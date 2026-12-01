@@ -21,6 +21,7 @@ pub fn paint_department_frame(
     zoom: f32,
     theme: &Theme,
     is_hovered: bool,
+    is_selected: bool,
     process_count: usize,
 ) {
     // CSS значения (масштабируются под zoom).
@@ -35,11 +36,16 @@ pub fn paint_department_frame(
         // === Обложка отдела ===
         // Фон полностью перекрывает площадь отдела.
         painter.rect_filled(rect_px, corner_radius, Color32::from_rgb(30, 30, 30));
-        // Контур обложки.
+        // Контур обложки — белый при выделении, иначе #373839.
+        let cover_border_color = if is_selected {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(55, 56, 57)
+        };
         painter.rect_stroke(
             rect_px,
             corner_radius,
-            Stroke::new(border_width, Color32::from_rgb(55, 56, 57)),
+            Stroke::new(border_width, cover_border_color),
             StrokeKind::Middle,
         );
         // Масштабирование содержимого обложки при отдалении камеры (RTS-принцип):
@@ -122,11 +128,16 @@ pub fn paint_department_frame(
     // Фон отдела #1E1E1E (всегда, без переопределения при наведении).
     painter.rect_filled(rect_px, corner_radius, Color32::from_rgb(30, 30, 30));
 
-    // Контур отдела #373839 (всегда, без переопределения при наведении).
+    // Контур отдела — белый при выделении, иначе #373839.
+    let frame_border_color = if is_selected {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(55, 56, 57)
+    };
     painter.rect_stroke(
         rect_px,
         corner_radius,
-        Stroke::new(border_width, Color32::from_rgb(55, 56, 57)),
+        Stroke::new(border_width, frame_border_color),
         StrokeKind::Middle,
     );
 

@@ -377,6 +377,7 @@ impl Canvas {
                 zoom,
                 &self.theme,
                 is_hovered,
+                is_selected,
                 process_count,
             );
         }
@@ -610,6 +611,7 @@ impl Canvas {
                 continue;
             }
             let is_hovered = pointer_pos.map_or(false, |p| rect_px.contains(p));
+            let is_selected = selected_objects.iter().any(|id| id == &object.id);
             if is_hovered {
                 continue; // Наведённый отдел уже нарисован в первом проходе (обычное содержимое).
             }
@@ -629,6 +631,7 @@ impl Canvas {
                 zoom,
                 &self.theme,
                 is_hovered,
+                is_selected,
                 process_count,
             );
         }

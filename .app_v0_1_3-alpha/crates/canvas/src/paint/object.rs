@@ -122,6 +122,7 @@ pub fn paint_process(
                 process_radius,
                 zoom,
                 theme,
+                is_selected,
                 is_overlap,
             );
 
@@ -153,12 +154,17 @@ pub fn paint_process(
         // Фон карточки процесса #202020.
         painter.rect_filled(card_rect, process_radius, Color32::from_rgb(32, 32, 32));
 
-        // Граница карточки процесса #373839.
-        let border_width = if is_selected { 2.0 * zoom } else { 1.0 * zoom };
+        // Граница карточки процесса — белый при выделении, иначе #373839.
+        let border_color = if is_selected {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(55, 56, 57)
+        };
+        let border_width = 1.0 * zoom;
         painter.rect_stroke(
             card_rect,
             process_radius,
-            Stroke::new(border_width, Color32::from_rgb(55, 56, 57)),
+            Stroke::new(border_width, border_color),
             StrokeKind::Middle,
         );
 
@@ -369,7 +375,7 @@ fn paint_metric_container(
         } else {
             Color32::from_rgb(55, 56, 57)
         };
-        let row_border_width = if row_is_highlighted { 2.0 * zoom } else { 1.0 * zoom };
+        let row_border_width = 1.0 * zoom;
         painter.rect_stroke(
             row_rect,
             row_border_rad(zoom),

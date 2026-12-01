@@ -15,6 +15,7 @@ pub fn paint_process_cover(
     process_radius: f32,
     zoom: f32,
     theme: &crate::Theme,
+    is_selected: bool,
     is_top_overlap: bool,
 ) -> bool {
     let is_hovered = false; // cover is only painted when not hovered
@@ -23,12 +24,17 @@ pub fn paint_process_cover(
     // Фон полностью перекрывает площадь процесса.
     painter.rect_filled(card_rect, process_radius, Color32::from_rgb(32, 32, 32));
 
-    // Контур обложки.
+    // Контур обложки — белый при выделении, иначе #373839.
     let border_width = 1.0 * zoom;
+    let border_color = if is_selected {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(55, 56, 57)
+    };
     painter.rect_stroke(
         card_rect,
         process_radius,
-        egui::Stroke::new(border_width, Color32::from_rgb(55, 56, 57)),
+        egui::Stroke::new(border_width, border_color),
         egui::StrokeKind::Middle,
     );
 
