@@ -95,6 +95,8 @@ pub struct Canvas {
     pub container_header_hotspots: Vec<(String, Direction, Rect)>,
     /// Горячие зоны строк показателей для перетаскивания (id объекта, направление, имя показателя, экранный rect строки).
     pub drag_metric_hotspots: Vec<(String, Direction, String, Rect)>,
+    /// Подтверждения нажатия «Да» в уведомлении о наложении (id объекта, целевая клетка).
+    pub overlap_confirms: Vec<(String, [i32; 2])>,
 }
 
 impl Default for Canvas {
@@ -117,6 +119,7 @@ impl Canvas {
             container_menu_hotspots: Vec::new(),
             container_header_hotspots: Vec::new(),
             drag_metric_hotspots: Vec::new(),
+            overlap_confirms: Vec::new(),
         }
     }
 
@@ -253,6 +256,9 @@ impl Canvas {
         // Подавить вычисление наложения (жёлтой пунктирной рамки): true во время
         // перетаскивания (Drag); рамка и уведомление показываются только после Drop.
         suppress_overlap: bool,
+        // Уведомления о наложении: (id объекта, target_x, target_y) для отрисовки
+        // как визуального состояния карточки.
+        overlap_notifications: &[(String, i32, i32)],
     ) {
         let painter = ui.painter();
         let clip_rect = ui.clip_rect();
@@ -268,6 +274,7 @@ impl Canvas {
         self.container_menu_hotspots.clear();
         self.container_header_hotspots.clear();
         self.drag_metric_hotspots.clear();
+        self.overlap_confirms.clear();
 
         // Canvas background.
         painter.rect_filled(clip_rect, 0.0, self.theme.bg);
@@ -462,6 +469,14 @@ impl Canvas {
             }
         }
 
+        // Построить цель перемещения для каждого объекта с уведомлением о наложении.
+        let mut overlap_targets: std::collections::HashMap<usize, (i32, i32)> = std::collections::HashMap::new();
+        for (oid, tx, ty) in overlap_notifications {
+            if let Some(ix) = self.objects.iter().position(|o| o.id == *oid) {
+                overlap_targets.insert(ix, (*tx, *ty));
+            }
+        }
+
         for (ix, object) in self.objects.iter().enumerate() {
             if object.kind != NodeKind::Process {
                 continue;
@@ -531,11 +546,17 @@ impl Canvas {
                 mouse_pos,
                 is_selected,
                 is_overlap[ix],
+                overlap_targets.get(&ix).copied(),
             );
             self.add_metric_hotspots.extend(result.add_hotspots);
             self.container_menu_hotspots.extend(result.menu_hotspots);
             self.drag_metric_hotspots.extend(result.drag_hotspots);
             self.container_header_hotspots.extend(result.header_hotspots);
+            if result.overlap_confirm {
+                if let Some((tx, ty)) = overlap_targets.get(&ix) {
+                    self.overlap_confirms.push((object.id.clone(), [*tx, *ty]));
+                }
+            }
         }
 
         // Department covers for non-hovered departments — рисуются поверх дочерних процессов.

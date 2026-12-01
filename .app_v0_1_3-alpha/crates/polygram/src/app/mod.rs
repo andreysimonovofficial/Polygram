@@ -215,7 +215,6 @@ impl eframe::App for PolygramApp {
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
-        interaction::overlap_notification::handle_overlap_notifications(self, ui.ctx(), &published);
 
         // request_repaint() НЕ вызывается безусловно каждый кадр.
         // Вызывается только при реальном изменении состояния:

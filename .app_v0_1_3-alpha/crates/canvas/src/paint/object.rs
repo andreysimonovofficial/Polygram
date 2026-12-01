@@ -34,6 +34,8 @@ pub struct ProcessPaintResult {
     pub drag_hotspots: Vec<(String, Direction, String, Rect)>,
     /// Горячие зоны заголовка контейнера (id объекта, направление, экранный rect шапки).
     pub header_hotspots: Vec<(String, Direction, Rect)>,
+    /// Кнопка «Да» уведомления о наложении нажата.
+    pub overlap_confirm: bool,
 }
 
 /// Вычислить общую высоту процесса в пикселях (при заданном zoom и ширине карточки).
@@ -85,7 +87,8 @@ pub fn paint_process(
     zoom: f32,
     mouse_pos: Option<Pos2>,
     is_selected: bool,
-    is_top_overlap: bool,
+    is_overlap: bool,
+    overlap_target_cell: Option<(i32, i32)>,
 ) -> ProcessPaintResult {
     let mut add_hotspots: Vec<(String, Direction, Rect)> = Vec::new();
     let mut menu_hotspots: Vec<(String, Direction, Rect)> = Vec::new();
@@ -117,14 +120,30 @@ pub fn paint_process(
                 process_radius,
                 zoom,
                 theme,
-                is_top_overlap,
+                is_overlap,
             );
+
+            // Уведомление о наложении — визуальное состояние карточки, поверх обложки.
+            let mut overlap_confirm = false;
+            if is_overlap {
+                if let Some((tx, ty)) = overlap_target_cell {
+                    overlap_confirm = paint_overlap_notification(
+                        painter,
+                        ui,
+                        card_rect,
+                        process_radius,
+                    );
+                    let _ = (tx, ty);
+                }
+            }
+
             return ProcessPaintResult {
                 total_height,
                 add_hotspots: Vec::new(),
                 menu_hotspots: Vec::new(),
                 drag_hotspots: Vec::new(),
                 header_hotspots: Vec::new(),
+                overlap_confirm,
             };
         }
 
@@ -141,7 +160,7 @@ pub fn paint_process(
         );
 
         // Жёлтая пунктирная обводка — самая верхняя карточка при наложении на другую.
-        if is_top_overlap {
+        if is_overlap {
             paint_dashed_rect(painter, card_rect, process_radius, Color32::YELLOW, 2.0 * zoom, 8.0 * zoom, 4.0 * zoom);
         }
 
@@ -197,12 +216,26 @@ pub fn paint_process(
         &mut add_hotspots, &mut menu_hotspots, &mut header_hotspots, &mut drag_hotspots,
     );
 
+    // Уведомление о наложении — визуальное состояние карточки, поверх содержимого.
+    let mut overlap_confirm = false;
+    if is_overlap {
+        if overlap_target_cell.is_some() {
+            overlap_confirm = paint_overlap_notification(
+                painter,
+                ui,
+                card_rect,
+                process_radius,
+            );
+        }
+    }
+
     ProcessPaintResult {
         total_height,
         add_hotspots,
         menu_hotspots,
         drag_hotspots,
         header_hotspots,
+        overlap_confirm,
     }
 }
 
@@ -507,4 +540,79 @@ pub fn paint_dashed_rect(
         Pos2::new(rect.min.x, rect.max.y - r),
         stroke,
     );
+}
+
+/// Отрисовать уведомление о наложении как визуальное состояние карточки.
+/// Фон (#222222 + обводка #373839) центрируется на карточке, поверх обложки или содержимого.
+/// Возвращает `true`, если нажата кнопка «Да».
+fn paint_overlap_notification(
+    painter: &Painter,
+    ui: &egui::Ui,
+    card_rect: Rect,
+    process_radius: f32,
+) -> bool {
+    let text = "Наложение объекта. Переместить объект в ближайшее свободное место?";
+    let button_text = "Да";
+
+    let text_font = FontId::new(13.0, FontFamily::Proportional);
+    let button_font = FontId::new(12.0, FontFamily::Proportional);
+
+    // Примерная ширина текста (пропорциональный шрифт).
+    let text_width = text.len() as f32 * 6.5;
+    let button_w = 60.0;
+    let content_width = text_width.max(button_w);
+    let content_height = 13.0 + 8.0 + 30.0;
+
+    let inner_margin = 16.0;
+    let notif_w = content_width + 2.0 * inner_margin;
+    let notif_h = content_height + 2.0 * inner_margin;
+
+    let notif_rect = Rect::from_center_size(card_rect.center(), Vec2::new(notif_w, notif_h));
+
+    // Фон, как у обложки.
+    painter.rect_filled(notif_rect, process_radius, Color32::from_rgb(0x22, 0x22, 0x22));
+    painter.rect_stroke(
+        notif_rect,
+        process_radius,
+        Stroke::new(1.0, Color32::from_rgb(0x37, 0x38, 0x39)),
+        StrokeKind::Middle,
+    );
+
+    // Текст уведомления.
+    painter.text(
+        Pos2::new(notif_rect.left() + inner_margin, notif_rect.center().y - 10.0),
+        Align2::LEFT_CENTER,
+        text,
+        text_font,
+        Color32::WHITE,
+    );
+
+    // Кнопка «Да».
+    let button_rect = Rect::from_center_size(
+        Pos2::new(notif_rect.center().x, notif_rect.center().y + 25.0),
+        Vec2::new(button_w, 30.0),
+    );
+
+    painter.rect_filled(button_rect, 4.0, Color32::from_rgb(0xFF, 0xFF, 0xFF));
+    painter.rect_stroke(
+        button_rect,
+        4.0,
+        Stroke::new(1.0, Color32::from_rgb(0xFF, 0xFF, 0xFF)),
+        StrokeKind::Middle,
+    );
+    painter.text(
+        button_rect.center(),
+        Align2::CENTER_CENTER,
+        button_text,
+        button_font,
+        Color32::from_rgb(0x1E, 0x1E, 0x1E),
+    );
+
+    // Hit test кнопки.
+    let response = ui.interact(
+        button_rect,
+        ui.scope_id().with("overlap_confirm_button"),
+        egui::Sense::click(),
+    );
+    response.clicked()
 }

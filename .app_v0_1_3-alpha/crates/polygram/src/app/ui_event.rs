@@ -12,7 +12,7 @@
 //! - `selection_box`  — выделение рамкой
 
 use egui::PointerButton;
-use polygram_core::runtime::Published;
+use polygram_core::{Command, runtime::Published};
 use crate::app::PolygramApp;
 
 pub(crate) mod click_handling;
@@ -62,6 +62,14 @@ impl PolygramApp {
             .drag_visual_offset
             .map(|(ox, oy)| egui::Vec2::new(ox * cell_px, oy * cell_px));
         let drag_ids = &self.drag_visual_ids;
+        // Уведомления о наложении: (id объекта, target_x, target_y) для отрисовки
+        // как визуального состояния карточки.
+        let overlap_notifications: Vec<(String, i32, i32)> = self
+            .overlap_notifications
+            .iter()
+            .filter_map(|n| n.target_cell.map(|(tx, ty)| (n.object_id.clone(), tx, ty)))
+            .collect();
+
         self.canvas.paint(
             ui,
             &published.dynamic,
@@ -69,7 +77,22 @@ impl PolygramApp {
             &self.selected_objects,
             drag_shift.map(|shift| (shift, drag_ids)),
             !self.drag_objects.is_empty(),
+            &overlap_notifications,
         );
+
+        // Применить подтверждения кнопки «Да» из уведомлений о наложении.
+        if !self.canvas.overlap_confirms.is_empty() {
+            let mut cmds: Vec<Command> = Vec::new();
+            for (object_id, at) in &self.canvas.overlap_confirms {
+                cmds.push(Command::MoveObject {
+                    object: object_id.clone(),
+                    at: *at,
+                });
+            }
+            self.apply_batch(cmds);
+            self.overlap_notifications
+                .retain(|n| !self.canvas.overlap_confirms.iter().any(|c| c.0 == n.object_id));
+        }
 
         if !canvas_response.hovered() {
             // Границы экрана в клетках для уведомления о наложении.

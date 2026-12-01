@@ -1,12 +1,10 @@
 //! Уведомление о наложении объекта с предложением перемещения
 //! в ближайшее свободное место.
-//! Отрисовывается как egui::Area на том же слое, что и жёлтая пунктирная рамка.
-//! Не является модальным окном: нет тёмного фона, нет оверлея.
-//! Кнопка «Да» — чёрный текст на белом фоне.
+//! Вычисляется в PolygramApp и отрисовывается как визуальное состояние
+//! карточки внутри paint_process (canvas), а не как отдельный egui::Area.
 
 use std::collections::HashSet;
 
-use egui::{Color32, Context, Frame, Id, Rect as EguiRect, RichText, Stroke, Vec2};
 use polygram_core::{Command, Rect as CoreRect, runtime::Published};
 
 use crate::app::PolygramApp;
@@ -14,10 +12,7 @@ use crate::app::PolygramApp;
 /// Данные уведомления о наложении для одного объекта.
 pub struct OverlapNotification {
     pub object_id: String,
-    pub screen_rect: EguiRect,
-    /// Размер содержимого уведомления, измеренный на предыдущем кадре.
-    /// Нужно, чтобы centрировать Area по центру карточки (fixed_pos задаёт левый верхний угол).
-    pub content_size: Vec2,
+    pub screen_rect: egui::Rect,
     /// Целевая клетка для перемещения. `None`, если свободной клетки не найдено.
     pub target_cell: Option<(i32, i32)>,
 }
@@ -163,7 +158,6 @@ pub fn compute_and_set_notifications(
             app.overlap_notifications.push(OverlapNotification {
                 object_id: obj.id.clone(),
                 screen_rect,
-                content_size: Vec2::ZERO,
                 target_cell: Some(target_cell),
             });
         }
@@ -245,84 +239,4 @@ fn cell_with_one_cell_gap_limited(
         }
     }
     None
-}
-
-/// Отрисовать уведомления о наложении и обработать нажатие кнопки «Да».
-/// egui::Area позиционируется в центре карточки, без модального оверлея.
-pub fn handle_overlap_notifications(
-    app: &mut PolygramApp,
-    ctx: &Context,
-    _published: &Published,
-) {
-    if app.overlap_notifications.is_empty() {
-        return;
-    }
-
-    let mut done_ids: Vec<String> = Vec::new();
-
-    for notif in &mut app.overlap_notifications {
-        let mut content_size = notif.content_size;
-        let center = notif.screen_rect.center();
-        // fixed_pos задаёт левый верхний угол Area, поэтому сдвигаем позицию
-        // на половину размера содержимого, чтобы уведомление было по центру карточки.
-        let pos = center - content_size / 2.0;
-
-        egui::Area::new(Id::new(format!("overlap_notification_{}", notif.object_id)))
-            .fixed_pos(pos)
-            .show(ctx, |ui| {
-                // Фон, как у обложки (#222222, скругление 4, обводка #373839),
-                // перекрывающий обложку под текстом и кнопкой.
-                Frame::new()
-                    .fill(Color32::from_rgb(0x22, 0x22, 0x22))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(0x37, 0x38, 0x39)))
-                    .inner_margin(16.0)
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.label("Наложение объекта. Переместить объект в ближайшее свободное место?");
-
-                            // Белая кнопка «Да» с чёрным текстом.
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Да").color(Color32::from_rgb(0x1E, 0x1E, 0x1E)),
-                                    )
-                                    .fill(Color32::from_rgb(0xFF, 0xFF, 0xFF))
-                                    .stroke(Stroke::new(
-                                        1.0,
-                                        Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                                    )),
-                                )
-                                .clicked()
-                            {
-                                done_ids.push(notif.object_id.clone());
-                            }
-                        });
-                    });
-                content_size = ui.min_size();
-            });
-
-        notif.content_size = content_size;
-    }
-
-    // Применить перемещения и очистить уведомления.
-    if !done_ids.is_empty() {
-        let mut cmds: Vec<Command> = Vec::new();
-        for object_id in &done_ids {
-            if let Some(notif) = app
-                .overlap_notifications
-                .iter()
-                .find(|n| n.object_id == *object_id)
-            {
-                if let Some((tx, ty)) = notif.target_cell {
-                    cmds.push(Command::MoveObject {
-                        object: object_id.clone(),
-                        at: [tx, ty],
-                    });
-                }
-            }
-        }
-        app.apply_batch(cmds);
-        app.overlap_notifications
-            .retain(|n| !done_ids.contains(&n.object_id));
-    }
 }
