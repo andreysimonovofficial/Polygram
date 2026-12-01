@@ -61,6 +61,8 @@ impl PolygramApp {
             self.selection_box_start = None;
             self.highlighted_metric = Some((obj_id.clone(), *dir, name.clone()));
         } else {
+                    // Клик не по строке показателя — сбрасываем подсветку.
+                    self.highlighted_metric = None;
                     // Проверяем клик по процессу.
                     let mut clicked_process = false;
                     if let Some(obj_id) = self.process_under(pos, &published.dynamic) {
