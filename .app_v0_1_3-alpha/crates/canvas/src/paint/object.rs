@@ -541,48 +541,50 @@ pub fn paint_dashed_rect(
 
 /// Отрисовать уведомление о наложении как визуальное состояние карточки.
 /// Фон (#222222 + обводка #373839) полностью перекрывает площадь карточки,
-/// как у обложки. Возвращает `true`, если нажата кнопка «Да».
+/// как у обложки. Возвращает `true`, если нажата кнопка «Переместить».
 fn paint_overlap_notification(
     painter: &Painter,
     ui: &egui::Ui,
     card_rect: Rect,
     _process_radius: f32,
-    _zoom: f32,
+    zoom: f32,
 ) -> bool {
     let button_text = "Переместить";
 
-    let button_font = FontId::new(12.0, FontFamily::Proportional);
+    let button_font = FontId::new(12.0 * zoom, FontFamily::Proportional);
 
     // Фон полностью перекрывает площадь карточки, как у обложки.
     painter.rect_filled(card_rect, 0.0, Color32::from_rgb(0x22, 0x22, 0x22));
     painter.rect_stroke(
         card_rect,
         0.0,
-        Stroke::new(1.0, Color32::from_rgb(0x37, 0x38, 0x39)),
+        Stroke::new(1.0 * zoom, Color32::from_rgb(0x37, 0x38, 0x39)),
         StrokeKind::Middle,
     );
 
     // Жёлтый пунктирный контур — часть уведомления, на слое выше фона.
+    let dash_len = 8.0 * zoom;
+    let gap = 4.0 * zoom;
     paint_dashed_rect(
         painter,
         card_rect,
         0.0,
         Color32::YELLOW,
-        2.0,
-        8.0,
-        4.0,
+        2.0 * zoom,
+        dash_len,
+        gap,
     );
 
-    // Кнопка «Переместить» — ровно по центру карточки, без масштабирования при зуме.
-    let button_w = 120.0;
-    let button_h = 34.0;
+    // Кнопка «Переместить» — ровно по центру карточки, масштабируется при зуме.
+    let button_w = 120.0 * zoom;
+    let button_h = 34.0 * zoom;
     let button_rect = Rect::from_center_size(card_rect.center(), Vec2::new(button_w, button_h));
 
-    painter.rect_filled(button_rect, 4.0, Color32::from_rgb(0xFF, 0xFF, 0xFF));
+    painter.rect_filled(button_rect, 4.0 * zoom, Color32::from_rgb(0xFF, 0xFF, 0xFF));
     painter.rect_stroke(
         button_rect,
-        4.0,
-        Stroke::new(1.0, Color32::from_rgb(0xFF, 0xFF, 0xFF)),
+        4.0 * zoom,
+        Stroke::new(1.0 * zoom, Color32::from_rgb(0xFF, 0xFF, 0xFF)),
         StrokeKind::Middle,
     );
     painter.text(
