@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use egui::{Color32, Context, Id, Rect as EguiRect, RichText, Stroke};
+use egui::{Color32, Context, Id, Rect as EguiRect, RichText, Stroke, Vec2};
 use polygram_core::{Command, Rect as CoreRect, runtime::Published};
 
 use crate::app::PolygramApp;
@@ -15,6 +15,9 @@ use crate::app::PolygramApp;
 pub struct OverlapNotification {
     pub object_id: String,
     pub screen_rect: EguiRect,
+    /// Размер содержимого уведомления, измеренный на предыдущем кадре.
+    /// Нужно, чтобы centрировать Area по центру карточки (fixed_pos задаёт левый верхний угол).
+    pub content_size: Vec2,
     /// Целевая клетка для перемещения. `None`, если свободной клетки не найдено.
     pub target_cell: Option<(i32, i32)>,
 }
@@ -160,6 +163,7 @@ pub fn compute_and_set_notifications(
             app.overlap_notifications.push(OverlapNotification {
                 object_id: obj.id.clone(),
                 screen_rect,
+                content_size: Vec2::ZERO,
                 target_cell: Some(target_cell),
             });
         }
@@ -256,9 +260,15 @@ pub fn handle_overlap_notifications(
 
     let mut done_ids: Vec<String> = Vec::new();
 
-    for notif in &app.overlap_notifications {
+    for notif in &mut app.overlap_notifications {
+        let mut content_size = notif.content_size;
+        let center = notif.screen_rect.center();
+        // fixed_pos задаёт левый верхний угол Area, поэтому сдвигаем позицию
+        // на половину размера содержимого, чтобы уведомление было по центру карточки.
+        let pos = center - content_size / 2.0;
+
         egui::Area::new(Id::new(format!("overlap_notification_{}", notif.object_id)))
-            .fixed_pos(notif.screen_rect.center())
+            .fixed_pos(pos)
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.label("Наложение объекта. Переместить объект в ближайшее свободное место?");
@@ -280,7 +290,10 @@ pub fn handle_overlap_notifications(
                         done_ids.push(notif.object_id.clone());
                     }
                 });
+                content_size = ui.min_size();
             });
+
+        notif.content_size = content_size;
     }
 
     // Применить перемещения и очистить уведомления.
