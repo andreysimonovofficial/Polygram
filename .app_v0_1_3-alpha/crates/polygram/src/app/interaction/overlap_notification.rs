@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use polygram_core::{Command, Rect as CoreRect, runtime::Published};
+use polygram_core::{Rect as CoreRect, runtime::Published};
 
 use crate::app::PolygramApp;
 
@@ -31,7 +31,6 @@ pub fn compute_and_set_notifications(
     app: &mut PolygramApp,
     just_dragged_ids: &[String],
     published: &Published,
-    bounds: &ScreenCellBounds,
 ) {
     app.overlap_notifications.clear();
 
@@ -139,16 +138,15 @@ pub fn compute_and_set_notifications(
             // его позицию как центр поиска свободной клетки.
             let overlap_center = find_overlap_center(app, obj, published);
 
-            // Поиск ближайшей свободной клетки относительно позиции самого объекта
+            // Поиск ближайшей свободной клетки относительно позиции объекта-цели наложения
             // (чтобы переместить его на минимальное расстояние от места наложения).
             let target_cell = cell_with_one_cell_gap_limited(
                 objects,
                 &obj.id,
-                obj.rect.x,
-                obj.rect.y,
+                overlap_center.rect.x,
+                overlap_center.rect.y,
                 obj.rect.w,
                 obj.rect.h,
-                &bounds,
             );
 
             // Если свободной клетки не найдено — уведомление не создаём.
@@ -196,10 +194,9 @@ fn find_overlap_center<'a>(
     obj
 }
 
-/// Спиральный поиск ближайшей свободной клетки от заданной точки
-/// в пределах экранных границ. Сначала проверяются клетки на расстоянии 1
-/// от перекрывающего объекта, затем радиус расширяется.
-/// Возвращает None, если свободной клетки в пределах экрана не найдено.
+/// Спиральный поиск ближайшей свободной клетки от заданной точки по всему холсту.
+/// Сначала проверяются клетки на расстоянии 1 от объекта-цели наложения,
+/// затем радиус расширяется. Возвращает None, если свободной клетки не найдено.
 fn cell_with_one_cell_gap_limited(
     objects: &[polygram_core::geometry::ObjectGeom],
     exclude_id: &str,
@@ -207,25 +204,17 @@ fn cell_with_one_cell_gap_limited(
     cy: i32,
     w: i32,
     h: i32,
-    bounds: &ScreenCellBounds,
 ) -> Option<(i32, i32)> {
     let free = |x: i32, y: i32| -> bool {
-        // Проверка границ экрана: целевая клетка с отступом должна помещаться.
-        if x - 1 < bounds.min_x || x + w + 1 > bounds.max_x {
-            return false;
-        }
-        if y - 1 < bounds.min_y || y + h + 1 > bounds.max_y {
-            return false;
-        }
         let padded = CoreRect::new(x - 1, y - 1, w + 2, h + 2);
         objects
             .iter()
             .filter(|o| o.id != exclude_id)
             .all(|o| !padded.overlaps(&o.rect))
     };
-    // Прямо в центре (место перекрывающего объекта) проверять не нужно — оно занято.
-    // Начинаем с радиуса 1 — одна клетка от перекрывающего объекта.
-    for radius in 1..=bounds.max_x.max(bounds.max_y).abs() + 1 {
+    // Прямо в центре (место объекта-цели наложения) проверять не нужно — оно занято.
+    // Начинаем с радиуса 1 — одна клетка от объекта-цели.
+    for radius in 1..=10000 {
         for dx in -radius..=radius {
             if free(cx + dx, cy - radius) {
                 return Some((cx + dx, cy - radius));

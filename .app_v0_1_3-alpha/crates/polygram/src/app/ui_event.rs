@@ -189,26 +189,10 @@ impl PolygramApp {
                 } else {
                     let just_dragged = self.drag_objects.clone();
                     self.end_drag_objects();
-                    // Границы экрана в клетках для ограничения поиска свободной клетки.
-                    let clip = ui.clip_rect();
-                    let camera = &self.canvas.camera;
-                    let cell_size = self.canvas.cell_size;
-                    let world_left = camera.offset.x + clip.left() / camera.zoom;
-                    let world_right = camera.offset.x + clip.right() / camera.zoom;
-                    let world_top = camera.offset.y + clip.top() / camera.zoom;
-                    let world_bottom = camera.offset.y + clip.bottom() / camera.zoom;
-                    let screen_bounds =
-                        super::interaction::overlap_notification::ScreenCellBounds {
-                            min_x: (world_left / cell_size).floor() as i32,
-                            max_x: (world_right / cell_size).ceil() as i32,
-                            min_y: (world_top / cell_size).floor() as i32,
-                            max_y: (world_bottom / cell_size).ceil() as i32,
-                        };
                     super::interaction::overlap_notification::compute_and_set_notifications(
                         self,
                         &just_dragged,
                         published,
-                        &screen_bounds,
                     );
                 }
             }

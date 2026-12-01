@@ -201,12 +201,11 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
-            crate::app::interaction::overlap_notification::compute_and_set_notifications(
-                app,
-                &[id.clone()],
-                published,
-                screen_bounds,
-            );
+                crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                    app,
+                    &[id.clone()],
+                    published,
+                );
 
         }
         app.right_click = None;
@@ -235,7 +234,6 @@ pub fn context_menu(
                 app,
                 &[id.clone()],
                 published,
-                screen_bounds,
             );
 
         }
@@ -263,7 +261,6 @@ pub fn context_menu(
                     app,
                     &[id.clone()],
                     published,
-                    screen_bounds,
                 );
 
             }
@@ -293,7 +290,6 @@ pub fn context_menu(
                     app,
                     &[id.clone()],
                     published,
-                    screen_bounds,
                 );
             }
         }
