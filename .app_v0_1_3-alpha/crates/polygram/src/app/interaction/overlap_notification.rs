@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use polygram_core::{Rect as CoreRect, runtime::Published};
+use polygram_core::runtime::Published;
 
 use crate::app::PolygramApp;
 
@@ -194,9 +194,12 @@ fn find_overlap_center<'a>(
     obj
 }
 
-/// Спиральный поиск ближайшей свободной клетки от заданной точки по всему холсту.
+/// Поиск ближайшей свободной клетки от заданной точки по всему холсту.
 /// Сначала проверяются клетки на расстоянии 1 от объекта-цели наложения,
-/// затем радиус расширяется. Возвращает None, если свободной клетки не найдено.
+/// затем радиус расширяется. Возвращает клетку с минимальным расстоянием
+/// от (cx, cy), в которой объект w×h имеет отступ в одну клетку от всех
+/// других объектов (по крайней мере по одной оси к каждому объекту).
+/// Возвращает None, если свободной клетки не найдено.
 fn cell_with_one_cell_gap_limited(
     objects: &[polygram_core::geometry::ObjectGeom],
     exclude_id: &str,
@@ -206,31 +209,125 @@ fn cell_with_one_cell_gap_limited(
     h: i32,
 ) -> Option<(i32, i32)> {
     let free = |x: i32, y: i32| -> bool {
-        let padded = CoreRect::new(x - 1, y - 1, w + 2, h + 2);
-        objects
-            .iter()
-            .filter(|o| o.id != exclude_id)
-            .all(|o| !padded.overlaps(&o.rect))
+        objects.iter().filter(|o| o.id != exclude_id).all(|o| {
+            let obj_right = x + w;
+            let obj_bottom = y + h;
+            let o_right = o.rect.x + o.rect.w;
+            let o_bottom = o.rect.y + o.rect.h;
+            // Отступ в одну клетку от o хотя бы по одной оси.
+            obj_right <= o.rect.x - 1
+                || x >= o_right + 1
+                || obj_bottom <= o.rect.y - 1
+                || y >= o_bottom + 1
+        })
     };
-    // Прямо в центре (место объекта-цели наложения) проверять не нужно — оно занято.
-    // Начинаем с радиуса 1 — одна клетка от объекта-цели.
-    for radius in 1..=10000 {
-        for dx in -radius..=radius {
-            if free(cx + dx, cy - radius) {
-                return Some((cx + dx, cy - radius));
-            }
-            if free(cx + dx, cy + radius) {
-                return Some((cx + dx, cy + radius));
+    if free(cx, cy) {
+        return Some((cx, cy));
+    }
+    let mut best: Option<((i32, i32), i32)> = None;
+    for r in 1..=10000 {
+        let mut ring_best: Option<((i32, i32), i32)> = None;
+        for dx in -r..=r {
+            for y in [cy - r, cy + r] {
+                if free(cx + dx, y) {
+                    let d = dx * dx + r * r;
+                    if ring_best.map_or(true, |(_, bd)| d < bd) {
+                        ring_best = Some(((cx + dx, y), d));
+                    }
+                }
             }
         }
-        for dy in (-radius + 1)..radius {
-            if free(cx - radius, cy + dy) {
-                return Some((cx - radius, cy + dy));
+        for dy in (-r + 1)..r {
+            for x in [cx - r, cx + r] {
+                if free(x, cy + dy) {
+                    let d = r * r + dy * dy;
+                    if ring_best.map_or(true, |(_, bd)| d < bd) {
+                        ring_best = Some(((x, cy + dy), d));
+                    }
+                }
             }
-            if free(cx + radius, cy + dy) {
-                return Some((cx + radius, cy + dy));
+        }
+        if let Some((cell, d)) = ring_best {
+            if best.map_or(true, |(_, bd)| d < bd) {
+                best = Some((cell, d));
+            }
+            if d <= (r + 1) * (r + 1) {
+                return Some(cell);
             }
         }
     }
-    None
+    best.map(|(c, _)| c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polygram_core::{geometry::ObjectGeom, layout::Rect, types::NodeKind};
+
+    fn test_object(id: &str, rect: Rect, kind: NodeKind) -> ObjectGeom {
+        ObjectGeom {
+            ix: 0,
+            id: id.to_owned(),
+            name: id.to_owned(),
+            kind,
+            rect,
+            direction: None,
+            requests: Vec::new(),
+            results: Vec::new(),
+            parent: None,
+            icon: String::new(),
+        }
+    }
+
+    /// Объект прямо над целью с зазором в одну клетку — ближайшая свободная клетка
+    /// находится сразу ниже цели (не улетает далеко).
+    #[test]
+    fn cell_with_one_cell_gap_limited_returns_nearest_not_first_spiral() {
+        // Цель наложения (10, 10, 32, 17). Перетаскиваемый объект накладывается на неё.
+        let objects = vec![test_object("target", Rect::new(10, 10, 32, 17), NodeKind::Process)];
+        // Ищем свободную клетку для объекта (32, 17) от позиции цели (10, 10).
+        let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 17);
+        assert!(result.is_some(), "должна найтись свободная клетка");
+        let (x, y) = result.unwrap();
+        // Ожидается клетка с отступом в одну клетку от цели. Ближайшие — (10, 28) или (10, -8)
+        // (расстояние 18), а не spiral-первая на расстоянии 33.
+        let dist_sq = (x - 10) * (x - 10) + (y - 10) * (y - 10);
+        assert_eq!(
+            dist_sq,
+            324,
+            "ожидалась ближайшая клетка на расстоянии 18, получен ({x},{y}), dist_sq={dist_sq}"
+        );
+        // Проверка отступа: объект не соприкасается с целью по контурам.
+        let obj_right = x + 32;
+        let obj_bottom = y + 17;
+        assert!(
+            obj_right <= 10 - 1 || x >= 10 + 32 + 1 || obj_bottom <= 10 - 1 || y >= 10 + 17 + 1,
+            "должен быть отступ в одну клетку от цели, получен ({x},{y})"
+        );
+    }
+
+    /// Свободная клетка используется без сдвига, если отступ уже есть.
+    #[test]
+    fn cell_with_one_cell_gap_limited_uses_free_cell_as_is() {
+        let objects: Vec<ObjectGeom> = Vec::new();
+        assert_eq!(
+            cell_with_one_cell_gap_limited(&objects, "moving", 100, 100, 32, 17),
+            Some((100, 100))
+        );
+    }
+
+    /// Если места нет рядом, ищется по всему холсту.
+    #[test]
+    fn cell_with_one_cell_gap_limited_searches_whole_plane() {
+        // Цель на (10, 10, 32, 17). Ищем клетку далеко, но доступную.
+        let objects = vec![test_object("target", Rect::new(10, 10, 32, 17), NodeKind::Process)];
+        let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 17);
+        assert!(result.is_some());
+        let (x, y) = result.unwrap();
+        // Объект не должен соприкасаться с целью.
+        assert!(
+            x + 32 <= 9 || x >= 43 || y + 17 <= 9 || y >= 28,
+            "отступ в одну клетку нарушен, получен ({x},{y})"
+        );
+    }
 }
