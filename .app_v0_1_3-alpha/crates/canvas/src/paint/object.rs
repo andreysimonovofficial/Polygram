@@ -132,6 +132,7 @@ pub fn paint_process(
                         ui,
                         card_rect,
                         process_radius,
+                        zoom,
                     );
                     let _ = (tx, ty);
                 }
@@ -158,11 +159,6 @@ pub fn paint_process(
             Stroke::new(border_width, Color32::from_rgb(55, 56, 57)),
             StrokeKind::Middle,
         );
-
-        // Жёлтая пунктирная обводка — самая верхняя карточка при наложении на другую.
-        if is_overlap {
-            paint_dashed_rect(painter, card_rect, process_radius, Color32::YELLOW, 2.0 * zoom, 8.0 * zoom, 4.0 * zoom);
-        }
 
         // === Шапка процесса ===
         let _process_status = paint_process_header(
@@ -225,6 +221,7 @@ pub fn paint_process(
                 ui,
                 card_rect,
                 process_radius,
+                zoom,
             );
         }
     }
@@ -550,6 +547,7 @@ fn paint_overlap_notification(
     ui: &egui::Ui,
     card_rect: Rect,
     process_radius: f32,
+    zoom: f32,
 ) -> bool {
     let text = "Наложение объекта. Переместить объект в ближайшее свободное место?";
     let button_text = "Да";
@@ -566,11 +564,21 @@ fn paint_overlap_notification(
         StrokeKind::Middle,
     );
 
+    // Жёлтый пунктирный контур — часть уведомления, на слое выше фона.
+    paint_dashed_rect(
+        painter,
+        card_rect,
+        process_radius,
+        Color32::YELLOW,
+        2.0 * zoom,
+        8.0 * zoom,
+        4.0 * zoom,
+    );
+
     // Текст уведомления — по центру карточки.
-    let text_y = card_rect.center().y - 10.0;
     painter.text(
-        Pos2::new(card_rect.center().x - text.len() as f32 * 3.25, text_y),
-        Align2::LEFT_CENTER,
+        card_rect.center(),
+        Align2::CENTER_CENTER,
         text,
         text_font,
         Color32::WHITE,
