@@ -284,25 +284,25 @@ mod tests {
     /// находится сразу ниже цели (не улетает далеко).
     #[test]
     fn cell_with_one_cell_gap_limited_returns_nearest_not_first_spiral() {
-        // Цель наложения (10, 10, 32, 17). Перетаскиваемый объект накладывается на неё.
-        let objects = vec![test_object("target", Rect::new(10, 10, 32, 17), NodeKind::Process)];
-        // Ищем свободную клетку для объекта (32, 17) от позиции цели (10, 10).
-        let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 17);
+        // Цель наложения (10, 10, 32, 18). Перетаскиваемый объект накладывается на неё.
+        let objects = vec![test_object("target", Rect::new(10, 10, 32, 18), NodeKind::Process)];
+        // Ищем свободную клетку для объекта (32, 18) от позиции цели (10, 10).
+        let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 18);
         assert!(result.is_some(), "должна найтись свободная клетка");
         let (x, y) = result.unwrap();
-        // Ожидается клетка с отступом в одну клетку от цели. Ближайшие — (10, 28) или (10, -8)
-        // (расстояние 18), а не spiral-первая на расстоянии 33.
+        // Ожидается клетка с отступом в одну клетку от цели. Ближайшие — (10, 29) или (10, -9)
+        // (расстояние 19), а не spiral-первая на расстоянии 33.
         let dist_sq = (x - 10) * (x - 10) + (y - 10) * (y - 10);
         assert_eq!(
             dist_sq,
-            324,
-            "ожидалась ближайшая клетка на расстоянии 18, получен ({x},{y}), dist_sq={dist_sq}"
+            361,
+            "ожидалась ближайшая клетка на расстоянии 19, получен ({x},{y}), dist_sq={dist_sq}"
         );
         // Проверка отступа: объект не соприкасается с целью по контурам.
         let obj_right = x + 32;
-        let obj_bottom = y + 17;
+        let obj_bottom = y + 18;
         assert!(
-            obj_right <= 10 - 1 || x >= 10 + 32 + 1 || obj_bottom <= 10 - 1 || y >= 10 + 17 + 1,
+            obj_right <= 10 - 1 || x >= 10 + 32 + 1 || obj_bottom <= 10 - 1 || y >= 10 + 18 + 1,
             "должен быть отступ в одну клетку от цели, получен ({x},{y})"
         );
     }
@@ -313,7 +313,7 @@ mod tests {
         // При пустом списке объектов поиск всё равно начинается с радиуса 1,
         // так как позиция центра наложения считается занятой.
         let objects: Vec<ObjectGeom> = Vec::new();
-        let result = cell_with_one_cell_gap_limited(&objects, "moving", 100, 100, 32, 17);
+        let result = cell_with_one_cell_gap_limited(&objects, "moving", 100, 100, 32, 18);
         assert!(result.is_some());
         let (x, y) = result.unwrap();
         // Должна быть клетка на расстоянии 1 от (100, 100), а не сама (100, 100).
@@ -325,14 +325,14 @@ mod tests {
     /// Если места нет рядом, ищется по всему холсту.
     #[test]
     fn cell_with_one_cell_gap_limited_searches_whole_plane() {
-        // Цель на (10, 10, 32, 17). Ищем клетку далеко, но доступную.
-        let objects = vec![test_object("target", Rect::new(10, 10, 32, 17), NodeKind::Process)];
-        let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 17);
+        // Цель на (10, 10, 32, 18). Ищем клетку далеко, но доступную.
+        let objects = vec![test_object("target", Rect::new(10, 10, 32, 18), NodeKind::Process)];
+        let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 18);
         assert!(result.is_some());
         let (x, y) = result.unwrap();
         // Объект не должен соприкасаться с целью.
         assert!(
-            x + 32 <= 9 || x >= 43 || y + 17 <= 9 || y >= 28,
+            x + 32 <= 9 || x >= 43 || y + 18 <= 9 || y >= 29,
             "отступ в одну клетку нарушен, получен ({x},{y})"
         );
     }
