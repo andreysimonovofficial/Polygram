@@ -139,13 +139,13 @@ pub fn compute_and_set_notifications(
             // его позицию как центр поиска свободной клетки.
             let overlap_center = find_overlap_center(app, obj, published);
 
-            // Поиск ближайшей свободной клетки: сначала на 1 клетку от
-            // перекрывающего объекта, затем расширение в пределах экрана.
+            // Поиск ближайшей свободной клетки относительно позиции самого объекта
+            // (чтобы переместить его на минимальное расстояние от места наложения).
             let target_cell = cell_with_one_cell_gap_limited(
                 objects,
                 &obj.id,
-                overlap_center.rect.x,
-                overlap_center.rect.y,
+                obj.rect.x,
+                obj.rect.y,
                 obj.rect.w,
                 obj.rect.h,
                 &bounds,
