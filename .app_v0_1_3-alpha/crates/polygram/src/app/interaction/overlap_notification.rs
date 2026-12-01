@@ -221,7 +221,7 @@ fn cell_with_one_cell_gap_limited(
         objects
             .iter()
             .filter(|o| o.id != exclude_id)
-            .all(|o| !padded.overlaps_with_buffer(&o.rect, 1))
+            .all(|o| !padded.overlaps(&o.rect))
     };
     // Прямо в центре (место перекрывающего объекта) проверять не нужно — оно занято.
     // Начинаем с радиуса 1 — одна клетка от перекрывающего объекта.
