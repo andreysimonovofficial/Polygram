@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use egui::{Color32, Context, Id, Rect as EguiRect, RichText, Stroke, Vec2};
+use egui::{Color32, Context, Frame, Id, Rect as EguiRect, RichText, Stroke, Vec2};
 use polygram_core::{Command, Rect as CoreRect, runtime::Published};
 
 use crate::app::PolygramApp;
@@ -270,26 +270,34 @@ pub fn handle_overlap_notifications(
         egui::Area::new(Id::new(format!("overlap_notification_{}", notif.object_id)))
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.label("Наложение объекта. Переместить объект в ближайшее свободное место?");
+                // Фон, как у обложки (#222222, скругление 4, обводка #373839),
+                // перекрывающий обложку под текстом и кнопкой.
+                Frame::new()
+                    .fill(Color32::from_rgb(0x22, 0x22, 0x22))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(0x37, 0x38, 0x39)))
+                    .inner_margin(16.0)
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.label("Наложение объекта. Переместить объект в ближайшее свободное место?");
 
-                    // Белая кнопка «Да» с чёрным текстом.
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Да").color(Color32::from_rgb(0x1E, 0x1E, 0x1E)),
-                            )
-                            .fill(Color32::from_rgb(0xFF, 0xFF, 0xFF))
-                            .stroke(Stroke::new(
-                                1.0,
-                                Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                            )),
-                        )
-                        .clicked()
-                    {
-                        done_ids.push(notif.object_id.clone());
-                    }
-                });
+                            // Белая кнопка «Да» с чёрным текстом.
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Да").color(Color32::from_rgb(0x1E, 0x1E, 0x1E)),
+                                    )
+                                    .fill(Color32::from_rgb(0xFF, 0xFF, 0xFF))
+                                    .stroke(Stroke::new(
+                                        1.0,
+                                        Color32::from_rgb(0xFF, 0xFF, 0xFF),
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                done_ids.push(notif.object_id.clone());
+                            }
+                        });
+                    });
                 content_size = ui.min_size();
             });
 
