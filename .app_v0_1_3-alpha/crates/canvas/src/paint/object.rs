@@ -9,6 +9,7 @@
 use egui::{Painter, Pos2, Rect, Stroke, Vec2, Align2, FontId, FontFamily, StrokeKind, Color32};
 use polygram_core::types::Direction;
 use polygram_core::{DynamicState, EntryGeom, ObjectGeom, StatusCode};
+use std::collections::HashSet;
 
 use crate::icons::paint_lucide;
 use crate::paint::constants::{
@@ -89,6 +90,7 @@ pub fn paint_process(
     is_selected: bool,
     is_overlap: bool,
     overlap_target_cell: Option<(i32, i32)>,
+    highlighted_entries: &std::collections::HashSet<u32>,
 ) -> ProcessPaintResult {
     let mut add_hotspots: Vec<(String, Direction, Rect)> = Vec::new();
     let mut menu_hotspots: Vec<(String, Direction, Rect)> = Vec::new();
@@ -195,6 +197,7 @@ pub fn paint_process(
         mouse_pos, Direction::Request, &object.requests,
         req_rect, container_header_h, row_h, gap, container_padding,
         &mut add_hotspots, &mut menu_hotspots, &mut header_hotspots, &mut drag_hotspots,
+        highlighted_entries,
     );
     y += req_container_h + gap;
 
@@ -210,6 +213,7 @@ pub fn paint_process(
         mouse_pos, Direction::Result, &object.results,
         result_rect, container_header_h, row_h, gap, container_padding,
         &mut add_hotspots, &mut menu_hotspots, &mut header_hotspots, &mut drag_hotspots,
+        highlighted_entries,
     );
 
     // Уведомление о наложении — визуальное состояние карточки, поверх содержимого.
@@ -256,6 +260,7 @@ fn paint_metric_container(
     menu_hotspots: &mut Vec<(String, Direction, Rect)>,
     header_hotspots: &mut Vec<(String, Direction, Rect)>,
     drag_hotspots: &mut Vec<(String, Direction, String, Rect)>,
+    highlighted_entries: &HashSet<u32>,
 ) {
     let cx = container_rect.min.x;
     let cy = container_rect.min.y;
@@ -357,11 +362,18 @@ fn paint_metric_container(
         // Фон строки показателя #252525 (всегда).
         painter.rect_filled(row_rect, row_border_rad(zoom), Color32::from_rgb(37, 37, 37));
 
-        // Граница строки #373839 (всегда).
+        // Граница строки: белая при подсветке, иначе #373839.
+        let row_is_highlighted = highlighted_entries.contains(&entry.ix);
+        let row_border_color = if row_is_highlighted {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(55, 56, 57)
+        };
+        let row_border_width = if row_is_highlighted { 2.0 * zoom } else { 1.0 * zoom };
         painter.rect_stroke(
             row_rect,
             row_border_rad(zoom),
-            Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
+            Stroke::new(row_border_width, row_border_color),
             StrokeKind::Middle,
         );
 

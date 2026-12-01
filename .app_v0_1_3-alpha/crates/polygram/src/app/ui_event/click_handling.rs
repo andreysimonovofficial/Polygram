@@ -31,29 +31,36 @@ impl PolygramApp {
                 if let Some(id) = self.header_under(pos) {
                     self.selection_box_start = None;
                     self.toggle_select(id.clone(), ctrl);
-                } else if let Some((obj_id, dir, _rect)) = self.canvas.add_metric_hotspots.iter()
-                    .find(|(_, _, rect)| rect.contains(pos))
-                {
-                    // Клик на "+ Добавить показатель" — открыть диалог добавления показателя.
-                    let n = match dir {
-                        Direction::Request => self.canvas.objects.iter()
-                            .find(|o| o.id == *obj_id)
-                            .map(|o| o.requests.len())
-                            .unwrap_or(0),
-                        Direction::Result => self.canvas.objects.iter()
-                            .find(|o| o.id == *obj_id)
-                            .map(|o| o.results.len())
-                            .unwrap_or(0),
-                    };
-                    self.dialogs.add_metric_defaults(obj_id.clone(), *dir, n);
-                    self.dialogs.add_metric_process_name = self.canvas.objects.iter()
-                        .find(|o| o.id == *obj_id)
-                        .map(|o| o.name.clone())
-                        .unwrap_or_default();
-                    // Сбрасываем любое состояние драга, чтобы клик на '+'
-                    // не затащил объект за собой.
-                    self.cancel_drag();
-                } else {
+        } else if let Some((obj_id, dir, _rect)) = self.canvas.add_metric_hotspots.iter()
+            .find(|(_, _, rect)| rect.contains(pos))
+        {
+            // Клик на "+ Добавить показатель" — открыть диалог добавления показателя.
+            let n = match dir {
+                Direction::Request => self.canvas.objects.iter()
+                    .find(|o| o.id == *obj_id)
+                    .map(|o| o.requests.len())
+                    .unwrap_or(0),
+                Direction::Result => self.canvas.objects.iter()
+                    .find(|o| o.id == *obj_id)
+                    .map(|o| o.results.len())
+                    .unwrap_or(0),
+            };
+            self.dialogs.add_metric_defaults(obj_id.clone(), *dir, n);
+            self.dialogs.add_metric_process_name = self.canvas.objects.iter()
+                .find(|o| o.id == *obj_id)
+                .map(|o| o.name.clone())
+                .unwrap_or_default();
+            // Сбрасываем любое состояние драга, чтобы клик на '+'
+            // не затащил объект за собой.
+            self.cancel_drag();
+        } else if let Some((obj_id, dir, name, _rect)) = self.canvas.drag_metric_hotspots.iter()
+            .find(|(_, _, _, rect)| rect.contains(pos))
+        {
+            // Клик по строке показателя — подсветить её и связанные линии связи,
+            // не выделяя объекты.
+            self.selection_box_start = None;
+            self.highlighted_metric = Some((obj_id.clone(), *dir, name.clone()));
+        } else {
                     // Проверяем клик по процессу.
                     let mut clicked_process = false;
                     if let Some(obj_id) = self.process_under(pos, &published.dynamic) {

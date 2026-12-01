@@ -87,6 +87,7 @@ pub fn paint_edges(
     camera: &Camera,
     cell_size: f32,
     drag_visual: Option<(Vec2, &HashSet<String>)>,
+    highlighted_entries: &HashSet<u32>,
 ) {
     layer.sync(objects, edges, cell_size);
     let zoom = camera.zoom;
@@ -125,12 +126,18 @@ pub fn paint_edges(
         let pts = route_to_screen(&route.points, cell_size, offset, zoom, src_port, dst_port);
 
         let status = |ix: u32| dynamic.status.get(ix as usize).copied().unwrap_or(StatusCode::Ok);
-        let color = edge_color(theme, status(e.from), status(e.to));
+        let edge_is_highlighted = highlighted_entries.contains(&e.from) || highlighted_entries.contains(&e.to);
+        let color = if edge_is_highlighted {
+            Color32::WHITE
+        } else {
+            edge_color(theme, status(e.from), status(e.to))
+        };
         paint_polyline(painter, &pts, color, theme.edge_width * zoom, theme.line_corner_radius * zoom);
         let dot = theme.port_radius * zoom;
         if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
-            painter.circle_filled(*a, dot, color);
-            painter.circle_filled(*b, dot, color);
+            let dot_color = if edge_is_highlighted { Color32::WHITE } else { color };
+            painter.circle_filled(*a, dot, dot_color);
+            painter.circle_filled(*b, dot, dot_color);
         }
     }
 }

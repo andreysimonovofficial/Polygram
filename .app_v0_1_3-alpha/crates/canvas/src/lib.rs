@@ -87,6 +87,9 @@ pub struct Canvas {
     pub edges: Vec<EdgeGeom>,
     /// Кэш маршрутов линий связи (не сериализуется).
     edge_layer: routing::EdgeLayer,
+    /// Подсвеченный показатель: (id объекта, направление, имя показателя).
+    pub highlighted_metric: Option<(String, Direction, String)>,
+
     /// Горячие зоны добавления показателя (id объекта, направление, экранный rect).
     pub add_metric_hotspots: Vec<(String, Direction, Rect)>,
     /// Горячие зоны кнопки меню контейнера (id объекта, направление, экранный rect кнопки ≡).
@@ -116,6 +119,7 @@ impl Canvas {
             edges: Vec::new(),
             edge_layer: routing::EdgeLayer::new(),
             add_metric_hotspots: Vec::new(),
+            highlighted_metric: None,
             container_menu_hotspots: Vec::new(),
             container_header_hotspots: Vec::new(),
             drag_metric_hotspots: Vec::new(),
@@ -275,6 +279,32 @@ impl Canvas {
         self.container_header_hotspots.clear();
         self.drag_metric_hotspots.clear();
         self.overlap_confirms.clear();
+
+        // Вычислить множество индексов записей показателей для подсветки:
+        // сам нажатый показатель + все соседние через линии связи.
+        let mut highlighted_entries: HashSet<u32> = HashSet::new();
+        if let Some((ref obj_id, ref dir, ref name)) = self.highlighted_metric {
+            let clicked_ix = self.objects.iter().find_map(|o| {
+                if o.id != *obj_id {
+                    return None;
+                }
+                let entries = match dir {
+                    Direction::Request => &o.requests,
+                    Direction::Result => &o.results,
+                };
+                entries.iter().find(|e| e.name == *name).map(|e| e.ix)
+            });
+            if let Some(ix) = clicked_ix {
+                highlighted_entries.insert(ix);
+                for e in &self.edges {
+                    if e.from == ix {
+                        highlighted_entries.insert(e.to);
+                    } else if e.to == ix {
+                        highlighted_entries.insert(e.from);
+                    }
+                }
+            }
+        }
 
         // Canvas background.
         painter.rect_filled(clip_rect, 0.0, self.theme.bg);
@@ -547,6 +577,7 @@ impl Canvas {
                 is_selected,
                 is_overlap[ix],
                 overlap_targets.get(&ix).copied(),
+                &highlighted_entries,
             );
             self.add_metric_hotspots.extend(result.add_hotspots);
             self.container_menu_hotspots.extend(result.menu_hotspots);
@@ -614,6 +645,7 @@ impl Canvas {
             &self.camera,
             self.cell_size,
             drag_visual,
+            &highlighted_entries,
         );
     }
 }

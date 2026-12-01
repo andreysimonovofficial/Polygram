@@ -45,6 +45,8 @@ pub struct PolygramApp {
     menu_just_opened: bool,
     /// Выделенные объекты.
     pub selected_objects: Vec<String>,
+    /// Подсвеченный показатель: (id объекта, направление, имя показателя).
+    pub highlighted_metric: Option<(String, polygram_core::types::Direction, String)>,
     /// Объекты, которые сейчас перетаскиваются (один или группа выделенных).
     drag_objects: Vec<String>,
     /// Уведомления о наложении объектов с предложением перемещения в ближайшее свободное место.
@@ -97,6 +99,7 @@ impl PolygramApp {
             inter_fonts_installed: false,
             menu_just_opened: false,
             selected_objects: Vec::new(),
+            highlighted_metric: None,
             drag_objects: Vec::new(),
             overlap_notifications: Vec::new(),
             drag_offsets: Vec::new(),
