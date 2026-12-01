@@ -543,8 +543,8 @@ pub fn paint_dashed_rect(
 }
 
 /// Отрисовать уведомление о наложении как визуальное состояние карточки.
-/// Фон (#222222 + обводка #373839) центрируется на карточке, поверх обложки или содержимого.
-/// Возвращает `true`, если нажата кнопка «Да».
+/// Фон (#222222 + обводка #373839) полностью перекрывает площадь карточки,
+/// как у обложки. Возвращает `true`, если нажата кнопка «Да».
 fn paint_overlap_notification(
     painter: &Painter,
     ui: &egui::Ui,
@@ -557,39 +557,29 @@ fn paint_overlap_notification(
     let text_font = FontId::new(13.0, FontFamily::Proportional);
     let button_font = FontId::new(12.0, FontFamily::Proportional);
 
-    // Примерная ширина текста (пропорциональный шрифт).
-    let text_width = text.len() as f32 * 6.5;
-    let button_w = 60.0;
-    let content_width = text_width.max(button_w);
-    let content_height = 13.0 + 8.0 + 30.0;
-
-    let inner_margin = 16.0;
-    let notif_w = content_width + 2.0 * inner_margin;
-    let notif_h = content_height + 2.0 * inner_margin;
-
-    let notif_rect = Rect::from_center_size(card_rect.center(), Vec2::new(notif_w, notif_h));
-
-    // Фон, как у обложки.
-    painter.rect_filled(notif_rect, process_radius, Color32::from_rgb(0x22, 0x22, 0x22));
+    // Фон полностью перекрывает площадь карточки, как у обложки.
+    painter.rect_filled(card_rect, process_radius, Color32::from_rgb(0x22, 0x22, 0x22));
     painter.rect_stroke(
-        notif_rect,
+        card_rect,
         process_radius,
         Stroke::new(1.0, Color32::from_rgb(0x37, 0x38, 0x39)),
         StrokeKind::Middle,
     );
 
-    // Текст уведомления.
+    // Текст уведомления — по центру карточки.
+    let text_y = card_rect.center().y - 10.0;
     painter.text(
-        Pos2::new(notif_rect.left() + inner_margin, notif_rect.center().y - 10.0),
+        Pos2::new(card_rect.center().x - text.len() as f32 * 3.25, text_y),
         Align2::LEFT_CENTER,
         text,
         text_font,
         Color32::WHITE,
     );
 
-    // Кнопка «Да».
+    // Кнопка «Да» — ниже текста, по центру карточки.
+    let button_w = 60.0;
     let button_rect = Rect::from_center_size(
-        Pos2::new(notif_rect.center().x, notif_rect.center().y + 25.0),
+        Pos2::new(card_rect.center().x, card_rect.center().y + 25.0),
         Vec2::new(button_w, 30.0),
     );
 
