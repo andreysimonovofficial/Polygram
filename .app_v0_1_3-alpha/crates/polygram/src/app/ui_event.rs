@@ -138,7 +138,7 @@ impl PolygramApp {
                     self.start_drag_container(id, dir, pos);
                 } else if let Some(id) = self.header_under(pos) {
                     // Заголовок отдела или процесса — драг только из шапки.
-                    // Если объект уже выделен — тащим всю группу (как в Figma), иначе только его.
+                    // Если объект уже выделен — тащит всю группу (как в Figma), иначе только его.
                     let ctrl = ui.ctx().input(|i| i.modifiers.ctrl);
                     let already_selected = self.selected_objects.contains(&id);
                     if !ctrl && !already_selected {
@@ -155,7 +155,9 @@ impl PolygramApp {
         }
 
         // ---- Отрисовка selection box и обновление позиции драга при перетаскивании ----
-        if canvas_response.dragged_by(PointerButton::Primary) {
+        if canvas_response.dragged_by(PointerButton::Primary)
+            || canvas_response.drag_stopped_by(PointerButton::Primary)
+        {
             if !self.drag_objects.is_empty() {
                 if let Some(cur) = canvas_response.interact_pointer_pos() {
                     if self.drag_object_dir.is_some() {
