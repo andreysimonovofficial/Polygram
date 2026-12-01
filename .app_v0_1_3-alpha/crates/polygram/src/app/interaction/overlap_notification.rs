@@ -143,6 +143,7 @@ pub fn compute_and_set_notifications(
             // перекрывающего объекта, затем расширение в пределах экрана.
             let target_cell = cell_with_one_cell_gap_limited(
                 objects,
+                &obj.id,
                 overlap_center.rect.x,
                 overlap_center.rect.y,
                 obj.rect.w,
@@ -201,6 +202,7 @@ fn find_overlap_center<'a>(
 /// Возвращает None, если свободной клетки в пределах экрана не найдено.
 fn cell_with_one_cell_gap_limited(
     objects: &[polygram_core::geometry::ObjectGeom],
+    exclude_id: &str,
     cx: i32,
     cy: i32,
     w: i32,
@@ -216,7 +218,10 @@ fn cell_with_one_cell_gap_limited(
             return false;
         }
         let padded = CoreRect::new(x - 1, y - 1, w + 2, h + 2);
-        objects.iter().all(|o| !padded.overlaps(&o.rect))
+        objects
+            .iter()
+            .filter(|o| o.id != exclude_id)
+            .all(|o| !padded.overlaps_with_buffer(&o.rect, 1))
     };
     // Прямо в центре (место перекрывающего объекта) проверять не нужно — оно занято.
     // Начинаем с радиуса 1 — одна клетка от перекрывающего объекта.
