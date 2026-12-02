@@ -128,11 +128,10 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     // Скроллбар применяется исключительно к области сетки кнопок с иконками
                     // (высота области 170 px). Карточка предпросмотра и строка поиска при
                     // прокрутке списка не сдвигаются.
-                    let all_icons = all_lucide_icons();
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .max_height(170.0)
-                        .show(ui, |ui| {
+                let all_icons = all_lucide_icons();
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
                             ui.set_width(480.0);
                             if let Some(rect) = icon_grid(
                                 ui,
