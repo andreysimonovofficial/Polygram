@@ -266,6 +266,7 @@ pub fn confirm_button(ui: &mut Ui) -> bool {
 /// Базовый фон #252525, контур 1 px #373839, скругление 2 px.
 /// При наведении/нажатии: фон #282828, контур 1 px #4A4A4D.
 /// `padding` — внутренний отступ (например, 10 px по горизонтали и 7.5 px по вертикали).
+/// `show_search_icon` — рисовать иконку поиска слева внутри поля.
 /// Возвращает ответ текстового поля.
 pub fn input_field(
     ui: &mut Ui,
@@ -274,6 +275,7 @@ pub fn input_field(
     size: Vec2,
     right_align: bool,
     padding: Margin,
+    show_search_icon: bool,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let hovered = response.hovered();
@@ -298,6 +300,15 @@ pub fn input_field(
         StrokeKind::Middle,
     );
 
+    // Иконка поиска слева внутри поля (если запрошена).
+    if show_search_icon {
+        let icon_rect = Rect::from_min_max(
+            egui::pos2(rect.min.x + 10.0, rect.min.y + 9.0),
+            egui::pos2(rect.min.x + 24.0, rect.min.y + 23.0),
+        );
+        paint_lucide(ui, icon_rect, Lucide::Search, Color32::from_rgb(0x71, 0x71, 0x7A));
+    }
+
     let layout = if right_align {
         Layout::right_to_left(Align::Center)
     } else {
@@ -320,7 +331,7 @@ pub fn input_field(
     );
     child.add(
         egui::TextEdit::singleline(text)
-            .font(FontId::new(14.0, FontFamily::Name("inter_medium".into())))
+            .font(FontId::new(13.0, FontFamily::Name("inter_medium".into())))
             .frame(
                 Frame::new()
                     .fill(Color32::TRANSPARENT)

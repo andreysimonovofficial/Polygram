@@ -52,10 +52,10 @@ pub fn icon_grid(
         Pos2::new(container_x, grid_start_y),
         Vec2::new(container_width, grid_h),
     );
-    ui.painter().rect_filled(grid_rect, 2.0, container_bg);
+    ui.painter().rect_filled(grid_rect, 4.0, container_bg);
     ui.painter().rect_stroke(
         grid_rect,
-        2.0,
+        4.0,
         Stroke::new(1.0, container_border),
         StrokeKind::Middle,
     );
@@ -108,10 +108,10 @@ pub fn icon_grid(
         } else {
             container_border
         };
-        ui.painter().rect_filled(btn_rect, 2.0, fill);
+        ui.painter().rect_filled(btn_rect, 4.0, fill);
         ui.painter().rect_stroke(
             btn_rect,
-            2.0,
+            4.0,
             Stroke::new(1.0, border),
             StrokeKind::Middle,
         );

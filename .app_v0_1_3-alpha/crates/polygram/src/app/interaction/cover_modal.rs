@@ -10,7 +10,7 @@
 use crate::app::PolygramApp;
 use polygram_core::types::NodeKind;
 use polygram_canvas::modal;
-use egui::Vec2;
+use egui::{Color32, Stroke, Vec2};
 use egui_lucide::Lucide;
 
 pub mod icon_grid;
@@ -60,12 +60,15 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         .title_bar(false)
         .resizable(false)
         .collapsible(false)
+        .frame(egui::Frame {
+            fill: Color32::TRANSPARENT,
+            stroke: Stroke::new(0.0, Color32::TRANSPARENT),
+            ..Default::default()
+        })
         .fixed_pos([win_x, win_y])
         .fixed_size([win_w, win_h])
         .show(ctx, |ui| {
             modal::modal_frame().show(ui, |ui| {
-                ui.set_width(500.0);
-
                 // === Шапка (вверху) ===
                 if modal::header(
                     ui,
@@ -76,60 +79,75 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     close_modal = true;
                 }
 
-                ui.add_space(6.0);
+                ui.add_space(10.0);
 
                 // === Тело: карточка предпросмотра + поиск (фиксировано) +
                 // сетка иконок (только она прокручивается) ===
-
-                // Карточка предпросмотра.
-                let preview_reset =
-                    preview_block(ui, &app.dialogs.cover_modal_icon, object_kind);
-                if preview_reset {
-                    reset_icon = true;
-                }
-
-                ui.add_space(6.0);
-
-                // Строка поиска.
-                modal::input_field(
-                    ui,
-                    &mut app.dialogs.cover_modal_search,
-                    "Поиск иконки",
-                    Vec2::new(ui.available_width(), 32.0),
-                    false,
-                    egui::Margin {
-                        left: 40,
-                        top: 6,
-                        right: 40,
-                        bottom: 6,
+                // Тело: ширина 538, отступы 4/20/16/20, зазор между блоками 10.
+                // Внутри тела контентная ширина = 538 - 20 - 20 = 498.
+                egui::Frame {
+                    fill: Color32::TRANSPARENT,
+                    stroke: Stroke::new(0.0, Color32::TRANSPARENT),
+                    inner_margin: egui::Margin {
+                        left: 20,
+                        top: 4,
+                        right: 20,
+                        bottom: 16,
                     },
-                );
+                    ..Default::default()
+                }
+                .show(ui, |ui| {
+                    // Карточка предпросмотра: ширина 498 (доступная внутри тела).
+                    let preview_reset =
+                        preview_block(ui, &app.dialogs.cover_modal_icon, object_kind);
+                    if preview_reset {
+                        reset_icon = true;
+                    }
 
-                ui.add_space(6.0);
+                    ui.add_space(10.0);
 
-                // Сетка иконок (все уникальные варианты Lucide).
-                // Скроллбар применяется исключительно к области сетки кнопок с иконками
-                // (высота области 170 px). Карточка предпросмотра и строка поиска при
-                // прокрутке списка не сдвигаются.
-                let all_icons = all_lucide_icons();
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .max_height(170.0)
-                    .show(ui, |ui| {
-                        ui.set_width(496.0);
-                        if let Some(rect) = icon_grid(
-                            ui,
-                            &app.dialogs.cover_modal_search,
-                            &app.dialogs.cover_modal_icon,
-                            &all_icons,
-                            &mut new_icon,
-                        ) {
-                            if !app.dialogs.cover_modal_scrolled {
-                                ui.scroll_to_rect(rect, None);
-                                app.dialogs.cover_modal_scrolled = true;
+                    // Строка поиска: ширина 480.
+                    modal::input_field(
+                        ui,
+                        &mut app.dialogs.cover_modal_search,
+                        "Поиск иконки",
+                        Vec2::new(480.0, 32.0),
+                        false,
+                        egui::Margin {
+                            left: 30,
+                            top: 7,
+                            right: 10,
+                            bottom: 7,
+                        },
+                        true,
+                    );
+
+                    ui.add_space(10.0);
+
+                    // Сетка иконок (все уникальные варианты Lucide).
+                    // Скроллбар применяется исключительно к области сетки кнопок с иконками
+                    // (высота области 170 px). Карточка предпросмотра и строка поиска при
+                    // прокрутке списка не сдвигаются.
+                    let all_icons = all_lucide_icons();
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .max_height(170.0)
+                        .show(ui, |ui| {
+                            ui.set_width(480.0);
+                            if let Some(rect) = icon_grid(
+                                ui,
+                                &app.dialogs.cover_modal_search,
+                                &app.dialogs.cover_modal_icon,
+                                &all_icons,
+                                &mut new_icon,
+                            ) {
+                                if !app.dialogs.cover_modal_scrolled {
+                                    ui.scroll_to_rect(rect, None);
+                                    app.dialogs.cover_modal_scrolled = true;
+                                }
                             }
-                        }
-                    });
+                        });
+                });
 
                 // === Подвал (внизу) ===
                 if modal::footer(ui) {
