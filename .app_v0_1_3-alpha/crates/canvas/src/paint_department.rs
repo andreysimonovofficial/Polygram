@@ -56,7 +56,7 @@ pub fn paint_department_frame(
         // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
         // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
         // Ширина ограничена максимумом в 30 клеток при масштабировании.
-        let max_cover_width = COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom * cover_scale;
+        let max_cover_width = COVER_MAX_WIDTH_CELLS * theme.cell_size;
         let cover_icon_side = (10.0 / 3.0) * theme.cell_size * zoom * cover_scale * COVER_CONTENT_SCALE;
         let cover_icon_side = cover_icon_side.min(max_cover_width);
         let cover_icon = default_icon_for(object.kind, &object.icon);
