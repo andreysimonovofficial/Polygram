@@ -301,8 +301,8 @@ fn paint_metric_container(
     let status = worst_status(entries, dynamic);
     let status_text = status_label_ru(status, dir);
     let (container_type_color, container_waiting_color, container_surplus_color) = match status {
-        StatusCode::Expected => (theme.status_deficit, theme.status_deficit, theme.text_muted),
-        StatusCode::Surplus => (theme.status_warning, theme.text_muted, theme.status_warning),
+        StatusCode::Expected => (theme.status_deficit, theme.status_deficit, Color32::from_rgb(77, 77, 77)),
+        StatusCode::Surplus => (theme.status_warning, Color32::from_rgb(77, 77, 77), theme.status_warning),
         _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
     };
     let header_text = format!("{} ({}) {}", label, entries.len(), status_text);
@@ -392,8 +392,8 @@ fn paint_metric_container(
         // Цвет иконок строки по статусу показателя.
         let status = dynamic.status[entry.ix as usize];
         let (type_color, waiting_color, surplus_color) = match status {
-            StatusCode::Expected => (theme.status_deficit, theme.status_deficit, theme.text_muted),
-            StatusCode::Surplus => (theme.status_warning, theme.text_muted, theme.status_warning),
+            StatusCode::Expected => (theme.status_deficit, theme.status_deficit, Color32::from_rgb(77, 77, 77)),
+            StatusCode::Surplus => (theme.status_warning, Color32::from_rgb(77, 77, 77), theme.status_warning),
             _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
         };
 

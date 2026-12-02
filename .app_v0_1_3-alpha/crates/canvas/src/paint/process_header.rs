@@ -36,8 +36,8 @@ pub fn paint_process_header(
         _ => StatusCode::Ok,
     };
     let (process_type_color, process_waiting_color, process_surplus_color) = match process_status {
-        StatusCode::Expected => (theme.status_deficit, theme.status_deficit, theme.text_muted),
-        StatusCode::Surplus => (theme.status_warning, theme.text_muted, theme.status_warning),
+        StatusCode::Expected => (theme.status_deficit, theme.status_deficit, Color32::from_rgb(77, 77, 77)),
+        StatusCode::Surplus => (theme.status_warning, Color32::from_rgb(77, 77, 77), theme.status_warning),
         _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
     };
 
