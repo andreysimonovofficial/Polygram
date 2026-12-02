@@ -107,7 +107,7 @@ pub fn preview_block(ui: &mut egui::Ui, icon_name: &str, object_kind: NodeKind) 
     );
 
     ui.advance_cursor_after_rect(Rect::from_min_size(
-        Pos2::new(card_rect.min.x, ui.cursor().min.y),
+        Pos2::new(card_rect.min.x, card_rect.min.y),
         Vec2::new(available_width, card_h),
     ));
 
