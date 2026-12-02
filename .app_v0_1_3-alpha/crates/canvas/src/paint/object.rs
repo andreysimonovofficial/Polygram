@@ -307,11 +307,15 @@ fn paint_metric_container(
     };
     let header_text = format!("{} ({}) {}", label, entries.len(), status_text);
 
-    // Иконка типа контейнера (package-check).
+    // Иконка типа контейнера: Запрос → clipboard-list, Результат → package-check.
+    let container_icon = match dir {
+        Direction::Request => Lucide::ClipboardList,
+        Direction::Result => Lucide::PackageCheck,
+    };
     paint_lucide(
         ui,
         Rect::from_center_size(Pos2::new(cx + padding + icon_size / 2.0, header_cy), Vec2::splat(icon_size)),
-        Lucide::PackageCheck,
+        container_icon,
         container_type_color,
     );
 
