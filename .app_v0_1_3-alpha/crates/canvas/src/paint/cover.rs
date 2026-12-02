@@ -3,7 +3,7 @@
 use egui::{Align2, Color32, FontId, FontFamily, Painter, Pos2, Rect, Vec2};
 use polygram_core::ObjectGeom;
 use crate::icons::{default_icon_for, paint_lucide};
-use crate::paint::constants::COVER_CONTENT_SCALE;
+use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
 
 /// Нарисовать обложку процесса (фон + иконка + название + плашка #ID).
 /// Возвращает `true`, если обложка была нарисована (т.е. процесс не наведён).
@@ -53,7 +53,10 @@ pub fn paint_process_cover(
 
     // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
     // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
+    // Ширина ограничена максимумом в 30 клеток при масштабировании.
     let cover_icon_side = (10.0 / 3.0) * (theme.cell_size * zoom) * COVER_CONTENT_SCALE;
+    let cover_icon_side =
+        cover_icon_side.min(COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom);
     let cover_icon = default_icon_for(object.kind, &object.icon);
     let center = card_rect.center();
 

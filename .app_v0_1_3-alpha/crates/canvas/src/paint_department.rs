@@ -4,7 +4,7 @@
 //! Обложка (когда не наведено): фон отдела + центрированная иконка 10 клеток.
 
 use crate::icons::{default_icon_for, paint_lucide};
-use crate::paint::constants::COVER_CONTENT_SCALE;
+use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
 use crate::theme::Theme;
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use polygram_core::{ObjectGeom, types::NodeKind};
@@ -55,7 +55,9 @@ pub fn paint_department_frame(
         let cover_scale = if zoom < 1.0 { 1.0 / zoom } else { 1.0 };
         // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
         // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
+        // Ширина ограничена максимумом в 30 клеток при масштабировании.
         let cover_icon_side = (10.0 / 3.0) * theme.cell_size * zoom * cover_scale * COVER_CONTENT_SCALE;
+        let cover_icon_side = cover_icon_side.min(COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom);
         let cover_icon = default_icon_for(object.kind, &object.icon);
         let center = rect_px.center();
 
