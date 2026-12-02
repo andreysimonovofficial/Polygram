@@ -52,7 +52,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     // Центрируем окно по центру экрана (горизонталь + вертикаль).
     let screen_rect = ctx.viewport_rect();
     let win_w = 540.0;
-    let win_h = 499.0;
+    let win_h = 480.0;
     let win_x = screen_rect.center().x - win_w / 2.0;
     let win_y = screen_rect.center().y - win_h / 2.0;
 
