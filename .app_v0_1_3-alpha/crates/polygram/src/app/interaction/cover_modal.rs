@@ -52,7 +52,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     // Центрируем окно по центру экрана (горизонталь + вертикаль).
     let screen_rect = ctx.viewport_rect();
     let win_w = 540.0;
-    let win_h = 480.0;
+    let win_h = 441.0;
     let win_x = screen_rect.center().x - win_w / 2.0;
     let win_y = screen_rect.center().y - win_h / 2.0;
 
@@ -79,20 +79,13 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     close_modal = true;
                 }
 
-                // DEBUG: зазор после шапки (красный)
-                {
-                    let rect = egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::new(ui.available_width(), 10.0));
-                    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(255, 0, 0));
-                    ui.advance_cursor_after_rect(rect);
-                }
-
                 // === Тело: карточка предпросмотра + поиск (фиксировано) +
                 // сетка иконок (только она прокручивается) ===
                 // Тело: ширина 538, отступы 4/20/16/20, зазор между блоками 10.
                 // Внутри тела контентная ширина = 538 - 20 - 20 = 498.
                 egui::Frame {
-                    fill: Color32::from_rgb(0x11, 0x22, 0x33), // DEBUG: цвет фона тела
-                    stroke: Stroke::new(1.0, Color32::from_rgb(0xFF, 0x00, 0xFF)), // DEBUG: рамка тела
+                    fill: Color32::TRANSPARENT,
+                    stroke: Stroke::new(0.0, Color32::TRANSPARENT),
                     inner_margin: egui::Margin {
                         left: 20,
                         top: 4,
@@ -107,13 +100,6 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                         preview_block(ui, &app.dialogs.cover_modal_icon, object_kind);
                     if preview_reset {
                         reset_icon = true;
-                    }
-
-                    // DEBUG: зазор после превью (зелёный)
-                    {
-                        let rect = egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::new(ui.available_width(), 10.0));
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0, 255, 0));
-                        ui.advance_cursor_after_rect(rect);
                     }
 
                     // Строка поиска: ширина 480.
@@ -132,21 +118,12 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                         true,
                     );
 
-                    // DEBUG: зазор после поиска (синий)
-                    {
-                        let rect = egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::new(ui.available_width(), 10.0));
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0, 0, 255));
-                        ui.advance_cursor_after_rect(rect);
-                    }
-
-                    // Сетка иконок (все уникальные варианты Lucide).
-                    // Скроллбар применяется исключительно к области сетки кнопок с иконками
-                    // (высота области 170 px). Карточка предпросмотра и строка поиска при
-                    // прокрутке списка не сдвигаются.
+                // Сетка иконок (все уникальные варианты Lucide).
+                // Скроллбар применяется исключительно к области сетки кнопок с иконками.
+                // Карточка предпросмотра и строка поиска при прокрутке списка не сдвигаются.
                 let all_icons = all_lucide_icons();
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
-                    .max_height(264.0)
                     .show(ui, |ui| {
                         ui.set_width(480.0);
                         if let Some(rect) = icon_grid(
