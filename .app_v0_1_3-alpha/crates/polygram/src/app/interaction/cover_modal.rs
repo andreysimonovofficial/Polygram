@@ -56,7 +56,10 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     let win_x = screen_rect.center().x - win_w / 2.0;
     let win_y = screen_rect.center().y - win_h / 2.0;
 
-    egui::Window::new("")
+    // Затемнённый фон позади модального окна (50%).
+    modal::paint_overlay(ctx);
+
+    egui::Window::new("Настроить обложку")
         .title_bar(false)
         .resizable(false)
         .collapsible(false)
@@ -78,6 +81,8 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                 ) {
                     close_modal = true;
                 }
+
+                ui.add_space(10.0);
 
                 // === Тело: карточка предпросмотра + поиск (фиксировано) +
                 // сетка иконок (только она прокручивается) ===
@@ -102,6 +107,8 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                         reset_icon = true;
                     }
 
+                    ui.add_space(10.0);
+
                     // Строка поиска: ширина 480.
                     modal::input_field(
                         ui,
@@ -118,27 +125,29 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                         true,
                     );
 
-                // Сетка иконок (все уникальные варианты Lucide).
-                // Скроллбар применяется исключительно к области сетки кнопок с иконками.
-                // Карточка предпросмотра и строка поиска при прокрутке списка не сдвигаются.
-                let all_icons = all_lucide_icons();
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        ui.set_width(480.0);
-                        if let Some(rect) = icon_grid(
-                            ui,
-                            &app.dialogs.cover_modal_search,
-                            &app.dialogs.cover_modal_icon,
-                            &all_icons,
-                            &mut new_icon,
-                        ) {
-                            if !app.dialogs.cover_modal_scrolled {
-                                ui.scroll_to_rect(rect, None);
-                                app.dialogs.cover_modal_scrolled = true;
+                    ui.add_space(10.0);
+
+                    // Сетка иконок (все уникальные варианты Lucide).
+                    // Скроллбар применяется исключительно к области сетки кнопок с иконками.
+                    // Карточка предпросмотра и строка поиска при прокрутке списка не сдвигаются.
+                    let all_icons = all_lucide_icons();
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            ui.set_width(480.0);
+                            if let Some(rect) = icon_grid(
+                                ui,
+                                &app.dialogs.cover_modal_search,
+                                &app.dialogs.cover_modal_icon,
+                                &all_icons,
+                                &mut new_icon,
+                            ) {
+                                if !app.dialogs.cover_modal_scrolled {
+                                    ui.scroll_to_rect(rect, None);
+                                    app.dialogs.cover_modal_scrolled = true;
+                                }
                             }
-                        }
-                    });
+                        });
                 });
 
                 // === Подвал (внизу) ===
