@@ -130,25 +130,24 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     // прокрутке списка не сдвигаются.
                 let all_icons = all_lucide_icons();
                 let available_rect = ui.available_rect_before_wrap();
-                ui.allocate_ui(available_rect.size(), |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            ui.set_width(480.0);
-                            if let Some(rect) = icon_grid(
-                                ui,
-                                &app.dialogs.cover_modal_search,
-                                &app.dialogs.cover_modal_icon,
-                                &all_icons,
-                                &mut new_icon,
-                            ) {
-                                if !app.dialogs.cover_modal_scrolled {
-                                    ui.scroll_to_rect(rect, None);
-                                    app.dialogs.cover_modal_scrolled = true;
-                                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .max_height(available_rect.height())
+                    .show(ui, |ui| {
+                        ui.set_width(480.0);
+                        if let Some(rect) = icon_grid(
+                            ui,
+                            &app.dialogs.cover_modal_search,
+                            &app.dialogs.cover_modal_icon,
+                            &all_icons,
+                            &mut new_icon,
+                        ) {
+                            if !app.dialogs.cover_modal_scrolled {
+                                ui.scroll_to_rect(rect, None);
+                                app.dialogs.cover_modal_scrolled = true;
                             }
-                        });
-                });
+                        }
+                    });
                 });
 
                 // === Подвал (внизу) ===
