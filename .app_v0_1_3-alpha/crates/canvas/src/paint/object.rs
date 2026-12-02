@@ -303,7 +303,7 @@ fn paint_metric_container(
     let (container_type_color, container_waiting_color, container_surplus_color) = match status {
         StatusCode::Expected => (theme.status_deficit, theme.status_deficit, theme.text_muted),
         StatusCode::Surplus => (theme.status_warning, theme.text_muted, theme.status_warning),
-        _ => (theme.text_muted, theme.text_muted, theme.text_muted),
+        _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
     };
     let header_text = format!("{} ({}) {}", label, entries.len(), status_text);
 
@@ -394,7 +394,7 @@ fn paint_metric_container(
         let (type_color, waiting_color, surplus_color) = match status {
             StatusCode::Expected => (theme.status_deficit, theme.status_deficit, theme.text_muted),
             StatusCode::Surplus => (theme.status_warning, theme.text_muted, theme.status_warning),
-            _ => (theme.text_muted, theme.text_muted, theme.text_muted),
+            _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
         };
 
         // Content area: после left padding (16px) и перед right padding (16px).

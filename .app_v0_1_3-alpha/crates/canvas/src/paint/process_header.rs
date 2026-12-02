@@ -1,6 +1,6 @@
 //! Рисование шапки процесса: иконка, название, #ID, иконки статуса.
 
-use egui::{Align2, FontId, FontFamily, Painter, Pos2, Rect, Vec2};
+use egui::{Align2, Color32, FontId, FontFamily, Painter, Pos2, Rect, Vec2};
 use polygram_core::ObjectGeom;
 use polygram_core::types::{NodeKind, StatusCode};
 use polygram_core::DynamicState;
@@ -38,7 +38,7 @@ pub fn paint_process_header(
     let (process_type_color, process_waiting_color, process_surplus_color) = match process_status {
         StatusCode::Expected => (theme.status_deficit, theme.status_deficit, theme.text_muted),
         StatusCode::Surplus => (theme.status_warning, theme.text_muted, theme.status_warning),
-        _ => (theme.text_muted, theme.text_muted, theme.text_muted),
+        _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
     };
 
     // Иконка типа процесса (book-up-2).
