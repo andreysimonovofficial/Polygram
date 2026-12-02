@@ -8,7 +8,7 @@ use polygram_core::types::{Direction, StatusCode};
 use polygram_core::DynamicState;
 
 use crate::routing::screen::route_to_screen;
-use crate::routing::{EdgeLayer, Side};
+use crate::routing::{EdgeLayer, EdgeRef, Side};
 use crate::theme::{status_dot_color, Theme};
 use crate::Camera;
 
@@ -95,6 +95,7 @@ pub fn paint_edges(
     let to_screen = |cx: f32, cy: f32| Pos2::new((cx * cell_size + offset.0) * zoom, (cy * cell_size + offset.1) * zoom);
 
     let refs: Vec<_> = layer.edges().to_vec();
+    let mut painted: Vec<(EdgeRef, Vec<Pos2>, bool)> = Vec::with_capacity(refs.len());
     for e in refs {
         let Some(frame) = layer.pair_frame(&e) else { continue };
         let margin = VISIBILITY_MARGIN_CELLS;
@@ -125,19 +126,38 @@ pub fn paint_edges(
         let dst_port = port_screen(layer, &dst_e, route.dst_side);
         let pts = route_to_screen(&route.points, cell_size, offset, zoom, src_port, dst_port);
 
-        let status = |ix: u32| dynamic.status.get(ix as usize).copied().unwrap_or(StatusCode::Ok);
         let edge_is_highlighted = highlighted_entries.contains(&e.from) || highlighted_entries.contains(&e.to);
-        let color = if edge_is_highlighted {
+        painted.push((e, pts, edge_is_highlighted));
+    }
+
+    let status = |ix: u32| dynamic.status.get(ix as usize).copied().unwrap_or(StatusCode::Ok);
+    let draw = |painter: &Painter, pts: &[Pos2], color: Color32| {
+        paint_polyline(painter, pts, color, theme.edge_width * zoom, theme.line_corner_radius * zoom);
+        let dot = theme.port_radius * zoom;
+        if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
+            painter.circle_filled(*a, dot, color);
+            painter.circle_filled(*b, dot, color);
+        }
+    };
+
+    // Сначала не подсвеченные линии, затем подсвеченные — поверх остальных,
+    // чтобы при подсветке показателя было видно, куда именно идёт линия.
+    let draw_edge = |e: &EdgeRef, pts: &[Pos2], highlighted: bool| {
+        let color = if highlighted {
             Color32::WHITE
         } else {
             edge_color(theme, status(e.from), status(e.to))
         };
-        paint_polyline(painter, &pts, color, theme.edge_width * zoom, theme.line_corner_radius * zoom);
-        let dot = theme.port_radius * zoom;
-        if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
-            let dot_color = if edge_is_highlighted { Color32::WHITE } else { color };
-            painter.circle_filled(*a, dot, dot_color);
-            painter.circle_filled(*b, dot, dot_color);
+        draw(painter, pts, color);
+    };
+    for (e, pts, highlighted) in &painted {
+        if !*highlighted {
+            draw_edge(e, pts, false);
+        }
+    }
+    for (e, pts, highlighted) in &painted {
+        if *highlighted {
+            draw_edge(e, pts, true);
         }
     }
 }
