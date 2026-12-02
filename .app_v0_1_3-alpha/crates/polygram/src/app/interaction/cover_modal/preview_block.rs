@@ -110,7 +110,6 @@ pub fn preview_block(ui: &mut egui::Ui, icon_name: &str, object_kind: NodeKind) 
         Pos2::new(card_rect.min.x, ui.cursor().min.y),
         Vec2::new(available_width, card_h),
     ));
-    ui.add_space(2.0);
 
     reset_response.clicked()
 }
