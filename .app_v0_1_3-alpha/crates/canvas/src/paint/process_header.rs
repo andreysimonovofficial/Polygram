@@ -2,9 +2,9 @@
 
 use egui::{Align2, FontId, FontFamily, Painter, Pos2, Rect, Vec2};
 use polygram_core::ObjectGeom;
-use polygram_core::types::StatusCode;
+use polygram_core::types::{NodeKind, StatusCode};
 use polygram_core::DynamicState;
-use crate::icons::paint_lucide;
+use crate::icons::{default_icon_for, paint_lucide};
 use egui_lucide::Lucide;
 use crate::theme::Theme;
 
@@ -48,7 +48,7 @@ pub fn paint_process_header(
             Pos2::new(ox + padding + icon_size / 2.0, header_cy),
             Vec2::splat(icon_size),
         ),
-        Lucide::BookUp2,
+        default_icon_for(NodeKind::Process, &object.icon),
         process_type_color,
     );
 

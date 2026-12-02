@@ -7,7 +7,7 @@ use crate::icons::{default_icon_for, paint_lucide};
 use crate::paint::constants::COVER_CONTENT_SCALE;
 use crate::theme::Theme;
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use polygram_core::ObjectGeom;
+use polygram_core::{ObjectGeom, types::NodeKind};
 use egui_lucide::Lucide;
 
 /// Нарисовать рамку отдела по CSS спецификации.
@@ -148,7 +148,7 @@ pub fn paint_department_frame(
     paint_lucide(
         ui,
         Rect::from_center_size(Pos2::new(rect_px.min.x + padding + icon_size / 2.0, header_cy), Vec2::splat(icon_size)),
-        Lucide::GraphHub,
+        default_icon_for(NodeKind::Department, &object.icon),
         theme.text,
     );
 
