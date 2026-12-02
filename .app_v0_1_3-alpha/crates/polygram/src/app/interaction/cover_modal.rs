@@ -129,9 +129,11 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     // (высота области 170 px). Карточка предпросмотра и строка поиска при
                     // прокрутке списка не сдвигаются.
                 let all_icons = all_lucide_icons();
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
+                let available_rect = ui.available_rect_before_wrap();
+                ui.allocate_ui(available_rect.size(), |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
                             ui.set_width(480.0);
                             if let Some(rect) = icon_grid(
                                 ui,
@@ -146,6 +148,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                                 }
                             }
                         });
+                });
                 });
 
                 // === Подвал (внизу) ===
