@@ -135,11 +135,11 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.add_space(10.0);
 
                     // Сетка иконок (все уникальные варианты Lucide).
-                    // Скроллбар применяется исключительно к области сетки кнопок с иконками.
-                    // Карточка предпросмотра и строка поиска при прокрутке списка не сдвигаются.
+                    // Скроллбар всегда видим.
                     let all_icons = all_lucide_icons();
                     egui::ScrollArea::vertical()
                         .auto_shrink(false)
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                         .show(ui, |ui| {
                             ui.set_width(480.0);
                             if let Some(rect) = icon_grid(
