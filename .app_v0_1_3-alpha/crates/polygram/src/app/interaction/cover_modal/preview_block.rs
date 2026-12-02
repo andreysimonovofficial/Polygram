@@ -5,8 +5,9 @@ use polygram_core::types::NodeKind;
 use polygram_canvas::{default_icon_for, paint_lucide};
 
 /// Карточка предпросмотра обложки: строка «иконка + текст | кнопка Сбросить».
+/// `object_name` — имя объекта для отображения в заголовке карточки.
 /// Возвращает `true`, если нажата кнопка «Сбросить».
-pub fn preview_block(ui: &mut egui::Ui, icon_name: &str, object_kind: NodeKind) -> bool {
+pub fn preview_block(ui: &mut egui::Ui, object_name: &str, icon_name: &str, object_kind: NodeKind) -> bool {
     let card_bg = Color32::from_rgb(0x22, 0x22, 0x22);
     let card_border = Color32::from_rgb(0x37, 0x38, 0x39);
 
@@ -60,16 +61,11 @@ pub fn preview_block(ui: &mut egui::Ui, icon_name: &str, object_kind: NodeKind) 
 
     // Текстовая колонка справа от иконки (зазор 10 px, внутренний зазор 2 px).
     let text_x = icon_frame_rect.max.x + 10.0;
-    let label = match object_kind {
-        NodeKind::Process => "Процесс",
-        NodeKind::Department => "Отдел",
-        _ => "Объект",
-    };
     let cy = card_rect.center().y;
     ui.painter().text(
         Pos2::new(text_x, cy - 9.0),
         Align2::LEFT_CENTER,
-        label,
+        object_name,
         FontId::new(13.0, FontFamily::Name("inter_semibold".into())),
         Color32::WHITE,
     );

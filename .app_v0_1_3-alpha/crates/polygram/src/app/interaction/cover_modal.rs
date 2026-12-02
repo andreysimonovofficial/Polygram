@@ -43,6 +43,13 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         .find(|o| o.id == object_id)
         .map(|o| o.kind)
         .unwrap_or(NodeKind::Process);
+    let object_name = app
+        .canvas
+        .objects
+        .iter()
+        .find(|o| o.id == object_id)
+        .map(|o| o.name.as_str())
+        .unwrap_or("Объект");
 
     let mut close_modal = false;
     let mut save_modal = false;
@@ -102,19 +109,19 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     // Карточка предпросмотра: ширина 498 (доступная внутри тела).
                     let preview_reset =
-                        preview_block(ui, &app.dialogs.cover_modal_icon, object_kind);
+                        preview_block(ui, object_name, &app.dialogs.cover_modal_icon, object_kind);
                     if preview_reset {
                         reset_icon = true;
                     }
 
                     ui.add_space(10.0);
 
-                    // Строка поиска: ширина 480.
+                    // Строка поиска: занимает всю доступную ширину тела.
                     modal::input_field(
                         ui,
                         &mut app.dialogs.cover_modal_search,
                         "Поиск иконки",
-                        Vec2::new(480.0, 32.0),
+                        Vec2::new(ui.available_width(), 32.0),
                         false,
                         egui::Margin {
                             left: 30,
