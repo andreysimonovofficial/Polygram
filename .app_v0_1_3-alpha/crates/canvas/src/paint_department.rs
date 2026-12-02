@@ -56,8 +56,9 @@ pub fn paint_department_frame(
         // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
         // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
         // Ширина ограничена максимумом в 30 клеток при масштабировании.
+        let max_cover_width = COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom * cover_scale;
         let cover_icon_side = (10.0 / 3.0) * theme.cell_size * zoom * cover_scale * COVER_CONTENT_SCALE;
-        let cover_icon_side = cover_icon_side.min(COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom);
+        let cover_icon_side = cover_icon_side.min(max_cover_width);
         let cover_icon = default_icon_for(object.kind, &object.icon);
         let center = rect_px.center();
 
@@ -66,7 +67,9 @@ pub fn paint_department_frame(
         let name_sig = format!("{}", object.name);
         let id_sig = format!("#{}", object.id);
         let name_size = 13.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
+        let name_size = name_size.min(max_cover_width);
         let id_size = 11.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
+        let id_size = id_size.min(max_cover_width);
         let name_color = Color32::WHITE;
         let id_color = Color32::from_rgb(0xA1, 0xA1, 0xAA);
         let gap = 8.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
@@ -76,6 +79,7 @@ pub fn paint_department_frame(
         let pill_h = id_size * 1.4;
         let pill_w = id_sig.len() as f32 * id_size * 0.52 + 8.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
         let pill_w = pill_w.max(id_size * 2.0);
+        let pill_w = pill_w.min(max_cover_width);
 
         let stack_h = cover_icon_side + gap + name_size + gap + pill_h;
         let start_y = center.y - stack_h / 2.0;
