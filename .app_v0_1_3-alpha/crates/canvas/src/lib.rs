@@ -265,8 +265,8 @@ impl Canvas {
         overlap_notifications: &[(String, i32, i32)],
         // Визуальная копия целого объекта (процесс/отдел) под курсором.
         drag_visual_object: Option<(&ObjectGeom, Pos2)>,
-        // Визуальная копия строки показателя под курсором: (id объекта, направление, имя, позиция).
-        drag_visual_metric: Option<(&str, Direction, &str, Pos2)>,
+        // Визуальная копия строки показателя под курсором: (id объекта, направление, имя, ширина строки, позиция).
+        drag_visual_metric: Option<(&str, Direction, &str, f32, Pos2)>,
     ) {
         let painter = ui.painter();
         let clip_rect = ui.clip_rect();
@@ -691,8 +691,7 @@ impl Canvas {
         }
 
         // Визуальная копия строки показателя под курсором.
-        if let Some((obj_id, dir, name, copy_pos)) = drag_visual_metric {
-            let row_w = 200.0 * zoom;
+        if let Some((obj_id, dir, name, row_w, copy_pos)) = drag_visual_metric {
             let row_h = crate::paint::constants::ROW_H_PX * zoom;
             let rect_px = Rect::from_min_size(copy_pos, Vec2::new(row_w, row_h));
             if rect_px.intersects(clip_rect) {

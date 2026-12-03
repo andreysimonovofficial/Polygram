@@ -35,7 +35,8 @@ pub enum DragVisualCopy {
     /// Копия целого объекта (процесс/отдел): используется при драге контейнера/объекта.
     Object(ObjectGeom, Pos2),
     /// Копия строки показателя: используется при драге показателя внутри контейнера.
-    MetricRow { obj_id: String, dir: Direction, name: String, pos: Pos2 },
+    /// `row_w` — ширина строки, совпадающая с оригинальной строкой показателя.
+    MetricRow { obj_id: String, dir: Direction, name: String, row_w: f32, pos: Pos2 },
 }
 
 /// Главное состояние приложения Polygram.

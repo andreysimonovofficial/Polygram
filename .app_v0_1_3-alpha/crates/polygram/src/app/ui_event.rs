@@ -77,8 +77,8 @@ impl PolygramApp {
             DragVisualCopy::MetricRow { .. } => None,
         });
         let drag_visual_metric = self.drag_visual_copy.as_ref().and_then(|c| match c {
-            DragVisualCopy::MetricRow { obj_id, dir, name, pos } => {
-                Some((obj_id.as_str(), *dir, name.as_str(), *pos))
+            DragVisualCopy::MetricRow { obj_id, dir, name, row_w, pos } => {
+                Some((obj_id.as_str(), *dir, name.as_str(), *row_w, *pos))
             }
             _ => None,
         });
