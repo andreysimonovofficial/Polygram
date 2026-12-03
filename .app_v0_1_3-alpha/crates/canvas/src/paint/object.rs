@@ -123,6 +123,7 @@ pub fn paint_process(
                 zoom,
                 theme,
                 is_selected,
+                dynamic,
             );
 
             // Уведомление о наложении — визуальное состояние карточки, поверх обложки.

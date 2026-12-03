@@ -379,12 +379,14 @@ impl Canvas {
                 painter,
                 ui,
                 object,
+                &self.objects,
                 rect_px,
                 zoom,
                 &self.theme,
                 is_hovered,
                 is_selected,
                 process_count,
+                dynamic,
             );
         }
 
@@ -633,12 +635,14 @@ impl Canvas {
                 painter,
                 ui,
                 object,
+                &self.objects,
                 rect_px,
                 zoom,
                 &self.theme,
                 is_hovered,
                 is_selected,
                 process_count,
+                dynamic,
             );
         }
 

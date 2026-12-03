@@ -5,9 +5,10 @@
 
 use crate::icons::{default_icon_for, paint_lucide};
 use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
+use crate::paint::status::department_status;
 use crate::theme::Theme;
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use polygram_core::{ObjectGeom, types::NodeKind};
+use polygram_core::{ObjectGeom, DynamicState, types::{NodeKind, StatusCode}};
 use egui_lucide::Lucide;
 
 /// Нарисовать рамку отдела по CSS спецификации.
@@ -17,12 +18,14 @@ pub fn paint_department_frame(
     painter: &Painter,
     ui: &egui::Ui,
     object: &ObjectGeom,
+    objects: &[ObjectGeom],
     rect_px: Rect,
     zoom: f32,
     theme: &Theme,
     is_hovered: bool,
     is_selected: bool,
     process_count: usize,
+    dynamic: &DynamicState,
 ) {
     // CSS значения (масштабируются под zoom).
     let corner_radius = 8.0 * zoom;
@@ -81,7 +84,19 @@ pub fn paint_department_frame(
         let pill_w = pill_w.max(id_size * 2.0);
         let pill_w = pill_w.min(max_cover_width);
 
-        let stack_h = cover_icon_side + gap + name_size + gap + pill_h;
+        // Статус отдела: агрегированный статус из вложенных процессов.
+        let dept_status = department_status(objects, dynamic, object);
+        let (waiting_color, surplus_color) = match dept_status {
+            StatusCode::Expected => (theme.status_deficit, Color32::from_rgb(77, 77, 77)),
+            StatusCode::Surplus => (Color32::from_rgb(77, 77, 77), theme.status_warning),
+            _ => (Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
+        };
+
+        // Высота строки со статусом равна высоте плашки #ID.
+        let status_h = pill_h;
+        let status_gap = gap;
+
+        let stack_h = cover_icon_side + gap + name_size + gap + pill_h + status_gap + status_h;
         let start_y = center.y - stack_h / 2.0;
 
         // Иконка — сверху стека, по горизонтали по центру обложки.
@@ -126,6 +141,26 @@ pub fn paint_department_frame(
             &id_sig,
             id_font,
             id_color,
+        );
+
+        // Строка со статусом: две иконки (Ожидание, Избыток) под плашкой #ID.
+        let status_y = pill_y + pill_h / 2.0 + status_gap + status_h / 2.0;
+        let status_icon_size = status_h;
+        let total_w = 2.0 * status_icon_size + status_gap;
+        let left_x = center.x - total_w / 2.0;
+        let waiting_cx = left_x + status_icon_size / 2.0;
+        let surplus_cx = left_x + status_icon_size + status_gap + status_icon_size / 2.0;
+        paint_lucide(
+            ui,
+            Rect::from_center_size(Pos2::new(waiting_cx, status_y), Vec2::splat(status_icon_size)),
+            Lucide::Clock,
+            waiting_color,
+        );
+        paint_lucide(
+            ui,
+            Rect::from_center_size(Pos2::new(surplus_cx, status_y), Vec2::splat(status_icon_size)),
+            Lucide::SquareExclamationPoint,
+            surplus_color,
         );
 
         return;

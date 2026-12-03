@@ -2,10 +2,13 @@
 
 use egui::{Align2, Color32, FontId, FontFamily, Painter, Pos2, Rect, Vec2};
 use polygram_core::ObjectGeom;
+use polygram_core::types::StatusCode;
+use polygram_core::DynamicState;
 use crate::icons::{default_icon_for, paint_lucide};
 use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
+use crate::paint::status::worst_status;
 
-/// Нарисовать обложку процесса (фон + иконка + название + плашка #ID).
+/// Нарисовать обложку процесса (фон + иконка + название + плашка #ID + строка со статусом).
 /// Возвращает `true`, если обложка была нарисована (т.е. процесс не наведён).
 pub fn paint_process_cover(
     painter: &Painter,
@@ -16,6 +19,7 @@ pub fn paint_process_cover(
     zoom: f32,
     theme: &crate::Theme,
     is_selected: bool,
+    dynamic: &DynamicState,
 ) -> bool {
     let is_hovered = false; // cover is only painted when not hovered
     let _ = is_hovered;
@@ -65,7 +69,26 @@ pub fn paint_process_cover(
     let pill_w = pill_w.max(id_size * 2.0);
     let pill_w = pill_w.min(max_cover_width);
 
-    let stack_h = cover_icon_side + gap + name_size + gap + pill_h;
+    // Статус процесса: худший статус среди запросов и результатов.
+    let process_status = match (
+        worst_status(&object.requests, dynamic),
+        worst_status(&object.results, dynamic),
+    ) {
+        (StatusCode::Expected, _) | (_, StatusCode::Expected) => StatusCode::Expected,
+        (StatusCode::Surplus, _) | (_, StatusCode::Surplus) => StatusCode::Surplus,
+        _ => StatusCode::Ok,
+    };
+    let (waiting_color, surplus_color) = match process_status {
+        StatusCode::Expected => (theme.status_deficit, Color32::from_rgb(77, 77, 77)),
+        StatusCode::Surplus => (Color32::from_rgb(77, 77, 77), theme.status_warning),
+        _ => (Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
+    };
+
+    // Высота строки со статусом равна высоте плашки #ID.
+    let status_h = pill_h;
+    let status_gap = gap;
+
+    let stack_h = cover_icon_side + gap + name_size + gap + pill_h + status_gap + status_h;
     let start_y = center.y - stack_h / 2.0;
 
     // Иконка — сверху стека, по горизонтали по центру обложки.
@@ -110,6 +133,26 @@ pub fn paint_process_cover(
         &id_sig,
         id_font,
         id_color,
+    );
+
+    // Строка со статусом: две иконки (Ожидание, Избыток) под плашкой #ID.
+    let status_y = pill_y + pill_h / 2.0 + status_gap + status_h / 2.0;
+    let status_icon_size = status_h;
+    let total_w = 2.0 * status_icon_size + status_gap;
+    let left_x = center.x - total_w / 2.0;
+    let waiting_cx = left_x + status_icon_size / 2.0;
+    let surplus_cx = left_x + status_icon_size + status_gap + status_icon_size / 2.0;
+    paint_lucide(
+        ui,
+        Rect::from_center_size(Pos2::new(waiting_cx, status_y), Vec2::splat(status_icon_size)),
+        egui_lucide::Lucide::Clock,
+        waiting_color,
+    );
+    paint_lucide(
+        ui,
+        Rect::from_center_size(Pos2::new(surplus_cx, status_y), Vec2::splat(status_icon_size)),
+        egui_lucide::Lucide::SquareExclamationPoint,
+        surplus_color,
     );
 
     true
