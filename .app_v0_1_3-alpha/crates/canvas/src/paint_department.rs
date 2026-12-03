@@ -256,8 +256,8 @@ pub fn paint_department_frame(
             }
         }
     }
-    let waiting_color = if has_expected { theme.status_deficit } else { theme.text_muted };
-    let surplus_color = if has_surplus { theme.status_warning } else { theme.text_muted };
+    let waiting_color = if has_expected { theme.status_deficit } else { Color32::from_rgb(77, 77, 77) };
+    let surplus_color = if has_surplus { theme.status_warning } else { Color32::from_rgb(77, 77, 77) };
 
     // Иконка Ожидание (clock-exclamation-point) — перед иконкой избытка.
     let surplus_cx = rect_px.max.x - padding - icon_size / 2.0;
