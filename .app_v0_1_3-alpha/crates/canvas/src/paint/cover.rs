@@ -6,7 +6,6 @@ use polygram_core::types::StatusCode;
 use polygram_core::DynamicState;
 use crate::icons::{default_icon_for, paint_lucide};
 use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
-use crate::paint::status::worst_status;
 
 /// Нарисовать обложку процесса (фон + иконка + название + плашка #ID + строка со статусом).
 /// Возвращает `true`, если обложка была нарисована (т.е. процесс не наведён).
@@ -69,20 +68,20 @@ pub fn paint_process_cover(
     let pill_w = pill_w.max(id_size * 2.0);
     let pill_w = pill_w.min(max_cover_width);
 
-    // Статус процесса: худший статус среди запросов и результатов.
-    let process_status = match (
-        worst_status(&object.requests, dynamic),
-        worst_status(&object.results, dynamic),
-    ) {
-        (StatusCode::Expected, _) | (_, StatusCode::Expected) => StatusCode::Expected,
-        (StatusCode::Surplus, _) | (_, StatusCode::Surplus) => StatusCode::Surplus,
-        _ => StatusCode::Ok,
-    };
-    let (waiting_color, surplus_color) = match process_status {
-        StatusCode::Expected => (theme.status_deficit, Color32::from_rgb(77, 77, 77)),
-        StatusCode::Surplus => (Color32::from_rgb(77, 77, 77), theme.status_warning),
-        _ => (Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
-    };
+    // Статус процесса: ожидание и избыток вычисляются независимо,
+    // чтобы оба индикатора горели одновременно при наличии обоих статусов.
+    let has_expected = object
+        .requests
+        .iter()
+        .chain(object.results.iter())
+        .any(|e| dynamic.status[e.ix as usize] == StatusCode::Expected);
+    let has_surplus = object
+        .requests
+        .iter()
+        .chain(object.results.iter())
+        .any(|e| dynamic.status[e.ix as usize] == StatusCode::Surplus);
+    let waiting_color = if has_expected { theme.status_deficit } else { Color32::from_rgb(77, 77, 77) };
+    let surplus_color = if has_surplus { theme.status_warning } else { Color32::from_rgb(77, 77, 77) };
 
     // Высота строки со статусом равна высоте плашки #ID.
     let status_h = pill_h;

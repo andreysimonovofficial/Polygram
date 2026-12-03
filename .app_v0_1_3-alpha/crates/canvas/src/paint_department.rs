@@ -5,7 +5,6 @@
 
 use crate::icons::{default_icon_for, paint_lucide};
 use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
-use crate::paint::status::department_status;
 use crate::theme::Theme;
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use polygram_core::{ObjectGeom, DynamicState, types::{NodeKind, StatusCode}};
@@ -84,13 +83,32 @@ pub fn paint_department_frame(
         let pill_w = pill_w.max(id_size * 2.0);
         let pill_w = pill_w.min(max_cover_width);
 
-        // Статус отдела: агрегированный статус из вложенных процессов.
-        let dept_status = department_status(objects, dynamic, object);
-        let (waiting_color, surplus_color) = match dept_status {
-            StatusCode::Expected => (theme.status_deficit, Color32::from_rgb(77, 77, 77)),
-            StatusCode::Surplus => (Color32::from_rgb(77, 77, 77), theme.status_warning),
-            _ => (Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
-        };
+        // Статус отдела: ожидание и избыток вычисляются независимо по всем вложенным записям.
+        // Рекурсивно обходим все вложенные процессы и отделы, как в department_status.
+        let mut dept_stack: Vec<&ObjectGeom> = objects
+            .iter()
+            .filter(|o| o.parent.as_deref() == Some(object.id.as_str()))
+            .collect();
+        let mut has_expected = false;
+        let mut has_surplus = false;
+        while let Some(cur) = dept_stack.pop() {
+            for e in cur.requests.iter().chain(cur.results.iter()) {
+                match dynamic.status[e.ix as usize] {
+                    StatusCode::Expected => has_expected = true,
+                    StatusCode::Surplus => has_surplus = true,
+                    _ => {}
+                }
+            }
+            if cur.kind == NodeKind::Department {
+                for o in objects.iter() {
+                    if o.parent.as_deref() == Some(cur.id.as_str()) {
+                        dept_stack.push(o);
+                    }
+                }
+            }
+        }
+        let waiting_color = if has_expected { theme.status_deficit } else { Color32::from_rgb(77, 77, 77) };
+        let surplus_color = if has_surplus { theme.status_warning } else { Color32::from_rgb(77, 77, 77) };
 
         // Высота строки со статусом равна высоте плашки #ID.
         let status_h = pill_h;
