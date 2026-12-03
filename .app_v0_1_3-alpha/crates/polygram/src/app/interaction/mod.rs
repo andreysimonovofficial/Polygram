@@ -53,8 +53,8 @@ pub fn context_menu(
             }
         }
     } else {
-        items.push(("Создать >", egui_lucide::Lucide::SquareEqual));
-        items.push(("Настройки >", egui_lucide::Lucide::Settings));
+        items.push(("Создать", egui_lucide::Lucide::SquareEqual));
+        items.push(("Настройки", egui_lucide::Lucide::Settings));
     }
     let mut close = false;
     let mut create_department = false;
@@ -67,7 +67,7 @@ pub fn context_menu(
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
 
-    let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
+            let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
     let mut need_clamp = false;
     let mut clamped_pos = pos;
     let mut max_width = 0.0;
@@ -173,10 +173,25 @@ pub fn context_menu(
                 );
                 ui.painter().galley(text_pos, galley, text_color);
 
+                // Стрелка «>» по правому краю для пунктов с вложенным подменю.
+                let has_submenu = *item == "Создать" || *item == "Настройки";
+                if has_submenu {
+                    let arrow_galley = ui.fonts_mut(|f| {
+                        f.layout_no_wrap(">".to_string(), font_id.clone(), text_color)
+                    });
+                    let arrow_x = item_rect.max.x - button_padding.x - arrow_galley.size().x;
+                    let arrow_y = item_rect.min.y + (item_height - arrow_galley.size().y) / 2.0;
+                    ui.painter().galley(
+                        egui::pos2(arrow_x, arrow_y),
+                        arrow_galley,
+                        text_color,
+                    );
+                }
+
                 if response.clicked() {
-                    if *item == "Создать >" {
+                    if *item == "Создать" {
                         app.context_submenu = ContextSubmenu::Create;
-                    } else if *item == "Настройки >" {
+                    } else if *item == "Настройки" {
                         app.context_submenu = ContextSubmenu::Settings;
                     } else {
                         close = true;
@@ -203,9 +218,9 @@ pub fn context_menu(
                 }
 
                 if is_hovered {
-                    if *item == "Создать >" {
+                    if *item == "Создать" {
                         app.context_submenu = ContextSubmenu::Create;
-                    } else if *item == "Настройки >" {
+                    } else if *item == "Настройки" {
                         app.context_submenu = ContextSubmenu::Settings;
                     }
                 }
@@ -225,7 +240,7 @@ pub fn context_menu(
                 ("Отдел", egui_lucide::Lucide::Group),
             ];
 
-            egui::Window::new("")
+            egui::Window::new("context_submenu_create")
                 .title_bar(false)
                 .fixed_pos(submenu_pos)
                 .movable(false)
@@ -339,7 +354,7 @@ pub fn context_menu(
 
               let hovering_create_trigger = hover_pos.map_or(false, |p| {
                 item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-                    rect.contains(p) && *item == "Создать >"
+                    rect.contains(p) && *item == "Создать"
                 })
             });
             if !hovering_create_trigger && !hovering_submenu {
@@ -351,7 +366,7 @@ pub fn context_menu(
                 ("Лог", egui_lucide::Lucide::FileText),
             ];
 
-            egui::Window::new("")
+            egui::Window::new("context_submenu_settings")
                 .title_bar(false)
                 .fixed_pos(submenu_pos)
                 .movable(false)
@@ -463,7 +478,7 @@ pub fn context_menu(
 
             let hovering_settings_trigger = hover_pos.map_or(false, |p| {
                 item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-                    rect.contains(p) && *item == "Настройки >"
+                    rect.contains(p) && *item == "Настройки"
                 })
             });
             if !hovering_settings_trigger && !hovering_submenu {
