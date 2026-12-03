@@ -25,6 +25,7 @@ impl PolygramApp {
         self.drag_over = None;
         self.drag_ghost = None;
         // Визуальная копия контейнера со всеми показателями под курсором.
+        // Если показателей нет — копию не создаём.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
             let zoom = self.canvas.camera.zoom;
             let entries = match dir {
@@ -32,6 +33,9 @@ impl PolygramApp {
                 ContainerDirection::Result => obj.results.clone(),
                 _ => Vec::new(),
             };
+            if entries.is_empty() {
+                return;
+            }
             let dir = match dir {
                 ContainerDirection::Request => Direction::Request,
                 ContainerDirection::Result => Direction::Result,
@@ -57,6 +61,7 @@ impl PolygramApp {
         self.drag_over = None;
         self.drag_ghost = None;
         // Визуальная копия контейнера со всеми показателями под курсором.
+        // Если показателей нет — копию не создаём.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
             let zoom = self.canvas.camera.zoom;
             let entries = match dir {
@@ -64,6 +69,9 @@ impl PolygramApp {
                 ContainerDirection::Result => obj.results.clone(),
                 _ => Vec::new(),
             };
+            if entries.is_empty() {
+                return;
+            }
             let dir = match dir {
                 ContainerDirection::Request => Direction::Request,
                 ContainerDirection::Result => Direction::Result,
