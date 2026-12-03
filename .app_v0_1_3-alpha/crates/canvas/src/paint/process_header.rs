@@ -27,18 +27,40 @@ pub fn paint_process_header(
 ) -> StatusCode {
     let header_cy = oy + header_h / 2.0;
 
-    let process_status = match (
-        crate::paint::status::worst_status(&object.requests, dynamic),
-        crate::paint::status::worst_status(&object.results, dynamic),
-    ) {
-        (StatusCode::Expected, _) | (_, StatusCode::Expected) => StatusCode::Expected,
-        (StatusCode::Surplus, _) | (_, StatusCode::Surplus) => StatusCode::Surplus,
-        _ => StatusCode::Ok,
+    // Ожидание и избыток вычисляются независимо, чтобы оба индикатора горели одновременно.
+    let has_expected = object
+        .requests
+        .iter()
+        .chain(object.results.iter())
+        .any(|e| dynamic.status[e.ix as usize] == StatusCode::Expected);
+    let has_surplus = object
+        .requests
+        .iter()
+        .chain(object.results.iter())
+        .any(|e| dynamic.status[e.ix as usize] == StatusCode::Surplus);
+    let process_status = if has_expected {
+        StatusCode::Expected
+    } else if has_surplus {
+        StatusCode::Surplus
+    } else {
+        StatusCode::Ok
     };
-    let (process_type_color, process_waiting_color, process_surplus_color) = match process_status {
-        StatusCode::Expected => (theme.status_deficit, theme.status_deficit, Color32::from_rgb(77, 77, 77)),
-        StatusCode::Surplus => (theme.status_warning, Color32::from_rgb(77, 77, 77), theme.status_warning),
-        _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
+    let process_type_color = if has_expected {
+        theme.status_deficit
+    } else if has_surplus {
+        theme.status_warning
+    } else {
+        theme.text_muted
+    };
+    let process_waiting_color = if has_expected {
+        theme.status_deficit
+    } else {
+        Color32::from_rgb(77, 77, 77)
+    };
+    let process_surplus_color = if has_surplus {
+        theme.status_warning
+    } else {
+        Color32::from_rgb(77, 77, 77)
     };
 
     // Иконка типа процесса (book-up-2).

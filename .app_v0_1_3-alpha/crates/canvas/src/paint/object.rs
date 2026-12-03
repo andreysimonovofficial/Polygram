@@ -300,10 +300,25 @@ fn paint_metric_container(
     };
     let status = worst_status(entries, dynamic);
     let status_text = status_label_ru(status, dir);
-    let (container_type_color, container_waiting_color, container_surplus_color) = match status {
-        StatusCode::Expected => (theme.status_deficit, theme.status_deficit, Color32::from_rgb(77, 77, 77)),
-        StatusCode::Surplus => (theme.status_warning, Color32::from_rgb(77, 77, 77), theme.status_warning),
-        _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
+    // Ожидание и избыток вычисляются независимо, чтобы оба индикатора горели одновременно.
+    let has_expected = entries.iter().any(|e| dynamic.status[e.ix as usize] == StatusCode::Expected);
+    let has_surplus = entries.iter().any(|e| dynamic.status[e.ix as usize] == StatusCode::Surplus);
+    let container_type_color = if has_expected {
+        theme.status_deficit
+    } else if has_surplus {
+        theme.status_warning
+    } else {
+        theme.text_muted
+    };
+    let container_waiting_color = if has_expected {
+        theme.status_deficit
+    } else {
+        Color32::from_rgb(77, 77, 77)
+    };
+    let container_surplus_color = if has_surplus {
+        theme.status_warning
+    } else {
+        Color32::from_rgb(77, 77, 77)
     };
     let header_text = format!("{} ({}) {}", label, entries.len(), status_text);
 

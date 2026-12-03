@@ -233,6 +233,32 @@ pub fn paint_department_frame(
         theme.text_muted,
     );
 
+    // Ожидание и избыток отдела вычисляются независимо по всем вложенным записям.
+    let mut dept_stack: Vec<&ObjectGeom> = objects
+        .iter()
+        .filter(|o| o.parent.as_deref() == Some(object.id.as_str()))
+        .collect();
+    let mut has_expected = false;
+    let mut has_surplus = false;
+    while let Some(cur) = dept_stack.pop() {
+        for e in cur.requests.iter().chain(cur.results.iter()) {
+            match dynamic.status[e.ix as usize] {
+                StatusCode::Expected => has_expected = true,
+                StatusCode::Surplus => has_surplus = true,
+                _ => {}
+            }
+        }
+        if cur.kind == NodeKind::Department {
+            for o in objects.iter() {
+                if o.parent.as_deref() == Some(cur.id.as_str()) {
+                    dept_stack.push(o);
+                }
+            }
+        }
+    }
+    let waiting_color = if has_expected { theme.status_deficit } else { theme.text_muted };
+    let surplus_color = if has_surplus { theme.status_warning } else { theme.text_muted };
+
     // Иконка Ожидание (clock-exclamation-point) — перед иконкой избытка.
     let surplus_cx = rect_px.max.x - padding - icon_size / 2.0;
     let waiting_cx = surplus_cx - icon_size - gap;
@@ -240,7 +266,7 @@ pub fn paint_department_frame(
         ui,
         Rect::from_center_size(Pos2::new(waiting_cx, header_cy), Vec2::splat(icon_size)),
         Lucide::Clock,
-        theme.text_muted,
+        waiting_color,
     );
 
     // Иконка Избыток (square-exclamation-point) — крайнюю справа.
@@ -248,6 +274,6 @@ pub fn paint_department_frame(
         ui,
         Rect::from_center_size(Pos2::new(surplus_cx, header_cy), Vec2::splat(icon_size)),
         Lucide::SquareExclamationPoint,
-        theme.text_muted,
+        surplus_color,
     );
 }
