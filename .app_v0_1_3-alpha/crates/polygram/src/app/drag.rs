@@ -141,8 +141,10 @@ impl PolygramApp {
             / self.canvas.cell_size;
         let drag_set: HashSet<&str> =
             self.drag_objects.iter().map(|s| s.as_str()).collect();
-        let mut over_dept: Option<String> = None;
-        // Определить отдел под курсором (исключая перетаскиваемые).
+        // Определить наиболее вложенный отдел под курсором (исключая перетаскиваемые).
+        // Rect родительского отдела охватывает всех потомков, поэтому ищем отдел
+        // с наименьшей площадью rect, как в object_under (hit_test.rs).
+        let mut under_dept: Option<(String, f32)> = None;
         if let Some(under_id) = self.canvas.objects.iter().find(|o| {
             let cx = (cursor.x / self.canvas.camera.zoom - self.canvas.camera.offset.x)
                 / self.canvas.cell_size;
@@ -154,24 +156,58 @@ impl PolygramApp {
                 && cursor_cell.0 >= o.rect.x && cursor_cell.0 < o.rect.x + o.rect.w
                 && cursor_cell.1 >= o.rect.y && cursor_cell.1 < o.rect.y + o.rect.h
         }).map(|o| o.id.clone()) {
-            if let Some(under_obj) = self.canvas.objects.iter().find(|o| o.id == under_id) {
-                match under_obj.kind {
-                    NodeKind::Department => {
-                        over_dept = Some(under_id);
+            let cell_px = self.canvas.cell_px();
+            // Собрать все отделы, содержащие курсор, и выбрать самый вложенный.
+            for object in &self.canvas.objects {
+                if object.kind != NodeKind::Department {
+                    continue;
+                }
+                let r = &object.rect;
+                let rect_px = egui::Rect::from_min_size(
+                    self.canvas.cell_to_screen(r.x, r.y),
+                    egui::Vec2::new(r.w as f32 * cell_px, r.h as f32 * cell_px),
+                );
+                if rect_px.contains(cursor) {
+                    let area = rect_px.area();
+                    if under_dept.as_ref().map_or(true, |(_, a)| area < *a) {
+                        under_dept = Some((object.id.clone(), area));
                     }
-                    NodeKind::Process => {
-                        if let Some(dept_id) = &under_obj.parent {
-                            if self.canvas.objects.iter().any(|o| o.id == *dept_id && o.kind == NodeKind::Department)
-                            {
-                                over_dept = Some(dept_id.clone());
+                }
+            }
+        }
+        let mut over_dept: Option<String> = under_dept.as_ref().map(|(id, _)| id.clone());
+        // Если под курсором процесс — взять его отдел (родителя).
+        if over_dept.is_none() {
+            if let Some(under_id) = self.canvas.objects.iter().find(|o| {
+                let cx = (cursor.x / self.canvas.camera.zoom - self.canvas.camera.offset.x)
+                    / self.canvas.cell_size;
+                let cy = (cursor.y / self.canvas.camera.zoom - self.canvas.camera.offset.y)
+                    / self.canvas.cell_size;
+                let cursor_cell = (cx.round() as i32, cy.round() as i32);
+                o.id != self.drag_objects.first().map(|s| s.as_str()).unwrap_or("")
+                    && !drag_set.contains(o.id.as_str())
+                    && cursor_cell.0 >= o.rect.x && cursor_cell.0 < o.rect.x + o.rect.w
+                    && cursor_cell.1 >= o.rect.y && cursor_cell.1 < o.rect.y + o.rect.h
+            }).map(|o| o.id.clone()) {
+                if let Some(under_obj) = self.canvas.objects.iter().find(|o| o.id == under_id) {
+                    match under_obj.kind {
+                        NodeKind::Department => {
+                            over_dept = Some(under_id);
+                        }
+                        NodeKind::Process => {
+                            if let Some(dept_id) = &under_obj.parent {
+                                if self.canvas.objects.iter().any(|o| o.id == *dept_id && o.kind == NodeKind::Department)
+                                {
+                                    over_dept = Some(dept_id.clone());
+                                } else {
+                                    over_dept = Some(under_id);
+                                }
                             } else {
                                 over_dept = Some(under_id);
                             }
-                        } else {
-                            over_dept = Some(under_id);
                         }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
         }
@@ -260,9 +296,7 @@ impl PolygramApp {
                                 let start_cell =
                                     self.drag_start_cells.get(0).copied().unwrap_or((0, 0));
                                 let object_size = (obj.rect.w, obj.rect.h);
-                                let already_in_dept = self.canvas.objects.iter().any(|o| {
-                                    o.id == id && o.parent.as_deref() == Some(over_id)
-                                });
+                                let already_in_dept = self.is_ancestor_of(over_id.as_str(), obj);
                                 let drop_cell = if already_in_dept {
                                     // Процесс уже находится в отделе: перемещаем на фактическую
                                     // позицию курсора (привязанную к сетке в update_drag_objects),
@@ -400,21 +434,38 @@ impl PolygramApp {
     /// любого другого объекта. Это триггер жёлтой пунктирной рамки и уведомления
     /// о наложении: источник истины — рамка, где рамка, там и уведомление.
     ///
-    /// Исключение: если объект `obj` является дочерним для Отдела `o`
-    /// (`o.kind == Department` и `o.id == obj.parent`), пересечение с этим
-    /// отделом не считается наложением — дочерний объект внутри своего отдела
-    /// не блокируется уведомлением и жёлтой рамкой.
+    /// Исключение: пересечение с любым отделом-предком `obj` (не только прямым
+    /// родителем, а всей цепочкой предков) не считается наложением — объект
+    /// внутри вложенного подотдела легально находится внутри всех своих
+    /// предков-отделов, и пересечение с ними не блокируется уведомлением
+    /// и жёлтой рамкой.
     pub(crate) fn screen_rect_overlaps_any(&self, exclude_id: &str, obj: &ObjectGeom) -> bool {
         let published = self.published();
         let rect = self.object_screen_rect(obj, &published);
         self.canvas.objects.iter().any(|o| {
             o.id != exclude_id
-                && !(o.kind == NodeKind::Department
-                    && obj.parent.as_deref() == Some(o.id.as_str()))
+                && !(o.kind == NodeKind::Department && self.is_ancestor_of(o.id.as_str(), obj))
                 && !(obj.kind == NodeKind::Department
                     && o.parent.as_deref() == Some(obj.id.as_str()))
                 && rect.intersects(self.object_screen_rect(o, &published))
         })
+    }
+
+    /// Является ли `dept_id` предком `obj` по цепочке `parent` (включая прямую).
+    fn is_ancestor_of(&self, dept_id: &str, obj: &ObjectGeom) -> bool {
+        let mut parent = obj.parent.as_deref();
+        while let Some(pid) = parent {
+            if pid == dept_id {
+                return true;
+            }
+            parent = self
+                .canvas
+                .objects
+                .iter()
+                .find(|o| o.id == pid)
+                .and_then(|o| o.parent.as_deref());
+        }
+        false
     }
 
     /// Найти горячую зону показателя под заданной экранной позицией.

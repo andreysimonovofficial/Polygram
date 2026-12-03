@@ -175,9 +175,12 @@ fn find_overlap_center<'a>(
         if other.id == obj.id {
             continue;
         }
-        // Исключение для дочерних объектов отдела (как в screen_rect_overlaps_any).
+        // Исключение для дочерних объектов отдела: пересечение с любым
+        // отделом-предком (не только прямым родителем, а всей цепочкой
+        // предков) не считается наложением — объект внутри вложенного
+        // подотдела легально находится внутри всех своих предков-отделов.
         if other.kind == polygram_core::types::NodeKind::Department
-            && obj.parent.as_deref() == Some(other.id.as_str())
+            && is_ancestor_of(app, other.id.as_str(), obj)
         {
             continue;
         }
@@ -192,6 +195,23 @@ fn find_overlap_center<'a>(
         }
     }
     obj
+}
+
+/// Является ли `dept_id` предком `obj` по цепочке `parent` (включая прямую).
+fn is_ancestor_of(app: &PolygramApp, dept_id: &str, obj: &polygram_core::geometry::ObjectGeom) -> bool {
+    let mut parent = obj.parent.as_deref();
+    while let Some(pid) = parent {
+        if pid == dept_id {
+            return true;
+        }
+        parent = app
+            .canvas
+            .objects
+            .iter()
+            .find(|o| o.id == pid)
+            .and_then(|o| o.parent.as_deref());
+    }
+    false
 }
 
 /// Поиск ближайшей свободной клетки от заданной точки по всему холсту.

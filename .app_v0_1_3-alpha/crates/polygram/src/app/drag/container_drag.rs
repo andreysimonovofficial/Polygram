@@ -117,42 +117,61 @@ impl PolygramApp {
         let cursor_world_y = (cursor.y / zoom - offset.y) / cell_size;
         let cursor_cell = (cursor_world_x.round() as i32, cursor_world_y.round() as i32);
 
-        // Найти объект под курсором (исключая перетаскиваемый), определить отдел для подсветки.
+        // Найти наиболее вложенный отдел под курсором (исключая перетаскиваемый),
+        // так как rect родительского отдела охватывает всех потомков. Выбираем отдел
+        // с наименьшей площадью rect, как в object_under (hit_test.rs).
+        let cell_px = self.canvas.cell_px();
+        let mut under_dept: Option<(String, f32)> = None;
+        for object in &self.canvas.objects {
+            if object.id == drag_id || object.kind != NodeKind::Department {
+                continue;
+            }
+            let r = &object.rect;
+            let rect_px = egui::Rect::from_min_size(
+                self.canvas.cell_to_screen(r.x, r.y),
+                egui::Vec2::new(r.w as f32 * cell_px, r.h as f32 * cell_px),
+            );
+            if rect_px.contains(cursor) {
+                let area = rect_px.area();
+                if under_dept.as_ref().map_or(true, |(_, a)| area < *a) {
+                    under_dept = Some((object.id.clone(), area));
+                }
+            }
+        }
+
+        // Найти процесс под курсором (исключая перетаскиваемый).
         let target_process = self
             .process_under(cursor, &self.engine.dynamic_state())
             .filter(|id| id != drag_id);
-        let target = target_process
-            .as_deref()
-            .and_then(|id| self.canvas.objects.iter().find(|o| o.id == id))
-            .or_else(|| self.canvas.objects.iter().rev().find(|o| {
-            o.id != drag_id
-                && cursor_cell.0 >= o.rect.x && cursor_cell.0 < o.rect.x + o.rect.w
-                && cursor_cell.1 >= o.rect.y && cursor_cell.1 < o.rect.y + o.rect.h
-        }));
-        let mut over = match target {
-            Some(under_obj) if under_obj.kind == NodeKind::Department => {
-                Some(under_obj.id.clone())
-            }
-            Some(under_obj) if under_obj.kind == NodeKind::Process => under_obj
-                .parent
-                .as_ref()
-                .filter(|dept_id| {
-                    self.canvas.objects.iter().any(|o| {
-                        o.id == **dept_id && o.kind == NodeKind::Department
+
+        let mut over = match under_dept.as_ref() {
+            Some((dept_id, _)) => Some(dept_id.clone()),
+            None => match target_process.as_deref().and_then(|id| {
+                self.canvas.objects.iter().find(|o| o.id == id)
+            }) {
+                Some(under_obj) if under_obj.kind == NodeKind::Process => under_obj
+                    .parent
+                    .as_ref()
+                    .filter(|dept_id| {
+                        self.canvas.objects.iter().any(|o| {
+                            o.id == **dept_id && o.kind == NodeKind::Department
+                        })
                     })
-                })
-                .cloned(),
-            _ => None,
+                    .cloned(),
+                _ => None,
+            },
         };
-        if let Some(process) = target.filter(|o| o.kind == NodeKind::Process) {
+        if let Some(process) = target_process.as_deref().filter(|id| {
+            self.canvas.objects.iter().any(|o| o.id == *id && o.kind == NodeKind::Process)
+        }) {
             if over.is_none() {
-                over = Some(process.id.clone());
+                over = Some(process.to_owned());
             }
         }
 
         let ghost = Some(cursor_cell);
 
-        (over, ghost, target.map(|object| object.id.clone()))
+        (over, ghost, target_process.map(|id| id))
     }
 
     /// Завершить перетаскивание контейнера или показателя как объекта.
