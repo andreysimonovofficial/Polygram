@@ -167,7 +167,7 @@ impl PolygramApp {
                     self.canvas.cell_to_screen(r.x, r.y),
                     egui::Vec2::new(r.w as f32 * cell_px, r.h as f32 * cell_px),
                 );
-                if rect_px.contains(cursor) {
+                if rect_px.contains(cursor) && !drag_set.contains(object.id.as_str()) {
                     let area = rect_px.area();
                     if under_dept.as_ref().map_or(true, |(_, a)| area < *a) {
                         under_dept = Some((object.id.clone(), area));
