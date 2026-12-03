@@ -12,8 +12,12 @@ use crate::app::PolygramApp;
 
 impl PolygramApp {
     /// Найти отдел под заданной экранной позицией (внутри rect отдела).
+    /// Возвращает самый вложенный отдел (с наименьшей площадью rect), чтобы при
+    /// ПКМ на подотделе действие «Добавить объект» относилось к этому подотделу,
+    /// а не к любому из его родительских отделов.
     pub(crate) fn object_under(&self, screen_pos: Pos2) -> Option<String> {
         let cell_px = self.canvas.cell_px();
+        let mut best: Option<(String, f32)> = None;
         for object in &self.canvas.objects {
             if object.kind != NodeKind::Department {
                 continue;
@@ -24,10 +28,13 @@ impl PolygramApp {
                 egui::Vec2::new(r.w as f32 * cell_px, r.h as f32 * cell_px),
             );
             if rect_px.contains(screen_pos) {
-                return Some(object.id.clone());
+                let area = rect_px.area();
+                if best.as_ref().map_or(true, |(_, a)| area < *a) {
+                    best = Some((object.id.clone(), area));
+                }
             }
         }
-        None
+        best.map(|(id, _)| id)
     }
 
     /// Найти отдел, чья шапка содержит заданную экранную позицию.
