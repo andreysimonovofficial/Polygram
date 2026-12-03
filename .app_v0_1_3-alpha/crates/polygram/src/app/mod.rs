@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use egui::Pos2;
 use polygram_canvas::{Canvas, register_inter_fonts};
 use polygram_core::{Command, Engine, runtime::Published, types::Scope};
-use polygram_core::geometry::{Geometry, ObjectGeom};
+use polygram_core::geometry::{Geometry, ObjectGeom, EntryGeom};
 use polygram_core::types::{ContainerDirection, Direction};
 
 mod dialogs;
@@ -37,6 +37,10 @@ pub enum DragVisualCopy {
     /// Копия строки показателя: используется при драге показателя внутри контейнера.
     /// `row_w` — ширина строки, совпадающая с оригинальной строкой показателя.
     MetricRow { obj_id: String, dir: Direction, name: String, row_w: f32, pos: Pos2 },
+    /// Копия контейнера показателей (ЗАПРОС/РЕЗУЛЬТАТ) со всеми показателями внутри.
+    /// Используется при драге шапки контейнера. `entries` — показатели контейнера,
+    /// `width`/`height` — размер контейнера, совпадающий с оригиналом.
+    ContainerCopy { obj_id: String, dir: Direction, entries: Vec<EntryGeom>, width: f32, height: f32, pos: Pos2 },
 }
 
 /// Главное состояние приложения Polygram.

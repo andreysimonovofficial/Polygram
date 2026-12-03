@@ -74,11 +74,17 @@ impl PolygramApp {
 
         let drag_visual_object = self.drag_visual_copy.as_ref().and_then(|c| match c {
             DragVisualCopy::Object(obj, pos) => Some((obj, *pos)),
-            DragVisualCopy::MetricRow { .. } => None,
+            DragVisualCopy::MetricRow { .. } | DragVisualCopy::ContainerCopy { .. } => None,
         });
         let drag_visual_metric = self.drag_visual_copy.as_ref().and_then(|c| match c {
             DragVisualCopy::MetricRow { obj_id, dir, name, row_w, pos } => {
                 Some((obj_id.as_str(), *dir, name.as_str(), *row_w, *pos))
+            }
+            _ => None,
+        });
+        let drag_visual_container = self.drag_visual_copy.as_ref().and_then(|c| match c {
+            DragVisualCopy::ContainerCopy { obj_id, dir, entries, width, height, pos } => {
+                Some((obj_id.as_str(), *dir, entries.clone(), *width, *height, *pos))
             }
             _ => None,
         });
@@ -93,6 +99,7 @@ impl PolygramApp {
             &overlap_notifications,
             drag_visual_object,
             drag_visual_metric,
+            drag_visual_container,
         );
 
         // Применить подтверждения кнопки «Да» из уведомлений о наложении.
@@ -177,6 +184,7 @@ impl PolygramApp {
                     match copy {
                         DragVisualCopy::Object(_, copy_pos) => *copy_pos = cur,
                         DragVisualCopy::MetricRow { pos: copy_pos, .. } => *copy_pos = cur,
+                        DragVisualCopy::ContainerCopy { pos: copy_pos, .. } => *copy_pos = cur,
                     }
                 }
 

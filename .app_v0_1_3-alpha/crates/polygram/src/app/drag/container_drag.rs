@@ -6,10 +6,13 @@
 //! - end_drag_container_or_metric — завершение драга контейнера/показателя через доменную логику.
 
 use egui::{Pos2};
+use polygram_canvas::paint::constants::{
+    CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, ROW_H_PX,
+};
 use polygram_core::{
     drag_domain::{compute_object_drop_commands, ObjectDropContext},
     geometry::Geometry,
-    types::{ContainerDirection, NodeKind},
+    types::{ContainerDirection, Direction, NodeKind},
 };
 use crate::app::{DragVisualCopy, PolygramApp};
 use super::free_cell::find_free_cell_in_dept;
@@ -21,9 +24,29 @@ impl PolygramApp {
         self.drag_object_dir = Some(dir);
         self.drag_over = None;
         self.drag_ghost = None;
-        // Визуальная копия объекта под курсором.
+        // Визуальная копия контейнера со всеми показателями под курсором.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
-            self.drag_visual_copy = Some(DragVisualCopy::Object(obj, screen_pos));
+            let zoom = self.canvas.camera.zoom;
+            let entries = match dir {
+                ContainerDirection::Request => obj.requests.clone(),
+                ContainerDirection::Result => obj.results.clone(),
+                _ => Vec::new(),
+            };
+            let dir = match dir {
+                ContainerDirection::Request => Direction::Request,
+                ContainerDirection::Result => Direction::Result,
+                _ => Direction::Request,
+            };
+            let width = (512.0 - 2.0 * CONTAINER_PADDING_PX) * zoom;
+            let height = Self::container_total_height(entries.len(), zoom);
+            self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
+                obj_id: id,
+                dir,
+                entries,
+                width,
+                height,
+                pos: screen_pos,
+            });
         }
     }
 
@@ -33,9 +56,42 @@ impl PolygramApp {
         self.drag_object_dir = Some(dir);
         self.drag_over = None;
         self.drag_ghost = None;
-        // Визуальная копия объекта под курсором.
+        // Визуальная копия контейнера со всеми показателями под курсором.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
-            self.drag_visual_copy = Some(DragVisualCopy::Object(obj, screen_pos));
+            let zoom = self.canvas.camera.zoom;
+            let entries = match dir {
+                ContainerDirection::Request => obj.requests.clone(),
+                ContainerDirection::Result => obj.results.clone(),
+                _ => Vec::new(),
+            };
+            let dir = match dir {
+                ContainerDirection::Request => Direction::Request,
+                ContainerDirection::Result => Direction::Result,
+                _ => Direction::Request,
+            };
+            let width = (512.0 - 2.0 * CONTAINER_PADDING_PX) * zoom;
+            let height = Self::container_total_height(entries.len(), zoom);
+            self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
+                obj_id: id,
+                dir,
+                entries,
+                width,
+                height,
+                pos: screen_pos,
+            });
+        }
+    }
+
+    /// Вычислить высоту контейнера при заданном количестве показателей.
+    fn container_total_height(n_entries: usize, zoom: f32) -> f32 {
+        let container_header_h = CONTAINER_HEADER_H_PX * zoom;
+        let row_h = ROW_H_PX * zoom;
+        let gap = GAP_PX * zoom;
+        let container_padding = CONTAINER_PADDING_PX * zoom;
+        if n_entries == 0 {
+            container_padding + container_header_h + row_h + container_padding
+        } else {
+            container_padding + container_header_h + n_entries as f32 * row_h + (n_entries - 1) as f32 * gap + container_padding
         }
     }
 

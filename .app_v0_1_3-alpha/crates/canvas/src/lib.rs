@@ -267,6 +267,8 @@ impl Canvas {
         drag_visual_object: Option<(&ObjectGeom, Pos2)>,
         // Визуальная копия строки показателя под курсором: (id объекта, направление, имя, ширина строки, позиция).
         drag_visual_metric: Option<(&str, Direction, &str, f32, Pos2)>,
+        // Визуальная копия контейнера показателей: (id объекта, направление, показатели, ширина, высота, позиция).
+        drag_visual_container: Option<(&str, Direction, Vec<EntryGeom>, f32, f32, Pos2)>,
     ) {
         let painter = ui.painter();
         let clip_rect = ui.clip_rect();
@@ -721,6 +723,105 @@ impl Canvas {
                     FontId::new(16.0 * zoom, FontFamily::Proportional),
                     self.theme.text,
                 );
+            }
+        }
+
+        // Визуальная копия контейнера показателей (ЗАПРОС/РЕЗУЛЬТАТ) со всеми показателями внутри.
+        if let Some((obj_id, dir, entries, width, height, copy_pos)) = drag_visual_container {
+            let container_header_h = crate::paint::constants::CONTAINER_HEADER_H_PX * zoom;
+            let row_h = crate::paint::constants::ROW_H_PX * zoom;
+            let gap = crate::paint::constants::GAP_PX * zoom;
+            let container_padding = crate::paint::constants::CONTAINER_PADDING_PX * zoom;
+            let icon_size = crate::paint::constants::ICON_SIZE_PX * zoom;
+            let row_pad = crate::paint::constants::ROW_PADDING_X_PX * zoom;
+            let container_radius = crate::paint::constants::CONTAINER_BORDER_RADIUS_PX * zoom;
+            let row_radius = crate::paint::constants::ROW_BORDER_RADIUS_PX * zoom;
+
+            let container_rect = Rect::from_min_size(copy_pos, Vec2::new(width, height));
+            if container_rect.intersects(clip_rect) {
+                // Фон контейнера #222222.
+                painter.rect_filled(container_rect, container_radius, Color32::from_rgb(34, 34, 34));
+                // Граница контейнера #373839.
+                painter.rect_stroke(
+                    container_rect,
+                    container_radius,
+                    Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
+                    StrokeKind::Middle,
+                );
+
+                // === Шапка контейнера ===
+                let header_rect = Rect::from_min_size(
+                    Pos2::new(container_rect.min.x, container_rect.min.y),
+                    Vec2::new(width, container_header_h),
+                );
+                let header_cy = container_rect.min.y + container_header_h / 2.0;
+                let label = match dir {
+                    Direction::Request => "ЗАПРОС",
+                    Direction::Result => "РЕЗУЛЬТАТ",
+                };
+                let header_text = format!("{} ({})", label, entries.len());
+                // Иконка типа контейнера.
+                let container_icon = match dir {
+                    Direction::Request => egui_lucide::Lucide::ClipboardList,
+                    Direction::Result => egui_lucide::Lucide::PackageCheck,
+                };
+                crate::icons::paint_lucide(
+                    ui,
+                    Rect::from_center_size(
+                        Pos2::new(copy_pos.x + container_padding + icon_size / 2.0, header_cy),
+                        Vec2::splat(icon_size),
+                    ),
+                    container_icon,
+                    self.theme.text,
+                );
+                painter.text(
+                    Pos2::new(
+                        copy_pos.x + container_padding + icon_size + 8.0 * zoom,
+                        header_cy,
+                    ),
+                    Align2::LEFT_CENTER,
+                    &header_text,
+                    FontId::new(18.0 * zoom, FontFamily::Proportional),
+                    self.theme.text,
+                );
+
+                // === Показатели (строки) ===
+                let mut row_y = container_rect.min.y + container_padding + container_header_h;
+                for entry in entries.iter() {
+                    let row_left = copy_pos.x + container_padding;
+                    let row_right = copy_pos.x + width - container_padding;
+                    let row_rect = Rect::from_min_size(
+                        Pos2::new(row_left, row_y),
+                        Vec2::new(width - 2.0 * container_padding, row_h),
+                    );
+                    if row_rect.intersects(clip_rect) {
+                        painter.rect_filled(row_rect, row_radius, Color32::from_rgb(37, 37, 37));
+                        painter.rect_stroke(
+                            row_rect,
+                            row_radius,
+                            Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
+                            StrokeKind::Middle,
+                        );
+                        let cy_row = row_rect.center().y;
+                        crate::icons::paint_lucide(
+                            ui,
+                            Rect::from_center_size(
+                                Pos2::new(row_left + row_pad + icon_size / 2.0, cy_row),
+                                Vec2::splat(icon_size),
+                            ),
+                            egui_lucide::Lucide::List,
+                            self.theme.text,
+                        );
+                        painter.text(
+                            Pos2::new(row_left + row_pad + icon_size + 8.0 * zoom, cy_row),
+                            Align2::LEFT_CENTER,
+                            &entry.name,
+                            FontId::new(16.0 * zoom, FontFamily::Proportional),
+                            self.theme.text,
+                        );
+                    }
+                    row_y += row_h + gap;
+                }
             }
         }
     }
