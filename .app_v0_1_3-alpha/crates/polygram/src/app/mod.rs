@@ -74,6 +74,8 @@ pub struct PolygramApp {
     drag_start_cells: Vec<(i32, i32)>,
     /// Отдел, над которым нависает перетаскиваемый объект.
     drag_over: Option<String>,
+    /// Объект, на который наведен перетаскиваемый контейнер или показатель.
+    drag_drop_target: Option<String>,
     /// Свободная клетка для призрачной копии при перетаскивании объекта в отдел.
     drag_ghost: Option<(i32, i32)>,
     /// Направление контейнера перетаскиваемого объекта (для Контейнера/Показателя).
@@ -123,6 +125,7 @@ impl PolygramApp {
             drag_start_screen: None,
             drag_start_cells: Vec::new(),
             drag_over: None,
+            drag_drop_target: None,
             drag_ghost: None,
             drag_object_dir: None,
             drag_visual_copy: None,

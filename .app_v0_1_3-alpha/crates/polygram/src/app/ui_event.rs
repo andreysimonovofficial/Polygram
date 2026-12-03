@@ -193,9 +193,10 @@ impl PolygramApp {
                         // Драг контейнера/показателя как объекта (включая шапку контейнера внутри карточка процесса).
                         // Исходный объект НЕ перемещается — доменная логика создаёт новые объекты.
                         // Вычисляем только отделы под курсором и призрака.
-                        let (over, ghost) = self.object_drag_preview(cur);
+                        let (over, ghost, target) = self.object_drag_preview(cur);
                         self.drag_over = over.clone();
                         self.drag_ghost = ghost;
+                        self.drag_drop_target = target;
                     } else {
                         self.update_drag_objects(ui, cur);
                     }

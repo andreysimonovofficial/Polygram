@@ -3,7 +3,7 @@
 use crate::command::Command;
 use crate::geometry::{Geometry, ObjectGeom};
 use crate::types::{ContainerDirection, NodeKind};
-use crate::drag_domain::free_cell::{find_free_cell_in_dept_domain, opposite_dir};
+use crate::drag_domain::free_cell::opposite_dir;
 use crate::MetricValue;
 
 /// Результат расчёта команд при дропе контейнера.
@@ -22,7 +22,7 @@ pub fn compute_container_drop(
     start_cell: (i32, i32),
     drop_cell: (i32, i32),
     over_dept: Option<&str>,
-    dragged_size: (i32, i32),
+    _dragged_size: (i32, i32),
     target: Option<&ObjectGeom>,
 ) -> ContainerDropResult {
     let target_dir = opposite_dir(dragged_dir);
@@ -45,17 +45,7 @@ pub fn compute_container_drop(
         };
     }
 
-    // Определяем целевую клетку для нового процесса.
-    let final_cell = if let Some(dept_id) = over_dept {
-        if geometry.objects.iter().any(|o| o.id == dept_id && o.kind == NodeKind::Department) {
-            find_free_cell_in_dept_domain(geometry, dept_id, dragged_size.0, dragged_size.1, dragged_id)
-                .unwrap_or(drop_cell)
-        } else {
-            drop_cell
-        }
-    } else {
-        drop_cell
-    };
+    let final_cell = drop_cell;
 
     let mut commands: Vec<Command> = Vec::new();
     let target_object_id: String;
@@ -112,26 +102,67 @@ pub fn compute_container_drop(
         }
     }
 
+    let existing_target_entries = target
+        .filter(|t| t.id == target_object_id)
+        .map(|t| match target_dir {
+            ContainerDirection::Request => &t.requests,
+            ContainerDirection::Result => &t.results,
+        });
+    let mut target_entry_names: Vec<String> = existing_target_entries
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.name.clone())
+        .collect();
+
     // Копируем показатели контейнера в контейнер целевого объекта с противоположным направлением.
     for entry in source_entries {
-        commands.push(Command::AddMetricEntry {
-            object: target_object_id.clone(),
-            dir: target_dir.into_direction(),
-            id: Some(entry.name.clone()),
-            metric_def: entry.name.clone(),
-            name: entry.name.clone(),
-            value: MetricValue::Null,
-            required: MetricValue::Null,
-            max: None,
-            fact: MetricValue::Null,
+        let target_entry = target
+            .filter(|t| t.id == target_object_id)
+            .and_then(|t| match target_dir {
+                ContainerDirection::Request => &t.requests,
+                ContainerDirection::Result => &t.results,
+            }
+            .iter()
+            .find(|target_entry| target_entry.name == entry.name));
+
+        if !target_entry_names.iter().any(|name| name == &entry.name) {
+            commands.push(Command::AddMetricEntry {
+                object: target_object_id.clone(),
+                dir: target_dir.into_direction(),
+                id: Some(entry.name.clone()),
+                metric_def: entry.name.clone(),
+                name: entry.name.clone(),
+                value: MetricValue::Null,
+                required: MetricValue::Null,
+                max: None,
+                fact: MetricValue::Null,
+            });
+            target_entry_names.push(entry.name.clone());
+        }
+
+        let (from_object, to_object) = match dragged_dir {
+            ContainerDirection::Request => (target_object_id.as_str(), dragged_id),
+            ContainerDirection::Result => (dragged_id, target_object_id.as_str()),
+        };
+        let connection_exists = target_entry.map_or(false, |target_entry| {
+            geometry.edges.iter().any(|edge| match dragged_dir {
+                ContainerDirection::Request => {
+                    edge.from == target_entry.ix && edge.to == entry.ix
+                }
+                ContainerDirection::Result => {
+                    edge.from == entry.ix && edge.to == target_entry.ix
+                }
+            })
         });
-        commands.push(Command::Connect {
-            from_object: dragged_id.to_owned(),
-            from_entry: entry.name.clone(),
-            to_object: target_object_id.clone(),
-            to_entry: entry.name.clone(),
-            throughput: 100.0,
-        });
+        if !connection_exists {
+            commands.push(Command::Connect {
+                from_object: from_object.to_owned(),
+                from_entry: entry.name.clone(),
+                to_object: to_object.to_owned(),
+                to_entry: entry.name.clone(),
+                throughput: 100.0,
+            });
+        }
     }
 
     ContainerDropResult {

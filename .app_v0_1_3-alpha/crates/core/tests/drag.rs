@@ -1,8 +1,9 @@
 //! Тесты чистой доменной логики дроп объекта (compute_object_drop_commands, compute_metric_drop).
 use polygram_core::drag_domain::{
-    compute_metric_drop, compute_metric_drop_object, MetricDropContext, ObjectDropContext,
+    compute_metric_drop, compute_metric_drop_object, compute_object_drop_commands_with_target,
+    MetricDropContext, ObjectDropContext,
 };
-use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
+use polygram_core::geometry::{EdgeGeom, EntryGeom, Geometry, ObjectGeom};
 use polygram_core::layout::Rect;
 use polygram_core::types::{ContainerDirection, Direction, MetricKind, MetricValue, NodeKind};
 use polygram_core::{Command, Engine, Scope};
@@ -650,12 +651,12 @@ fn object_drop_container_request_on_free_cell_creates_process_and_copies_metrics
         }
         other => panic!("expected AddMetricEntry, got {:?}", other),
     }
-    // First metric link: Connect from c.m1 to process.m1
+    // First metric link: Connect from the target result to the dragged request.
     match &result.commands[2] {
         Command::Connect { from_object, from_entry, to_object, to_entry, .. } => {
-            assert_eq!(from_object, "c");
+            assert_eq!(from_object, &process_id);
             assert_eq!(from_entry, "m1");
-            assert_eq!(to_object, &process_id);
+            assert_eq!(to_object, "c");
             assert_eq!(to_entry, "m1");
         }
         other => panic!("expected Connect, got {:?}", other),
@@ -685,6 +686,10 @@ fn object_drop_container_request_on_department_creates_process_and_reparents_dep
     assert_eq!(result.commands.len(), 4);
     assert_eq!(result.reparent_dept.as_deref(), Some("d"));
     let process_id = new_process_id(&result.commands, &["c", "d"]);
+    assert!(matches!(
+        &result.commands[0],
+        Command::AddObject { at: Some([12, 12]), .. }
+    ));
     // SetObjectParent: department → process (not process → container!)
     match &result.commands[1] {
         Command::SetObjectParent { object, parent } => {
@@ -821,13 +826,212 @@ fn object_drop_container_request_on_process_copies_metrics() {
     }
     match &result.commands[1] {
         Command::Connect { from_object, from_entry, to_object, to_entry, .. } => {
-            assert_eq!(from_object, "c");
+            assert_eq!(from_object, "p");
             assert_eq!(from_entry, "m1");
-            assert_eq!(to_object, "p");
+            assert_eq!(to_object, "c");
             assert_eq!(to_entry, "m1");
         }
         other => panic!("expected Connect, got {:?}", other),
     }
+}
+
+#[test]
+fn object_drop_container_reuses_matching_target_entry_without_overwriting_it() {
+    let source = container_obj(
+        "source",
+        0,
+        0,
+        2,
+        2,
+        ContainerDirection::Request,
+        vec![("shared", "req")],
+    );
+    let mut target = proc_obj("target", 10, 10, 2, 2);
+    target.results.push(EntryGeom {
+        ix: 42,
+        name: "shared".to_owned(),
+        value: MetricValue::Number(12.0),
+        supplied: MetricValue::Number(7.0),
+        unit: "кг".to_owned(),
+    });
+    let ctx = ObjectDropContext {
+        geometry: geometry_with(vec![source, target]),
+        dragged_id: "source".to_owned(),
+        start_cell: (0, 0),
+        drop_cell: (10, 10),
+        over_dept: None,
+        dragged_size: (2, 2),
+        dragged_dir: None,
+    };
+
+    let result = polygram_core::drag_domain::compute_object_drop_commands(&ctx);
+    assert_eq!(result.commands.len(), 1);
+    assert!(matches!(
+        &result.commands[0],
+        Command::Connect {
+            from_object,
+            from_entry,
+            to_object,
+            to_entry,
+            ..
+        } if from_object == "target"
+            && from_entry == "shared"
+            && to_object == "source"
+            && to_entry == "shared"
+    ));
+}
+
+#[test]
+fn object_drop_result_container_connects_to_target_request() {
+    let source = container_obj(
+        "source",
+        0,
+        0,
+        2,
+        2,
+        ContainerDirection::Result,
+        vec![("shared", "res")],
+    );
+    let mut target = proc_obj("target", 10, 10, 2, 2);
+    target.requests.push(EntryGeom {
+        ix: 8,
+        name: "shared".to_owned(),
+        value: MetricValue::Null,
+        supplied: MetricValue::Null,
+        unit: String::new(),
+    });
+    let ctx = ObjectDropContext {
+        geometry: geometry_with(vec![source, target]),
+        dragged_id: "source".to_owned(),
+        start_cell: (0, 0),
+        drop_cell: (10, 10),
+        over_dept: None,
+        dragged_size: (2, 2),
+        dragged_dir: None,
+    };
+
+    let result = polygram_core::drag_domain::compute_object_drop_commands(&ctx);
+    assert_eq!(result.commands.len(), 1);
+    assert!(matches!(
+        &result.commands[0],
+        Command::Connect {
+            from_object,
+            from_entry,
+            to_object,
+            to_entry,
+            ..
+        } if from_object == "source"
+            && from_entry == "shared"
+            && to_object == "target"
+            && to_entry == "shared"
+    ));
+}
+
+#[test]
+fn object_drop_skips_a_connection_that_already_exists() {
+    let mut geometry = geometry_with(vec![
+        container_obj(
+            "source",
+            0,
+            0,
+            2,
+            2,
+            ContainerDirection::Request,
+            vec![("shared", "req")],
+        ),
+        {
+            let mut target = proc_obj("target", 10, 10, 2, 2);
+            target.results.push(EntryGeom {
+                ix: 42,
+                name: "shared".to_owned(),
+                value: MetricValue::Null,
+                supplied: MetricValue::Null,
+                unit: String::new(),
+            });
+            target
+        },
+    ]);
+    geometry.edges.push(EdgeGeom {
+        ix: 0,
+        from: 42,
+        to: 0,
+    });
+    let ctx = ObjectDropContext {
+        geometry,
+        dragged_id: "source".to_owned(),
+        start_cell: (0, 0),
+        drop_cell: (10, 10),
+        over_dept: None,
+        dragged_size: (2, 2),
+        dragged_dir: None,
+    };
+
+    let result = polygram_core::drag_domain::compute_object_drop_commands(&ctx);
+    assert!(result.commands.is_empty());
+}
+
+#[test]
+fn object_drop_uses_explicit_process_target_even_when_another_object_overlaps() {
+    let ctx = ObjectDropContext {
+        geometry: geometry_with(vec![
+            container_obj(
+                "source",
+                0,
+                0,
+                2,
+                2,
+                ContainerDirection::Request,
+                vec![("metric", "req")],
+            ),
+            proc_obj("target", 10, 10, 2, 2),
+            metric_obj("overlap", 10, 10, 2, 2, ContainerDirection::Result),
+        ]),
+        dragged_id: "source".to_owned(),
+        start_cell: (0, 0),
+        drop_cell: (10, 10),
+        over_dept: None,
+        dragged_size: (2, 2),
+        dragged_dir: None,
+    };
+
+    let result = compute_object_drop_commands_with_target(&ctx, Some("target"));
+    assert_eq!(result.commands.len(), 2);
+    assert!(matches!(
+        &result.commands[0],
+        Command::AddMetricEntry { object, dir: Direction::Result, .. } if object == "target"
+    ));
+}
+
+#[test]
+fn engine_allows_more_than_eight_metrics_on_one_side() {
+    let mut engine = Engine::new();
+    engine.apply(Scope::Root, Command::AddObject {
+        id: Some("process".to_owned()),
+        name: "process".to_owned(),
+        kind: NodeKind::Process,
+        at: None,
+        parent: None,
+        direction: None,
+        author: None,
+    }).unwrap();
+
+    for index in 0..10 {
+        engine.apply(Scope::Root, Command::AddMetricEntry {
+            object: "process".to_owned(),
+            dir: Direction::Request,
+            id: Some(format!("request-{index}")),
+            metric_def: "по умолчанию".to_owned(),
+            name: format!("Показатель {index}"),
+            value: MetricValue::Null,
+            required: MetricValue::Null,
+            max: None,
+            fact: MetricValue::Null,
+        }).unwrap();
+    }
+
+    let geometry = engine.geometry();
+    let process = geometry.objects.iter().find(|object| object.id == "process").unwrap();
+    assert_eq!(process.requests.len(), 10);
 }
 
 #[test]

@@ -131,17 +131,6 @@ impl Hierarchy {
                 "метрику можно добавить только в Контейнер".to_owned(),
             ));
         }
-        let count = obj
-            .children
-            .iter()
-            .filter(|&c| self.objects[c.idx()].kind == NodeKind::Metric)
-            .count();
-        if count >= MAX_METRICS_PER_SIDE {
-            return Err(crate::error::EngineError::ObjectNotFound(format!(
-                "среди показов контейнера {} слишком много",
-                obj.id
-            )));
-        }
         let entry_id = id.unwrap_or_else(|| format!("e_{}", self.id_counter));
         self.id_counter += 1;
         let eix = EntryIx(self.object_metrics.len() as u32);

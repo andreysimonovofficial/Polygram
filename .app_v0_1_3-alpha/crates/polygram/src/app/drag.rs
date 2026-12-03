@@ -91,6 +91,7 @@ impl PolygramApp {
         }
         self.drag_start_screen = Some(screen_pos);
         self.drag_over = None;
+        self.drag_drop_target = None;
         self.drag_ghost = None;
         self.drag_object_dir = None;
         self.drag_visual_offset = None;
@@ -105,6 +106,7 @@ impl PolygramApp {
         self.drag_start_cells = Vec::new();
         self.drag_start_screen = None;
         self.drag_over = None;
+        self.drag_drop_target = None;
         self.drag_ghost = None;
         self.drag_object_dir = None;
         self.drag_visual_offset = None;

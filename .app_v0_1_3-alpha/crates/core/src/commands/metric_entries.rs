@@ -71,11 +71,7 @@ pub fn handle_add_metric_entry(
             }).count(),
         )
     };
-    let plan = if n_req.max(n_out) <= crate::types::MAX_METRICS_PER_SIDE {
-        engine.plan_refit(container_ix, n_req, n_out)?
-    } else {
-        None
-    };
+    let plan = engine.plan_refit(container_ix, n_req, n_out)?;
     let e = engine
         .hier
         .add_object_metric(container_ix, dir, id, mdix, name.to_owned())?;

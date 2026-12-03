@@ -31,6 +31,6 @@ pub use metric_drop_object::MetricDropObjectResult;
 pub use metric_drop_object::compute_metric_drop_object;
 pub use object_drop::ObjectDropContext;
 pub use object_drop::ObjectDropResult;
-pub use object_drop::compute_object_drop_commands;
+pub use object_drop::{compute_object_drop_commands, compute_object_drop_commands_with_target};
 pub use process_drop::ProcessDropResult;
 pub use process_drop::compute_process_drop;

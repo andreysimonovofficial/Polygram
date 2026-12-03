@@ -10,12 +10,11 @@ use polygram_canvas::paint::constants::{
     CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, ROW_H_PX,
 };
 use polygram_core::{
-    drag_domain::{compute_object_drop_commands, ObjectDropContext},
+    drag_domain::{compute_object_drop_commands_with_target, ObjectDropContext},
     geometry::Geometry,
     types::{ContainerDirection, Direction, NodeKind},
 };
 use crate::app::{DragVisualCopy, PolygramApp};
-use super::free_cell::find_free_cell_in_dept;
 
 impl PolygramApp {
     /// Начать перетаскивание контейнера как объекта (единичная операция).
@@ -104,13 +103,12 @@ impl PolygramApp {
     }
 
     /// Вычислить отдел под курсором для перетаскиваемого объекта (контейнер/показатель).
-    pub(crate) fn object_drag_preview(&self, cursor: Pos2) -> (Option<String>, Option<(i32, i32)>) {
+    pub(crate) fn object_drag_preview(
+        &self,
+        cursor: Pos2,
+    ) -> (Option<String>, Option<(i32, i32)>, Option<String>) {
         let Some(drag_id) = self.drag_objects.first().map(|s| s.as_str()) else {
-            return (None, None);
-        };
-        let dragged_obj = match self.canvas.objects.iter().find(|o| o.id == drag_id) {
-            Some(o) => o.clone(),
-            None => return (None, None),
+            return (None, None, None);
         };
         let zoom = self.canvas.camera.zoom;
         let offset = self.canvas.camera.offset;
@@ -120,109 +118,69 @@ impl PolygramApp {
         let cursor_cell = (cursor_world_x.round() as i32, cursor_world_y.round() as i32);
 
         // Найти объект под курсором (исключая перетаскиваемый), определить отдел для подсветки.
-        let mut over: Option<String> = None;
-        if let Some(under_id) = self.canvas.objects.iter().find(|o| {
+        let target_process = self
+            .process_under(cursor, &self.engine.dynamic_state())
+            .filter(|id| id != drag_id);
+        let target = target_process
+            .as_deref()
+            .and_then(|id| self.canvas.objects.iter().find(|o| o.id == id))
+            .or_else(|| self.canvas.objects.iter().rev().find(|o| {
             o.id != drag_id
                 && cursor_cell.0 >= o.rect.x && cursor_cell.0 < o.rect.x + o.rect.w
                 && cursor_cell.1 >= o.rect.y && cursor_cell.1 < o.rect.y + o.rect.h
-        }).map(|o| o.id.clone()) {
-            if let Some(under_obj) = self.canvas.objects.iter().find(|o| o.id == under_id) {
-                match under_obj.kind {
-                    NodeKind::Department => {
-                        over = Some(under_id);
-                    }
-                    NodeKind::Process => {
-                        if let Some(dept_id) = &under_obj.parent {
-                            if self.canvas.objects.iter().any(|o| o.id == *dept_id && o.kind == NodeKind::Department)
-                            {
-                                over = Some(dept_id.clone());
-                            } else {
-                                over = Some(under_id);
-                            }
-                        } else {
-                            over = Some(under_id);
-                        }
-                    }
-                    NodeKind::Container | NodeKind::Metric => {}
-                    _ => {}
-                }
+        }));
+        let mut over = match target {
+            Some(under_obj) if under_obj.kind == NodeKind::Department => {
+                Some(under_obj.id.clone())
+            }
+            Some(under_obj) if under_obj.kind == NodeKind::Process => under_obj
+                .parent
+                .as_ref()
+                .filter(|dept_id| {
+                    self.canvas.objects.iter().any(|o| {
+                        o.id == **dept_id && o.kind == NodeKind::Department
+                    })
+                })
+                .cloned(),
+            _ => None,
+        };
+        if let Some(process) = target.filter(|o| o.kind == NodeKind::Process) {
+            if over.is_none() {
+                over = Some(process.id.clone());
             }
         }
 
-        let ghost = if over.is_some() {
-            // Над отделом — ищем свободную клетку внутри отдела для призрака.
-            let dept_id = over.as_deref().unwrap();
-            if let Some(_dept) = self.canvas.objects.iter().find(|o| o.id == dept_id && o.kind == NodeKind::Department) {
-                find_free_cell_in_dept(
-                    self,
-                    dept_id,
-                    dragged_obj.rect.w,
-                    dragged_obj.rect.h,
-                    drag_id,
-                )
-            } else {
-                None
-            }
-        } else {
-            // Свободное место — позиция курсора как призрак.
-            Some(cursor_cell)
-        };
+        let ghost = Some(cursor_cell);
 
-        (over, ghost)
+        (over, ghost, target.map(|object| object.id.clone()))
     }
 
     /// Завершить перетаскивание контейнера или показателя как объекта.
     /// Вычисляет команды через доменную логику и применяет их.
     pub(crate) fn end_drag_container_or_metric(&mut self) {
         let Some(drag_id) = self.drag_objects.first().cloned() else {
-            self.drag_object_dir = None;
+            self.clear_drag_state();
             return;
         };
         let start_cell = self.drag_start_cells.get(0).copied().unwrap_or((0, 0));
         let Some(obj) = self.canvas.objects.iter().find(|o| o.id == drag_id).cloned() else {
-            self.drag_objects = Vec::new();
-            self.drag_offsets = Vec::new();
-            self.drag_start_cells = Vec::new();
-            self.drag_start_screen = None;
-            self.drag_over = None;
-            self.drag_ghost = None;
-            self.drag_object_dir = None;
+            self.clear_drag_state();
             return;
         };
 
         // Конечная клетка.
-        let drop_cell = if self.drag_over.as_ref().map_or(false, |dept_id| {
-            self.canvas.objects.iter().any(|o| o.id == *dept_id && o.kind == NodeKind::Department)
-        }) {
-            let object_size = (obj.rect.w, obj.rect.h);
-            find_free_cell_in_dept(
-                self,
-                self.drag_over.as_deref().unwrap(),
-                object_size.0,
-                object_size.1,
-                &drag_id,
-            )
-            .unwrap_or((obj.rect.x, obj.rect.y))
-        } else {
-            self.drag_ghost.unwrap_or((obj.rect.x, obj.rect.y))
-        };
+        let drop_cell = self.drag_ghost.unwrap_or((obj.rect.x, obj.rect.y));
 
         // Если позиция не изменилась — отмена.
         if drop_cell == start_cell {
-            self.drag_objects = Vec::new();
-            self.drag_offsets = Vec::new();
-            self.drag_start_cells = Vec::new();
-            self.drag_start_screen = None;
-            self.drag_over = None;
-            self.drag_ghost = None;
-            self.drag_object_dir = None;
+            self.clear_drag_state();
             return;
         }
 
         let geometry = Geometry {
             rev: 0,
             objects: self.canvas.objects.clone(),
-            edges: Vec::new(),
+            edges: self.canvas.edges.clone(),
         };
         let ctx = ObjectDropContext {
             geometry,
@@ -233,7 +191,10 @@ impl PolygramApp {
             dragged_size: (obj.rect.w, obj.rect.h),
             dragged_dir: self.drag_object_dir,
         };
-        let result = compute_object_drop_commands(&ctx);
+        let result = compute_object_drop_commands_with_target(
+            &ctx,
+            self.drag_drop_target.as_deref(),
+        );
 
         if !result.commands.is_empty() {
             self.apply_batch(result.commands);
@@ -249,13 +210,6 @@ impl PolygramApp {
             }
         }
 
-        self.drag_objects = Vec::new();
-        self.drag_offsets = Vec::new();
-        self.drag_start_cells = Vec::new();
-        self.drag_start_screen = None;
-        self.drag_over = None;
-        self.drag_ghost = None;
-        self.drag_object_dir = None;
-        self.drag_visual_copy = None;
+        self.clear_drag_state();
     }
 }

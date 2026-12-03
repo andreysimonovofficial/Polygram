@@ -31,6 +31,17 @@ pub struct ObjectDropResult {
 
 /// Рассчитать команды при дропе любого объекта на холсте.
 pub fn compute_object_drop_commands(ctx: &ObjectDropContext) -> ObjectDropResult {
+    compute_object_drop_commands_with_target(ctx, None)
+}
+
+/// Рассчитать команды дропа с явно определённым объектом под курсором.
+///
+/// Интерфейс использует этот вариант, когда видимая область процесса
+/// не совпадает с его прямоугольником на сетке.
+pub fn compute_object_drop_commands_with_target(
+    ctx: &ObjectDropContext,
+    target_id: Option<&str>,
+) -> ObjectDropResult {
     let ObjectDropContext {
         geometry,
         dragged_id,
@@ -54,7 +65,14 @@ pub fn compute_object_drop_commands(ctx: &ObjectDropContext) -> ObjectDropResult
     };
 
     let over_dept_str = over_dept.as_deref();
-    let target = target_object_at(geometry, drop_cell.0, drop_cell.1, dragged_id);
+    let target = target_id
+        .and_then(|id| {
+            geometry
+                .objects
+                .iter()
+                .find(|object| object.id.as_str() == id && object.id != *dragged_id)
+        })
+        .or_else(|| target_object_at(geometry, drop_cell.0, drop_cell.1, dragged_id));
 
     // Если перетаскивается шапка контейнера (из карточки процесса или автономная),
     // используется логика контейнера независимо от NodeKind dragged_id.

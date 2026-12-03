@@ -10,8 +10,6 @@ use serde::{Deserialize, Serialize};
 /// Допуск сравнения чисел.
 pub const EPS: f64 = 1e-4;
 
-/// Максимум записей с одной стороны контейнера объекта (запросы или результаты).
-pub const MAX_METRICS_PER_SIDE: usize = 8;
 /// Лимит показателей, которое можно добавить через интерфейс на одну сторону объекта.
 pub const MAX_UI_METRICS_PER_SIDE: usize = 4;
 
