@@ -11,6 +11,15 @@ use polygram_core::{
     geometry::ObjectGeom, id_allocator::allocate_id, types::NodeKind, Rect,
 };
 
+/// Состояние вложенного подменю контекстного меню (только для пустого места холста).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ContextSubmenu {
+    #[default]
+    None,
+    Create,
+    Settings,
+}
+
 /// Контекстное меню по правой кнопке мыши на холсте.
 pub fn context_menu(
     app: &mut super::PolygramApp,
@@ -44,8 +53,8 @@ pub fn context_menu(
             }
         }
     } else {
-        items.push(("Создать Процесс", egui_lucide::Lucide::SquareEqual));
-        items.push(("Создать Отдел", egui_lucide::Lucide::Group));
+        items.push(("Создать >", egui_lucide::Lucide::SquareEqual));
+        items.push(("Настройки >", egui_lucide::Lucide::Settings));
     }
     let mut close = false;
     let mut create_department = false;
@@ -54,10 +63,17 @@ pub fn context_menu(
     let mut create_department_in_department = false;
     let mut rename = false;
     let mut open_cover_modal = false;
+    let mut submenu_create_process = false;
+    let mut submenu_create_department = false;
+    let mut submenu_settings_log = false;
 
     let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
     let mut need_clamp = false;
     let mut clamped_pos = pos;
+    let mut max_width = 0.0;
+    let mut item_height = 0.0;
+
+    let hover_pos = ctx.input(|i| i.pointer.hover_pos());
 
     egui::Window::new("")
         .title_bar(false)
@@ -97,8 +113,8 @@ pub fn context_menu(
                     })
                     .fold(0.0, f32::max)
             });
-            let max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
-            let item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
+            max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
+            item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
             let menu_height = item_height * items.len() as f32;
 
             let screen_rect = ctx.viewport_rect();
@@ -158,31 +174,364 @@ pub fn context_menu(
                 ui.painter().galley(text_pos, galley, text_color);
 
                 if response.clicked() {
-                    close = true;
-                    if *item == "Создать Отдел" {
-                        create_department = true;
-                    } else if *item == "Создать Процесс" {
-                        create_process = true;
-                    } else if *item == "Переименовать" {
-                        rename = true;
-                    } else if *item == "Создать Процесс в отделе" {
-                        create_process_in_department = true;
-                    } else if *item == "Создать Подотдел в Отделе" {
-                        create_department_in_department = true;
-                    } else if *item == "Добавить в Запрос" {
-                        add_metric_request = true;
-                    } else if *item == "Добавить в Результат" {
-                        add_metric_result = true;
-                    } else if *item == "Показатели" {
-                        open_metrics = true;
-                    } else if *item == "Настроить иконку" {
-                        open_cover_modal = true;
+                    if *item == "Создать >" {
+                        app.context_submenu = ContextSubmenu::Create;
+                    } else if *item == "Настройки >" {
+                        app.context_submenu = ContextSubmenu::Settings;
+                    } else {
+                        close = true;
+                        if *item == "Создать Отдел" {
+                            create_department = true;
+                        } else if *item == "Создать Процесс" {
+                            create_process = true;
+                        } else if *item == "Переименовать" {
+                            rename = true;
+                        } else if *item == "Создать Процесс в отделе" {
+                            create_process_in_department = true;
+                        } else if *item == "Создать Подотдел в Отделе" {
+                            create_department_in_department = true;
+                        } else if *item == "Добавить в Запрос" {
+                            add_metric_request = true;
+                        } else if *item == "Добавить в Результат" {
+                            add_metric_result = true;
+                        } else if *item == "Показатели" {
+                            open_metrics = true;
+                        } else if *item == "Настроить иконку" {
+                            open_cover_modal = true;
+                        }
+                    }
+                }
+
+                if is_hovered {
+                    if *item == "Создать >" {
+                        app.context_submenu = ContextSubmenu::Create;
+                    } else if *item == "Настройки >" {
+                        app.context_submenu = ContextSubmenu::Settings;
                     }
                 }
 
                 ui.allocate_space(item_rect.size());
             }
         });
+
+    // Рендерим вложенное подменю, если открыто.
+    let mut hovering_submenu = false;
+    let submenu_pos = egui::pos2(clamped_pos.x + max_width, clamped_pos.y);
+
+    match app.context_submenu {
+        ContextSubmenu::Create => {
+            let sub_items: Vec<(&str, egui_lucide::Lucide)> = vec![
+                ("Процесс", egui_lucide::Lucide::SquareEqual),
+                ("Отдел", egui_lucide::Lucide::Group),
+            ];
+
+            egui::Window::new("")
+                .title_bar(false)
+                .fixed_pos(submenu_pos)
+                .movable(false)
+                .resizable(false)
+                .collapsible(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme.menu_frame_fill)
+                        .stroke(egui::Stroke::new(
+                            theme.menu_frame_stroke_width,
+                            theme.menu_frame_stroke_color,
+                        ))
+                        .corner_radius(theme.menu_frame_rounding)
+                        .inner_margin(theme.menu_frame_margin)
+                        .shadow(theme.shadow),
+                )
+                .show(ctx, |ui| {
+                    let style = ui.style();
+                    let font_id = egui::TextStyle::Button.resolve(style);
+                    let button_padding = style.spacing.button_padding;
+                    let item_rounding = theme.menu_item_rounding;
+                    let item_bg_fill = theme.menu_item_bg_fill;
+                    let hovered_bg_fill = egui::Color32::from_rgb(52, 52, 52);
+                    let hover_pos = ctx.input(|i| i.pointer.hover_pos());
+
+                    let icon_size = 16.0;
+                    let icon_gap = 8.0;
+
+                    let max_text_width = ui.fonts_mut(|f| {
+                        sub_items
+                            .iter()
+                            .map(|(item, _)| {
+                                let galley = f.layout_no_wrap(item.to_string(), font_id.clone(), egui::Color32::WHITE);
+                                galley.size().x
+                            })
+                            .fold(0.0, f32::max)
+                    });
+                    let sub_max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
+                    let sub_item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
+                    let sub_menu_height = sub_item_height * sub_items.len() as f32;
+
+                    let screen_rect = ctx.viewport_rect();
+                    let mut cx = submenu_pos.x;
+                    if cx + sub_max_width > screen_rect.right() {
+                        cx = screen_rect.right() - sub_max_width;
+                    }
+                    if cx < screen_rect.left() {
+                        cx = screen_rect.left();
+                    }
+                    let mut cy = submenu_pos.y;
+                    if cy + sub_menu_height > screen_rect.bottom() {
+                        cy = screen_rect.bottom() - sub_menu_height;
+                    }
+                    if cy < screen_rect.top() {
+                        cy = screen_rect.top();
+                    }
+
+                    for (item, icon) in &sub_items {
+                        let cursor = ui.cursor();
+                        let item_rect = egui::Rect::from_min_size(
+                            cursor.min,
+                            egui::vec2(sub_max_width, sub_item_height),
+                        );
+
+                        let is_hovered = hover_pos.map_or(false, |p| item_rect.contains(p));
+                        let bg = if is_hovered {
+                            hovered_bg_fill
+                        } else {
+                            item_bg_fill
+                        };
+                        ui.painter().rect_filled(item_rect, item_rounding, bg);
+
+                        let response = ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
+
+                        let icon_y_rel = (sub_item_height - icon_size) / 2.0;
+                        let icon_rect = egui::Rect::from_min_size(
+                            item_rect.min + egui::vec2(button_padding.x, icon_y_rel),
+                            egui::vec2(icon_size, icon_size),
+                        );
+                        icon.color(egui::Color32::WHITE).size(icon_size).image().paint_at(ui, icon_rect);
+
+                        let text_color = egui::Color32::WHITE;
+                        let galley = ui.fonts_mut(|f| {
+                            f.layout_no_wrap(item.to_string(), font_id.clone(), text_color)
+                        });
+                        let text_y_rel = (sub_item_height - galley.size().y) / 2.0;
+                        let text_pos = item_rect.min + egui::vec2(
+                            button_padding.x + icon_size + icon_gap,
+                            text_y_rel,
+                        );
+                        ui.painter().galley(text_pos, galley, text_color);
+
+                        if response.clicked() {
+                            close = true;
+                            app.context_submenu = ContextSubmenu::None;
+                            if *item == "Процесс" {
+                                submenu_create_process = true;
+                            } else if *item == "Отдел" {
+                                submenu_create_department = true;
+                            }
+                        }
+
+                        if is_hovered {
+                            hovering_submenu = true;
+                            app.context_submenu = ContextSubmenu::Create;
+                        }
+
+                        ui.allocate_space(item_rect.size());
+                    }
+                });
+
+              let hovering_create_trigger = hover_pos.map_or(false, |p| {
+                item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
+                    rect.contains(p) && *item == "Создать >"
+                })
+            });
+            if !hovering_create_trigger && !hovering_submenu {
+                app.context_submenu = ContextSubmenu::None;
+            }
+        }
+        ContextSubmenu::Settings => {
+            let sub_items: Vec<(&str, egui_lucide::Lucide)> = vec![
+                ("Лог", egui_lucide::Lucide::FileText),
+            ];
+
+            egui::Window::new("")
+                .title_bar(false)
+                .fixed_pos(submenu_pos)
+                .movable(false)
+                .resizable(false)
+                .collapsible(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme.menu_frame_fill)
+                        .stroke(egui::Stroke::new(
+                            theme.menu_frame_stroke_width,
+                            theme.menu_frame_stroke_color,
+                        ))
+                        .corner_radius(theme.menu_frame_rounding)
+                        .inner_margin(theme.menu_frame_margin)
+                        .shadow(theme.shadow),
+                )
+                .show(ctx, |ui| {
+                    let style = ui.style();
+                    let font_id = egui::TextStyle::Button.resolve(style);
+                    let button_padding = style.spacing.button_padding;
+                    let item_rounding = theme.menu_item_rounding;
+                    let item_bg_fill = theme.menu_item_bg_fill;
+                    let hovered_bg_fill = egui::Color32::from_rgb(52, 52, 52);
+                    let hover_pos = ctx.input(|i| i.pointer.hover_pos());
+
+                    let icon_size = 16.0;
+                    let icon_gap = 8.0;
+
+                    let max_text_width = ui.fonts_mut(|f| {
+                        sub_items
+                            .iter()
+                            .map(|(item, _)| {
+                                let galley = f.layout_no_wrap(item.to_string(), font_id.clone(), egui::Color32::WHITE);
+                                galley.size().x
+                            })
+                            .fold(0.0, f32::max)
+                    });
+                    let sub_max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
+                    let sub_item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
+                    let sub_menu_height = sub_item_height * sub_items.len() as f32;
+
+                    let screen_rect = ctx.viewport_rect();
+                    let mut cx = submenu_pos.x;
+                    if cx + sub_max_width > screen_rect.right() {
+                        cx = screen_rect.right() - sub_max_width;
+                    }
+                    if cx < screen_rect.left() {
+                        cx = screen_rect.left();
+                    }
+                    let mut cy = submenu_pos.y;
+                    if cy + sub_menu_height > screen_rect.bottom() {
+                        cy = screen_rect.bottom() - sub_menu_height;
+                    }
+                    if cy < screen_rect.top() {
+                        cy = screen_rect.top();
+                    }
+
+                    for (item, icon) in &sub_items {
+                        let cursor = ui.cursor();
+                        let item_rect = egui::Rect::from_min_size(
+                            cursor.min,
+                            egui::vec2(sub_max_width, sub_item_height),
+                        );
+
+                        let is_hovered = hover_pos.map_or(false, |p| item_rect.contains(p));
+                        let bg = if is_hovered {
+                            hovered_bg_fill
+                        } else {
+                            item_bg_fill
+                        };
+                        ui.painter().rect_filled(item_rect, item_rounding, bg);
+
+                        let response = ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
+
+                        let icon_y_rel = (sub_item_height - icon_size) / 2.0;
+                        let icon_rect = egui::Rect::from_min_size(
+                            item_rect.min + egui::vec2(button_padding.x, icon_y_rel),
+                            egui::vec2(icon_size, icon_size),
+                        );
+                        icon.color(egui::Color32::WHITE).size(icon_size).image().paint_at(ui, icon_rect);
+
+                        let text_color = egui::Color32::WHITE;
+                        let galley = ui.fonts_mut(|f| {
+                            f.layout_no_wrap(item.to_string(), font_id.clone(), text_color)
+                        });
+                        let text_y_rel = (sub_item_height - galley.size().y) / 2.0;
+                        let text_pos = item_rect.min + egui::vec2(
+                            button_padding.x + icon_size + icon_gap,
+                            text_y_rel,
+                        );
+                        ui.painter().galley(text_pos, galley, text_color);
+
+                        if response.clicked() {
+                            close = true;
+                            app.context_submenu = ContextSubmenu::None;
+                            if *item == "Лог" {
+                                submenu_settings_log = true;
+                            }
+                        }
+
+                        if is_hovered {
+                            hovering_submenu = true;
+                            app.context_submenu = ContextSubmenu::Settings;
+                        }
+
+                        ui.allocate_space(item_rect.size());
+                    }
+                });
+
+            let hovering_settings_trigger = hover_pos.map_or(false, |p| {
+                item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
+                    rect.contains(p) && *item == "Настройки >"
+                })
+            });
+            if !hovering_settings_trigger && !hovering_submenu {
+                app.context_submenu = ContextSubmenu::None;
+            }
+        }
+        ContextSubmenu::None => {}
+    }
+
+    // Обработка действий из подменю «Создать».
+    if submenu_create_process {
+        if let Some(pos) = app.right_click {
+            let (cx, cy) = app.canvas.screen_to_cell(pos);
+            let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+            let id = allocate_id(&existing_ids);
+            let name = format!("Процесс {}", id);
+
+            let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
+            let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
+
+            app.apply_cmd(polygram_core::Command::AddObject {
+                id: Some(id.clone()),
+                name,
+                kind: polygram_core::types::NodeKind::Process,
+                at: Some([cx, cy]),
+                parent: None,
+                direction: None,
+                author: None,
+            });
+            crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                app,
+                &[id.clone()],
+                published,
+            );
+        }
+        app.right_click = None;
+    }
+
+    if submenu_create_department {
+        if let Some(pos) = app.right_click {
+            let (cx, cy) = app.canvas.screen_to_cell(pos);
+            let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, 34, 34);
+            let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+            let id = allocate_id(&existing_ids);
+            let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
+            app.apply_cmd(polygram_core::Command::AddObject {
+                id: Some(id.clone()),
+                name,
+                kind: polygram_core::types::NodeKind::Department,
+                at: Some([cx, cy]),
+                parent: None,
+                direction: None,
+                author: None,
+            });
+            crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                app,
+                &[id.clone()],
+                published,
+            );
+        }
+        app.right_click = None;
+    }
+
+    if submenu_settings_log {
+        // Заглушка: действие «Лог» пока не реализовано.
+        app.right_click = None;
+        app.context_submenu = ContextSubmenu::None;
+    }
 
     if create_department {
         if let Some(pos) = app.right_click {

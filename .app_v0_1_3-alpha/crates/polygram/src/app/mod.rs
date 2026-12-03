@@ -58,6 +58,8 @@ pub struct PolygramApp {
     inter_fonts_installed: bool,
     /// Меню только что открыто правым кликом — игнорировать close-логику в этом кадре.
     menu_just_opened: bool,
+    /// Активное вложенное подменю контекстного меню (только для пустого места холста).
+    context_submenu: crate::app::interaction::ContextSubmenu,
     /// Выделенные объекты.
     pub selected_objects: Vec<String>,
     /// Подсвеченный показатель: (id объекта, направление, имя показателя).
@@ -117,6 +119,7 @@ impl PolygramApp {
             image_loaders_installed: false,
             inter_fonts_installed: false,
             menu_just_opened: false,
+            context_submenu: crate::app::interaction::ContextSubmenu::default(),
             selected_objects: Vec::new(),
             highlighted_metric: None,
             drag_objects: Vec::new(),
