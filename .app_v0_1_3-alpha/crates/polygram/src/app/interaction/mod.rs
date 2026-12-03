@@ -113,7 +113,12 @@ pub fn context_menu(
                     })
                     .fold(0.0, f32::max)
             });
-            max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
+            let arrow_text_width = ui.fonts_mut(|f| {
+                f.layout_no_wrap(">".to_string(), font_id.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            });
+            max_width = icon_size + icon_gap + max_text_width + arrow_text_width + 2.0 * button_padding.x + icon_gap;
             item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
             let menu_height = item_height * items.len() as f32;
 
