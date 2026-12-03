@@ -80,6 +80,7 @@ impl PolygramApp {
             drag_shift.map(|shift| (shift, drag_ids)),
             !self.drag_objects.is_empty(),
             &overlap_notifications,
+            self.drag_visual_copy.as_ref().map(|(obj, pos)| (obj, *pos)),
         );
 
         // Применить подтверждения кнопки «Да» из уведомлений о наложении.
@@ -158,8 +159,13 @@ impl PolygramApp {
         if canvas_response.dragged_by(PointerButton::Primary)
             || canvas_response.drag_stopped_by(PointerButton::Primary)
         {
-            if !self.drag_objects.is_empty() {
-                if let Some(cur) = canvas_response.interact_pointer_pos() {
+            if let Some(cur) = canvas_response.interact_pointer_pos() {
+                // Обновить позицию визуальной копии под курсором.
+                if let Some((_, ref mut copy_pos)) = self.drag_visual_copy {
+                    *copy_pos = cur;
+                }
+
+                if !self.drag_objects.is_empty() {
                     if self.drag_object_dir.is_some() {
                         // Драг контейнера/показателя как объекта (включая шапку контейнера внутри карточка процесса).
                         // Исходный объект НЕ перемещается — доменная логика создаёт новые объекты.

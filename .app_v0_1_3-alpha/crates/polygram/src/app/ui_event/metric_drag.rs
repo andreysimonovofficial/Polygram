@@ -18,6 +18,10 @@ impl PolygramApp {
         pos: Pos2,
     ) {
         if self.canvas.objects.iter().any(|o| o.id == obj_id && o.kind == polygram_core::types::NodeKind::Process) {
+            // Визуальная копия процесса под курсором.
+            if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == obj_id).cloned() {
+                self.drag_visual_copy = Some((obj, pos));
+            }
             self.drag_metric_source = Some((obj_id, dir, name));
             self.drag_metric_start = Some(pos);
         }
@@ -54,6 +58,7 @@ impl PolygramApp {
         // Завершение перетаскивания показателя
         let (src_id, src_dir, src_name) = self.drag_metric_source.take().unwrap();
         self.drag_metric_start = None;
+        self.drag_visual_copy = None;
         if let Some(cur) = ui.input(|i| i.pointer.hover_pos()) {
             let zoom = self.canvas.camera.zoom;
             let offset = self.canvas.camera.offset;

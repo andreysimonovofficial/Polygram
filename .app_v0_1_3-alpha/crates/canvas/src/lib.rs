@@ -263,6 +263,8 @@ impl Canvas {
         // Уведомления о наложении: (id объекта, target_x, target_y) для отрисовки
         // как визуального состояния карточки.
         overlap_notifications: &[(String, i32, i32)],
+        // Визуальная копия перетаскиваемого объекта под курсором: геометрия + экранная позиция.
+        drag_visual_copy: Option<(&ObjectGeom, Pos2)>,
     ) {
         let painter = ui.painter();
         let clip_rect = ui.clip_rect();
@@ -650,6 +652,40 @@ impl Canvas {
             drag_visual,
             &highlighted_entries,
         );
+
+        // Визуальная копия перетаскиваемого объекта под курсором — отрисовывается последней,
+        // поверх всего остального. Выглядит идентично оригиналу (без изменений внешнего вида).
+        if let Some((obj, copy_pos)) = drag_visual_copy {
+            if obj.kind == NodeKind::Process {
+                let card_w = 512.0 * zoom;
+                let card_h = crate::paint::object::process_total_height(obj, dynamic, zoom, card_w);
+                let rect_px = Rect::from_min_size(copy_pos, Vec2::new(card_w, card_h));
+                if rect_px.intersects(clip_rect) {
+                    let mut dummy_add: Vec<(String, Direction, Rect)> = Vec::new();
+                    let mut dummy_menu: Vec<(String, Direction, Rect)> = Vec::new();
+                    let mut dummy_header: Vec<(String, Direction, Rect)> = Vec::new();
+                    let mut dummy_drag: Vec<(String, Direction, String, Rect)> = Vec::new();
+                    let dummy_highlighted: HashSet<u32> = HashSet::new();
+                    let _ = paint_process(
+                        ui,
+                        painter,
+                        obj,
+                        dynamic,
+                        &self.theme,
+                        rect_px.min.x,
+                        rect_px.min.y,
+                        card_w,
+                        zoom,
+                        pointer_pos,
+                        false,
+                        false,
+                        None,
+                        &dummy_highlighted,
+                    );
+                    let _ = (dummy_add, dummy_menu, dummy_header, dummy_drag);
+                }
+            }
+        }
     }
 }
 

@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use egui::Pos2;
 use polygram_canvas::{Canvas, register_inter_fonts};
 use polygram_core::{Command, Engine, runtime::Published, types::Scope};
-use polygram_core::geometry::Geometry;
+use polygram_core::geometry::{Geometry, ObjectGeom};
 
 mod dialogs;
 mod icons;
@@ -63,6 +63,9 @@ pub struct PolygramApp {
     drag_ghost: Option<(i32, i32)>,
     /// Направление контейнера перетаскиваемого объекта (для Контейнера/Показателя).
     drag_object_dir: Option<polygram_core::types::ContainerDirection>,
+    /// Визуальная копия перетаскиваемого объекта (исключительно визуальная)
+    /// под курсором: геометрия объекта + экранная позиция копии.
+    drag_visual_copy: Option<(ObjectGeom, Pos2)>,
     /// Источник перетаскивания показателя: (id объекта, направление, имя показателя).
     drag_metric_source: Option<(String, polygram_core::types::Direction, String)>,
     /// Начальная позиция перетаскивания показателя (экран).
@@ -108,6 +111,7 @@ impl PolygramApp {
             drag_over: None,
             drag_ghost: None,
             drag_object_dir: None,
+            drag_visual_copy: None,
             drag_metric_source: None,
             drag_metric_start: None,
             drag_visual_offset: None,

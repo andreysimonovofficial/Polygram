@@ -109,6 +109,7 @@ impl PolygramApp {
         self.drag_object_dir = None;
         self.drag_visual_offset = None;
         self.drag_visual_ids.clear();
+        self.drag_visual_copy = None;
     }
 
     /// Сбросить состояние драга и вернуть объекты на исходные позиции

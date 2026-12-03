@@ -21,6 +21,10 @@ impl PolygramApp {
         self.drag_object_dir = Some(dir);
         self.drag_over = None;
         self.drag_ghost = None;
+        // Визуальная копия объекта под курсором.
+        if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
+            self.drag_visual_copy = Some((obj, screen_pos));
+        }
     }
 
     /// Начать перетаскивание показателя как объекта (единичная операция).
@@ -29,6 +33,10 @@ impl PolygramApp {
         self.drag_object_dir = Some(dir);
         self.drag_over = None;
         self.drag_ghost = None;
+        // Визуальная копия объекта под курсором.
+        if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
+            self.drag_visual_copy = Some((obj, screen_pos));
+        }
     }
 
     /// Вычислить отдел под курсором для перетаскиваемого объекта (контейнер/показатель).
@@ -184,5 +192,6 @@ impl PolygramApp {
         self.drag_over = None;
         self.drag_ghost = None;
         self.drag_object_dir = None;
+        self.drag_visual_copy = None;
     }
 }
