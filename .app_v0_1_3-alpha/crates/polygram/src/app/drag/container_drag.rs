@@ -11,7 +11,7 @@ use polygram_core::{
     geometry::Geometry,
     types::{ContainerDirection, NodeKind},
 };
-use crate::app::PolygramApp;
+use crate::app::{DragVisualCopy, PolygramApp};
 use super::free_cell::find_free_cell_in_dept;
 
 impl PolygramApp {
@@ -23,7 +23,7 @@ impl PolygramApp {
         self.drag_ghost = None;
         // Визуальная копия объекта под курсором.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
-            self.drag_visual_copy = Some((obj, screen_pos));
+            self.drag_visual_copy = Some(DragVisualCopy::Object(obj, screen_pos));
         }
     }
 
@@ -35,7 +35,7 @@ impl PolygramApp {
         self.drag_ghost = None;
         // Визуальная копия объекта под курсором.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
-            self.drag_visual_copy = Some((obj, screen_pos));
+            self.drag_visual_copy = Some(DragVisualCopy::Object(obj, screen_pos));
         }
     }
 

@@ -18,6 +18,7 @@ use egui::Pos2;
 use polygram_canvas::{Canvas, register_inter_fonts};
 use polygram_core::{Command, Engine, runtime::Published, types::Scope};
 use polygram_core::geometry::{Geometry, ObjectGeom};
+use polygram_core::types::{ContainerDirection, Direction};
 
 mod dialogs;
 mod icons;
@@ -27,6 +28,15 @@ mod drag;
 mod hit_test;
 mod selection;
 mod ui_event;
+
+/// Визуальная копия перетаскиваемого элемента под курсором.
+/// Исключительно визуальная: не влияет на данные, состояние системы и интерактивность.
+pub enum DragVisualCopy {
+    /// Копия целого объекта (процесс/отдел): используется при драге контейнера/объекта.
+    Object(ObjectGeom, Pos2),
+    /// Копия строки показателя: используется при драге показателя внутри контейнера.
+    MetricRow { obj_id: String, dir: Direction, name: String, pos: Pos2 },
+}
 
 /// Главное состояние приложения Polygram.
 pub struct PolygramApp {
@@ -62,12 +72,11 @@ pub struct PolygramApp {
     /// Свободная клетка для призрачной копии при перетаскивании объекта в отдел.
     drag_ghost: Option<(i32, i32)>,
     /// Направление контейнера перетаскиваемого объекта (для Контейнера/Показателя).
-    drag_object_dir: Option<polygram_core::types::ContainerDirection>,
-    /// Визуальная копия перетаскиваемого объекта (исключительно визуальная)
-    /// под курсором: геометрия объекта + экранная позиция копии.
-    drag_visual_copy: Option<(ObjectGeom, Pos2)>,
+    drag_object_dir: Option<ContainerDirection>,
+    /// Визуальная копия перетаскиваемого элемента под курсором.
+    drag_visual_copy: Option<DragVisualCopy>,
     /// Источник перетаскивания показателя: (id объекта, направление, имя показателя).
-    drag_metric_source: Option<(String, polygram_core::types::Direction, String)>,
+    drag_metric_source: Option<(String, Direction, String)>,
     /// Начальная позиция перетаскивания показателя (экран).
     drag_metric_start: Option<Pos2>,
     /// Фракционное смещение (в клетках) для плавного визуального перемещения

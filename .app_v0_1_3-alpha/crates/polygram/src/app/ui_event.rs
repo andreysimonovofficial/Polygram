@@ -13,7 +13,7 @@
 
 use egui::PointerButton;
 use polygram_core::{Command, runtime::Published};
-use crate::app::PolygramApp;
+use crate::app::{DragVisualCopy, PolygramApp};
 
 pub(crate) mod click_handling;
 pub(crate) mod metric_drag;
@@ -72,6 +72,17 @@ impl PolygramApp {
             .filter_map(|n| n.target_cell.map(|(tx, ty)| (n.object_id.clone(), tx, ty)))
             .collect();
 
+        let drag_visual_object = self.drag_visual_copy.as_ref().and_then(|c| match c {
+            DragVisualCopy::Object(obj, pos) => Some((obj, *pos)),
+            DragVisualCopy::MetricRow { .. } => None,
+        });
+        let drag_visual_metric = self.drag_visual_copy.as_ref().and_then(|c| match c {
+            DragVisualCopy::MetricRow { obj_id, dir, name, pos } => {
+                Some((obj_id.as_str(), *dir, name.as_str(), *pos))
+            }
+            _ => None,
+        });
+
         self.canvas.paint(
             ui,
             &published.dynamic,
@@ -80,7 +91,8 @@ impl PolygramApp {
             drag_shift.map(|shift| (shift, drag_ids)),
             !self.drag_objects.is_empty(),
             &overlap_notifications,
-            self.drag_visual_copy.as_ref().map(|(obj, pos)| (obj, *pos)),
+            drag_visual_object,
+            drag_visual_metric,
         );
 
         // Применить подтверждения кнопки «Да» из уведомлений о наложении.
@@ -161,8 +173,11 @@ impl PolygramApp {
         {
             if let Some(cur) = canvas_response.interact_pointer_pos() {
                 // Обновить позицию визуальной копии под курсором.
-                if let Some((_, ref mut copy_pos)) = self.drag_visual_copy {
-                    *copy_pos = cur;
+                if let Some(copy) = &mut self.drag_visual_copy {
+                    match copy {
+                        DragVisualCopy::Object(_, copy_pos) => *copy_pos = cur,
+                        DragVisualCopy::MetricRow { pos: copy_pos, .. } => *copy_pos = cur,
+                    }
                 }
 
                 if !self.drag_objects.is_empty() {

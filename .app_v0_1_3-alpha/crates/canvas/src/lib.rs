@@ -70,7 +70,7 @@ pub fn register_inter_fonts(ctx: &egui::Context) {
     ctx.set_fonts(font_defs);
 }
 
-use egui::{Context, Color32, PointerButton, Pos2, Rect, Response, Vec2};
+use egui::{Align2, Color32, Context, FontFamily, FontId, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Vec2};
 use polygram_core::{DynamicState, id_allocator::allocate_id};
 
 /// Canvas Polygram.
@@ -263,8 +263,10 @@ impl Canvas {
         // Уведомления о наложении: (id объекта, target_x, target_y) для отрисовки
         // как визуального состояния карточки.
         overlap_notifications: &[(String, i32, i32)],
-        // Визуальная копия перетаскиваемого объекта под курсором: геометрия + экранная позиция.
-        drag_visual_copy: Option<(&ObjectGeom, Pos2)>,
+        // Визуальная копия целого объекта (процесс/отдел) под курсором.
+        drag_visual_object: Option<(&ObjectGeom, Pos2)>,
+        // Визуальная копия строки показателя под курсором: (id объекта, направление, имя, позиция).
+        drag_visual_metric: Option<(&str, Direction, &str, Pos2)>,
     ) {
         let painter = ui.painter();
         let clip_rect = ui.clip_rect();
@@ -655,7 +657,8 @@ impl Canvas {
 
         // Визуальная копия перетаскиваемого объекта под курсором — отрисовывается последней,
         // поверх всего остального. Выглядит идентично оригиналу (без изменений внешнего вида).
-        if let Some((obj, copy_pos)) = drag_visual_copy {
+        // Визуальная копия целого объекта (процесс/отдел) под курсором.
+        if let Some((obj, copy_pos)) = drag_visual_object {
             if obj.kind == NodeKind::Process {
                 let card_w = 512.0 * zoom;
                 let card_h = crate::paint::object::process_total_height(obj, dynamic, zoom, card_w);
@@ -684,6 +687,41 @@ impl Canvas {
                     );
                     let _ = (dummy_add, dummy_menu, dummy_header, dummy_drag);
                 }
+            }
+        }
+
+        // Визуальная копия строки показателя под курсором.
+        if let Some((obj_id, dir, name, copy_pos)) = drag_visual_metric {
+            let row_w = 200.0 * zoom;
+            let row_h = crate::paint::constants::ROW_H_PX * zoom;
+            let rect_px = Rect::from_min_size(copy_pos, Vec2::new(row_w, row_h));
+            if rect_px.intersects(clip_rect) {
+                let radius = crate::paint::constants::ROW_BORDER_RADIUS_PX * zoom;
+                painter.rect_filled(rect_px, radius, Color32::from_rgb(37, 37, 37));
+                painter.rect_stroke(
+                    rect_px,
+                    radius,
+                    Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
+                    StrokeKind::Middle,
+                );
+                let icon_size = crate::paint::constants::ICON_SIZE_PX * zoom;
+                let pad = crate::paint::constants::ROW_PADDING_X_PX * zoom;
+                crate::icons::paint_lucide(
+                    ui,
+                    Rect::from_center_size(
+                        Pos2::new(rect_px.min.x + pad + icon_size / 2.0, rect_px.center().y),
+                        Vec2::splat(icon_size),
+                    ),
+                    egui_lucide::Lucide::List,
+                    self.theme.text,
+                );
+                painter.text(
+                    Pos2::new(rect_px.min.x + pad + icon_size + 8.0 * zoom, rect_px.center().y),
+                    Align2::LEFT_CENTER,
+                    name,
+                    FontId::new(16.0 * zoom, FontFamily::Proportional),
+                    self.theme.text,
+                );
             }
         }
     }

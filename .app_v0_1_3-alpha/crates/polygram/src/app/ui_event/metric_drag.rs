@@ -6,7 +6,7 @@ use polygram_core::{
     types::{ContainerDirection, Direction},
 };
 use polygram_core::runtime::Published;
-use crate::app::PolygramApp;
+use crate::app::{DragVisualCopy, PolygramApp};
 
 impl PolygramApp {
     /// Начать перетаскивание показателя (соединение/переордер записей).
@@ -18,10 +18,13 @@ impl PolygramApp {
         pos: Pos2,
     ) {
         if self.canvas.objects.iter().any(|o| o.id == obj_id && o.kind == polygram_core::types::NodeKind::Process) {
-            // Визуальная копия процесса под курсором.
-            if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == obj_id).cloned() {
-                self.drag_visual_copy = Some((obj, pos));
-            }
+            // Визуальная копия строки показателя под курсором.
+            self.drag_visual_copy = Some(DragVisualCopy::MetricRow {
+                obj_id: obj_id.clone(),
+                dir,
+                name: name.clone(),
+                pos,
+            });
             self.drag_metric_source = Some((obj_id, dir, name));
             self.drag_metric_start = Some(pos);
         }
