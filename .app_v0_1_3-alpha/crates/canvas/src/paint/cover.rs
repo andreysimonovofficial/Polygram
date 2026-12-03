@@ -16,7 +16,6 @@ pub fn paint_process_cover(
     zoom: f32,
     theme: &crate::Theme,
     is_selected: bool,
-    is_top_overlap: bool,
 ) -> bool {
     let is_hovered = false; // cover is only painted when not hovered
     let _ = is_hovered;
@@ -37,19 +36,6 @@ pub fn paint_process_cover(
         egui::Stroke::new(border_width, border_color),
         egui::StrokeKind::Middle,
     );
-
-    // Жёлтая пунктирная обводка — самая верхняя карточка при наложении на другую.
-    if is_top_overlap {
-        crate::paint::object::paint_dashed_rect(
-            painter,
-            card_rect,
-            process_radius,
-            Color32::YELLOW,
-            2.0 * zoom,
-            8.0 * zoom,
-            4.0 * zoom,
-        );
-    }
 
     // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
     // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
