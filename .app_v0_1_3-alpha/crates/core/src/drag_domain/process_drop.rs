@@ -12,6 +12,22 @@ pub struct ProcessDropResult {
     pub reparent_dept: Option<String>,
 }
 
+/// Является ли `dept_id` предком `dragged` по цепочке `parent` (включая прямую).
+fn is_ancestor_of(geometry: &Geometry, dept_id: &str, dragged: &ObjectGeom) -> bool {
+    let mut parent = dragged.parent.as_deref();
+    while let Some(pid) = parent {
+        if pid == dept_id {
+            return true;
+        }
+        parent = geometry
+            .objects
+            .iter()
+            .find(|o| o.id == pid)
+            .and_then(|o| o.parent.as_deref());
+    }
+    false
+}
+
 /// Рассчитать команды при дропе процесса.
 pub fn compute_process_drop(
     geometry: &Geometry,
@@ -25,6 +41,31 @@ pub fn compute_process_drop(
     // Над отделом — репарентинг (модал обрабатывается на UI-слое).
     if let Some(dept_id) = over_dept {
         if geometry.objects.iter().any(|o| o.id == dept_id && o.kind == NodeKind::Department) {
+            let dragged = geometry.objects.iter().find(|o| o.id == dragged_id);
+
+            // Если dragged уже находится внутри целевого отдела (на любом уровне
+            // вложенности), не открываем диалог репарентинга: просто перемещаем
+            // на фактическую позицию.
+            if let Some(d) = dragged {
+                if is_ancestor_of(geometry, dept_id, d) {
+                    if drop_cell != start_cell {
+                        return ProcessDropResult {
+                            commands: vec![Command::MoveObject {
+                                object: dragged_id.to_owned(),
+                                at: [drop_cell.0, drop_cell.1],
+                            }],
+                            final_cell: drop_cell,
+                            reparent_dept: None,
+                        };
+                    }
+                    return ProcessDropResult {
+                        commands: Vec::new(),
+                        final_cell: start_cell,
+                        reparent_dept: None,
+                    };
+                }
+            }
+
             let final_cell = if target.map_or(false, |t| t.kind == NodeKind::Department) {
                 find_free_cell_in_dept_domain(geometry, dept_id, dragged_size.0, dragged_size.1, dragged_id)
                     .unwrap_or(drop_cell)
