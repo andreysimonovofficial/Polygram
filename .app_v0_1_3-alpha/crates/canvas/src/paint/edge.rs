@@ -126,7 +126,7 @@ pub fn paint_edges(
         let dst_port = port_screen(layer, &dst_e, route.dst_side);
         let pts = route_to_screen(&route.points, cell_size, offset, zoom, src_port, dst_port);
 
-        let edge_is_highlighted = highlighted_entries.contains(&e.from) || highlighted_entries.contains(&e.to);
+        let edge_is_highlighted = highlighted_entries.contains(&e.from) && highlighted_entries.contains(&e.to);
         painted.push((e, pts, edge_is_highlighted));
     }
 
