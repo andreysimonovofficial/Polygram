@@ -222,7 +222,7 @@ pub fn context_menu(
                     }
                 }
 
-                if is_hovered {
+                if is_hovered && !app.menu_just_opened {
                     if *item == "Создать" {
                         app.context_submenu = ContextSubmenu::Create;
                     } else if *item == "Настройки" {
