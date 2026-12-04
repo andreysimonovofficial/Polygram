@@ -236,7 +236,8 @@ pub fn context_menu(
 
     // Рендерим вложенное подменю, если открыто.
     let mut hovering_submenu = false;
-    let submenu_pos = egui::pos2(clamped_pos.x + max_width, clamped_pos.y);
+    const SUBMENU_GAP: f32 = 8.0;
+    let submenu_pos = egui::pos2(clamped_pos.x + max_width + SUBMENU_GAP, clamped_pos.y);
 
     match app.context_submenu {
         ContextSubmenu::Create => {
