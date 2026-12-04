@@ -23,7 +23,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
 
     // Логируем открытие инлайн-редактора переименования только один раз при открытии.
     if !app.prev_edit_target {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_open",
             Some(&target),
@@ -80,7 +80,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
                 object: target.clone(),
                 name: app.dialogs.edit_input.clone(),
             });
-            app.log_state.log(
+            app.log_event(
                 LogCategory::Ui,
                 "modal_choice",
                 Some(&target),
@@ -93,7 +93,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
                 true,
             );
         } else {
-            app.log_state.log(
+            app.log_event(
                 LogCategory::Ui,
                 "modal_choice",
                 Some(&target),
@@ -110,7 +110,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
         app.dialogs.edit_input.clear();
         app.prev_edit_target = false;
     } else if cancel {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_choice",
             Some(&target),

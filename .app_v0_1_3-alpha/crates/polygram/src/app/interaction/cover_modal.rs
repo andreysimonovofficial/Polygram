@@ -41,7 +41,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
 
     // Логируем открытие модального окна «Настроить обложку» только один раз при открытии.
     if !app.prev_cover_modal_open {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_open",
             Some(&object_id),
@@ -194,7 +194,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     }
 
     if close_modal {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_close",
             Some(&object_id),
@@ -209,11 +209,11 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         app.dialogs.reset_cover_modal();
     }
     if save_modal {
-        if let Some(id) = &app.dialogs.cover_modal_object {
-            app.log_state.log(
+        if let Some(id) = app.dialogs.cover_modal_object.clone() {
+            app.log_event(
                 LogCategory::Ui,
                 "modal_choice",
-                Some(id),
+                Some(&id),
                 format!(
                     "Выбор в модальном окне «Настроить обложку» для объекта {}: иконка «{}» сохранена",
                     id, app.dialogs.cover_modal_icon

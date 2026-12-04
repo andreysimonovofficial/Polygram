@@ -34,17 +34,19 @@ impl PolygramApp {
                 row_w,
                 pos,
             });
+            let src_id = obj_id.clone();
+            let src_name = name.clone();
+            let src_dir = dir;
             self.drag_metric_source = Some((obj_id, dir, name));
             self.drag_metric_start = Some(pos);
 
-            self.log_state.log(
+            self.log_event(
                 LogCategory::Ui,
                 "drag_metric_start",
-                Some(&self.drag_metric_source.as_ref().unwrap().0),
+                Some(&src_id),
                 format!(
                     "Начато перетаскивание показателя «{}» ({:?})",
-                    self.drag_metric_source.as_ref().unwrap().2,
-                    self.drag_metric_source.as_ref().unwrap().1
+                    src_name, src_dir
                 ),
                 None,
                 None,
@@ -267,7 +269,7 @@ impl PolygramApp {
                         details.push_str(&format!(", переордер строки"));
                     }
 
-                    self.log_state.log(
+                    self.log_event(
                         LogCategory::State,
                         "drag_metric_end",
                         Some(&src_id),

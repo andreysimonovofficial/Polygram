@@ -18,6 +18,7 @@ use egui::Pos2;
 use polygram_canvas::{Canvas, register_inter_fonts};
 use polygram_core::{Command, Engine, runtime::Published, types::Scope};
 use polygram_core::geometry::{Geometry, ObjectGeom, EntryGeom};
+use crate::app::log::LogCategory;
 use polygram_core::types::{ContainerDirection, Direction};
 
 mod dialogs;
@@ -109,6 +110,8 @@ pub struct PolygramApp {
     log_state: log::LogState,
     /// Боковая панель лога открыта.
     log_panel_open: bool,
+    /// Была ли боковая панель лога открыта на предыдущем кадре.
+    log_panel_was_open: bool,
     /// Предыдущий зум камеры (для обнаружения начала/конца движения).
     prev_camera_zoom: f32,
     /// Предыдущее смещение камеры (для обнаружения начала/конца движения).
@@ -159,6 +162,7 @@ impl PolygramApp {
             dialogs: dialogs::DialogState::new(),
             log_state: log::LogState::new(),
             log_panel_open: false,
+            log_panel_was_open: false,
             prev_camera_zoom: 1.0,
             prev_camera_offset: egui::Vec2::ZERO,
             camera_moving: false,
@@ -207,6 +211,45 @@ impl PolygramApp {
             auto_screenshot: self.engine.auto_screenshot(),
         }
     }
+
+    /// Сбросить состояние камеры: если камера двигалась, записать конечное положение
+    /// перед любым другим событием. Не более двух записей камеры подряд (start + end).
+    pub fn flush_camera_if_moving(&mut self) {
+        if self.camera_moving {
+            self.log_state.log(
+                LogCategory::Ui,
+                "camera_end",
+                None,
+                format!(
+                    "Камера: конец движения, зум {:.2}, смещение ({:.0},{:.0})",
+                    self.canvas.camera.zoom,
+                    self.canvas.camera.offset.x,
+                    self.canvas.camera.offset.y
+                ),
+                None,
+                None,
+                true,
+            );
+            self.camera_moving = false;
+        }
+    }
+
+    /// Записать событие в лог, предварительно сбросив камеру, если она двигалась.
+    /// Это гарантирует, что перед любым не-камерным событием записано последнее
+    /// положение камеры, и нет трёх записей камеры подряд.
+    pub fn log_event(
+        &mut self,
+        cat: LogCategory,
+        action: impl Into<String>,
+        target: Option<&str>,
+        message: impl Into<String>,
+        meta: Option<std::collections::HashMap<String, serde_json::Value>>,
+        trace_id: Option<&str>,
+        auto_scroll: bool,
+    ) {
+        self.flush_camera_if_moving();
+        self.log_state.log(cat, action, target, message, meta, trace_id, auto_scroll);
+    }
 }
 
 impl Default for PolygramApp {
@@ -248,20 +291,30 @@ impl eframe::App for PolygramApp {
         });
 
         // Боковая панель лога.
-        let log_panel_open = self.log_panel_open;
-        if log_panel_open {
+        if self.log_panel_open {
             let screen_rect = ui.ctx().viewport_rect();
             egui::Window::new("Лог")
                 .default_pos(egui::pos2(screen_rect.right() - 380.0, 0.0))
                 .default_size(egui::vec2(380.0, screen_rect.height()))
                 .resizable(false)
-                .collapsible(false)
+                .collapsible(true)
                 .show(ui.ctx(), |ui| {
                     self.log_state.render_sidebar(ui);
                 });
         }
-
-        // Диалоги после панели (вне CentralPanel).
+        // Обнаружение закрытия панели лога (пользователь нажал X).
+        if self.log_panel_was_open && !self.log_panel_open {
+            self.log_event(
+                LogCategory::Ui,
+                "log_panel_close",
+                None,
+                "Боковая панель лога закрыта".to_owned(),
+                None,
+                None,
+                true,
+            );
+        }
+        self.log_panel_was_open = self.log_panel_open;
         // Границы экрана в клетках для уведомления о наложении.
         let clip = ui.clip_rect();
         let camera = &self.canvas.camera;

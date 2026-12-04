@@ -43,7 +43,7 @@ pub fn handle_container_menu_dialog(
     app.dialogs.metrics_target_object = Some(object_id.clone());
 
     // Логируем открытие экрана показателей.
-    app.log_state.log(
+    app.log_event(
         LogCategory::Ui,
         "modal_open",
         Some(&object_id),
@@ -225,7 +225,7 @@ pub fn render_metrics_screen(
                 });
                 if req_header_resp.response.clicked() {
                     let new_open = !req_is_open;
-                    app.log_state.log(
+                    app.log_event(
                         LogCategory::Ui,
                         "metric_section_toggle",
                         Some(&object_id),
@@ -273,7 +273,7 @@ pub fn render_metrics_screen(
                 });
                 if result_header_resp.response.clicked() {
                     let new_open = !result_is_open;
-                    app.log_state.log(
+                    app.log_event(
                         LogCategory::Ui,
                         "metric_section_toggle",
                         Some(&object_id),
@@ -310,7 +310,7 @@ pub fn render_metrics_screen(
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("Применить").clicked() {
-                    app.log_state.log(
+                    app.log_event(
                         LogCategory::State,
                         "metric_apply",
                         Some(&object_id),
@@ -347,7 +347,7 @@ pub fn render_metrics_screen(
             });
 
             if let Some((entry_name, dir)) = delete_entry {
-                app.log_state.log(
+                app.log_event(
                     LogCategory::State,
                     "metric_delete",
                     Some(&object_id),
@@ -374,7 +374,7 @@ pub fn render_metrics_screen(
     }
 
     if close_screen {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_close",
             Some(&object_id),

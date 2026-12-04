@@ -407,7 +407,7 @@ pub fn handle_add_metric_dialog(
         });
 
     if cancelled {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_close",
             Some(&object_id),
@@ -476,7 +476,7 @@ pub fn handle_add_metric_dialog(
             ]);
         }
 
-        app.log_state.log(
+        app.log_event(
             LogCategory::State,
             "create_object",
             Some(&object_id),

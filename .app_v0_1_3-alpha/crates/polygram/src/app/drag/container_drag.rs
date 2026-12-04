@@ -54,7 +54,7 @@ impl PolygramApp {
             });
         }
 
-        self.log_state.log(
+        self.log_event(
             LogCategory::Ui,
             "drag_container_start",
             Some(&id),
@@ -204,7 +204,7 @@ impl PolygramApp {
 
         // Если позиция не изменилась — отмена.
         if drop_cell == start_cell {
-            self.log_state.log(
+            self.log_event(
                 LogCategory::Ui,
                 "drag_container_cancel",
                 Some(&drag_id),
@@ -272,7 +272,7 @@ impl PolygramApp {
                 details.push_str(&format!(", соединено связей: {}", connections));
             }
 
-            self.log_state.log(
+            self.log_event(
                 LogCategory::State,
                 "drag_container_end",
                 Some(&drag_id),

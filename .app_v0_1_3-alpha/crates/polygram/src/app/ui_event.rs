@@ -149,12 +149,31 @@ impl PolygramApp {
 
         // Применить подтверждения кнопки «Да» из уведомлений о наложении.
         if !self.canvas.overlap_confirms.is_empty() {
+            let confirms: Vec<(String, [i32; 2])> =
+                self.canvas.overlap_confirms.iter().map(|(id, at)| (id.clone(), *at)).collect();
             let mut cmds: Vec<Command> = Vec::new();
-            for (object_id, at) in &self.canvas.overlap_confirms {
+            for (object_id, at) in &confirms {
                 cmds.push(Command::MoveObject {
                     object: object_id.clone(),
                     at: *at,
                 });
+                let parent_info = self.canvas.objects.iter()
+                    .find(|o| o.id == *object_id)
+                    .and_then(|o| o.parent.as_ref())
+                    .map(|p| format!(" (родитель: {})", p))
+                    .unwrap_or_default();
+                self.log_event(
+                    LogCategory::Ui,
+                    "overlap_move",
+                    Some(object_id),
+                    format!(
+                        "Перемещение через уведомление о наложении (кнопка «Переместить») объекта {} в клетку ({},{}){}",
+                        object_id, at[0], at[1], parent_info
+                    ),
+                    None,
+                    None,
+                    true,
+                );
             }
             self.apply_batch(cmds);
             self.overlap_notifications
@@ -215,7 +234,7 @@ impl PolygramApp {
                     self.start_drag_metric(obj_id, dir, name, pos);
                 } else {
                     self.selection_box_start = Some(pos);
-                    self.log_state.log(
+                    self.log_event(
                         LogCategory::Ui,
                         "selection_box",
                         None,

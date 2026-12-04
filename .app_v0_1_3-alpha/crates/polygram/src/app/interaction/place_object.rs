@@ -66,7 +66,7 @@ pub fn handle_place_object_confirm(
 
     // Логируем открытие модального окна «Поместить Объект в Объект» только один раз при открытии.
     if !app.prev_place_object_open {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_open",
             Some(&data.object_id),
@@ -193,7 +193,7 @@ pub fn handle_place_object_confirm(
         });
 
     if cancelled {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_close",
             Some(&data.object_id),
@@ -211,7 +211,7 @@ pub fn handle_place_object_confirm(
     }
 
     if done {
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "modal_choice",
             Some(&data.object_id),

@@ -71,18 +71,18 @@ pub fn context_menu(
 
     // Логируем открытие контекстного меню один раз (только при первом кадре).
     if app.menu_just_opened {
-        if let Some(ref object_id) = app.right_click_object {
-            app.log_state.log(
+        if let Some(object_id) = app.right_click_object.clone() {
+            app.log_event(
                 LogCategory::Ui,
                 "context_menu_open",
-                Some(object_id),
+                Some(&object_id),
                 format!("Контекстное меню открыто для объекта {}", object_id),
                 None,
                 None,
                 true,
             );
         } else {
-            app.log_state.log(
+            app.log_event(
                 LogCategory::Ui,
                 "context_menu_open",
                 None,
@@ -221,7 +221,7 @@ pub fn context_menu(
                 }
 
                 if response.clicked() {
-                    app.log_state.log(
+                    app.log_event(
                         LogCategory::Ui,
                         "click",
                         Some(item),
@@ -582,7 +582,7 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
-            app.log_state.log(
+            app.log_event(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
@@ -616,7 +616,7 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
-            app.log_state.log(
+            app.log_event(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
@@ -638,6 +638,15 @@ pub fn context_menu(
         app.right_click = None;
         app.context_submenu = ContextSubmenu::None;
         app.log_panel_open = true;
+        app.log_event(
+            LogCategory::Ui,
+            "log_panel_open",
+            None,
+            "Боковая панель лога открыта".to_owned(),
+            None,
+            None,
+            true,
+        );
     }
 
     if create_department {
@@ -657,7 +666,7 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
-            app.log_state.log(
+            app.log_event(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
@@ -695,7 +704,7 @@ pub fn context_menu(
                 direction: None,
                 author: None,
             });
-            app.log_state.log(
+            app.log_event(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
@@ -735,7 +744,7 @@ pub fn context_menu(
                     direction: None,
                     author: None,
                 });
-                app.log_state.log(
+                app.log_event(
                     LogCategory::State,
                     "create_object",
                     Some(&id),
@@ -774,7 +783,7 @@ pub fn context_menu(
                     direction: None,
                     author: None,
                 });
-                app.log_state.log(
+                app.log_event(
                     LogCategory::State,
                     "create_object",
                     Some(&id),
@@ -903,7 +912,7 @@ pub fn context_menu(
     if close {
         app.right_click = None;
         app.context_submenu = ContextSubmenu::None;
-        app.log_state.log(
+        app.log_event(
             LogCategory::Ui,
             "context_menu_close",
             None,
@@ -966,7 +975,7 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
     // Логируем открытие модального окна переименования только один раз при открытии.
     if let Some(target) = &rename_target {
         if !app.prev_rename_target {
-            app.log_state.log(
+            app.log_event(
                 LogCategory::Ui,
                 "modal_open",
                 Some(target),
@@ -992,7 +1001,7 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     if ui.button("OK").clicked() {
                         do_rename = true;
-                        app.log_state.log(
+                        app.log_event(
                             LogCategory::Ui,
                             "modal_choice",
                             Some(target),
@@ -1003,7 +1012,7 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
                         );
                     }
                     if ui.button("Отмена").clicked() {
-                        app.log_state.log(
+                        app.log_event(
                             LogCategory::Ui,
                             "modal_choice",
                             Some(target),

@@ -84,7 +84,7 @@ impl PolygramApp {
                     } else {
                         self.selected_objects = newly_selected.clone();
                     }
-                    self.log_state.log(
+                    self.log_event(
                         LogCategory::Ui,
                         "selection_box",
                         None,
@@ -98,7 +98,7 @@ impl PolygramApp {
                         true,
                     );
                 } else {
-                    self.log_state.log(
+                    self.log_event(
                         LogCategory::Ui,
                         "selection_box",
                         None,
