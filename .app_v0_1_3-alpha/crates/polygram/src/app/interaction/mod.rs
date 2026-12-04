@@ -237,7 +237,16 @@ pub fn context_menu(
     // Рендерим вложенное подменю, если открыто.
     let mut hovering_submenu = false;
     const SUBMENU_GAP: f32 = 8.0;
-    let submenu_pos = egui::pos2(clamped_pos.x + max_width + SUBMENU_GAP, clamped_pos.y);
+    // Верх подменю align'ится с верхним краем пункта меню, который его вызывает.
+    let submenu_trigger_y = match app.context_submenu {
+        ContextSubmenu::Create => items.iter().position(|(item, _)| *item == "Создать"),
+        ContextSubmenu::Settings => items.iter().position(|(item, _)| *item == "Настройки"),
+        ContextSubmenu::None => None,
+    }
+    .and_then(|idx| item_rects.get(idx))
+    .map(|r| r.min.y)
+    .unwrap_or(clamped_pos.y);
+    let submenu_pos = egui::pos2(clamped_pos.x + max_width + SUBMENU_GAP, submenu_trigger_y);
 
     // Какие пункты верхнего уровня с подменю наведены (с расширенной зоной до подменю).
     let hovering_create_trigger = hover_pos.map_or(false, |p| {
