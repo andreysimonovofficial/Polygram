@@ -53,7 +53,7 @@ pub fn context_menu(
             }
         }
     } else {
-        items.push(("Создать", egui_lucide::Lucide::SquareEqual));
+        items.push(("Создать", egui_lucide::Lucide::SquarePlus));
         items.push(("Настройки", egui_lucide::Lucide::Settings));
     }
     let mut close = false;
