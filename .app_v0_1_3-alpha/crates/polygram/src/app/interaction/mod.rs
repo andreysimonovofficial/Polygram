@@ -69,30 +69,7 @@ pub fn context_menu(
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
 
-    // Логируем открытие контекстного меню.
-    if let Some(ref object_id) = app.right_click_object {
-        app.log_state.log(
-            LogCategory::Ui,
-            "context_menu_open",
-            Some(object_id),
-            format!("Контекстное меню открыто для объекта {}", object_id),
-            None,
-            None,
-            true,
-        );
-    } else {
-        app.log_state.log(
-            LogCategory::Ui,
-            "context_menu_open",
-            None,
-            "Контекстное меню открыто на пустом месте холста".to_owned(),
-            None,
-            None,
-            true,
-        );
-    }
-
-            let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
+    let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
     let mut need_clamp = false;
     let mut clamped_pos = pos;
     let mut max_width = 0.0;
@@ -573,13 +550,22 @@ pub fn context_menu(
 
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
-                name,
+                name: name.clone(),
                 kind: polygram_core::types::NodeKind::Process,
                 at: Some([cx, cy]),
                 parent: None,
                 direction: None,
                 author: None,
             });
+            app.log_state.log(
+                LogCategory::State,
+                "create_object",
+                Some(&id),
+                format!("Создан Процесс «{}» в клетке ({},{}), размер {}×{}", name, cx, cy, w, h),
+                None,
+                None,
+                true,
+            );
             crate::app::interaction::overlap_notification::compute_and_set_notifications(
                 app,
                 &[id.clone()],
@@ -598,13 +584,22 @@ pub fn context_menu(
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
-                name,
+                name: name.clone(),
                 kind: polygram_core::types::NodeKind::Department,
                 at: Some([cx, cy]),
                 parent: None,
                 direction: None,
                 author: None,
             });
+            app.log_state.log(
+                LogCategory::State,
+                "create_object",
+                Some(&id),
+                format!("Создан Отдел «{}» в клетке ({},{}), размер 34×34", name, cx, cy),
+                None,
+                None,
+                true,
+            );
             crate::app::interaction::overlap_notification::compute_and_set_notifications(
                 app,
                 &[id.clone()],
@@ -630,13 +625,22 @@ pub fn context_menu(
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
-                name,
+                name: name.clone(),
                 kind: polygram_core::types::NodeKind::Department,
                 at: Some([cx, cy]),
                 parent: None,
                 direction: None,
                 author: None,
             });
+            app.log_state.log(
+                LogCategory::State,
+                "create_object",
+                Some(&id),
+                format!("Создан Отдел «{}» в клетке ({},{}), размер 34×34", name, cx, cy),
+                None,
+                None,
+                true,
+            );
                 crate::app::interaction::overlap_notification::compute_and_set_notifications(
                     app,
                     &[id.clone()],
@@ -659,13 +663,22 @@ pub fn context_menu(
 
             app.apply_cmd(polygram_core::Command::AddObject {
                 id: Some(id.clone()),
-                name,
+                name: name.clone(),
                 kind: polygram_core::types::NodeKind::Process,
                 at: Some([cx, cy]),
                 parent: None,
                 direction: None,
                 author: None,
             });
+            app.log_state.log(
+                LogCategory::State,
+                "create_object",
+                Some(&id),
+                format!("Создан Процесс «{}» в клетке ({},{}), размер {}×{}", name, cx, cy, w, h),
+                None,
+                None,
+                true,
+            );
             crate::app::interaction::overlap_notification::compute_and_set_notifications(
                 app,
                 &[id.clone()],
@@ -678,21 +691,34 @@ pub fn context_menu(
 
     if create_process_in_department {
         if let Some(pos) = app.right_click {
-            if let Some(department_id) = &app.right_click_object {
+            let department_id = app.right_click_object.clone();
+            if let Some(department_id) = department_id {
                 let (cx, cy) = app.canvas.screen_to_cell(pos);
                 let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
                 let id = allocate_id(&existing_ids);
                 let name = format!("Процесс {}", id);
 
+                let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
+                let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
+
                 app.apply_cmd(polygram_core::Command::AddObject {
                     id: Some(id.clone()),
-                    name,
+                    name: name.clone(),
                     kind: polygram_core::types::NodeKind::Process,
                     at: Some([cx, cy]),
                     parent: Some(department_id.clone()),
                     direction: None,
                     author: None,
                 });
+                app.log_state.log(
+                    LogCategory::State,
+                    "create_object",
+                    Some(&id),
+                    format!("Создан Процесс «{}» в клетке ({},{}), размер {}×{}, родитель {}", name, cx, cy, w, h, department_id),
+                    None,
+                    None,
+                    true,
+                );
                 crate::app::interaction::overlap_notification::compute_and_set_notifications(
                     app,
                     &[id.clone()],
@@ -707,7 +733,8 @@ pub fn context_menu(
 
     if create_department_in_department {
         if let Some(pos) = app.right_click {
-            if let Some(department_id) = &app.right_click_object {
+            let department_id = app.right_click_object.clone();
+            if let Some(department_id) = department_id {
                 let (cx, cy) = app.canvas.screen_to_cell(pos);
                 let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
                 let id = allocate_id(&existing_ids);
@@ -715,13 +742,22 @@ pub fn context_menu(
 
                 app.apply_cmd(polygram_core::Command::AddObject {
                     id: Some(id.clone()),
-                    name,
+                    name: name.clone(),
                     kind: polygram_core::types::NodeKind::Department,
                     at: Some([cx, cy]),
                     parent: Some(department_id.clone()),
                     direction: None,
                     author: None,
                 });
+                app.log_state.log(
+                    LogCategory::State,
+                    "create_object",
+                    Some(&id),
+                    format!("Создан Отдел «{}» в клетке ({},{}), размер 34×34, родитель {}", name, cx, cy, department_id),
+                    None,
+                    None,
+                    true,
+                );
                 crate::app::interaction::overlap_notification::compute_and_set_notifications(
                     app,
                     &[id.clone()],
