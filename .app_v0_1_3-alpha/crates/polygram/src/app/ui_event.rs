@@ -33,37 +33,48 @@ impl PolygramApp {
 
         self.canvas.handle_camera(ui.ctx(), &canvas_response, ui);
 
-        // Логирование изменений камеры (зум/панорамирование).
-        if (self.canvas.camera.zoom - self.prev_camera_zoom).abs() > 0.001 {
-            self.log_state.log(
-                LogCategory::Ui,
-                "camera_zoom",
-                None,
-                format!(
-                    "Камера: зум {:.2} → {:.2}",
-                    self.prev_camera_zoom, self.canvas.camera.zoom
-                ),
-                None,
-                None,
-                true,
-            );
+        // Логирование изменений камеры (зум/панорамирование) — только начало и конец движения.
+        let zoom_changed = (self.canvas.camera.zoom - self.prev_camera_zoom).abs() > 0.001;
+        let pan_changed = (self.canvas.camera.offset - self.prev_camera_offset).length() > 0.001;
+
+        if zoom_changed || pan_changed {
+            if !self.camera_moving {
+                // Камера только начала двигаться — логируем начальное положение.
+                self.log_state.log(
+                    LogCategory::Ui,
+                    "camera_start",
+                    None,
+                    format!(
+                        "Камера: начало движения, зум {:.2}, смещение ({:.0},{:.0})",
+                        self.canvas.camera.zoom,
+                        self.canvas.camera.offset.x,
+                        self.canvas.camera.offset.y
+                    ),
+                    None,
+                    None,
+                    true,
+                );
+                self.camera_moving = true;
+            }
             self.prev_camera_zoom = self.canvas.camera.zoom;
-        }
-        if (self.canvas.camera.offset - self.prev_camera_offset).length() > 0.001 {
+            self.prev_camera_offset = self.canvas.camera.offset;
+        } else if self.camera_moving {
+            // Камера остановилась — логируем конечное положение.
             self.log_state.log(
                 LogCategory::Ui,
-                "camera_pan",
+                "camera_end",
                 None,
                 format!(
-                    "Камера: панорамирование на ({:.0},{:.0})",
-                    self.canvas.camera.offset.x - self.prev_camera_offset.x,
-                    self.canvas.camera.offset.y - self.prev_camera_offset.y
+                    "Камера: конец движения, зум {:.2}, смещение ({:.0},{:.0})",
+                    self.canvas.camera.zoom,
+                    self.canvas.camera.offset.x,
+                    self.canvas.camera.offset.y
                 ),
                 None,
                 None,
                 true,
             );
-            self.prev_camera_offset = self.canvas.camera.offset;
+            self.camera_moving = false;
         }
 
         // Геометрия с учётом перетаскивания, кэшируется в простое.

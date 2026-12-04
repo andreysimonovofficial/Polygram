@@ -98,12 +98,23 @@ impl PolygramApp {
         self.drag_visual_offset = None;
         self.drag_visual_ids = ids.iter().cloned().collect();
 
-        let ids_str = ids.join(", ");
+        let ids_str: Vec<String> = ids.iter().map(|id| {
+            let parent_info = self.canvas.objects.iter()
+                .find(|o| o.id == *id)
+                .and_then(|o| o.parent.as_ref())
+                .map(|p| format!(" (родитель: {})", p))
+                .unwrap_or_default();
+            let kind = self.canvas.objects.iter()
+                .find(|o| o.id == *id)
+                .map(|o| format!("{:?}", o.kind))
+                .unwrap_or_default();
+            format!("{id} {kind}{parent_info}")
+        }).collect();
         self.log_state.log(
             LogCategory::Ui,
             "drag_start",
             None,
-            format!("Начато перетаскивание объектов: {}", ids_str),
+            format!("Начато перетаскивание объектов: {}", ids_str.join(", ")),
             None,
             None,
             true,
@@ -425,12 +436,19 @@ impl PolygramApp {
             );
         } else {
             self.apply_batch(cmds);
-            let ids_str = self.drag_objects.join(", ");
+            let ids_str: Vec<String> = self.drag_objects.iter().map(|id| {
+                let parent_info = self.canvas.objects.iter()
+                    .find(|o| o.id == *id)
+                    .and_then(|o| o.parent.as_ref())
+                    .map(|p| format!(" (родитель: {})", p))
+                    .unwrap_or_default();
+                format!("{id}{parent_info}")
+            }).collect();
             self.log_state.log(
                 LogCategory::State,
                 "move_object",
                 None,
-                format!("Объекты перемещены: {}", ids_str),
+                format!("Объекты перемещены: {}", ids_str.join(", ")),
                 None,
                 None,
                 true,

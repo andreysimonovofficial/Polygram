@@ -9,26 +9,31 @@ use egui::{Context, Key, Pos2, Rect, Vec2};
 /// Инлайн-редактор названия объекта (процесса/отдела) прямо на холсте.
 pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &Published) {
     let Some(target) = app.dialogs.edit_target.clone() else {
+        app.prev_edit_target = false;
         return;
     };
     let object = match app.canvas.objects.iter().find(|o| o.id == target) {
         Some(o) => o.clone(),
         None => {
             app.dialogs.edit_target = None;
+            app.prev_edit_target = false;
             return;
         }
     };
 
-    // Логируем открытие инлайн-редактора переименования.
-    app.log_state.log(
-        LogCategory::Ui,
-        "modal_open",
-        Some(&target),
-        format!("Открыт инлайн-редактор переименования для объекта «{}» (#{})", object.name, target),
-        None,
-        None,
-        true,
-    );
+    // Логируем открытие инлайн-редактора переименования только один раз при открытии.
+    if !app.prev_edit_target {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_open",
+            Some(&target),
+            format!("Открыт инлайн-редактор переименования для объекта «{}» (#{})", object.name, target),
+            None,
+            None,
+            true,
+        );
+        app.prev_edit_target = true;
+    }
 
     let zoom = app.canvas.camera.zoom;
     let screen_min = app.canvas.cell_to_screen(object.rect.x, object.rect.y);
@@ -103,6 +108,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
         }
         app.dialogs.edit_target = None;
         app.dialogs.edit_input.clear();
+        app.prev_edit_target = false;
     } else if cancel {
         app.log_state.log(
             LogCategory::Ui,
@@ -118,5 +124,6 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
         );
         app.dialogs.edit_target = None;
         app.dialogs.edit_input.clear();
+        app.prev_edit_target = false;
     }
 }

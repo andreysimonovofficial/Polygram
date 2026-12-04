@@ -57,25 +57,29 @@ pub fn handle_place_object_confirm(
     published: &Published,
 ) {
     let Some(data) = app.dialogs.place_object_confirm.clone() else {
+        app.prev_place_object_open = false;
         return;
     };
 
     let mut done = false;
     let mut cancelled = false;
 
-    // Логируем открытие модального окна «Поместить Объект в Объект».
-    app.log_state.log(
-        LogCategory::Ui,
-        "modal_open",
-        Some(&data.object_id),
-        format!(
-            "Открыто модальное окно «Поместить {} #{} в {} #{}?»",
-            data.object_name, data.object_id, data.target_name, data.target_id
-        ),
-        None,
-        None,
-        true,
-    );
+    // Логируем открытие модального окна «Поместить Объект в Объект» только один раз при открытии.
+    if !app.prev_place_object_open {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_open",
+            Some(&data.object_id),
+            format!(
+                "Открыто модальное окно «Поместить {} #{} в {} #{}?»",
+                data.object_name, data.object_id, data.target_name, data.target_id
+            ),
+            None,
+            None,
+            true,
+        );
+        app.prev_place_object_open = true;
+    }
 
     let title = format!(
         "Поместить {} #{} в {} #{}?",
@@ -202,6 +206,7 @@ pub fn handle_place_object_confirm(
             true,
         );
         app.dialogs.place_object_confirm = None;
+        app.prev_place_object_open = false;
         return;
     }
 
@@ -255,5 +260,6 @@ pub fn handle_place_object_confirm(
         }
         app.apply_batch(cmds);
         app.dialogs.place_object_confirm = None;
+        app.prev_place_object_open = false;
     }
 }

@@ -963,17 +963,22 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
     let rename_target = app.rename_target.clone();
     let mut do_rename = false;
 
-    // Логируем открытие модального окна переименования.
+    // Логируем открытие модального окна переименования только один раз при открытии.
     if let Some(target) = &rename_target {
-        app.log_state.log(
-            LogCategory::Ui,
-            "modal_open",
-            Some(target),
-            format!("Открыто модальное окно переименования отдела «{target}»"),
-            None,
-            None,
-            true,
-        );
+        if !app.prev_rename_target {
+            app.log_state.log(
+                LogCategory::Ui,
+                "modal_open",
+                Some(target),
+                format!("Открыто модальное окно переименования отдела «{target}»"),
+                None,
+                None,
+                true,
+            );
+            app.prev_rename_target = true;
+        }
+    } else {
+        app.prev_rename_target = false;
     }
 
     if let Some(target) = &rename_target {
@@ -1009,6 +1014,7 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
                         );
                         app.rename_target = None;
                         app.rename_input.clear();
+                        app.prev_rename_target = false;
                     }
                 });
             });
@@ -1021,6 +1027,7 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
         }
         app.rename_target = None;
         app.rename_input.clear();
+        app.prev_rename_target = false;
     }
 }
 

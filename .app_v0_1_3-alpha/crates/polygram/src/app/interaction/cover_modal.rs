@@ -26,6 +26,7 @@ pub use preview_block::preview_block;
 /// Вертикальный поток: шапка (modal::header) → тело (предпросмотр + поиск + сетка со скроллом) → подвал (modal::footer).
 pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     if !app.dialogs.cover_modal_open {
+        app.prev_cover_modal_open = false;
         return;
     }
 
@@ -33,20 +34,24 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         Some(id) => id,
         None => {
             app.dialogs.reset_cover_modal();
+            app.prev_cover_modal_open = false;
             return;
         }
     };
 
-    // Логируем открытие модального окна «Настроить обложку».
-    app.log_state.log(
-        LogCategory::Ui,
-        "modal_open",
-        Some(&object_id),
-        format!("Открыто модальное окно «Настроить обложку» для объекта {}", object_id),
-        None,
-        None,
-        true,
-    );
+    // Логируем открытие модального окна «Настроить обложку» только один раз при открытии.
+    if !app.prev_cover_modal_open {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_open",
+            Some(&object_id),
+            format!("Открыто модальное окно «Настроить обложку» для объекта {}", object_id),
+            None,
+            None,
+            true,
+        );
+        app.prev_cover_modal_open = true;
+    }
 
     let object_kind = app
         .canvas

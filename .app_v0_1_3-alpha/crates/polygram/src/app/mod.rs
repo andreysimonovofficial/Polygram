@@ -109,10 +109,18 @@ pub struct PolygramApp {
     log_state: log::LogState,
     /// Боковая панель лога открыта.
     log_panel_open: bool,
-    /// Предыдущий зум камеры (для обнаружения изменений).
+    /// Предыдущий зум камеры (для обнаружения начала/конца движения).
     prev_camera_zoom: f32,
-    /// Предыдущее смещение камеры (для обнаружения изменений).
+    /// Предыдущее смещение камеры (для обнаружения начала/конца движения).
     prev_camera_offset: egui::Vec2,
+    /// Камера в данный момент движется (зум или пан).
+    camera_moving: bool,
+    /// Предыдущее состояние модальных окон (чтобы логировать modal_open только один раз).
+    prev_cover_modal_open: bool,
+    prev_place_object_open: bool,
+    prev_rename_target: bool,
+    prev_edit_target: bool,
+    prev_metrics_screen: bool,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
 }
@@ -153,6 +161,12 @@ impl PolygramApp {
             log_panel_open: false,
             prev_camera_zoom: 1.0,
             prev_camera_offset: egui::Vec2::ZERO,
+            camera_moving: false,
+            prev_cover_modal_open: false,
+            prev_place_object_open: false,
+            prev_rename_target: false,
+            prev_edit_target: false,
+            prev_metrics_screen: false,
             cached_geometry: None,
         }
     }
