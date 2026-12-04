@@ -757,8 +757,12 @@ pub fn context_menu(
         }
     }
 
-    // Закрыть меню по нажатию любой клавиши.
+    // Закрыть меню по нажатию любой клавиши, кроме модификаторов и PrtSc.
+    let modifiers = ctx.input(|i| i.modifiers);
+    let any_modifier = modifiers.ctrl || modifiers.alt || modifiers.shift || modifiers.command;
+
     if !app.menu_just_opened
+        && !any_modifier
         && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. })))
     {
         close = true;
