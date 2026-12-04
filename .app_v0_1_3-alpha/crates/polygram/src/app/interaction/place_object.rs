@@ -78,7 +78,7 @@ pub fn handle_place_object_confirm(
         screen_rect.center().y - MODAL_SIZE[1] / 2.0,
     );
 
-    Window::new("")
+    Window::new("place_object_dialog")
         .title_bar(false)
         .resizable(false)
         .collapsible(false)

@@ -77,7 +77,7 @@ pub fn handle_add_metric_dialog(
         screen_rect.center().y - 98.5,
     );
 
-    Window::new("")
+    Window::new("add_metric_dialog")
         .title_bar(false)
         .resizable(false)
         .collapsible(false)

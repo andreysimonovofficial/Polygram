@@ -75,7 +75,7 @@ pub fn context_menu(
 
     let hover_pos = ctx.input(|i| i.pointer.hover_pos());
 
-    egui::Window::new("")
+    egui::Window::new("context_menu_main")
         .title_bar(false)
         .fixed_pos(pos)
         .movable(false)
