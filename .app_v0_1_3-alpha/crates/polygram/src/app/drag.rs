@@ -22,6 +22,7 @@ use polygram_core::{
 };
 use crate::app::PolygramApp;
 use crate::app::interaction::place_object::PlaceObjectConfirmData;
+use crate::app::log::LogCategory;
 
 pub(crate) mod container_drag;
 pub(crate) mod free_cell;
@@ -96,6 +97,17 @@ impl PolygramApp {
         self.drag_object_dir = None;
         self.drag_visual_offset = None;
         self.drag_visual_ids = ids.iter().cloned().collect();
+
+        let ids_str = ids.join(", ");
+        self.log_state.log(
+            LogCategory::Ui,
+            "drag_start",
+            None,
+            format!("Начато перетаскивание объектов: {}", ids_str),
+            None,
+            None,
+            true,
+        );
     }
 
     /// Очистить состояние драга без сброса позиций объектов.
@@ -401,8 +413,28 @@ impl PolygramApp {
                     o.rect.y = start_cell.1;
                 }
             }
+            let ids_str = self.drag_objects.join(", ");
+            self.log_state.log(
+                LogCategory::Ui,
+                "drag_cancel",
+                None,
+                format!("Перетаскивание отменено для объектов: {}", ids_str),
+                None,
+                None,
+                true,
+            );
         } else {
             self.apply_batch(cmds);
+            let ids_str = self.drag_objects.join(", ");
+            self.log_state.log(
+                LogCategory::State,
+                "move_object",
+                None,
+                format!("Объекты перемещены: {}", ids_str),
+                None,
+                None,
+                true,
+            );
         }
 
         self.clear_drag_state();

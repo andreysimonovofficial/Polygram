@@ -11,6 +11,8 @@ use polygram_core::{
     geometry::ObjectGeom, id_allocator::allocate_id, types::NodeKind, Rect,
 };
 
+use crate::app::log::LogCategory;
+
 /// Состояние вложенного подменю контекстного меню (только для пустого места холста).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ContextSubmenu {
@@ -66,6 +68,29 @@ pub fn context_menu(
     let mut submenu_create_process = false;
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
+
+    // Логируем открытие контекстного меню.
+    if let Some(ref object_id) = app.right_click_object {
+        app.log_state.log(
+            LogCategory::Ui,
+            "context_menu_open",
+            Some(object_id),
+            format!("Контекстное меню открыто для объекта {}", object_id),
+            None,
+            None,
+            true,
+        );
+    } else {
+        app.log_state.log(
+            LogCategory::Ui,
+            "context_menu_open",
+            None,
+            "Контекстное меню открыто на пустом месте холста".to_owned(),
+            None,
+            None,
+            true,
+        );
+    }
 
             let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
     let mut need_clamp = false;
@@ -194,6 +219,15 @@ pub fn context_menu(
                 }
 
                 if response.clicked() {
+                    app.log_state.log(
+                        LogCategory::Ui,
+                        "click",
+                        Some(item),
+                        format!("Нажата кнопка меню «{}»", item),
+                        None,
+                        None,
+                        true,
+                    );
                     if *item == "Создать" {
                         app.context_submenu = ContextSubmenu::Create;
                     } else if *item == "Настройки" {
@@ -581,9 +615,9 @@ pub fn context_menu(
     }
 
     if submenu_settings_log {
-        // Заглушка: действие «Лог» пока не реализовано.
         app.right_click = None;
         app.context_submenu = ContextSubmenu::None;
+        app.log_panel_open = true;
     }
 
     if create_department {

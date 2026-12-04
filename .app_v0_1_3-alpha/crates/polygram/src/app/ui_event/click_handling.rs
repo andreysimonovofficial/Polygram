@@ -4,6 +4,7 @@ use egui::{PointerButton};
 use polygram_core::types::Direction;
 use polygram_core::runtime::Published;
 use crate::app::PolygramApp;
+use crate::app::log::LogCategory;
 
 impl PolygramApp {
     /// Обработать клики по холсту: ПКМ контекстное меню, ЛКМ выделение,
@@ -28,51 +29,107 @@ impl PolygramApp {
         if ui.input(|i| i.pointer.primary_clicked()) {
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                 let ctrl = ui.ctx().input(|i| i.modifiers.ctrl);
+
+                // Проверяем клик по заголовку объекта (выделение).
                 if let Some(id) = self.header_under(pos) {
                     self.selection_box_start = None;
                     self.toggle_select(id.clone(), ctrl);
-        } else if let Some((obj_id, dir, _rect)) = self.canvas.add_metric_hotspots.iter()
-            .find(|(_, _, rect)| rect.contains(pos))
-        {
-            // Клик на "+ Добавить показатель" — открыть диалог добавления показателя.
-            let n = match dir {
-                Direction::Request => self.canvas.objects.iter()
-                    .find(|o| o.id == *obj_id)
-                    .map(|o| o.requests.len())
-                    .unwrap_or(0),
-                Direction::Result => self.canvas.objects.iter()
-                    .find(|o| o.id == *obj_id)
-                    .map(|o| o.results.len())
-                    .unwrap_or(0),
-            };
-            self.dialogs.add_metric_defaults(obj_id.clone(), *dir, n);
-            self.dialogs.add_metric_process_name = self.canvas.objects.iter()
-                .find(|o| o.id == *obj_id)
-                .map(|o| o.name.clone())
-                .unwrap_or_default();
-            // Сбрасываем любое состояние драга, чтобы клик на '+'
-            // не затащил объект за собой.
-            self.cancel_drag();
-        } else if let Some((obj_id, dir, name, _rect)) = self.canvas.drag_metric_hotspots.iter()
-            .find(|(_, _, _, rect)| rect.contains(pos))
-        {
-            // Клик по строке показателя — подсветить её и связанные линии связи,
-            // не выделяя объекты.
-            self.selection_box_start = None;
-            self.highlighted_metric = Some((obj_id.clone(), *dir, name.clone()));
-        } else {
-                    // Клик не по строке показателя — сбрасываем подсветку.
-                    self.highlighted_metric = None;
-                    // Проверяем клик по процессу.
-                    let mut clicked_process = false;
-                    if let Some(obj_id) = self.process_under(pos, &published.dynamic) {
-                        self.selection_box_start = None;
-                        self.toggle_select(obj_id.clone(), ctrl);
-                        clicked_process = true;
-                    }
-                    if !clicked_process {
-                        // Клик по пустому месту — сбрасываем выделение.
-                        self.selected_objects.clear();
+                    self.log_state.log(
+                        LogCategory::Ui,
+                        "click",
+                        Some(&id),
+                        format!("Выделен объект {}", id),
+                        None,
+                        None,
+                        true,
+                    );
+                } else {
+                    // Извлекаем данные о клике на показатель, чтобы завершить заимствование self.canvas.
+                    let add_metric_hit: Option<(String, Direction)> = self.canvas.add_metric_hotspots.iter()
+                        .find(|(_, _, rect)| rect.contains(pos))
+                        .map(|(id, dir, _)| (id.clone(), *dir));
+
+                    if let Some((obj_id, dir)) = add_metric_hit {
+                        // Клик на "+ Добавить показатель" — открыть диалог добавления показателя.
+                        let n = match dir {
+                            Direction::Request => self.canvas.objects.iter()
+                                .find(|o| o.id == obj_id)
+                                .map(|o| o.requests.len())
+                                .unwrap_or(0),
+                            Direction::Result => self.canvas.objects.iter()
+                                .find(|o| o.id == obj_id)
+                                .map(|o| o.results.len())
+                                .unwrap_or(0),
+                        };
+                        self.dialogs.add_metric_defaults(obj_id.clone(), dir, n);
+                        self.dialogs.add_metric_process_name = self.canvas.objects.iter()
+                            .find(|o| o.id == obj_id)
+                            .map(|o| o.name.clone())
+                            .unwrap_or_default();
+                        self.cancel_drag();
+                        self.log_state.log(
+                            LogCategory::Ui,
+                            "click",
+                            Some(&obj_id),
+                            format!("Клик на «+ Добавить показатель» ({:?})", dir),
+                            None,
+                            None,
+                            true,
+                        );
+                    } else {
+                        // Проверяем клик по строке показателя (подсветка).
+                        let metric_hotspot: Option<(String, Direction, String)> =
+                            self.canvas.drag_metric_hotspots.iter()
+                                .find(|(_, _, _, rect)| rect.contains(pos))
+                                .map(|(id, dir, name, _)| (id.clone(), *dir, name.clone()));
+
+                        if let Some((obj_id, dir, name)) = metric_hotspot {
+                            // Клик по строке показателя — подсветить её и связанные линии связи,
+                            // не выделяя объекты.
+                            self.selection_box_start = None;
+                            self.highlighted_metric = Some((obj_id.clone(), dir, name.clone()));
+                            self.log_state.log(
+                                LogCategory::Ui,
+                                "click",
+                                Some(&obj_id),
+                                format!("Клик по показателю «{}» ({:?})", name, dir),
+                                None,
+                                None,
+                                true,
+                            );
+                        } else {
+                            // Клик не по строке показателя — сбрасываем подсветку.
+                            self.highlighted_metric = None;
+                            // Проверяем клик по процессу.
+                            let mut clicked_process = false;
+                            if let Some(obj_id) = self.process_under(pos, &published.dynamic) {
+                                self.selection_box_start = None;
+                                self.toggle_select(obj_id.clone(), ctrl);
+                                clicked_process = true;
+                                self.log_state.log(
+                                    LogCategory::Ui,
+                                    "click",
+                                    Some(&obj_id),
+                                    format!("Выделен объект {}", obj_id),
+                                    None,
+                                    None,
+                                    true,
+                                );
+                            }
+                            if !clicked_process {
+                                // Клик по пустому месту — сбрасываем выделение.
+                                self.selected_objects.clear();
+                                self.log_state.log(
+                                    LogCategory::Ui,
+                                    "click",
+                                    None,
+                                    "Клик по пустому месту — выделение сброшено".to_owned(),
+                                    None,
+                                    None,
+                                    true,
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -89,12 +146,21 @@ impl PolygramApp {
                         .find(|o| o.id == obj_id)
                         .map(|o| o.name.clone())
                         .unwrap_or_default();
-                    self.dialogs.edit_target = Some(obj_id);
-                    self.dialogs.edit_input = obj_name;
+                    self.dialogs.edit_target = Some(obj_id.clone());
+                    self.dialogs.edit_input = obj_name.clone();
                     self.selected_objects.clear();
                     self.cancel_drag();
                     self.drag_metric_source = None;
                     self.selection_box_start = None;
+                    self.log_state.log(
+                        LogCategory::Ui,
+                        "double_click",
+                        Some(&obj_id),
+                        format!("Двойной клик по объекту «{}» — переименование", obj_name),
+                        None,
+                        None,
+                        true,
+                    );
                 }
             }
         }

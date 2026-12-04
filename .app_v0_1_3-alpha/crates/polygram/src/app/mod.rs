@@ -26,6 +26,7 @@ mod departments;
 mod interaction;
 mod drag;
 mod hit_test;
+mod log;
 mod selection;
 mod ui_event;
 
@@ -104,6 +105,10 @@ pub struct PolygramApp {
     selection_box_start: Option<Pos2>,
     /// Состояние диалогов.
     dialogs: dialogs::DialogState,
+    /// Состояние лога событий.
+    log_state: log::LogState,
+    /// Боковая панель лога открыта.
+    log_panel_open: bool,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
 }
@@ -140,6 +145,8 @@ impl PolygramApp {
             rename_input: String::new(),
             selection_box_start: None,
             dialogs: dialogs::DialogState::new(),
+            log_state: log::LogState::new(),
+            log_panel_open: false,
             cached_geometry: None,
         }
     }
@@ -219,6 +226,20 @@ impl eframe::App for PolygramApp {
         egui::CentralPanel::default().show(ui, |ui| {
             self.handle_canvas_panel(ui, &published);
         });
+
+        // Боковая панель лога.
+        let log_panel_open = self.log_panel_open;
+        if log_panel_open {
+            let screen_rect = ui.ctx().viewport_rect();
+            egui::Window::new("Лог")
+                .default_pos(egui::pos2(screen_rect.right() - 380.0, 0.0))
+                .default_size(egui::vec2(380.0, screen_rect.height()))
+                .resizable(false)
+                .collapsible(false)
+                .show(ui.ctx(), |ui| {
+                    self.log_state.render_sidebar(ui);
+                });
+        }
 
         // Диалоги после панели (вне CentralPanel).
         // Границы экрана в клетках для уведомления о наложении.
