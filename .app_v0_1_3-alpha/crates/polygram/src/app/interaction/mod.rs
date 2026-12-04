@@ -239,6 +239,32 @@ pub fn context_menu(
     const SUBMENU_GAP: f32 = 8.0;
     let submenu_pos = egui::pos2(clamped_pos.x + max_width + SUBMENU_GAP, clamped_pos.y);
 
+    // Какие пункты верхнего уровня с подменю наведены (с расширенной зоной до подменю).
+    let hovering_create_trigger = hover_pos.map_or(false, |p| {
+        item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
+            if *item != "Создать" {
+                return false;
+            }
+            let extended = egui::Rect::from_min_max(
+                rect.min,
+                egui::pos2(submenu_pos.x, rect.max.y),
+            );
+            extended.contains(p)
+        })
+    });
+    let hovering_settings_trigger = hover_pos.map_or(false, |p| {
+        item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
+            if *item != "Настройки" {
+                return false;
+            }
+            let extended = egui::Rect::from_min_max(
+                rect.min,
+                egui::pos2(submenu_pos.x, rect.max.y),
+            );
+            extended.contains(p)
+        })
+    });
+
     match app.context_submenu {
         ContextSubmenu::Create => {
             let sub_items: Vec<(&str, egui_lucide::Lucide)> = vec![
@@ -358,22 +384,9 @@ pub fn context_menu(
                     }
                 });
 
-              let hovering_create_trigger = hover_pos.map_or(false, |p| {
-                item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-                    if *item != "Создать" {
-                        return false;
-                    }
-                    // Расширяем зону триггера вправо до подменю, чтобы зазор
-                    // между главным меню и подменю не сбрасывал подменю.
-                    let extended = egui::Rect::from_min_max(
-                        rect.min,
-                        egui::pos2(submenu_pos.x, rect.max.y),
-                    );
-                    extended.contains(p)
-                })
-            });
-            if !hovering_create_trigger && !hovering_submenu {
-                app.context_submenu = ContextSubmenu::None;
+            // Не скрываем подменю на пустом месте — только переключаем на другое.
+            if hovering_settings_trigger {
+                app.context_submenu = ContextSubmenu::Settings;
             }
         }
         ContextSubmenu::Settings => {
@@ -491,22 +504,9 @@ pub fn context_menu(
                     }
                 });
 
-            let hovering_settings_trigger = hover_pos.map_or(false, |p| {
-                item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-                    if *item != "Настройки" {
-                        return false;
-                    }
-                    // Расширяем зону триггера вправо до подменю, чтобы зазор
-                    // между главным меню и подменю не сбрасывал подменю.
-                    let extended = egui::Rect::from_min_max(
-                        rect.min,
-                        egui::pos2(submenu_pos.x, rect.max.y),
-                    );
-                    extended.contains(p)
-                })
-            });
-            if !hovering_settings_trigger && !hovering_submenu {
-                app.context_submenu = ContextSubmenu::None;
+            // Не скрываем подменю на пустом месте — только переключаем на другое.
+            if hovering_create_trigger {
+                app.context_submenu = ContextSubmenu::Create;
             }
         }
         ContextSubmenu::None => {}
