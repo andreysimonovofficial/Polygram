@@ -10,6 +10,7 @@
 //! - `date_popup` — popup-календарь с выбором времени
 
 use crate::app::PolygramApp;
+use crate::app::log::LogCategory;
 use polygram_canvas::modal::{
     footer, header, modal_frame, paint_overlay,
     MODAL_BG, MODAL_BORDER, MODAL_INPUT_BG, MODAL_INPUT_HOVER_BG,
@@ -406,6 +407,15 @@ pub fn handle_add_metric_dialog(
         });
 
     if cancelled {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_close",
+            Some(&object_id),
+            format!("Диалог добавления показателя отменён для объекта {}", object_id),
+            None,
+            None,
+            true,
+        );
         app.dialogs.reset_add_metric();
         return;
     }
@@ -423,6 +433,7 @@ pub fn handle_add_metric_dialog(
 
         let kind = app.dialogs.add_metric_kind;
         let unit = app.dialogs.add_metric_unit.trim().to_owned();
+        let unit_for_log = unit.clone();
         let (entry_value, entry_required) = match dir {
             polygram_core::types::Direction::Request => (MetricValue::Null, value.clone()),
             polygram_core::types::Direction::Result => (value.clone(), MetricValue::Null),
@@ -464,6 +475,19 @@ pub fn handle_add_metric_dialog(
                 },
             ]);
         }
+
+        app.log_state.log(
+            LogCategory::State,
+            "create_object",
+            Some(&object_id),
+            format!(
+                "Создан Показатель «{}» ({:?}, значение: {}, ед.: {}) для объекта {}",
+                name, kind, app.dialogs.add_metric_value, unit_for_log, object_id
+            ),
+            None,
+            None,
+            true,
+        );
 
         app.dialogs.reset_add_metric();
     }

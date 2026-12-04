@@ -4,6 +4,7 @@
 //! Спецификация: Документация/Продукт/Интерфейс/Сущности/Модальные окна/Модальные окна - Поместить Объект в Объект - Оформление.md
 
 use crate::app::PolygramApp;
+use crate::app::log::LogCategory;
 use polygram_canvas::modal::{
     footer, header, modal_frame, paint_overlay,
     MODAL_BG, MODAL_BORDER, MODAL_TEXT, MODAL_TEXT_MUTED,
@@ -61,6 +62,20 @@ pub fn handle_place_object_confirm(
 
     let mut done = false;
     let mut cancelled = false;
+
+    // Логируем открытие модального окна «Поместить Объект в Объект».
+    app.log_state.log(
+        LogCategory::Ui,
+        "modal_open",
+        Some(&data.object_id),
+        format!(
+            "Открыто модальное окно «Поместить {} #{} в {} #{}?»",
+            data.object_name, data.object_id, data.target_name, data.target_id
+        ),
+        None,
+        None,
+        true,
+    );
 
     let title = format!(
         "Поместить {} #{} в {} #{}?",
@@ -174,11 +189,35 @@ pub fn handle_place_object_confirm(
         });
 
     if cancelled {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_close",
+            Some(&data.object_id),
+            format!(
+                "Модальное окно «Поместить {} #{} в {} #{}?» закрыто без выбора",
+                data.object_name, data.object_id, data.target_name, data.target_id
+            ),
+            None,
+            None,
+            true,
+        );
         app.dialogs.place_object_confirm = None;
         return;
     }
 
     if done {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_choice",
+            Some(&data.object_id),
+            format!(
+                "Выбор в модальном окне «Поместить {} #{} в {} #{}?»: да",
+                data.object_name, data.object_id, data.target_name, data.target_id
+            ),
+            None,
+            None,
+            true,
+        );
         let mut cmds: Vec<Command> = vec![
             Command::SetObjectParent {
                 object: data.object_id.clone(),

@@ -8,6 +8,7 @@
 //! - `icon_grid`   — сетка иконок с поиском
 
 use crate::app::PolygramApp;
+use crate::app::log::LogCategory;
 use polygram_core::types::NodeKind;
 use polygram_canvas::modal;
 use egui::{Color32, Stroke, Vec2};
@@ -35,6 +36,17 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
             return;
         }
     };
+
+    // Логируем открытие модального окна «Настроить обложку».
+    app.log_state.log(
+        LogCategory::Ui,
+        "modal_open",
+        Some(&object_id),
+        format!("Открыто модальное окно «Настроить обложку» для объекта {}", object_id),
+        None,
+        None,
+        true,
+    );
 
     let object_kind = app
         .canvas
@@ -177,10 +189,34 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     }
 
     if close_modal {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_close",
+            Some(&object_id),
+            format!(
+                "Модальное окно «Настроить обложку» для объекта {} закрыто без сохранения",
+                object_id
+            ),
+            None,
+            None,
+            true,
+        );
         app.dialogs.reset_cover_modal();
     }
     if save_modal {
         if let Some(id) = &app.dialogs.cover_modal_object {
+            app.log_state.log(
+                LogCategory::Ui,
+                "modal_choice",
+                Some(id),
+                format!(
+                    "Выбор в модальном окне «Настроить обложку» для объекта {}: иконка «{}» сохранена",
+                    id, app.dialogs.cover_modal_icon
+                ),
+                None,
+                None,
+                true,
+            );
             app.apply_cmd(polygram_core::Command::SetObjectIcon {
                 object: id.clone(),
                 icon: app.dialogs.cover_modal_icon.clone(),

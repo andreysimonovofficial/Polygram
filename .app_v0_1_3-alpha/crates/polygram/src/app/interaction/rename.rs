@@ -2,6 +2,7 @@
 //! Поле ввода рисуется поверх текста названия процесса.
 
 use crate::app::PolygramApp;
+use crate::app::log::LogCategory;
 use polygram_core::{Command, Published};
 use egui::{Context, Key, Pos2, Rect, Vec2};
 
@@ -17,6 +18,17 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
             return;
         }
     };
+
+    // Логируем открытие инлайн-редактора переименования.
+    app.log_state.log(
+        LogCategory::Ui,
+        "modal_open",
+        Some(&target),
+        format!("Открыт инлайн-редактор переименования для объекта «{}» (#{})", object.name, target),
+        None,
+        None,
+        true,
+    );
 
     let zoom = app.canvas.camera.zoom;
     let screen_min = app.canvas.cell_to_screen(object.rect.x, object.rect.y);
@@ -63,10 +75,47 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
                 object: target.clone(),
                 name: app.dialogs.edit_input.clone(),
             });
+            app.log_state.log(
+                LogCategory::Ui,
+                "modal_choice",
+                Some(&target),
+                format!(
+                    "Выбор в инлайн-редакере переименования для объекта «{}» (#{}): сохранено имя «{}»",
+                    object.name, target, app.dialogs.edit_input
+                ),
+                None,
+                None,
+                true,
+            );
+        } else {
+            app.log_state.log(
+                LogCategory::Ui,
+                "modal_choice",
+                Some(&target),
+                format!(
+                    "Выбор в инлайн-редакере переименования для объекта «{}» (#{}): отмена (пустое имя)",
+                    object.name, target
+                ),
+                None,
+                None,
+                true,
+            );
         }
         app.dialogs.edit_target = None;
         app.dialogs.edit_input.clear();
     } else if cancel {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_choice",
+            Some(&target),
+            format!(
+                "Выбор в инлайн-редакере переименования для объекта «{}» (#{}): отмена",
+                object.name, target
+            ),
+            None,
+            None,
+            true,
+        );
         app.dialogs.edit_target = None;
         app.dialogs.edit_input.clear();
     }

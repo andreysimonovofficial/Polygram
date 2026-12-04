@@ -69,6 +69,31 @@ pub fn context_menu(
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
 
+    // Логируем открытие контекстного меню один раз (только при первом кадре).
+    if app.menu_just_opened {
+        if let Some(ref object_id) = app.right_click_object {
+            app.log_state.log(
+                LogCategory::Ui,
+                "context_menu_open",
+                Some(object_id),
+                format!("Контекстное меню открыто для объекта {}", object_id),
+                None,
+                None,
+                true,
+            );
+        } else {
+            app.log_state.log(
+                LogCategory::Ui,
+                "context_menu_open",
+                None,
+                "Контекстное меню открыто на пустом месте холста".to_owned(),
+                None,
+                None,
+                true,
+            );
+        }
+    }
+
     let mut item_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
     let mut need_clamp = false;
     let mut clamped_pos = pos;
@@ -878,6 +903,15 @@ pub fn context_menu(
     if close {
         app.right_click = None;
         app.context_submenu = ContextSubmenu::None;
+        app.log_state.log(
+            LogCategory::Ui,
+            "context_menu_close",
+            None,
+            "Контекстное меню закрыто".to_owned(),
+            None,
+            None,
+            true,
+        );
     }
 
     app.menu_just_opened = false;
@@ -928,6 +962,20 @@ pub(crate) fn cell_with_one_cell_gap(
 pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
     let rename_target = app.rename_target.clone();
     let mut do_rename = false;
+
+    // Логируем открытие модального окна переименования.
+    if let Some(target) = &rename_target {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_open",
+            Some(target),
+            format!("Открыто модальное окно переименования отдела «{target}»"),
+            None,
+            None,
+            true,
+        );
+    }
+
     if let Some(target) = &rename_target {
         egui::Window::new("Переименовать отдел")
             .default_pos(egui::pos2(400.0, 300.0))
@@ -939,8 +987,26 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     if ui.button("OK").clicked() {
                         do_rename = true;
+                        app.log_state.log(
+                            LogCategory::Ui,
+                            "modal_choice",
+                            Some(target),
+                            format!("Выбор в модальном окне переименования отдела «{target}»: OK, новое имя «{}»", app.rename_input),
+                            None,
+                            None,
+                            true,
+                        );
                     }
                     if ui.button("Отмена").clicked() {
+                        app.log_state.log(
+                            LogCategory::Ui,
+                            "modal_choice",
+                            Some(target),
+                            format!("Выбор в модальном окне переименования отдела «{target}»: Отмена"),
+                            None,
+                            None,
+                            true,
+                        );
                         app.rename_target = None;
                         app.rename_input.clear();
                     }
