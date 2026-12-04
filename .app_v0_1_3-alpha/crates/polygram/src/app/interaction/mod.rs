@@ -793,6 +793,7 @@ pub fn context_menu(
 
     if close {
         app.right_click = None;
+        app.context_submenu = ContextSubmenu::None;
     }
 
     app.menu_just_opened = false;
