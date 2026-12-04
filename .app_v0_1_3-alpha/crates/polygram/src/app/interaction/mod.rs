@@ -360,7 +360,16 @@ pub fn context_menu(
 
               let hovering_create_trigger = hover_pos.map_or(false, |p| {
                 item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-                    rect.contains(p) && *item == "Создать"
+                    if *item != "Создать" {
+                        return false;
+                    }
+                    // Расширяем зону триггера вправо до подменю, чтобы зазор
+                    // между главным меню и подменю не сбрасывал подменю.
+                    let extended = egui::Rect::from_min_max(
+                        rect.min,
+                        egui::pos2(submenu_pos.x, rect.max.y),
+                    );
+                    extended.contains(p)
                 })
             });
             if !hovering_create_trigger && !hovering_submenu {
@@ -484,7 +493,16 @@ pub fn context_menu(
 
             let hovering_settings_trigger = hover_pos.map_or(false, |p| {
                 item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-                    rect.contains(p) && *item == "Настройки"
+                    if *item != "Настройки" {
+                        return false;
+                    }
+                    // Расширяем зону триггера вправо до подменю, чтобы зазор
+                    // между главным меню и подменю не сбрасывал подменю.
+                    let extended = egui::Rect::from_min_max(
+                        rect.min,
+                        egui::pos2(submenu_pos.x, rect.max.y),
+                    );
+                    extended.contains(p)
                 })
             });
             if !hovering_settings_trigger && !hovering_submenu {
