@@ -246,7 +246,12 @@ pub fn context_menu(
     .and_then(|idx| item_rects.get(idx))
     .map(|r| r.min.y)
     .unwrap_or(clamped_pos.y);
-    let submenu_pos = egui::pos2(clamped_pos.x + max_width + SUBMENU_GAP, submenu_trigger_y);
+    // Компенсируем inner_margin окна подменю, чтобы верх первого пункта
+    // совпадал с верхним краем пункта меню, который вызывает подменю.
+    let submenu_pos = egui::pos2(
+        clamped_pos.x + max_width + SUBMENU_GAP,
+        submenu_trigger_y - theme.menu_frame_margin.top as f32,
+    );
 
     // Какие пункты верхнего уровня с подменю наведены (с расширенной зоной до подменю).
     let hovering_create_trigger = hover_pos.map_or(false, |p| {
