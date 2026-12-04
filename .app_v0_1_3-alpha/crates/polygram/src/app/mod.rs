@@ -109,6 +109,10 @@ pub struct PolygramApp {
     log_state: log::LogState,
     /// Боковая панель лога открыта.
     log_panel_open: bool,
+    /// Предыдущий зум камеры (для обнаружения изменений).
+    prev_camera_zoom: f32,
+    /// Предыдущее смещение камеры (для обнаружения изменений).
+    prev_camera_offset: egui::Vec2,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
 }
@@ -147,6 +151,8 @@ impl PolygramApp {
             dialogs: dialogs::DialogState::new(),
             log_state: log::LogState::new(),
             log_panel_open: false,
+            prev_camera_zoom: 1.0,
+            prev_camera_offset: egui::Vec2::ZERO,
             cached_geometry: None,
         }
     }

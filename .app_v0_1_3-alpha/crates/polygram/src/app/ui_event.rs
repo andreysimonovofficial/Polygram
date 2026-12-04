@@ -14,6 +14,7 @@
 use egui::PointerButton;
 use polygram_core::{Command, runtime::Published};
 use crate::app::{DragVisualCopy, PolygramApp};
+use crate::app::log::LogCategory;
 
 pub(crate) mod click_handling;
 pub(crate) mod metric_drag;
@@ -31,6 +32,39 @@ impl PolygramApp {
         );
 
         self.canvas.handle_camera(ui.ctx(), &canvas_response, ui);
+
+        // Логирование изменений камеры (зум/панорамирование).
+        if (self.canvas.camera.zoom - self.prev_camera_zoom).abs() > 0.001 {
+            self.log_state.log(
+                LogCategory::Ui,
+                "camera_zoom",
+                None,
+                format!(
+                    "Камера: зум {:.2} → {:.2}",
+                    self.prev_camera_zoom, self.canvas.camera.zoom
+                ),
+                None,
+                None,
+                true,
+            );
+            self.prev_camera_zoom = self.canvas.camera.zoom;
+        }
+        if (self.canvas.camera.offset - self.prev_camera_offset).length() > 0.001 {
+            self.log_state.log(
+                LogCategory::Ui,
+                "camera_pan",
+                None,
+                format!(
+                    "Камера: панорамирование на ({:.0},{:.0})",
+                    self.canvas.camera.offset.x - self.prev_camera_offset.x,
+                    self.canvas.camera.offset.y - self.prev_camera_offset.y
+                ),
+                None,
+                None,
+                true,
+            );
+            self.prev_camera_offset = self.canvas.camera.offset;
+        }
 
         // Геометрия с учётом перетаскивания, кэшируется в простое.
         let geometry = if self.drag_objects.is_empty() {
@@ -170,6 +204,15 @@ impl PolygramApp {
                     self.start_drag_metric(obj_id, dir, name, pos);
                 } else {
                     self.selection_box_start = Some(pos);
+                    self.log_state.log(
+                        LogCategory::Ui,
+                        "selection_box",
+                        None,
+                        "Выделение рамкой: начато".to_owned(),
+                        None,
+                        None,
+                        true,
+                    );
                 }
             }
         }

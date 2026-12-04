@@ -2,6 +2,7 @@
 //! Два раскрывающихся раздела: ЗАПРОС и РЕЗУЛЬТАТ с показаниями каждого.
 
 use crate::app::{PolygramApp, dialogs::ContainerMenuTab};
+use crate::app::log::LogCategory;
 use polygram_core::{Direction, MetricValue, runtime::Published};
 use polygram_canvas::Theme;
 use egui_lucide::Lucide;
@@ -39,7 +40,18 @@ pub fn handle_container_menu_dialog(
         .ensure_container_menu_edits(&results, Direction::Result, published);
 
     app.dialogs.show_metrics_screen = true;
-    app.dialogs.metrics_target_object = Some(object_id);
+    app.dialogs.metrics_target_object = Some(object_id.clone());
+
+    // Логируем открытие экрана показателей.
+    app.log_state.log(
+        LogCategory::Ui,
+        "modal_open",
+        Some(&object_id),
+        format!("Открыт экран показателей объекта «{}»", object_id),
+        None,
+        None,
+        true,
+    );
 }
 
 /// Отрисовать список метрик одного направления внутри раздела.
@@ -212,12 +224,26 @@ pub fn render_metrics_screen(
                     ui.label(format!("ЗАПРОС ({})", requests.len()));
                 });
                 if req_header_resp.response.clicked() {
+                    let new_open = !req_is_open;
+                    app.log_state.log(
+                        LogCategory::Ui,
+                        "metric_section_toggle",
+                        Some(&object_id),
+                        format!(
+                            "Раздел «ЗАПРОС» у объекта «{}»: {}",
+                            object_id,
+                            if new_open { "открыт" } else { "закрыт" }
+                        ),
+                        None,
+                        None,
+                        true,
+                    );
                     app.dialogs
                         .container_menu_section_open
                         .insert(Direction::Result, false);
                     app.dialogs
                         .container_menu_section_open
-                        .insert(Direction::Request, !req_is_open);
+                        .insert(Direction::Request, new_open);
                 }
                 if req_is_open {
                     render_metric_section(
@@ -246,12 +272,26 @@ pub fn render_metrics_screen(
                     ui.label(format!("РЕЗУЛЬТАТ ({})", results.len()));
                 });
                 if result_header_resp.response.clicked() {
+                    let new_open = !result_is_open;
+                    app.log_state.log(
+                        LogCategory::Ui,
+                        "metric_section_toggle",
+                        Some(&object_id),
+                        format!(
+                            "Раздел «РЕЗУЛЬТАТ» у объекта «{}»: {}",
+                            object_id,
+                            if new_open { "открыт" } else { "закрыт" }
+                        ),
+                        None,
+                        None,
+                        true,
+                    );
                     app.dialogs
                         .container_menu_section_open
                         .insert(Direction::Request, false);
                     app.dialogs
                         .container_menu_section_open
-                        .insert(Direction::Result, !result_is_open);
+                        .insert(Direction::Result, new_open);
                 }
                 if result_is_open {
                     render_metric_section(
@@ -270,6 +310,15 @@ pub fn render_metrics_screen(
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("Применить").clicked() {
+                    app.log_state.log(
+                        LogCategory::State,
+                        "metric_apply",
+                        Some(&object_id),
+                        format!("Применены изменения показателей объекта «{}»", object_id),
+                        None,
+                        None,
+                        true,
+                    );
                     let (value_cmds, unit_cmds) = app.dialogs.apply_container_edits();
                     for (entry_name, dir, value) in value_cmds {
                         match dir {
@@ -298,6 +347,18 @@ pub fn render_metrics_screen(
             });
 
             if let Some((entry_name, dir)) = delete_entry {
+                app.log_state.log(
+                    LogCategory::State,
+                    "metric_delete",
+                    Some(&object_id),
+                    format!(
+                        "Удалён показатель «{}» ({:?}) у объекта «{}»",
+                        entry_name, dir, object_id
+                    ),
+                    None,
+                    None,
+                    true,
+                );
                 app.apply_cmd(polygram_core::Command::RemoveMetricEntry {
                     object: object_id.clone(),
                     entry: entry_name.clone(),
@@ -313,6 +374,15 @@ pub fn render_metrics_screen(
     }
 
     if close_screen {
+        app.log_state.log(
+            LogCategory::Ui,
+            "modal_close",
+            Some(&object_id),
+            format!("Экран показателей объекта «{}» закрыт", object_id),
+            None,
+            None,
+            true,
+        );
         app.dialogs.show_metrics_screen = false;
         app.dialogs.metrics_target_object = None;
         app.dialogs.container_menu_target = None;

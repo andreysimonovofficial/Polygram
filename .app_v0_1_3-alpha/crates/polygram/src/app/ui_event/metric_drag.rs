@@ -2,14 +2,16 @@
 
 use egui::{Pos2, PointerButton};
 use polygram_core::{
+    Command,
     drag_domain::compute_metric_drop_object,
-    types::{ContainerDirection, Direction},
+    types::{ContainerDirection, Direction, NodeKind},
 };
 use polygram_core::runtime::Published;
 use polygram_canvas::paint::constants::{
     PROCESS_CARD_W_PX, PROCESS_PADDING_PX, ROW_PADDING_X_PX,
 };
 use crate::app::{DragVisualCopy, PolygramApp};
+use crate::app::log::LogCategory;
 
 impl PolygramApp {
     /// Начать перетаскивание показателя (соединение/переордер записей).
@@ -34,6 +36,20 @@ impl PolygramApp {
             });
             self.drag_metric_source = Some((obj_id, dir, name));
             self.drag_metric_start = Some(pos);
+
+            self.log_state.log(
+                LogCategory::Ui,
+                "drag_metric_start",
+                Some(&self.drag_metric_source.as_ref().unwrap().0),
+                format!(
+                    "Начато перетаскивание показателя «{}» ({:?})",
+                    self.drag_metric_source.as_ref().unwrap().2,
+                    self.drag_metric_source.as_ref().unwrap().1
+                ),
+                None,
+                None,
+                true,
+            );
         }
     }
 
@@ -160,6 +176,22 @@ impl PolygramApp {
                     target_geom.as_ref(),
                 );
                 let mut applied = false;
+
+                // Подсчитаем типы команд до перемещения в apply_batch.
+                let mut created_processes = 0;
+                let mut added_entries = 0;
+                let mut connections = 0;
+                let mut reordered = false;
+                for cmd in &cmds.commands {
+                    match cmd {
+                        Command::AddObject { kind: NodeKind::Process, .. } => created_processes += 1,
+                        Command::AddMetricEntry { .. } => added_entries += 1,
+                        Command::Connect { .. } => connections += 1,
+                        Command::ReorderMetricEntry { .. } => reordered = true,
+                        _ => {}
+                    }
+                }
+
                 if !cmds.commands.is_empty() {
                     match self.engine.apply_batch(
                         polygram_core::types::Scope::Root,
@@ -208,8 +240,42 @@ impl PolygramApp {
                         }
                     }
                 }
+
                 if applied {
                     self.sync_canvas_from_engine();
+
+                    // Логируем результат перетаскивания показателя.
+                    let dir_label = match src_dir {
+                        Direction::Request => "Запрос",
+                        Direction::Result => "Результат",
+                    };
+                    let mut details = format!(
+                        "Перетаскивание показателя «{}» ({}) завершено",
+                        src_name, dir_label
+                    );
+
+                    if created_processes > 0 {
+                        details.push_str(&format!(", создано процессов: {}", created_processes));
+                    }
+                    if added_entries > 0 {
+                        details.push_str(&format!(", добавлено показателей: {}", added_entries));
+                    }
+                    if connections > 0 {
+                        details.push_str(&format!(", соединено связей: {}", connections));
+                    }
+                    if reordered {
+                        details.push_str(&format!(", переордер строки"));
+                    }
+
+                    self.log_state.log(
+                        LogCategory::State,
+                        "drag_metric_end",
+                        Some(&src_id),
+                        details,
+                        None,
+                        None,
+                        true,
+                    );
                 }
             }
         }

@@ -4,6 +4,7 @@ use egui::{Pos2, PointerButton, Rect, Vec2};
 use polygram_core::types::NodeKind;
 use polygram_core::runtime::Published;
 use crate::app::PolygramApp;
+use crate::app::log::LogCategory;
 
 impl PolygramApp {
     /// Отрисовать selection box во время драга и завершить выделение при отпускании кнопки.
@@ -81,8 +82,31 @@ impl PolygramApp {
                             }
                         }
                     } else {
-                        self.selected_objects = newly_selected;
+                        self.selected_objects = newly_selected.clone();
                     }
+                    self.log_state.log(
+                        LogCategory::Ui,
+                        "selection_box",
+                        None,
+                        format!(
+                            "Выделение рамкой: {} объект(ов) выделено (Ctrl={})",
+                            newly_selected.len(),
+                            ctrl
+                        ),
+                        None,
+                        None,
+                        true,
+                    );
+                } else {
+                    self.log_state.log(
+                        LogCategory::Ui,
+                        "selection_box",
+                        None,
+                        "Выделение рамкой: слишком мало, сброшено".to_owned(),
+                        None,
+                        None,
+                        true,
+                    );
                 }
             }
         }

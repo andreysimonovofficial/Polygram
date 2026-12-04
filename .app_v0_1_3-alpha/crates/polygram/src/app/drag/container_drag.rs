@@ -10,11 +10,13 @@ use polygram_canvas::paint::constants::{
     CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, ROW_H_PX,
 };
 use polygram_core::{
+    Command,
     drag_domain::{compute_object_drop_commands_with_target, ObjectDropContext},
     geometry::Geometry,
     types::{ContainerDirection, Direction, NodeKind},
 };
 use crate::app::{DragVisualCopy, PolygramApp};
+use crate::app::log::LogCategory;
 
 impl PolygramApp {
     /// Начать перетаскивание контейнера как объекта (единичная операция).
@@ -43,7 +45,7 @@ impl PolygramApp {
             let width = (512.0 - 2.0 * CONTAINER_PADDING_PX) * zoom;
             let height = Self::container_total_height(entries.len(), zoom);
             self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
-                obj_id: id,
+                obj_id: id.clone(),
                 dir,
                 entries,
                 width,
@@ -51,6 +53,16 @@ impl PolygramApp {
                 pos: screen_pos,
             });
         }
+
+        self.log_state.log(
+            LogCategory::Ui,
+            "drag_container_start",
+            Some(&id),
+            format!("Начато перетаскивание контейнера объекта {}", id),
+            None,
+            None,
+            true,
+        );
     }
 
     /// Начать перетаскивание показателя как объекта (единичная операция).
@@ -192,6 +204,15 @@ impl PolygramApp {
 
         // Если позиция не изменилась — отмена.
         if drop_cell == start_cell {
+            self.log_state.log(
+                LogCategory::Ui,
+                "drag_container_cancel",
+                Some(&drag_id),
+                format!("Перетаскивание контейнера отменено для объекта {}", drag_id),
+                None,
+                None,
+                true,
+            );
             self.clear_drag_state();
             return;
         }
@@ -216,7 +237,50 @@ impl PolygramApp {
         );
 
         if !result.commands.is_empty() {
+            // Подсчитаем типы команд до перемещения.
+            let mut created_processes = 0;
+            let mut added_entries = 0;
+            let mut connections = 0;
+            for cmd in &result.commands {
+                match cmd {
+                    Command::AddObject { kind: NodeKind::Process, .. } => created_processes += 1,
+                    Command::AddMetricEntry { .. } => added_entries += 1,
+                    Command::Connect { .. } => connections += 1,
+                    _ => {}
+                }
+            }
+
             self.apply_batch(result.commands);
+
+            // Логируем что произошло при дропе контейнера/показателя как объекта.
+            let dir_label = match self.drag_object_dir {
+                Some(ContainerDirection::Request) => "Запрос",
+                Some(ContainerDirection::Result) => "Результат",
+                _ => "неизвестно",
+            };
+            let mut details = format!(
+                "Дроп контейнера {} ({}) в клетку ({},{})",
+                drag_id, dir_label, drop_cell.0, drop_cell.1
+            );
+            if created_processes > 0 {
+                details.push_str(&format!(", создано процессов: {}", created_processes));
+            }
+            if added_entries > 0 {
+                details.push_str(&format!(", добавлено показателей: {}", added_entries));
+            }
+            if connections > 0 {
+                details.push_str(&format!(", соединено связей: {}", connections));
+            }
+
+            self.log_state.log(
+                LogCategory::State,
+                "drag_container_end",
+                Some(&drag_id),
+                details,
+                None,
+                None,
+                true,
+            );
         }
 
         // Для перетаскивания контейнера/показателя как объекта НЕ перемещаем
