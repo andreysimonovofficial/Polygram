@@ -34,7 +34,7 @@ impl PolygramApp {
                 if let Some(id) = self.header_under(pos) {
                     self.selection_box_start = None;
                     self.toggle_select(id.clone(), ctrl);
-                    self.log_state.log(
+                    self.log_event(
                         LogCategory::Ui,
                         "click",
                         Some(&id),
@@ -67,7 +67,7 @@ impl PolygramApp {
                             .map(|o| o.name.clone())
                             .unwrap_or_default();
                         self.cancel_drag();
-                        self.log_state.log(
+                        self.log_event(
                             LogCategory::Ui,
                             "click",
                             Some(&obj_id),
@@ -88,7 +88,7 @@ impl PolygramApp {
                             // не выделяя объекты.
                             self.selection_box_start = None;
                             self.highlighted_metric = Some((obj_id.clone(), dir, name.clone()));
-                            self.log_state.log(
+                            self.log_event(
                                 LogCategory::Ui,
                                 "click",
                                 Some(&obj_id),
@@ -106,7 +106,7 @@ impl PolygramApp {
                                 self.selection_box_start = None;
                                 self.toggle_select(obj_id.clone(), ctrl);
                                 clicked_process = true;
-                                self.log_state.log(
+                                self.log_event(
                                     LogCategory::Ui,
                                     "click",
                                     Some(&obj_id),
@@ -119,7 +119,7 @@ impl PolygramApp {
                             if !clicked_process {
                                 // Клик по пустому месту — сбрасываем выделение.
                                 self.selected_objects.clear();
-                                self.log_state.log(
+                                self.log_event(
                                     LogCategory::Ui,
                                     "click",
                                     None,
@@ -152,7 +152,7 @@ impl PolygramApp {
                     self.cancel_drag();
                     self.drag_metric_source = None;
                     self.selection_box_start = None;
-                    self.log_state.log(
+                    self.log_event(
                         LogCategory::Ui,
                         "double_click",
                         Some(&obj_id),
