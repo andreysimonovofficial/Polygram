@@ -4,7 +4,7 @@ use egui::{Pos2, Rect, Vec2};
 use polygram_canvas::{Canvas, NodeKind};
 use polygram_core::{DynamicState, ObjectGeom};
 
-use super::{NavigationDirection, OffscreenCounts, BUTTON_OBJECT_GAP, OBJECT_EDGE_MARGIN};
+use super::{NavigationDirection, OffscreenCounts, OBJECT_EDGE_MARGIN};
 
 /// Подсчитать полностью невидимые объекты отдельно для каждой стороны холста.
 pub(super) fn count_offscreen(
@@ -35,10 +35,14 @@ pub(super) fn nearest_object(
     dynamic: &DynamicState,
     viewport: Rect,
     direction: NavigationDirection,
+    excluded_object_ids: &[String],
 ) -> Option<(String, Vec2)> {
     let mut best: Option<(f32, u32, String, Vec2)> = None;
 
     for object in &canvas.objects {
+        if excluded_object_ids.contains(&object.id) {
+            continue;
+        }
         let Some(rect) = object_screen_rect(canvas, dynamic, object, canvas.camera.offset) else {
             continue;
         };
@@ -97,60 +101,8 @@ pub(super) fn base_target_offset(
     Some(offset_for_desired_min(canvas, object, desired_min))
 }
 
-/// Сместить итоговое положение камеры так, чтобы остающаяся кнопка
-/// не перекрывала выбранный объект. Если свободного места недостаточно,
-/// объект размещается по центру видимой области.
-pub(super) fn offset_with_button_clearance(
-    canvas: &Canvas,
-    dynamic: &DynamicState,
-    object_id: &str,
-    base_offset: Vec2,
-    viewport: Rect,
-    direction: NavigationDirection,
-    button_rect: Rect,
-) -> Vec2 {
-    let Some(object) = canvas.objects.iter().find(|object| object.id == object_id) else {
-        return base_offset;
-    };
-    let Some(size) = object_screen_size(canvas, dynamic, object) else {
-        return base_offset;
-    };
-    if !object_fits_with_margin(size, viewport) {
-        return base_offset;
-    }
-    let Some(object_rect) = object_screen_rect(canvas, dynamic, object, base_offset) else {
-        return base_offset;
-    };
-    let forbidden = button_rect.expand(BUTTON_OBJECT_GAP);
-    if !object_rect.intersects(forbidden) {
-        return base_offset;
-    }
-
-    let screen_delta = match direction {
-        NavigationDirection::Left => Vec2::new(forbidden.max.x - object_rect.min.x, 0.0),
-        NavigationDirection::Right => Vec2::new(forbidden.min.x - object_rect.max.x, 0.0),
-        NavigationDirection::Up => Vec2::new(0.0, forbidden.max.y - object_rect.min.y),
-        NavigationDirection::Down => Vec2::new(0.0, forbidden.min.y - object_rect.max.y),
-    };
-    let adjusted_offset = base_offset + screen_delta / canvas.camera.zoom;
-    let Some(adjusted_rect) = object_screen_rect(canvas, dynamic, object, adjusted_offset) else {
-        return base_offset;
-    };
-    let inner = viewport.shrink(OBJECT_EDGE_MARGIN);
-    let fits = adjusted_rect.min.x >= inner.min.x
-        && adjusted_rect.min.y >= inner.min.y
-        && adjusted_rect.max.x <= inner.max.x
-        && adjusted_rect.max.y <= inner.max.y;
-    if fits {
-        adjusted_offset
-    } else {
-        let desired_min = viewport.center() - size * 0.5;
-        offset_for_desired_min(canvas, object, desired_min)
-    }
-}
-
 /// Получить фактический экранный прямоугольник видимого объекта холста.
-fn object_screen_rect(
+pub(super) fn object_screen_rect(
     canvas: &Canvas,
     dynamic: &DynamicState,
     object: &ObjectGeom,
@@ -354,6 +306,7 @@ mod tests {
             &DynamicState::default(),
             viewport(),
             NavigationDirection::Right,
+            &[],
         )
         .unwrap();
         assert_eq!(selected.0, nearest);
@@ -366,42 +319,26 @@ mod tests {
             &DynamicState::default(),
             viewport(),
             NavigationDirection::Right,
+            &[],
         )
         .unwrap();
         assert_eq!(tied.0, first);
     }
 
     #[test]
-    fn target_moves_away_from_remaining_button() {
+    fn repeated_selection_skips_already_visited_targets() {
         let mut canvas = Canvas::new();
-        let id = add_department(&mut canvas, 70, 10, 10, 10);
-        let object = canvas
-            .objects
-            .iter()
-            .find(|object| object.id == id)
-            .unwrap();
-        let dynamic = DynamicState::default();
-        let base = base_target_offset(
+        let first = add_department(&mut canvas, 70, 10, 10, 10);
+        let second = add_department(&mut canvas, 100, 0, 10, 10);
+        let selected = nearest_object(
             &canvas,
-            &dynamic,
-            object,
+            &DynamicState::default(),
             viewport(),
             NavigationDirection::Right,
+            &[first],
         )
         .unwrap();
-        let button = Rect::from_center_size(Pos2::new(940.0, 400.0), Vec2::new(120.0, 32.0));
-        let adjusted = offset_with_button_clearance(
-            &canvas,
-            &dynamic,
-            &id,
-            base,
-            viewport(),
-            NavigationDirection::Right,
-            button,
-        );
-        let rect = object_screen_rect(&canvas, &dynamic, object, adjusted).unwrap();
 
-        assert!(rect.max.x <= button.min.x - BUTTON_OBJECT_GAP + 0.01);
-        assert_close(rect.center().y, 400.0);
+        assert_eq!(selected.0, second);
     }
 }

@@ -2,22 +2,18 @@
 //! Подсчитывает объекты по сторонам, выбирает ближайший и управляет
 //! коротким перемещением камеры без изменения масштаба и выделения.
 
+mod button;
 mod geometry;
 
-use egui::{Color32, Context, FontId, PointerButton, Pos2, Rect, Response, RichText, Vec2};
-use polygram_core::DynamicState;
+use egui::{Context, FontId, PointerButton, Rect, Response, RichText, Vec2};
+use polygram_core::{DynamicState, ObjectGeom};
 
 use crate::app::log::LogCategory;
 use crate::app::PolygramApp;
+use button::BUTTON_OBJECT_GAP;
 
-/// Отступ кнопки от края видимой области холста.
-const BUTTON_EDGE_MARGIN: f32 = 12.0;
-/// Высота кнопки навигации.
-const BUTTON_HEIGHT: f32 = 32.0;
 /// Отступ объекта от края после перехода.
 const OBJECT_EDGE_MARGIN: f32 = 24.0;
-/// Минимальный зазор между объектом и остающейся кнопкой.
-const BUTTON_OBJECT_GAP: f32 = 8.0;
 /// Продолжительность плавного перехода в секундах.
 const TRANSITION_DURATION_SECONDS: f64 = 0.25;
 
@@ -80,11 +76,34 @@ impl OffscreenCounts {
 #[derive(Default)]
 pub(super) struct CameraNavigation {
     transition: Option<CameraTransition>,
+    /// Цели, уже выбранные серией быстрых повторных нажатий в одном направлении.
+    visited_objects: Vec<String>,
+    /// Объект, которого кнопки не должны перекрывать после перехода.
+    avoid_object: Option<String>,
+}
+
+impl CameraNavigation {
+    /// Отменить переход и очистить связанное с ним состояние.
+    fn cancel(&mut self) {
+        self.transition = None;
+        self.visited_objects.clear();
+        self.avoid_object = None;
+    }
+
+    /// Завершить переход, сохранив защиту достигнутого объекта от перекрытия.
+    fn finish(&mut self) {
+        self.transition = None;
+        self.visited_objects.clear();
+    }
 }
 
 /// Параметры одного активного перехода камеры.
 struct CameraTransition {
     target_object: String,
+    target_rect: polygram_core::Rect,
+    target_request_count: usize,
+    target_result_count: usize,
+    direction: NavigationDirection,
     start_offset: Vec2,
     target_offset: Vec2,
     started_at: f64,
@@ -92,10 +111,35 @@ struct CameraTransition {
     frozen_counts: OffscreenCounts,
 }
 
+impl CameraTransition {
+    /// Зафиксировать цель и её геометрию на момент начала перехода.
+    fn new(
+        target: &ObjectGeom,
+        direction: NavigationDirection,
+        start_offset: Vec2,
+        target_offset: Vec2,
+        started_at: f64,
+        viewport: Rect,
+        frozen_counts: OffscreenCounts,
+    ) -> Self {
+        Self {
+            target_object: target.id.clone(),
+            target_rect: target.rect,
+            target_request_count: target.requests.len(),
+            target_result_count: target.results.len(),
+            direction,
+            start_offset,
+            target_offset,
+            started_at,
+            viewport,
+            frozen_counts,
+        }
+    }
+}
+
 impl PolygramApp {
-    /// Обновить плавный переход камеры и отменить его при ручном управлении.
-    /// Вызывается до обычной обработки камеры, чтобы действие пользователя
-    /// в том же кадре имело приоритет над автоматическим перемещением.
+    /// Обновить плавный переход камеры и отменить его при ручном управлении
+    /// или изменении геометрии цели. Действие пользователя имеет приоритет.
     pub(crate) fn update_camera_navigation(
         &mut self,
         ctx: &Context,
@@ -107,20 +151,16 @@ impl PolygramApp {
                 || canvas_response.dragged_by(PointerButton::Middle)
                 || ctx.input(|input| input.smooth_scroll_delta().y.abs() > 0.001));
         if manual_camera_input {
-            self.camera_navigation.transition = None;
+            self.camera_navigation.cancel();
         }
 
         let Some(transition) = self.camera_navigation.transition.as_ref() else {
             return;
         };
         if transition.viewport != viewport
-            || !self
-                .canvas
-                .objects
-                .iter()
-                .any(|object| object.id == transition.target_object)
+            || !target_geometry_is_current(&self.canvas.objects, transition)
         {
-            self.camera_navigation.transition = None;
+            self.camera_navigation.cancel();
             ctx.request_repaint();
             return;
         }
@@ -134,7 +174,7 @@ impl PolygramApp {
         self.canvas.camera.offset = start_offset + (target_offset - start_offset) * eased;
         if progress >= 1.0 {
             self.canvas.camera.offset = target_offset;
-            self.camera_navigation.transition = None;
+            self.camera_navigation.finish();
         }
         // Перерисовка требуется только на коротком интервале активного перехода.
         ctx.request_repaint();
@@ -149,23 +189,53 @@ impl PolygramApp {
         dynamic: &DynamicState,
     ) -> bool {
         let viewport = ui.clip_rect();
-        let current_counts =
-            geometry::count_offscreen(&self.canvas, dynamic, self.canvas.camera.offset, viewport);
-        let displayed_counts = self
-            .camera_navigation
-            .transition
-            .as_ref()
-            .map_or(current_counts, |transition| transition.frozen_counts);
+        let displayed_counts = match self.camera_navigation.transition.as_ref() {
+            Some(transition) => transition.frozen_counts,
+            None => geometry::count_offscreen(
+                &self.canvas,
+                dynamic,
+                self.canvas.camera.offset,
+                viewport,
+            ),
+        };
         let theme = self.canvas.theme;
-        let mut pointer_over_button = false;
+        let mut obstacles = Vec::new();
+        if let Some(target_rect) = self
+            .camera_navigation
+            .avoid_object
+            .as_deref()
+            .and_then(|object_id| {
+                self.canvas
+                    .objects
+                    .iter()
+                    .find(|object| object.id == object_id)
+                    .and_then(|object| {
+                        geometry::object_screen_rect(
+                            &self.canvas,
+                            dynamic,
+                            object,
+                            self.canvas.camera.offset,
+                        )
+                    })
+            })
+            .filter(|rect| rects_have_positive_overlap(*rect, viewport))
+        {
+            obstacles.push(target_rect.expand(BUTTON_OBJECT_GAP));
+        }
 
+        let mut pointer_over_button = false;
         for direction in NavigationDirection::ALL {
             let count = displayed_counts.get(direction);
             if count == 0 {
                 continue;
             }
             let label = navigation_label(direction, count);
-            let button_rect = navigation_button_rect(ui, viewport, direction, count);
+            let Some(button_rect) =
+                button::navigation_button_rect(ui, viewport, direction, count, &obstacles)
+            else {
+                continue;
+            };
+            obstacles.push(button_rect.expand(BUTTON_OBJECT_GAP));
             let button = egui::Button::new(
                 RichText::new(label)
                     .font(FontId::proportional(14.0))
@@ -196,38 +266,57 @@ impl PolygramApp {
         direction: NavigationDirection,
         displayed_counts: OffscreenCounts,
     ) {
-        let Some((target_object, base_offset)) =
-            geometry::nearest_object(&self.canvas, dynamic, viewport, direction)
+        let repeated_same_direction = self
+            .camera_navigation
+            .transition
+            .as_ref()
+            .is_some_and(|transition| transition.direction == direction);
+        if !repeated_same_direction {
+            self.camera_navigation.visited_objects.clear();
+        }
+        let excluded_objects = if repeated_same_direction {
+            self.camera_navigation.visited_objects.as_slice()
+        } else {
+            &[]
+        };
+        let Some((target_object, target_offset)) =
+            geometry::nearest_object(&self.canvas, dynamic, viewport, direction, excluded_objects)
         else {
-            self.camera_navigation.transition = None;
+            self.camera_navigation.cancel();
             ui.ctx().request_repaint();
             return;
         };
-        let target_offset = self.target_offset_with_button_clearance(
-            ui,
-            dynamic,
-            viewport,
-            direction,
-            &target_object,
-            base_offset,
-        );
+        let Some(target) = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == target_object)
+            .cloned()
+        else {
+            self.camera_navigation.cancel();
+            ui.ctx().request_repaint();
+            return;
+        };
         let now = ui.ctx().input(|input| input.time);
-        self.camera_navigation.transition = Some(CameraTransition {
-            target_object: target_object.clone(),
-            start_offset: self.canvas.camera.offset,
+        self.camera_navigation.visited_objects.push(target_object);
+        self.camera_navigation.avoid_object = Some(target.id.clone());
+        self.camera_navigation.transition = Some(CameraTransition::new(
+            &target,
+            direction,
+            self.canvas.camera.offset,
             target_offset,
-            started_at: now,
+            now,
             viewport,
-            frozen_counts: displayed_counts,
-        });
+            displayed_counts,
+        ));
         self.log_event(
             LogCategory::Ui,
             "offscreen_navigation",
-            Some(&target_object),
+            Some(&target.id),
             format!(
                 "{}: переход к ближайшему объекту {}",
                 direction.title(),
-                target_object
+                target.id
             ),
             None,
             None,
@@ -235,33 +324,26 @@ impl PolygramApp {
         );
         ui.ctx().request_repaint();
     }
+}
 
-    /// Учесть кнопку, которая останется после перехода, и освободить место для объекта.
-    fn target_offset_with_button_clearance(
-        &self,
-        ui: &egui::Ui,
-        dynamic: &DynamicState,
-        viewport: Rect,
-        direction: NavigationDirection,
-        target_object: &str,
-        base_offset: Vec2,
-    ) -> Vec2 {
-        let target_counts = geometry::count_offscreen(&self.canvas, dynamic, base_offset, viewport);
-        let remaining = target_counts.get(direction);
-        if remaining == 0 {
-            return base_offset;
-        }
-        let button_rect = navigation_button_rect(ui, viewport, direction, remaining);
-        geometry::offset_with_button_clearance(
-            &self.canvas,
-            dynamic,
-            target_object,
-            base_offset,
-            viewport,
-            direction,
-            button_rect,
-        )
-    }
+/// Проверить, что цель не удалена и её влияющая на отображение геометрия не изменилась.
+fn target_geometry_is_current(objects: &[ObjectGeom], transition: &CameraTransition) -> bool {
+    objects
+        .iter()
+        .find(|object| object.id == transition.target_object)
+        .is_some_and(|object| {
+            object.rect == transition.target_rect
+                && object.requests.len() == transition.target_request_count
+                && object.results.len() == transition.target_result_count
+        })
+}
+
+/// Проверить пересечение прямоугольников с ненулевой площадью.
+fn rects_have_positive_overlap(left: Rect, right: Rect) -> bool {
+    left.min.x < right.max.x
+        && left.max.x > right.min.x
+        && left.min.y < right.max.y
+        && left.max.y > right.min.y
 }
 
 /// Сформировать подпись кнопки с грамматически корректным числом объектов.
@@ -284,47 +366,10 @@ fn object_word(count: usize) -> &'static str {
     }
 }
 
-/// Вычислить прямоугольник кнопки по центру соответствующей стороны холста.
-fn navigation_button_rect(
-    ui: &egui::Ui,
-    viewport: Rect,
-    direction: NavigationDirection,
-    count: usize,
-) -> Rect {
-    let text_size = ui.fonts_mut(|fonts| {
-        fonts
-            .layout_no_wrap(
-                navigation_label(direction, count),
-                FontId::proportional(14.0),
-                Color32::WHITE,
-            )
-            .size()
-    });
-    let size = Vec2::new((text_size.x + 28.0).max(96.0), BUTTON_HEIGHT);
-    let center = match direction {
-        NavigationDirection::Left => Pos2::new(
-            viewport.min.x + BUTTON_EDGE_MARGIN + size.x * 0.5,
-            viewport.center().y,
-        ),
-        NavigationDirection::Right => Pos2::new(
-            viewport.max.x - BUTTON_EDGE_MARGIN - size.x * 0.5,
-            viewport.center().y,
-        ),
-        NavigationDirection::Up => Pos2::new(
-            viewport.center().x,
-            viewport.min.y + BUTTON_EDGE_MARGIN + size.y * 0.5,
-        ),
-        NavigationDirection::Down => Pos2::new(
-            viewport.center().x,
-            viewport.max.y - BUTTON_EDGE_MARGIN - size.y * 0.5,
-        ),
-    };
-    Rect::from_center_size(center, size)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use polygram_canvas::Canvas;
 
     #[test]
     fn russian_object_word_has_correct_forms() {
@@ -357,5 +402,31 @@ mod tests {
             navigation_label(NavigationDirection::Up, 1),
             "Вверху: 1 объект"
         );
+    }
+
+    #[test]
+    fn target_geometry_change_invalidates_transition() {
+        let mut canvas = Canvas::new();
+        let id = canvas.add_department(70, 10, "target");
+        let target = canvas
+            .objects
+            .iter()
+            .find(|object| object.id == id)
+            .unwrap()
+            .clone();
+        let viewport = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 800.0));
+        let transition = CameraTransition::new(
+            &target,
+            NavigationDirection::Right,
+            Vec2::ZERO,
+            Vec2::new(-300.0, 160.0),
+            0.0,
+            viewport,
+            OffscreenCounts::default(),
+        );
+        assert!(target_geometry_is_current(&canvas.objects, &transition));
+
+        canvas.objects[0].rect.x += 1;
+        assert!(!target_geometry_is_current(&canvas.objects, &transition));
     }
 }
