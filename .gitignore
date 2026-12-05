@@ -10,6 +10,12 @@
 .obsidian/
 docs/.obsidian/
 
+# Kilo
+.kilo/
+
+# Polygram app logs
+.app_v0_1_3-alpha/logs/
+
 # Windows
 *.lnk
 Thumbs.db
@@ -33,3 +39,4 @@ Desktop.ini
 .env
 .env.local
 .env.*.local
+.app_v0_1_3-alpha/crates/polygram/src/app/ui_event/click_handling.rs
