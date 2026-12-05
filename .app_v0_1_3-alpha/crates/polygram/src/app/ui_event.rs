@@ -31,6 +31,7 @@ impl PolygramApp {
             egui::Sense::click_and_drag(),
         );
 
+        self.update_camera_navigation(ui.ctx(), &canvas_response, ui.clip_rect());
         self.canvas.handle_camera(ui.ctx(), &canvas_response, ui);
 
         // Логирование изменений камеры (зум/панорамирование) — только начало и конец движения.
@@ -178,6 +179,17 @@ impl PolygramApp {
             self.apply_batch(cmds);
             self.overlap_notifications
                 .retain(|n| !self.canvas.overlap_confirms.iter().any(|c| c.0 == n.object_id));
+        }
+
+        // Кнопки навигации располагаются поверх холста. Пока указатель над ними,
+        // новые клики и драги холста не обрабатываются; уже начатый драг продолжается.
+        let navigation_hovered = self.render_navigation_buttons(ui, &published.dynamic);
+        if navigation_hovered
+            && self.drag_objects.is_empty()
+            && self.drag_metric_source.is_none()
+            && self.selection_box_start.is_none()
+        {
+            return;
         }
 
         if !canvas_response.hovered() {

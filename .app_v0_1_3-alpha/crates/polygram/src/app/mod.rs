@@ -10,6 +10,7 @@
 //! - `departments` — вычисление геометрии отделов (fit_departments_to_children)
 //! - `dialogs`   — модальные диалоги
 //! - `interaction` — контекстное меню, диалоги показателей, переименование
+//! - `navigation` — кнопки перехода к объектам за пределами видимой области
 //! - `icons`     — иконки
 
 use std::collections::HashSet;
@@ -28,6 +29,7 @@ mod interaction;
 mod drag;
 mod hit_test;
 mod log;
+mod navigation;
 mod selection;
 mod ui_event;
 
@@ -118,6 +120,8 @@ pub struct PolygramApp {
     prev_camera_offset: egui::Vec2,
     /// Камера в данный момент движется (зум или пан).
     camera_moving: bool,
+    /// Автоматический переход камеры к объекту за пределами видимой области.
+    camera_navigation: navigation::CameraNavigation,
     /// Предыдущее состояние модальных окон (чтобы логировать modal_open только один раз).
     prev_cover_modal_open: bool,
     prev_place_object_open: bool,
@@ -166,6 +170,7 @@ impl PolygramApp {
             prev_camera_zoom: 1.0,
             prev_camera_offset: egui::Vec2::ZERO,
             camera_moving: false,
+            camera_navigation: navigation::CameraNavigation::default(),
             prev_cover_modal_open: false,
             prev_place_object_open: false,
             prev_rename_target: false,
