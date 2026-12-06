@@ -1,18 +1,14 @@
 //! Экран редактирования списка показателей объекта (запросы и результаты) — полноэкранный вид.
 //! Два раскрывающихся раздела: ЗАПРОС и РЕЗУЛЬТАТ с показаниями каждого.
 
-use crate::app::{PolygramApp, dialogs::ContainerMenuTab};
 use crate::app::log::LogCategory;
-use polygram_core::{Direction, MetricValue, runtime::Published};
-use polygram_canvas::Theme;
+use crate::app::{dialogs::ContainerMenuTab, PolygramApp};
 use egui_lucide::Lucide;
+use polygram_canvas::Theme;
+use polygram_core::{runtime::Published, Direction, MetricValue};
 
 /// Переключает приложение на полноэкранный вид показателей объекта.
-pub fn handle_container_menu_dialog(
-    app: &mut PolygramApp,
-    published: &Published,
-    _theme: Theme,
-) {
+pub fn handle_container_menu_dialog(app: &mut PolygramApp, published: &Published, _theme: Theme) {
     let Some(object_id) = &app.dialogs.container_menu_target.clone() else {
         return;
     };
@@ -82,16 +78,18 @@ fn render_metric_section(
                     entry.name.clone(),
                     dir,
                     match dir {
-                        Direction::Request => format!(
-                            "{:.0}",
-                            published.dynamic.required[entry.ix as usize]
-                        ),
+                        Direction::Request => {
+                            format!("{:.0}", published.dynamic.required[entry.ix as usize])
+                        }
                         Direction::Result => format!("{:.0}", entry.value),
                     },
                     entry.unit.clone(),
                 ));
             }
-            let buf_idx = app.dialogs.find_container_menu_edit(&entry.name, dir).unwrap();
+            let buf_idx = app
+                .dialogs
+                .find_container_menu_edit(&entry.name, dir)
+                .unwrap();
             let (value_buf, unit_buf) = {
                 let e = &mut app.dialogs.container_menu_edits[buf_idx];
                 (&mut e.2, &mut e.3)
@@ -100,6 +98,13 @@ fn render_metric_section(
             ui.text_edit_singleline(value_buf);
             ui.label("единица:");
             ui.text_edit_singleline(unit_buf);
+            if ui.button("Источник").clicked() {
+                app.sources
+                    .open_for_binding(crate::app::sources::model::MetricBinding {
+                        object: object_id.to_owned(),
+                        entry: entry.name.clone(),
+                    });
+            }
 
             if ui
                 .add(
@@ -170,7 +175,11 @@ pub fn render_metrics_screen(
         }
         ui.label(format!("Показатели — объект «{object_id}»"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(format!("({} запросов, {} результатов)", requests.len(), results.len()));
+            ui.label(format!(
+                "({} запросов, {} результатов)",
+                requests.len(),
+                results.len()
+            ));
         });
     });
     ui.separator();
@@ -178,22 +187,24 @@ pub fn render_metrics_screen(
     egui::Frame::new().inner_margin(0.0).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing();
-            let metrics_btn = egui::Button::new("Метрики")
-                .fill(if app.dialogs.container_menu_tab == ContainerMenuTab::Metrics {
+            let metrics_btn = egui::Button::new("Метрики").fill(
+                if app.dialogs.container_menu_tab == ContainerMenuTab::Metrics {
                     ui.style().visuals.weak_text_color().linear_multiply(0.1)
                 } else {
                     egui::Color32::TRANSPARENT
-                });
+                },
+            );
             if ui.add(metrics_btn).clicked() {
                 app.dialogs.container_menu_tab = ContainerMenuTab::Metrics;
             }
             ui.separator();
-            let chat_btn = egui::Button::new("Чат")
-                .fill(if app.dialogs.container_menu_tab == ContainerMenuTab::Chat {
+            let chat_btn = egui::Button::new("Чат").fill(
+                if app.dialogs.container_menu_tab == ContainerMenuTab::Chat {
                     ui.style().visuals.weak_text_color().linear_multiply(0.1)
                 } else {
                     egui::Color32::TRANSPARENT
-                });
+                },
+            );
             if ui.add(chat_btn).clicked() {
                 app.dialogs.container_menu_tab = ContainerMenuTab::Chat;
             }
@@ -218,7 +229,11 @@ pub fn render_metrics_screen(
                     .get(&Direction::Request)
                     .copied()
                     .unwrap_or(false);
-                let req_arrow = if req_is_open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+                let req_arrow = if req_is_open {
+                    Lucide::ChevronDown
+                } else {
+                    Lucide::ChevronRight
+                };
                 let req_header_resp = ui.horizontal(|ui| {
                     ui.add(req_arrow.size(14.0));
                     ui.label(format!("ЗАПРОС ({})", requests.len()));
@@ -232,7 +247,11 @@ pub fn render_metrics_screen(
                         format!(
                             "Раздел «ЗАПРОС» у объекта «{}»: {}",
                             object_id,
-                            if new_open { "открыт" } else { "закрыт" }
+                            if new_open {
+                                "открыт"
+                            } else {
+                                "закрыт"
+                            }
                         ),
                         None,
                         None,
@@ -266,7 +285,11 @@ pub fn render_metrics_screen(
                     .get(&Direction::Result)
                     .copied()
                     .unwrap_or(false);
-                let result_arrow = if result_is_open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+                let result_arrow = if result_is_open {
+                    Lucide::ChevronDown
+                } else {
+                    Lucide::ChevronRight
+                };
                 let result_header_resp = ui.horizontal(|ui| {
                     ui.add(result_arrow.size(14.0));
                     ui.label(format!("РЕЗУЛЬТАТ ({})", results.len()));
@@ -280,7 +303,11 @@ pub fn render_metrics_screen(
                         format!(
                             "Раздел «РЕЗУЛЬТАТ» у объекта «{}»: {}",
                             object_id,
-                            if new_open { "открыт" } else { "закрыт" }
+                            if new_open {
+                                "открыт"
+                            } else {
+                                "закрыт"
+                            }
                         ),
                         None,
                         None,
@@ -322,11 +349,13 @@ pub fn render_metrics_screen(
                     let (value_cmds, unit_cmds) = app.dialogs.apply_container_edits();
                     for (entry_name, dir, value) in value_cmds {
                         match dir {
-                            Direction::Request => app.apply_cmd(polygram_core::Command::SetRequired {
-                                object: object_id.clone(),
-                                entry: entry_name.clone(),
-                                required: MetricValue::Number(value),
-                            }),
+                            Direction::Request => {
+                                app.apply_cmd(polygram_core::Command::SetRequired {
+                                    object: object_id.clone(),
+                                    entry: entry_name.clone(),
+                                    required: MetricValue::Number(value),
+                                })
+                            }
                             Direction::Result => app.apply_cmd(polygram_core::Command::SetValue {
                                 object: object_id.clone(),
                                 entry: entry_name.clone(),
@@ -366,10 +395,13 @@ pub fn render_metrics_screen(
             }
         }
         ContainerMenuTab::Chat => {
-            ui.with_layout(egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
-                ui.heading("Чат");
-                ui.label("Здесь будет чат объекта.");
-            });
+            ui.with_layout(
+                egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                |ui| {
+                    ui.heading("Чат");
+                    ui.label("Здесь будет чат объекта.");
+                },
+            );
         }
     }
 

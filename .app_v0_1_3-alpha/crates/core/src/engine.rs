@@ -35,6 +35,7 @@ pub struct Engine {
     pub(crate) camera_fit_requested: bool,
     pub(crate) auto_screenshot: bool,
     pub(crate) virtual_input: VirtualInputState,
+    pub(crate) command_journal: Vec<Command>,
 }
 
 const EVENT_LOG_CAPACITY: usize = 200_000;
@@ -72,7 +73,35 @@ impl Engine {
             camera_fit_requested: false,
             auto_screenshot: false,
             virtual_input: VirtualInputState::default(),
+            command_journal: Vec::new(),
         }
+    }
+
+    /// Возвращает успешно применённые долговечные команды в порядке их выполнения.
+    ///
+    /// В журнал не попадают временные команды управления окном, сервером и виртуальным вводом.
+    pub fn command_journal(&self) -> &[Command] {
+        &self.command_journal
+    }
+
+    /// Восстанавливает движок последовательным повторным применением команд из журнала.
+    ///
+    /// Каждая команда заново выполняется и пересчитывает состояние; журнал результата содержит
+    /// только долговечные команды без дополнительных копий.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает индекс команды, которую не удалось применить, и соответствующую ошибку.
+    pub fn from_command_journal(
+        commands: Vec<Command>,
+    ) -> std::result::Result<Self, (usize, EngineError)> {
+        let mut engine = Self::new();
+        for (index, command) in commands.into_iter().enumerate() {
+            if let Err(error) = engine.apply(Scope::Root, command) {
+                return Err((index, error));
+            }
+        }
+        Ok(engine)
     }
 
     pub fn rev(&self) -> u64 {
@@ -102,10 +131,14 @@ impl Engine {
     }
 
     pub fn find_object(&self, ext: &str) -> Result<ObjectIx> {
-        self.hier.find_object(ext).ok_or_else(|| EngineError::ObjectNotFound(ext.to_owned()))
+        self.hier
+            .find_object(ext)
+            .ok_or_else(|| EngineError::ObjectNotFound(ext.to_owned()))
     }
     pub fn find_metric_def(&self, ext: &str) -> Result<MetricDefIx> {
-        self.hier.find_metric_def(ext).ok_or_else(|| EngineError::MetricDefNotFound(ext.to_owned()))
+        self.hier
+            .find_metric_def(ext)
+            .ok_or_else(|| EngineError::MetricDefNotFound(ext.to_owned()))
     }
     pub fn find_entry(&self, object: &str, entry: &str) -> Result<(ObjectIx, EntryIx)> {
         let oix = self.find_object(object)?;
@@ -131,9 +164,13 @@ impl Engine {
     pub fn apply_refit(&mut self, _oix: ObjectIx, _plan: Option<()>) {}
 
     pub fn apply(&mut self, _scope: Scope, cmd: Command) -> Result<crate::command::Applied> {
+        let journal_command = cmd.is_durable().then(|| cmd.clone());
         let result = crate::commands::exec(self, cmd);
         finish(self);
         result.map(|mut a| {
+            if let Some(command) = journal_command {
+                self.command_journal.push(command);
+            }
             a.rev = self.rev;
             a
         })
@@ -146,8 +183,14 @@ impl Engine {
     ) -> std::result::Result<Vec<crate::command::Applied>, (usize, EngineError)> {
         let mut out = Vec::with_capacity(cmds.len());
         for (i, cmd) in cmds.into_iter().enumerate() {
+            let journal_command = cmd.is_durable().then(|| cmd.clone());
             match crate::commands::exec(self, cmd) {
-                Ok(a) => out.push(a),
+                Ok(a) => {
+                    if let Some(command) = journal_command {
+                        self.command_journal.push(command);
+                    }
+                    out.push(a);
+                }
                 Err(e) => {
                     finish(self);
                     return Err((i, e));
@@ -192,7 +235,8 @@ impl Engine {
         // Vec<ObjectGeom>.
         let mut live: Vec<ObjectIx> = self.hier.live_objects().collect();
         live.sort_by_key(|&oix| self.hier.object(oix).z_order);
-        let objects: Vec<ObjectGeom> = live.into_iter()
+        let objects: Vec<ObjectGeom> = live
+            .into_iter()
             .map(|oix| {
                 let o = self.hier.object(oix);
                 // Собираем метрики из дочерних объектов (Container → Metric).

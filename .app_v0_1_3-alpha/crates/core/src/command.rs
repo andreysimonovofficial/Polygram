@@ -31,12 +31,27 @@ pub enum Command {
         #[serde(default)]
         direction: Option<ContainerDirection>,
     },
-    RemoveObject { object: String },
-    RenameObject { object: String, name: String },
-    MoveObject { object: String, at: [i32; 2] },
-    SetObjectParent { object: String, #[serde(default)] parent: Option<String> },
+    RemoveObject {
+        object: String,
+    },
+    RenameObject {
+        object: String,
+        name: String,
+    },
+    MoveObject {
+        object: String,
+        at: [i32; 2],
+    },
+    SetObjectParent {
+        object: String,
+        #[serde(default)]
+        parent: Option<String>,
+    },
 
-    SetObjectIcon { object: String, icon: String },
+    SetObjectIcon {
+        object: String,
+        icon: String,
+    },
 
     AddMetricDef {
         #[serde(default)]
@@ -49,9 +64,17 @@ pub enum Command {
         #[serde(default)]
         api: Option<MetricApi>,
     },
-    RemoveMetricDef { metric_def: String },
-    RenameMetricDef { metric_def: String, name: String },
-    SetMetricDefUnit { metric_def: String, unit: String },
+    RemoveMetricDef {
+        metric_def: String,
+    },
+    RenameMetricDef {
+        metric_def: String,
+        name: String,
+    },
+    SetMetricDefUnit {
+        metric_def: String,
+        unit: String,
+    },
 
     AddMetricEntry {
         object: String,
@@ -69,17 +92,36 @@ pub enum Command {
         #[serde(default = "null_value")]
         fact: MetricValue,
     },
-    RemoveMetricEntry { object: String, entry: String },
+    RemoveMetricEntry {
+        object: String,
+        entry: String,
+    },
     ReorderMetricEntry {
         object: String,
         dir: Direction,
         from_ix: usize,
         to_ix: usize,
     },
-    SetValue { object: String, entry: String, value: MetricValue },
-    SetRequired { object: String, entry: String, required: MetricValue },
-    SetMax { object: String, entry: String, max: Option<MetricValue> },
-    SetFact { object: String, entry: String, fact: MetricValue },
+    SetValue {
+        object: String,
+        entry: String,
+        value: MetricValue,
+    },
+    SetRequired {
+        object: String,
+        entry: String,
+        required: MetricValue,
+    },
+    SetMax {
+        object: String,
+        entry: String,
+        max: Option<MetricValue>,
+    },
+    SetFact {
+        object: String,
+        entry: String,
+        fact: MetricValue,
+    },
     SetInProcess {
         object: String,
         entry: String,
@@ -104,26 +146,89 @@ pub enum Command {
 
     AutoLayout,
     FitCamera,
-    AutoScreenshot { enabled: bool },
+    AutoScreenshot {
+        enabled: bool,
+    },
 
     RestartServer,
-    ChangePort { port: u16 },
+    ChangePort {
+        port: u16,
+    },
     Shutdown,
     ReloadConfig,
 
-    VirtualMouseMove { x: i32, y: i32 },
-    VirtualMouseDown { button: u8 },
-    VirtualMouseUp { button: u8 },
-    VirtualKeyboardType { text: String },
-    VirtualDrawShape { kind: u8, x2: i32, y2: i32 },
-    VirtualMouseCurve { x: i32, y: i32, cx: i32, cy: i32 },
-    VirtualMousePath { points: Vec<(i32, i32)> },
+    VirtualMouseMove {
+        x: i32,
+        y: i32,
+    },
+    VirtualMouseDown {
+        button: u8,
+    },
+    VirtualMouseUp {
+        button: u8,
+    },
+    VirtualKeyboardType {
+        text: String,
+    },
+    VirtualDrawShape {
+        kind: u8,
+        x2: i32,
+        y2: i32,
+    },
+    VirtualMouseCurve {
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+    },
+    VirtualMousePath {
+        points: Vec<(i32, i32)>,
+    },
     VirtualMouseDownMiddle,
     VirtualMouseUpMiddle,
-    VirtualKeyDown { key: String },
-    VirtualKeyUp { key: String },
-    VirtualWheel { delta_x: f32, delta_y: f32 },
-    VirtualDrag { object_id: String, to_x: i32, to_y: i32 },
+    VirtualKeyDown {
+        key: String,
+    },
+    VirtualKeyUp {
+        key: String,
+    },
+    VirtualWheel {
+        delta_x: f32,
+        delta_y: f32,
+    },
+    VirtualDrag {
+        object_id: String,
+        to_x: i32,
+        to_y: i32,
+    },
+}
+
+impl Command {
+    /// Возвращает `true`, если команда должна сохраняться в журнале состояния графа.
+    pub(crate) fn is_durable(&self) -> bool {
+        !matches!(
+            self,
+            Self::FitCamera
+                | Self::AutoScreenshot { .. }
+                | Self::RestartServer
+                | Self::ChangePort { .. }
+                | Self::Shutdown
+                | Self::ReloadConfig
+                | Self::VirtualMouseMove { .. }
+                | Self::VirtualMouseDown { .. }
+                | Self::VirtualMouseUp { .. }
+                | Self::VirtualKeyboardType { .. }
+                | Self::VirtualDrawShape { .. }
+                | Self::VirtualMouseCurve { .. }
+                | Self::VirtualMousePath { .. }
+                | Self::VirtualMouseDownMiddle
+                | Self::VirtualMouseUpMiddle
+                | Self::VirtualKeyDown { .. }
+                | Self::VirtualKeyUp { .. }
+                | Self::VirtualWheel { .. }
+                | Self::VirtualDrag { .. }
+        )
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

@@ -9,22 +9,21 @@
 //! - `type_icon`  — иконка типа, циклический перебор, парсинг значения
 //! - `date_popup` — popup-календарь с выбором времени
 
-use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
-use polygram_canvas::modal::{
-    footer, header, modal_frame, paint_overlay,
-    MODAL_BG, MODAL_BORDER, MODAL_INPUT_BG, MODAL_INPUT_HOVER_BG,
-    MODAL_INPUT_HOVER_BORDER, MODAL_TEXT, MODAL_TEXT_MUTED, MODAL_TYPE_ACTIVE_BG,
-    MODAL_TYPE_HOVER_BG,
-};
-use polygram_canvas::paint_lucide;
+use crate::app::PolygramApp;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use egui::{
-    Align, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, PointerButton,
-    Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, Window,
+    pos2, Align, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Layout, Margin,
+    PointerButton, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, Window,
 };
 use egui_lucide::Lucide;
-use polygram_core::{MetricValue, runtime::Published};
+use polygram_canvas::modal::{
+    footer, header, modal_frame, paint_overlay, MODAL_BG, MODAL_BORDER, MODAL_INPUT_BG,
+    MODAL_INPUT_HOVER_BG, MODAL_INPUT_HOVER_BORDER, MODAL_TEXT, MODAL_TEXT_MUTED,
+    MODAL_TYPE_ACTIVE_BG, MODAL_TYPE_HOVER_BG,
+};
+use polygram_canvas::paint_lucide;
+use polygram_core::{runtime::Published, MetricValue};
 
 pub mod date_popup;
 pub mod type_icon;
@@ -42,11 +41,7 @@ const BG_SYNC_HOVER: Color32 = Color32::from_rgb(0x32, 0x32, 0x32);
 const BG_SYNC_ACTIVE: Color32 = Color32::from_rgb(0x38, 0x38, 0x38);
 
 /// Модальное диалоговое окно добавления показателя.
-pub fn handle_add_metric_dialog(
-    app: &mut PolygramApp,
-    ctx: &Context,
-    published: &Published,
-) {
+pub fn handle_add_metric_dialog(app: &mut PolygramApp, ctx: &Context, published: &Published) {
     let Some((object_id, dir)) = &app.dialogs.add_metric_target.clone() else {
         return;
     };
@@ -104,8 +99,7 @@ pub fn handle_add_metric_dialog(
                 .show(ui, |ui| {
                     // Внутренняя рамка тела: 498×52, bg #222222, рамка 1 px #373839, radius 4.
                     let frame_size = Vec2::new(498.0, 52.0);
-                    let (frame_rect, _) =
-                        ui.allocate_exact_size(frame_size, Sense::hover());
+                    let (frame_rect, _) = ui.allocate_exact_size(frame_size, Sense::hover());
                     ui.painter()
                         .rect_filled(frame_rect, CornerRadius::same(4), BG_VALUE_ROW);
                     ui.painter().rect_stroke(
@@ -129,18 +123,14 @@ pub fn handle_add_metric_dialog(
 
                     // ---- 1. Кнопка смены типа показателя (34×34, radius 4) ----
                     {
-                        let type_rect =
-                            Rect::from_min_size(pos2(x, elem_y), Vec2::splat(34.0));
-                        let type_response = ui.interact(
-                            type_rect,
-                            ui.auto_id_with("type_button"),
-                            Sense::click(),
-                        );
+                        let type_rect = Rect::from_min_size(pos2(x, elem_y), Vec2::splat(34.0));
+                        let type_response =
+                            ui.interact(type_rect, ui.auto_id_with("type_button"), Sense::click());
                         let hovered = type_response.hovered();
                         let pressed = hovered
-                            && ui.ctx().input(|i| {
-                                i.pointer.button_down(PointerButton::Primary)
-                            });
+                            && ui
+                                .ctx()
+                                .input(|i| i.pointer.button_down(PointerButton::Primary));
                         let fill = if pressed {
                             MODAL_TYPE_ACTIVE_BG
                         } else if hovered {
@@ -165,8 +155,7 @@ pub fn handle_add_metric_dialog(
                             MODAL_TEXT,
                         );
                         if type_response.clicked() {
-                            let kind =
-                                metric_kind_next(app.dialogs.add_metric_kind);
+                            let kind = metric_kind_next(app.dialogs.add_metric_kind);
                             app.dialogs.add_metric_kind = kind;
                             app.dialogs.add_metric_value.clear();
                             app.dialogs.add_metric_date = None;
@@ -229,9 +218,9 @@ pub fn handle_add_metric_dialog(
                             );
                             let hovered = date_response.hovered();
                             let pressed = hovered
-                                && ui.ctx().input(|i| {
-                                    i.pointer.button_down(PointerButton::Primary)
-                                });
+                                && ui
+                                    .ctx()
+                                    .input(|i| i.pointer.button_down(PointerButton::Primary));
                             let fill = if pressed || hovered {
                                 MODAL_INPUT_HOVER_BG
                             } else {
@@ -271,37 +260,26 @@ pub fn handle_add_metric_dialog(
                                     app.dialogs.add_metric_date_popup_open = false;
                                 }
                             }
-                            app.dialogs.add_metric_value = match (
-                                app.dialogs.add_metric_date,
-                                app.dialogs.add_metric_time,
-                            ) {
-                                (Some(d), Some(_t)) => {
-                                    d.format("%d.%m.%Y %H:%M").to_string()
-                                }
-                                (Some(d), None) => d.format("%d.%m.%Y").to_string(),
-                                _ => String::new(),
-                            };
-                            let date_label = match (
-                                app.dialogs.add_metric_date,
-                                app.dialogs.add_metric_time,
-                            ) {
-                                (Some(d), Some(t)) => {
-                                    d.format("%d.%m.%Y").to_string()
-                                        + " "
-                                        + &t.format("%H:%M").to_string()
-                                }
-                                (Some(d), None) => d.format("%d.%m.%Y").to_string(),
-                                (None, Some(t)) => {
-                                    "дата ".to_owned() + &t.format("%H:%M").to_string()
-                                }
-                                _ => "дата".to_string(),
-                            };
-                            paint_right_aligned(
-                                ui,
-                                date_rect,
-                                &date_label,
-                                8.0,
-                            );
+                            app.dialogs.add_metric_value =
+                                match (app.dialogs.add_metric_date, app.dialogs.add_metric_time) {
+                                    (Some(d), Some(_t)) => d.format("%d.%m.%Y %H:%M").to_string(),
+                                    (Some(d), None) => d.format("%d.%m.%Y").to_string(),
+                                    _ => String::new(),
+                                };
+                            let date_label =
+                                match (app.dialogs.add_metric_date, app.dialogs.add_metric_time) {
+                                    (Some(d), Some(t)) => {
+                                        d.format("%d.%m.%Y").to_string()
+                                            + " "
+                                            + &t.format("%H:%M").to_string()
+                                    }
+                                    (Some(d), None) => d.format("%d.%m.%Y").to_string(),
+                                    (None, Some(t)) => {
+                                        "дата ".to_owned() + &t.format("%H:%M").to_string()
+                                    }
+                                    _ => "дата".to_string(),
+                                };
+                            paint_right_aligned(ui, date_rect, &date_label, 8.0);
                         } else {
                             // Поле ввода значения: правое выравнивание, pad 8/8/7.5/7.5.
                             let value_text_rect = Rect::from_min_max(
@@ -314,30 +292,25 @@ pub fn handle_add_metric_dialog(
                                     .layout(Layout::right_to_left(Align::Center)),
                             );
                             child.add(
-                                egui::TextEdit::singleline(
-                                    &mut app.dialogs.add_metric_value,
-                                )
-                                .font(FontId::new(14.0, FontFamily::Name("inter_medium".into())))
-                                .frame(
-                                    Frame::new()
-                                        .fill(Color32::TRANSPARENT)
-                                        .stroke(Stroke::new(
-                                            0.0,
-                                            Color32::TRANSPARENT,
-                                        )),
-                                )
-                                .text_color(MODAL_TEXT)
-                                .hint_text("Значение"),
+                                egui::TextEdit::singleline(&mut app.dialogs.add_metric_value)
+                                    .font(FontId::new(
+                                        14.0,
+                                        FontFamily::Name("inter_medium".into()),
+                                    ))
+                                    .frame(
+                                        Frame::new()
+                                            .fill(Color32::TRANSPARENT)
+                                            .stroke(Stroke::new(0.0, Color32::TRANSPARENT)),
+                                    )
+                                    .text_color(MODAL_TEXT)
+                                    .hint_text("Значение"),
                             );
                         }
 
                         // Разделительная линия 1 px #373839 на границе между значением и синхронизацией.
                         let divider_x = inner.min.x + VALUE_W;
                         ui.painter().line_segment(
-                            [
-                                pos2(divider_x, inner.min.y),
-                                pos2(divider_x, inner.max.y),
-                            ],
+                            [pos2(divider_x, inner.min.y), pos2(divider_x, inner.max.y)],
                             Stroke::new(1.0, MODAL_BORDER),
                         );
 
@@ -347,16 +320,13 @@ pub fn handle_add_metric_dialog(
                             pos2(inner.min.x + VALUE_W, inner.min.y),
                             Vec2::new(SYNC_W, inner.height()),
                         );
-                        let sync_response = ui.interact(
-                            sync_rect,
-                            ui.auto_id_with("sync_button"),
-                            Sense::click(),
-                        );
+                        let sync_response =
+                            ui.interact(sync_rect, ui.auto_id_with("sync_button"), Sense::click());
                         let hovered = sync_response.hovered();
                         let pressed = hovered
-                            && ui.ctx().input(|i| {
-                                i.pointer.button_down(PointerButton::Primary)
-                            });
+                            && ui
+                                .ctx()
+                                .input(|i| i.pointer.button_down(PointerButton::Primary));
                         let fill = if pressed {
                             BG_SYNC_ACTIVE
                         } else if hovered {
@@ -369,12 +339,14 @@ pub fn handle_add_metric_dialog(
                             pos2(sync_rect.min.x + 1.0, sync_rect.min.y),
                             Vec2::new(SYNC_W - 1.0, sync_rect.height()),
                         );
-                        ui.painter().rect_filled(sync_fill_rect, CornerRadius::same(0), fill);
+                        ui.painter()
+                            .rect_filled(sync_fill_rect, CornerRadius::same(0), fill);
                         let icon_rect =
                             Rect::from_center_size(sync_rect.center(), Vec2::splat(15.0));
                         paint_lucide(ui, icon_rect, Lucide::CalendarSync, MODAL_TEXT_MUTED);
-                        // Кнопка является визуальной заглушкой: при нажатии ничего не происходит.
-                        let _ = sync_response;
+                        if sync_response.clicked() {
+                            app.sources.open();
+                        }
 
                         x += 130.0 + 8.0;
                     }
@@ -411,7 +383,10 @@ pub fn handle_add_metric_dialog(
             LogCategory::Ui,
             "modal_close",
             Some(&object_id),
-            format!("Диалог добавления показателя отменён для объекта {}", object_id),
+            format!(
+                "Диалог добавления показателя отменён для объекта {}",
+                object_id
+            ),
             None,
             None,
             true,
@@ -439,7 +414,10 @@ pub fn handle_add_metric_dialog(
             polygram_core::types::Direction::Result => (value.clone(), MetricValue::Null),
         };
 
-        let reuse_existing = existing_md.as_ref().map(|md| kind == md.kind).unwrap_or(false);
+        let reuse_existing = existing_md
+            .as_ref()
+            .map(|md| kind == md.kind)
+            .unwrap_or(false);
 
         if reuse_existing {
             app.apply_cmd(polygram_core::Command::AddMetricEntry {
@@ -538,9 +516,7 @@ fn text_field(
     } else {
         Layout::left_to_right(Align::Center)
     };
-    let mut child = ui.new_child(
-        egui::UiBuilder::new().max_rect(inner).layout(layout),
-    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
     child.add(
         egui::TextEdit::singleline(text)
             .font(FontId::new(14.0, FontFamily::Name("inter_medium".into())))
@@ -557,10 +533,8 @@ fn text_field(
 /// Окрасить текст строкой, прижатый к правому краю прямоугольника, по вертикальному центру.
 fn paint_right_aligned(ui: &Ui, rect: Rect, text: &str, pad_right: f32) {
     let font_id = FontId::new(14.0, FontFamily::Name("inter_medium".into()));
-    let galley = ui
-        .fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font_id, MODAL_TEXT));
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font_id, MODAL_TEXT));
     let x = rect.max.x - pad_right - galley.size().x;
     let y = rect.center().y - galley.size().y / 2.0;
-    ui.painter()
-        .galley(pos2(x, y), galley, MODAL_TEXT);
+    ui.painter().galley(pos2(x, y), galley, MODAL_TEXT);
 }

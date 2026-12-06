@@ -1,13 +1,9 @@
 //! Мутации иерархии: добавление/удаление объектов, показателей, записей, связей.
 
-use crate::{
-    error::Result,
-    types::*,
-    Hierarchy, MetricDefData,
-};
 use crate::edges::EdgeData;
-use crate::objects::ObjectData;
 use crate::entries::ObjectMetricData;
+use crate::objects::ObjectData;
+use crate::{error::Result, types::*, Hierarchy, MetricDefData};
 
 impl Hierarchy {
     pub fn add_object(
@@ -21,7 +17,9 @@ impl Hierarchy {
         let ext_id = id.unwrap_or_else(|| format!("obj_{}", self.id_counter));
         self.id_counter += 1;
         if self.by_ext_object.contains_key(&ext_id) {
-            return Err(crate::error::EngineError::ObjectNotFound(format!("duplicate id {ext_id}")));
+            return Err(crate::error::EngineError::ObjectNotFound(format!(
+                "duplicate id {ext_id}"
+            )));
         }
         let ix = ObjectIx(self.objects.len() as u32);
         // z-порядок: новый объект помещается поверх всех существующих.
@@ -86,7 +84,9 @@ impl Hierarchy {
         let ext_id = id.unwrap_or_else(|| format!("md_{}", self.id_counter));
         self.id_counter += 1;
         if self.by_ext_metric_def.contains_key(&ext_id) {
-            return Err(crate::error::EngineError::ObjectNotFound(format!("duplicate id {ext_id}")));
+            return Err(crate::error::EngineError::ObjectNotFound(format!(
+                "duplicate id {ext_id}"
+            )));
         }
         let ix = MetricDefIx(self.metric_defs.len() as u32);
         self.metric_defs.push(MetricDefData {
@@ -192,9 +192,7 @@ impl Hierarchy {
             })
             .map(|i| ObjectIx(i as u32));
         if let Some(mi) = metric_ix {
-            self.objects[container.idx()]
-                .children
-                .retain(|&c| c != mi);
+            self.objects[container.idx()].children.retain(|&c| c != mi);
             // Помечаем объект-метрику как мёртвый.
             let m_obj = &mut self.objects[mi.idx()];
             m_obj.alive = false;
@@ -236,11 +234,15 @@ impl Hierarchy {
         let from_pos = children_vec
             .iter()
             .position(|&c| c == metric_children[from_ix])
-            .ok_or_else(|| crate::error::EngineError::ObjectNotFound("from_ix not found".to_owned()))?;
+            .ok_or_else(|| {
+                crate::error::EngineError::ObjectNotFound("from_ix not found".to_owned())
+            })?;
         let to_pos = children_vec
             .iter()
             .position(|&c| c == metric_children[to_ix])
-            .ok_or_else(|| crate::error::EngineError::ObjectNotFound("to_ix not found".to_owned()))?;
+            .ok_or_else(|| {
+                crate::error::EngineError::ObjectNotFound("to_ix not found".to_owned())
+            })?;
         let entry = children_vec.remove(from_pos);
         children_vec.insert(to_pos, entry);
         Ok(())
@@ -274,12 +276,31 @@ impl Hierarchy {
         let ix = EdgeIx((self.edges.len()) as u32);
         self.edges.push(data);
         self.live_edges += 1;
+        if self.first_out[from.idx()] == NONE {
+            self.first_out[from.idx()] = ix.0;
+        }
+        if self.first_in[to.idx()] == NONE {
+            self.first_in[to.idx()] = ix.0;
+        }
         Ok(ix)
     }
 
     pub fn remove_edge_internal(&mut self, edge: EdgeIx) {
-        let e = &mut self.edges[edge.idx()];
-        e.alive = false;
+        let (from, to) = {
+            let e = &mut self.edges[edge.idx()];
+            e.alive = false;
+            (e.from, e.to)
+        };
         self.live_edges -= 1;
+        self.first_out[from.idx()] = self
+            .edges
+            .iter()
+            .position(|edge| edge.alive && edge.from == from)
+            .map_or(NONE, |index| index as u32);
+        self.first_in[to.idx()] = self
+            .edges
+            .iter()
+            .position(|edge| edge.alive && edge.to == to)
+            .map_or(NONE, |index| index as u32);
     }
 }

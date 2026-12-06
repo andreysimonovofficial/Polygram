@@ -15,22 +15,24 @@
 
 use std::collections::HashSet;
 
-use egui::Pos2;
-use polygram_canvas::{Canvas, register_inter_fonts};
-use polygram_core::{Command, Engine, runtime::Published, types::Scope};
-use polygram_core::geometry::{Geometry, ObjectGeom, EntryGeom};
 use crate::app::log::LogCategory;
+use egui::Pos2;
+use polygram_canvas::{register_inter_fonts, Canvas};
+use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
 use polygram_core::types::{ContainerDirection, Direction};
+use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
-mod dialogs;
-mod icons;
 mod departments;
-mod interaction;
+mod dialogs;
 mod drag;
 mod hit_test;
+mod icons;
+mod interaction;
 mod log;
 mod navigation;
+mod persistence;
 mod selection;
+mod sources;
 mod ui_event;
 
 /// Визуальная копия перетаскиваемого элемента под курсором.
@@ -40,11 +42,24 @@ pub enum DragVisualCopy {
     Object(ObjectGeom, Pos2),
     /// Копия строки показателя: используется при драге показателя внутри контейнера.
     /// `row_w` — ширина строки, совпадающая с оригинальной строкой показателя.
-    MetricRow { obj_id: String, dir: Direction, name: String, row_w: f32, pos: Pos2 },
+    MetricRow {
+        obj_id: String,
+        dir: Direction,
+        name: String,
+        row_w: f32,
+        pos: Pos2,
+    },
     /// Копия контейнера показателей (ЗАПРОС/РЕЗУЛЬТАТ) со всеми показателями внутри.
     /// Используется при драге шапки контейнера. `entries` — показатели контейнера,
     /// `width`/`height` — размер контейнера, совпадающий с оригиналом.
-    ContainerCopy { obj_id: String, dir: Direction, entries: Vec<EntryGeom>, width: f32, height: f32, pos: Pos2 },
+    ContainerCopy {
+        obj_id: String,
+        dir: Direction,
+        entries: Vec<EntryGeom>,
+        width: f32,
+        height: f32,
+        pos: Pos2,
+    },
 }
 
 /// Главное состояние приложения Polygram.
@@ -130,12 +145,17 @@ pub struct PolygramApp {
     prev_metrics_screen: bool,
     /// Кэш геометрии с прогнозами (invalidates при изменении объектов или начале драга).
     cached_geometry: Option<Geometry>,
+    /// Универсальные внешние источники и их фоновая синхронизация.
+    sources: sources::SourcesState,
+    /// Автосохранение рабочего пространства.
+    persistence: persistence::PersistenceState,
 }
 
 impl PolygramApp {
     /// Создаёт новое состояние приложения с холстом и движком по умолчанию.
     pub fn new() -> Self {
-        Self {
+        let saved_workspace = persistence::load();
+        let mut app = Self {
             canvas: Canvas::new(),
             engine: Engine::new(),
             right_click: None,
@@ -177,6 +197,41 @@ impl PolygramApp {
             prev_edit_target: false,
             prev_metrics_screen: false,
             cached_geometry: None,
+            sources: sources::SourcesState::new(),
+            persistence: persistence::PersistenceState::new(),
+        };
+        app.sync_canvas_from_engine();
+        if let Some(snapshot) = saved_workspace {
+            if let Err(error) = persistence::restore(&mut app, snapshot) {
+                eprintln!("Не удалось восстановить рабочее пространство: {error}");
+            }
+        }
+        persistence::mark_clean(&mut app);
+        app
+    }
+
+    /// Обрабатывает ответы источников и применяет значения к привязанным показателям.
+    fn tick_sources(&mut self) {
+        let updates = self.sources.tick();
+        let mut commands = Vec::new();
+        for update in updates {
+            let Ok((_, entry_ix)) = self.engine.find_entry(&update.object, &update.entry) else {
+                continue;
+            };
+            let entry = self.engine.hierarchy().object_metric(entry_ix);
+            let definition = self.engine.hierarchy().metric_def(entry.metric_def);
+            let value = sources::model::coerce_metric_value(&update.value, definition.kind);
+            if self.engine.values().value[entry_ix.idx()] == value {
+                continue;
+            }
+            commands.push(Command::SetValue {
+                object: update.object,
+                entry: update.entry,
+                value,
+            });
+        }
+        if !commands.is_empty() {
+            self.apply_batch(commands);
         }
     }
 
@@ -253,13 +308,20 @@ impl PolygramApp {
         auto_scroll: bool,
     ) {
         self.flush_camera_if_moving();
-        self.log_state.log(cat, action, target, message, meta, trace_id, auto_scroll);
+        self.log_state
+            .log(cat, action, target, message, meta, trace_id, auto_scroll);
     }
 }
 
 impl Default for PolygramApp {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Drop for PolygramApp {
+    fn drop(&mut self) {
+        persistence::save_now(self);
     }
 }
 
@@ -277,6 +339,7 @@ impl eframe::App for PolygramApp {
             self.inter_fonts_installed = true;
         }
 
+        self.tick_sources();
         let published = self.published();
 
         // Если открыт полноэкранный экран показателей — рисуем его вместо холста.
@@ -287,7 +350,10 @@ impl eframe::App for PolygramApp {
                 &published,
                 self.canvas.theme,
             );
-            ui.ctx().request_repaint();
+            sources::window::render(self, ui.ctx(), &published);
+            persistence::autosave(self);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(500));
             return;
         }
 
@@ -328,19 +394,28 @@ impl eframe::App for PolygramApp {
         let world_right = camera.offset.x + clip.right() / camera.zoom;
         let world_top = camera.offset.y + clip.top() / camera.zoom;
         let world_bottom = camera.offset.y + clip.bottom() / camera.zoom;
-        let screen_bounds =
-            crate::app::interaction::overlap_notification::ScreenCellBounds {
-                min_x: (world_left / cell_size).floor() as i32,
-                max_x: (world_right / cell_size).ceil() as i32,
-                min_y: (world_top / cell_size).floor() as i32,
-                max_y: (world_bottom / cell_size).ceil() as i32,
-            };
-        interaction::context_menu(self, ui.ctx(), &published, self.canvas.theme, &screen_bounds);
+        let screen_bounds = crate::app::interaction::overlap_notification::ScreenCellBounds {
+            min_x: (world_left / cell_size).floor() as i32,
+            max_x: (world_right / cell_size).ceil() as i32,
+            min_y: (world_top / cell_size).floor() as i32,
+            max_y: (world_bottom / cell_size).ceil() as i32,
+        };
+        interaction::context_menu(
+            self,
+            ui.ctx(),
+            &published,
+            self.canvas.theme,
+            &screen_bounds,
+        );
         interaction::add_metric::handle_add_metric_dialog(self, ui.ctx(), &published);
         interaction::rename_dialog(self, ui.ctx());
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
+        sources::window::render(self, ui.ctx(), &published);
+        persistence::autosave(self);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
 
         // request_repaint() НЕ вызывается безусловно каждый кадр.
         // Вызывается только при реальном изменении состояния:

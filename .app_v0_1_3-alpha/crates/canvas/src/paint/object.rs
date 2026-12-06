@@ -6,16 +6,16 @@
 //! - `cover`         — обложка процесса (когда не наведено)
 //! - `process_header` — шапка процесса (иконка, название, #ID, статусы)
 
-use egui::{Painter, Pos2, Rect, Stroke, Vec2, Align2, FontId, FontFamily, StrokeKind, Color32};
+use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use polygram_core::types::Direction;
 use polygram_core::{DynamicState, EntryGeom, ObjectGeom, StatusCode};
 use std::collections::HashSet;
 
 use crate::icons::paint_lucide;
 use crate::paint::constants::{
-    CONTAINER_BORDER_RADIUS_PX, CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX,
-    GAP_PX, ICON_SIZE_PX, PROCESS_BORDER_RADIUS_PX, PROCESS_HEADER_H_PX, PROCESS_PADDING_PX,
-    ROW_BORDER_RADIUS_PX, ROW_H_PX, ROW_PADDING_X_PX,
+    CONTAINER_BORDER_RADIUS_PX, CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, ICON_SIZE_PX,
+    PROCESS_BORDER_RADIUS_PX, PROCESS_HEADER_H_PX, PROCESS_PADDING_PX, ROW_BORDER_RADIUS_PX,
+    ROW_H_PX, ROW_PADDING_X_PX,
 };
 use crate::paint::cover::paint_process_cover;
 use crate::paint::process_header::paint_process_header;
@@ -53,17 +53,33 @@ pub fn process_total_height(
     let row_h = ROW_H_PX * zoom;
     let container_padding = CONTAINER_PADDING_PX * zoom;
 
-    let req_container_h =
-        container_total_height(object.requests.len(), container_header_h, row_h, gap, container_padding);
-    let result_container_h =
-        container_total_height(object.results.len(), container_header_h, row_h, gap, container_padding);
+    let req_container_h = container_total_height(
+        object.requests.len(),
+        container_header_h,
+        row_h,
+        gap,
+        container_padding,
+    );
+    let result_container_h = container_total_height(
+        object.results.len(),
+        container_header_h,
+        row_h,
+        gap,
+        container_padding,
+    );
 
     padding + header_h + gap + req_container_h + gap + result_container_h + padding
 }
 
 /// Вычислить общую высоту контейнера: шапка + строки показателя + gap между строками + паддинги.
 /// Для пустого контейнера добавляется строка "+ Добавить показатель" (row_h).
-fn container_total_height(n_entries: usize, header_h: f32, row_h: f32, gap: f32, padding: f32) -> f32 {
+fn container_total_height(
+    n_entries: usize,
+    header_h: f32,
+    row_h: f32,
+    gap: f32,
+    padding: f32,
+) -> f32 {
     if n_entries == 0 {
         padding + header_h + row_h + padding
     } else {
@@ -111,79 +127,63 @@ pub fn paint_process(
 
     let card_rect = Rect::from_min_size(Pos2::new(ox, oy), Vec2::new(card_w, total_height));
 
-        // === Обложка процесса (когда не наведено) ===
-        let is_hovered = mouse_pos.map_or(false, |p| card_rect.contains(p));
-        if !is_hovered {
-            paint_process_cover(
-                painter,
-                ui,
-                object,
-                card_rect,
-                process_radius,
-                zoom,
-                theme,
-                is_selected,
-                dynamic,
-            );
-
-            // Уведомление о наложении — визуальное состояние карточки, поверх обложки.
-            let mut overlap_confirm = false;
-            if is_overlap {
-                if let Some((tx, ty)) = overlap_target_cell {
-                    overlap_confirm = paint_overlap_notification(
-                        painter,
-                        ui,
-                        card_rect,
-                        process_radius,
-                        zoom,
-                    );
-                    let _ = (tx, ty);
-                }
-            }
-
-            return ProcessPaintResult {
-                total_height,
-                add_hotspots: Vec::new(),
-                menu_hotspots: Vec::new(),
-                drag_hotspots: Vec::new(),
-                header_hotspots: Vec::new(),
-                overlap_confirm,
-            };
-        }
-
-        // Фон карточки процесса #202020.
-        painter.rect_filled(card_rect, process_radius, Color32::from_rgb(32, 32, 32));
-
-        // Граница карточки процесса — белый при выделении, иначе #373839.
-        let border_color = if is_selected {
-            Color32::WHITE
-        } else {
-            Color32::from_rgb(55, 56, 57)
-        };
-        let border_width = 1.0 * zoom;
-        painter.rect_stroke(
-            card_rect,
-            process_radius,
-            Stroke::new(border_width, border_color),
-            StrokeKind::Middle,
-        );
-
-        // === Шапка процесса ===
-        let _process_status = paint_process_header(
+    // === Обложка процесса (когда не наведено) ===
+    let is_hovered = mouse_pos.map_or(false, |p| card_rect.contains(p));
+    if !is_hovered {
+        paint_process_cover(
             painter,
             ui,
             object,
-            dynamic,
-            theme,
-            ox,
-            oy,
-            header_h,
-            card_w,
+            card_rect,
+            process_radius,
             zoom,
-            padding,
-            icon_size,
-            gap,
+            theme,
+            is_selected,
+            dynamic,
         );
+
+        // Уведомление о наложении — визуальное состояние карточки, поверх обложки.
+        let mut overlap_confirm = false;
+        if is_overlap {
+            if let Some((tx, ty)) = overlap_target_cell {
+                overlap_confirm =
+                    paint_overlap_notification(painter, ui, card_rect, process_radius, zoom);
+                let _ = (tx, ty);
+            }
+        }
+
+        return ProcessPaintResult {
+            total_height,
+            add_hotspots: Vec::new(),
+            menu_hotspots: Vec::new(),
+            drag_hotspots: Vec::new(),
+            header_hotspots: Vec::new(),
+            overlap_confirm,
+        };
+    }
+
+    // Фон карточки процесса #202020.
+    painter.rect_filled(card_rect, process_radius, Color32::from_rgb(32, 32, 32));
+
+    // Граница карточки процесса — белый при выделении, иначе #373839.
+    let border_color = if is_selected {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(55, 56, 57)
+    };
+    let border_width = 1.0 * zoom;
+    painter.rect_stroke(
+        card_rect,
+        process_radius,
+        Stroke::new(border_width, border_color),
+        StrokeKind::Middle,
+    );
+
+    // === Шапка процесса ===
+    let _process_status = paint_process_header(
+        painter, ui, object, dynamic, theme, ox, oy, header_h, card_w, zoom, padding, icon_size,
+        gap,
+    );
 
     // === Контейнеры ===
     let container_x = ox + padding;
@@ -192,33 +192,71 @@ pub fn paint_process(
     let mut y = oy + padding + header_h + gap;
 
     // Контейнер ЗАПРОС.
-    let req_container_h =
-        container_total_height(object.requests.len(), container_header_h, row_h, gap, container_padding);
+    let req_container_h = container_total_height(
+        object.requests.len(),
+        container_header_h,
+        row_h,
+        gap,
+        container_padding,
+    );
     let req_rect = Rect::from_min_size(
         Pos2::new(container_x, y),
         Vec2::new(container_w, req_container_h),
     );
     paint_metric_container(
-        ui, painter, object, dynamic, theme, zoom,
-        mouse_pos, Direction::Request, &object.requests,
-        req_rect, container_header_h, row_h, gap, container_padding,
-        &mut add_hotspots, &mut menu_hotspots, &mut header_hotspots, &mut drag_hotspots,
+        ui,
+        painter,
+        object,
+        dynamic,
+        theme,
+        zoom,
+        mouse_pos,
+        Direction::Request,
+        &object.requests,
+        req_rect,
+        container_header_h,
+        row_h,
+        gap,
+        container_padding,
+        &mut add_hotspots,
+        &mut menu_hotspots,
+        &mut header_hotspots,
+        &mut drag_hotspots,
         highlighted_entries,
     );
     y += req_container_h + gap;
 
     // Контейнер РЕЗУЛЬТАТ.
-    let result_container_h =
-        container_total_height(object.results.len(), container_header_h, row_h, gap, container_padding);
+    let result_container_h = container_total_height(
+        object.results.len(),
+        container_header_h,
+        row_h,
+        gap,
+        container_padding,
+    );
     let result_rect = Rect::from_min_size(
         Pos2::new(container_x, y),
         Vec2::new(container_w, result_container_h),
     );
     paint_metric_container(
-        ui, painter, object, dynamic, theme, zoom,
-        mouse_pos, Direction::Result, &object.results,
-        result_rect, container_header_h, row_h, gap, container_padding,
-        &mut add_hotspots, &mut menu_hotspots, &mut header_hotspots, &mut drag_hotspots,
+        ui,
+        painter,
+        object,
+        dynamic,
+        theme,
+        zoom,
+        mouse_pos,
+        Direction::Result,
+        &object.results,
+        result_rect,
+        container_header_h,
+        row_h,
+        gap,
+        container_padding,
+        &mut add_hotspots,
+        &mut menu_hotspots,
+        &mut header_hotspots,
+        &mut drag_hotspots,
         highlighted_entries,
     );
 
@@ -226,13 +264,8 @@ pub fn paint_process(
     let mut overlap_confirm = false;
     if is_overlap {
         if overlap_target_cell.is_some() {
-            overlap_confirm = paint_overlap_notification(
-                painter,
-                ui,
-                card_rect,
-                process_radius,
-                zoom,
-            );
+            overlap_confirm =
+                paint_overlap_notification(painter, ui, card_rect, process_radius, zoom);
         }
     }
 
@@ -276,7 +309,11 @@ fn paint_metric_container(
 
     // Фон контейнера #222222.
     let container_radius = CONTAINER_BORDER_RADIUS_PX * zoom;
-    painter.rect_filled(container_rect, container_radius, Color32::from_rgb(34, 34, 34));
+    painter.rect_filled(
+        container_rect,
+        container_radius,
+        Color32::from_rgb(34, 34, 34),
+    );
 
     // Граница контейнера #373839.
     painter.rect_stroke(
@@ -287,10 +324,7 @@ fn paint_metric_container(
     );
 
     // === Шапка контейнера ===
-    let header_rect = Rect::from_min_size(
-        Pos2::new(cx, cy),
-        Vec2::new(cw, container_header_h),
-    );
+    let header_rect = Rect::from_min_size(Pos2::new(cx, cy), Vec2::new(cw, container_header_h));
     let header_cy = cy + container_header_h / 2.0;
 
     // Текст шапки: "ЗАПРОС (N) СТАТУС" / "РЕЗУЛЬТАТ (N) СТАТУС".
@@ -301,8 +335,12 @@ fn paint_metric_container(
     let status = worst_status(entries, dynamic);
     let status_text = status_label_ru(status, dir);
     // Ожидание и избыток вычисляются независимо, чтобы оба индикатора горели одновременно.
-    let has_expected = entries.iter().any(|e| dynamic.status[e.ix as usize] == StatusCode::Expected);
-    let has_surplus = entries.iter().any(|e| dynamic.status[e.ix as usize] == StatusCode::Surplus);
+    let has_expected = entries
+        .iter()
+        .any(|e| dynamic.status[e.ix as usize] == StatusCode::Expected);
+    let has_surplus = entries
+        .iter()
+        .any(|e| dynamic.status[e.ix as usize] == StatusCode::Surplus);
     let container_type_color = if has_expected {
         theme.status_deficit
     } else if has_surplus {
@@ -329,7 +367,10 @@ fn paint_metric_container(
     };
     paint_lucide(
         ui,
-        Rect::from_center_size(Pos2::new(cx + padding + icon_size / 2.0, header_cy), Vec2::splat(icon_size)),
+        Rect::from_center_size(
+            Pos2::new(cx + padding + icon_size / 2.0, header_cy),
+            Vec2::splat(icon_size),
+        ),
         container_icon,
         container_type_color,
     );
@@ -385,7 +426,11 @@ fn paint_metric_container(
         let row_hovered = mouse_pos.map_or(false, |pos| row_rect.contains(pos));
 
         // Фон строки показателя #252525 (всегда).
-        painter.rect_filled(row_rect, row_border_rad(zoom), Color32::from_rgb(37, 37, 37));
+        painter.rect_filled(
+            row_rect,
+            row_border_rad(zoom),
+            Color32::from_rgb(37, 37, 37),
+        );
 
         // Граница строки: белая при подсветке, иначе #373839.
         let row_is_highlighted = highlighted_entries.contains(&entry.ix);
@@ -407,13 +452,25 @@ fn paint_metric_container(
         // Цвет иконок строки по статусу показателя.
         let status = dynamic.status[entry.ix as usize];
         let (type_color, waiting_color, surplus_color) = match status {
-            StatusCode::Expected => (theme.status_deficit, theme.status_deficit, Color32::from_rgb(77, 77, 77)),
-            StatusCode::Surplus => (theme.status_warning, Color32::from_rgb(77, 77, 77), theme.status_warning),
-            _ => (theme.text_muted, Color32::from_rgb(77, 77, 77), Color32::from_rgb(77, 77, 77)),
+            StatusCode::Expected => (
+                theme.status_deficit,
+                theme.status_deficit,
+                Color32::from_rgb(77, 77, 77),
+            ),
+            StatusCode::Surplus => (
+                theme.status_warning,
+                Color32::from_rgb(77, 77, 77),
+                theme.status_warning,
+            ),
+            _ => (
+                theme.text_muted,
+                Color32::from_rgb(77, 77, 77),
+                Color32::from_rgb(77, 77, 77),
+            ),
         };
 
         // Content area: после left padding (16px) и перед right padding (16px).
-        let content_left = row_left + row_pad;   // +16px от левого края строки
+        let content_left = row_left + row_pad; // +16px от левого края строки
         let content_right = row_right - row_pad; // -16px от правого края строки
 
         // Иконка типа показателя — слева, по левому краю контент-зоны.
@@ -432,7 +489,11 @@ fn paint_metric_container(
             Align2::LEFT_CENTER,
             &entry.name,
             FontId::new(16.0 * zoom, FontFamily::Proportional),
-            if row_hovered { theme.text } else { theme.text_muted },
+            if row_hovered {
+                theme.text
+            } else {
+                theme.text_muted
+            },
         );
 
         // Значение + единица — справа, перед иконками статуса.
@@ -441,11 +502,16 @@ fn paint_metric_container(
         } else {
             format!(" {}", entry.unit)
         };
-        let displayed_value = match dir {
-            Direction::Request => dynamic.required[entry.ix as usize].clone(),
-            Direction::Result => entry.value.clone(),
+        let value_text = match dir {
+            Direction::Request if !entry.value.is_null() => format!(
+                "{:.0} / {:.0}{}",
+                entry.value, dynamic.required[entry.ix as usize], unit
+            ),
+            Direction::Request => {
+                format!("{:.0}{}", dynamic.required[entry.ix as usize], unit)
+            }
+            Direction::Result => format!("{:.0}{}", entry.value, unit),
         };
-        let value_text = format!("{:.0}{}", displayed_value, unit);
 
         // Правый край значения: от content_right отсчитываем surplus+gap+waiting+gap.
         let value_right = content_right - icon_size - gap - icon_size - gap;
@@ -454,7 +520,11 @@ fn paint_metric_container(
             Align2::RIGHT_CENTER,
             &value_text,
             FontId::new(16.0 * zoom, FontFamily::Proportional),
-            if row_hovered { theme.text } else { theme.text_muted },
+            if row_hovered {
+                theme.text
+            } else {
+                theme.text_muted
+            },
         );
 
         // Иконка Ожидание (clock-exclamation-point).
@@ -492,7 +562,11 @@ fn paint_metric_container(
         let add_hovered = mouse_pos.map_or(false, |pos| add_rect.contains(pos));
 
         // Фон строки "+ Добавить показатель" #252525 (всегда).
-        painter.rect_filled(add_rect, row_border_rad(zoom), Color32::from_rgb(37, 37, 37));
+        painter.rect_filled(
+            add_rect,
+            row_border_rad(zoom),
+            Color32::from_rgb(37, 37, 37),
+        );
 
         // Граница строки #373839 (всегда).
         painter.rect_stroke(
@@ -510,7 +584,11 @@ fn paint_metric_container(
             Align2::CENTER_CENTER,
             "+ Добавить показатель",
             FontId::new(16.0 * zoom, FontFamily::Proportional),
-            if add_hovered { theme.text } else { theme.text_muted },
+            if add_hovered {
+                theme.text
+            } else {
+                theme.text_muted
+            },
         );
 
         add_hotspots.push((object.id.clone(), dir, add_rect));

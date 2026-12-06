@@ -1,0 +1,637 @@
+//! Данные внешних источников, их показателей, привязок и истории значений.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use polygram_core::{MetricKind, MetricValue};
+use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
+
+static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Создаёт локально уникальный идентификатор без обращения к внешним сервисам.
+pub fn unique_id(prefix: &str) -> String {
+    let sequence = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!(
+        "{prefix}_{}_{sequence}",
+        Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    )
+}
+
+/// Способ HTTP-запроса к универсальному источнику.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HttpMethod {
+    #[default]
+    Get,
+    Post,
+}
+
+/// Способ передачи учётных данных источника.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    #[default]
+    None,
+    Bearer,
+    Header,
+}
+
+/// Периодичность обновления всех показателей одного источника.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefreshMode {
+    #[default]
+    Manual,
+    Interval,
+    Event,
+}
+
+/// Назначение фонового обращения к источнику.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchPurpose {
+    Test,
+    Discover,
+    Refresh,
+}
+
+/// Скалярное значение, найденное по стабильному пути в JSON-ответе.
+#[derive(Clone, Debug)]
+pub struct FetchedMetric {
+    pub path: String,
+    pub name: String,
+    pub value: JsonValue,
+}
+
+/// Результат фонового обращения к источнику.
+#[derive(Clone, Debug)]
+pub enum FetchOutcome {
+    Success {
+        source_id: String,
+        purpose: FetchPurpose,
+        metrics: Vec<FetchedMetric>,
+    },
+    Failure {
+        source_id: String,
+        purpose: FetchPurpose,
+        error: String,
+    },
+}
+
+impl FetchOutcome {
+    /// Идентификатор источника, к которому относится ответ.
+    pub fn source_id(&self) -> &str {
+        match self {
+            Self::Success { source_id, .. } | Self::Failure { source_id, .. } => source_id,
+        }
+    }
+
+    /// Назначение запроса, необходимое для маршрутизации ответа.
+    pub fn purpose(&self) -> FetchPurpose {
+        match self {
+            Self::Success { purpose, .. } | Self::Failure { purpose, .. } => *purpose,
+        }
+    }
+}
+
+/// Привязка внешнего значения к конкретному показателю Процесса.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetricBinding {
+    pub object: String,
+    pub entry: String,
+}
+
+/// Обновление привязанного показателя после синхронизации.
+#[derive(Clone, Debug)]
+pub struct BoundValueUpdate {
+    pub object: String,
+    pub entry: String,
+    pub value: MetricValue,
+}
+
+/// Одно сохранённое наблюдение внешнего значения.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MetricObservation {
+    pub observed_at: DateTime<Utc>,
+    pub value: MetricValue,
+}
+
+/// Внешний показатель с настройками преобразования и привязками к карте.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExternalMetric {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub path: String,
+    pub kind: MetricKind,
+    pub unit: String,
+    pub scale: f64,
+    pub value: MetricValue,
+    pub updated_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub bindings: Vec<MetricBinding>,
+    #[serde(default)]
+    pub history: Vec<MetricObservation>,
+}
+
+impl ExternalMetric {
+    fn from_fetched(fetched: &FetchedMetric, observed_at: DateTime<Utc>) -> Option<Self> {
+        let kind = infer_kind(&fetched.value)?;
+        let mut metric = Self {
+            id: unique_id("metric"),
+            name: fetched.name.clone(),
+            icon: "number".to_owned(),
+            path: fetched.path.clone(),
+            kind,
+            unit: String::new(),
+            scale: 1.0,
+            value: MetricValue::Null,
+            updated_at: None,
+            bindings: Vec::new(),
+            history: Vec::new(),
+        };
+        metric.update_value(&fetched.value, observed_at).ok()?;
+        Some(metric)
+    }
+
+    fn update_value(&mut self, raw: &JsonValue, observed_at: DateTime<Utc>) -> Result<(), String> {
+        let value = metric_from_json(self.kind, self.scale, raw)?;
+        if self.value != value {
+            self.history.push(MetricObservation {
+                observed_at,
+                value: value.clone(),
+            });
+            const HISTORY_LIMIT: usize = 1_000;
+            if self.history.len() > HISTORY_LIMIT {
+                let excess = self.history.len() - HISTORY_LIMIT;
+                self.history.drain(0..excess);
+            }
+        }
+        self.value = value;
+        self.updated_at = Some(observed_at);
+        Ok(())
+    }
+}
+
+/// Настройки одного универсального источника и все его внешние показатели.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceConfig {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub url: String,
+    pub method: HttpMethod,
+    pub body: String,
+    pub auth_mode: AuthMode,
+    pub auth_header: String,
+    pub auth_token: String,
+    pub refresh_mode: RefreshMode,
+    pub refresh_interval_secs: u64,
+    /// Зарезервировано для поведения после MVP; значения пока могут быть бессрочными.
+    pub ttl_seconds: Option<u64>,
+    pub enabled: bool,
+    pub deleted: bool,
+    #[serde(default)]
+    pub metrics: Vec<ExternalMetric>,
+    pub last_sync: Option<DateTime<Utc>>,
+    pub last_attempt: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+}
+
+impl SourceConfig {
+    /// Создаёт пустую настройку с ручным обновлением и без авторизации.
+    pub fn new() -> Self {
+        Self {
+            id: unique_id("source"),
+            name: String::new(),
+            icon: "link".to_owned(),
+            url: String::new(),
+            method: HttpMethod::Get,
+            body: String::new(),
+            auth_mode: AuthMode::None,
+            auth_header: "X-Token".to_owned(),
+            auth_token: String::new(),
+            refresh_mode: RefreshMode::Manual,
+            refresh_interval_secs: 300,
+            ttl_seconds: None,
+            enabled: true,
+            deleted: false,
+            metrics: Vec::new(),
+            last_sync: None,
+            last_attempt: None,
+            last_error: None,
+        }
+    }
+
+    pub(crate) fn apply_fetch(
+        &mut self,
+        fetched: &[FetchedMetric],
+        allow_new: bool,
+        observed_at: DateTime<Utc>,
+    ) -> Vec<BoundValueUpdate> {
+        let mut updates = Vec::new();
+        let mut errors = Vec::new();
+        for item in fetched {
+            if let Some(index) = self
+                .metrics
+                .iter()
+                .position(|metric| metric.path == item.path)
+            {
+                let metric = &mut self.metrics[index];
+                match metric.update_value(&item.value, observed_at) {
+                    Ok(()) => {
+                        if self.enabled && !self.deleted {
+                            updates.extend(metric.bindings.iter().map(|binding| {
+                                BoundValueUpdate {
+                                    object: binding.object.clone(),
+                                    entry: binding.entry.clone(),
+                                    value: metric.value.clone(),
+                                }
+                            }));
+                        }
+                    }
+                    Err(error) => errors.push(format!("{}: {error}", metric.name)),
+                }
+            } else if allow_new {
+                if let Some(metric) = ExternalMetric::from_fetched(item, observed_at) {
+                    self.metrics.push(metric);
+                }
+            }
+        }
+        self.last_sync = Some(observed_at);
+        self.last_error = if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("; "))
+        };
+        updates
+    }
+}
+
+impl Default for SourceConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Реестр источников. Содержит только сохраняемые данные, без сетевых worker-ов.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SourceRegistry {
+    sources: Vec<SourceConfig>,
+    #[serde(skip)]
+    revision: u64,
+}
+
+impl SourceRegistry {
+    /// Источники в порядке их добавления, включая отключённые записи истории.
+    pub fn sources(&self) -> &[SourceConfig] {
+        &self.sources
+    }
+
+    /// Монотонный номер изменения для автосохранения.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Найти источник по идентификатору.
+    pub fn get(&self, source_id: &str) -> Option<&SourceConfig> {
+        self.sources.iter().find(|source| source.id == source_id)
+    }
+
+    /// Добавить новый источник.
+    pub fn add_source(&mut self, source: SourceConfig) {
+        self.sources.push(source);
+        self.bump();
+    }
+
+    /// Заменить настройки существующего источника, сохранив его идентификатор.
+    pub fn update_source(&mut self, source: SourceConfig) {
+        if let Some(existing) = self.sources.iter_mut().find(|item| item.id == source.id) {
+            *existing = source;
+            self.bump();
+        }
+    }
+
+    /// Отметить начало запроса, чтобы периодический планировщик не дублировал работу.
+    pub fn mark_attempt(&mut self, source_id: &str) {
+        if let Some(source) = self.sources.iter_mut().find(|item| item.id == source_id) {
+            source.last_attempt = Some(Utc::now());
+            source.last_error = None;
+            self.bump();
+        }
+    }
+
+    /// Применить ответ worker-а и вернуть значения для привязанных показателей карты.
+    pub fn apply_outcome(&mut self, outcome: FetchOutcome) -> Vec<BoundValueUpdate> {
+        let updates = match outcome {
+            FetchOutcome::Success {
+                source_id,
+                purpose,
+                metrics,
+            } => {
+                let allow_new = purpose != FetchPurpose::Refresh;
+                self.sources
+                    .iter_mut()
+                    .find(|source| source.id == source_id)
+                    .map(|source| source.apply_fetch(&metrics, allow_new, Utc::now()))
+                    .unwrap_or_default()
+            }
+            FetchOutcome::Failure {
+                source_id, error, ..
+            } => {
+                if let Some(source) = self.sources.iter_mut().find(|item| item.id == source_id) {
+                    source.last_error = Some(error);
+                }
+                Vec::new()
+            }
+        };
+        self.bump();
+        updates
+    }
+
+    /// Мягкое удаление: связи отключаются, а значения и история остаются.
+    pub fn set_deleted(&mut self, source_id: &str, deleted: bool) {
+        if let Some(source) = self.sources.iter_mut().find(|item| item.id == source_id) {
+            source.deleted = deleted;
+            source.enabled = !deleted;
+            self.bump();
+        }
+    }
+
+    /// Обновить человеческие настройки внешнего показателя.
+    pub fn update_metric(
+        &mut self,
+        source_id: &str,
+        metric_id: &str,
+        name: String,
+        icon: String,
+        kind: MetricKind,
+        unit: String,
+        scale: f64,
+    ) {
+        if let Some(metric) = self
+            .sources
+            .iter_mut()
+            .find(|source| source.id == source_id)
+            .and_then(|source| {
+                source
+                    .metrics
+                    .iter_mut()
+                    .find(|metric| metric.id == metric_id)
+            })
+        {
+            metric.name = name;
+            metric.icon = icon;
+            metric.kind = kind;
+            metric.unit = unit;
+            metric.scale = if scale.is_finite() { scale } else { 1.0 };
+            metric.value = coerce_metric_value(&metric.value, kind);
+            self.bump();
+        }
+    }
+
+    /// Добавить привязку внешнего показателя к показателю Polygram.
+    pub fn add_binding(&mut self, source_id: &str, metric_id: &str, binding: MetricBinding) {
+        if let Some(metric) = self
+            .sources
+            .iter_mut()
+            .find(|source| source.id == source_id)
+            .and_then(|source| {
+                source
+                    .metrics
+                    .iter_mut()
+                    .find(|metric| metric.id == metric_id)
+            })
+        {
+            if !metric.bindings.contains(&binding) {
+                metric.bindings.push(binding);
+                self.bump();
+            }
+        }
+    }
+
+    /// Убрать одну привязку, не удаляя внешнее значение и его историю.
+    pub fn remove_binding(&mut self, source_id: &str, metric_id: &str, binding: &MetricBinding) {
+        if let Some(metric) = self
+            .sources
+            .iter_mut()
+            .find(|source| source.id == source_id)
+            .and_then(|source| {
+                source
+                    .metrics
+                    .iter_mut()
+                    .find(|metric| metric.id == metric_id)
+            })
+        {
+            metric.bindings.retain(|item| item != binding);
+            self.bump();
+        }
+    }
+
+    fn bump(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+}
+
+fn infer_kind(value: &JsonValue) -> Option<MetricKind> {
+    match value {
+        JsonValue::Number(_) => Some(MetricKind::Number),
+        JsonValue::Bool(_) => Some(MetricKind::Binary),
+        JsonValue::String(_) => Some(MetricKind::Text),
+        _ => None,
+    }
+}
+
+fn parse_number(value: &JsonValue) -> Result<f64, String> {
+    match value {
+        JsonValue::Number(number) => number
+            .as_f64()
+            .ok_or_else(|| "число вне диапазона".to_owned()),
+        JsonValue::Bool(value) => Ok(if *value { 1.0 } else { 0.0 }),
+        JsonValue::String(text) => text
+            .trim()
+            .replace(' ', "")
+            .replace(',', ".")
+            .parse::<f64>()
+            .map_err(|_| format!("«{text}» не является числом")),
+        _ => Err("ожидалось скалярное число".to_owned()),
+    }
+}
+
+fn parse_date(value: &JsonValue) -> Result<DateTime<Utc>, String> {
+    let text = value
+        .as_str()
+        .ok_or_else(|| "ожидалась строка даты".to_owned())?
+        .trim();
+    if let Ok(date) = DateTime::parse_from_rfc3339(text) {
+        return Ok(date.with_timezone(&Utc));
+    }
+    for format in ["%d.%m.%Y %H:%M", "%d.%m.%Y"] {
+        if let Ok(date) = chrono::NaiveDateTime::parse_from_str(text, format) {
+            return Ok(Utc.from_utc_datetime(&date));
+        }
+        if let Ok(date) = NaiveDate::parse_from_str(text, format) {
+            let date_time = date.and_hms_opt(0, 0, 0).expect("полночь существует");
+            return Ok(Utc.from_utc_datetime(&date_time));
+        }
+    }
+    Err(format!("неизвестный формат даты «{text}»"))
+}
+
+/// Преобразует JSON-скаляр по настройкам внешнего показателя.
+pub fn metric_from_json(
+    kind: MetricKind,
+    scale: f64,
+    value: &JsonValue,
+) -> Result<MetricValue, String> {
+    let scale = if scale.is_finite() { scale } else { 1.0 };
+    match kind {
+        MetricKind::Number | MetricKind::Time | MetricKind::Formula | MetricKind::Timestamp => {
+            parse_number(value).map(|number| MetricValue::Number(number * scale))
+        }
+        MetricKind::Percentage => {
+            parse_number(value).map(|number| MetricValue::Percentage(number * scale))
+        }
+        MetricKind::Money => {
+            parse_number(value).map(|number| MetricValue::Money((number * scale).round() as i64))
+        }
+        MetricKind::Duration => {
+            parse_number(value).map(|number| MetricValue::Duration((number * scale).round() as i64))
+        }
+        MetricKind::Binary => match value {
+            JsonValue::Bool(value) => Ok(MetricValue::Binary(*value)),
+            JsonValue::Number(_) => {
+                parse_number(value).map(|number| MetricValue::Binary(number != 0.0))
+            }
+            JsonValue::String(text) => match text.trim().to_lowercase().as_str() {
+                "true" | "yes" | "да" | "1" => Ok(MetricValue::Binary(true)),
+                "false" | "no" | "нет" | "0" => Ok(MetricValue::Binary(false)),
+                _ => Err(format!("«{text}» не является булевым значением")),
+            },
+            _ => Err("ожидалось булево значение".to_owned()),
+        },
+        MetricKind::Date => parse_date(value).map(MetricValue::Date),
+        MetricKind::Deadline => parse_date(value).map(MetricValue::Deadline),
+        MetricKind::Text => Ok(MetricValue::Text(match value {
+            JsonValue::String(text) => text.clone(),
+            _ => value.to_string(),
+        })),
+        _ => Err("этот тип пока не поддерживается источником".to_owned()),
+    }
+}
+
+fn coercible_number(value: &MetricValue) -> Option<f64> {
+    value.as_f64().or_else(|| match value {
+        MetricValue::Text(text) => text
+            .trim()
+            .replace(' ', "")
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok(),
+        _ => None,
+    })
+}
+
+/// Приводит внешнее значение к типу показателя Polygram без потери числового смысла.
+pub fn coerce_metric_value(value: &MetricValue, target: MetricKind) -> MetricValue {
+    match target {
+        MetricKind::Number | MetricKind::Time | MetricKind::Formula | MetricKind::Timestamp => {
+            coercible_number(value)
+                .map(MetricValue::Number)
+                .unwrap_or_else(|| value.clone())
+        }
+        MetricKind::Percentage => coercible_number(value)
+            .map(MetricValue::Percentage)
+            .unwrap_or_else(|| value.clone()),
+        MetricKind::Money => coercible_number(value)
+            .map(|number| MetricValue::Money(number.round() as i64))
+            .unwrap_or_else(|| value.clone()),
+        MetricKind::Duration => coercible_number(value)
+            .map(|number| MetricValue::Duration(number.round() as i64))
+            .unwrap_or_else(|| value.clone()),
+        MetricKind::Binary => match value {
+            MetricValue::Binary(_) => value.clone(),
+            _ => coercible_number(value)
+                .map(|number| MetricValue::Binary(number != 0.0))
+                .unwrap_or(MetricValue::Null),
+        },
+        MetricKind::Text => MetricValue::Text(value.to_string()),
+        _ => value.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn source_preserves_custom_metric_and_history_on_refresh() {
+        let mut source = SourceConfig::new();
+        let fetched = vec![FetchedMetric {
+            path: "$.balance".to_owned(),
+            name: "balance".to_owned(),
+            value: json!(12_345),
+        }];
+        source.apply_fetch(&fetched, true, Utc::now());
+        let metric_id = source.metrics[0].id.clone();
+        source.metrics[0].name = "Баланс".to_owned();
+        source.metrics[0].kind = MetricKind::Money;
+        source.metrics[0].scale = 0.01;
+        source.metrics[0].bindings.push(MetricBinding {
+            object: "p1".into(),
+            entry: "money".into(),
+        });
+
+        let updates = source.apply_fetch(&fetched, false, Utc::now());
+        assert_eq!(source.metrics.len(), 1);
+        assert_eq!(source.metrics[0].name, "Баланс");
+        assert_eq!(source.metrics[0].value, MetricValue::Money(123));
+        assert_eq!(source.metrics[0].history.len(), 2);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(source.metrics[0].id, metric_id);
+        assert_eq!(
+            coerce_metric_value(&MetricValue::Text("42".to_owned()), MetricKind::Number),
+            MetricValue::Number(42.0)
+        );
+        assert_eq!(
+            metric_from_json(MetricKind::Number, 1.0, &json!("12345"))
+                .expect("YouTube-style number"),
+            MetricValue::Number(12_345.0)
+        );
+    }
+
+    #[test]
+    fn deleted_source_keeps_values_but_stops_updates() {
+        let mut source = SourceConfig::new();
+        source.metrics.push(ExternalMetric {
+            id: "m".into(),
+            name: "m".into(),
+            icon: String::new(),
+            path: "$.v".into(),
+            kind: MetricKind::Number,
+            unit: String::new(),
+            scale: 1.0,
+            value: MetricValue::Number(1.0),
+            updated_at: None,
+            bindings: vec![MetricBinding {
+                object: "p".into(),
+                entry: "e".into(),
+            }],
+            history: Vec::new(),
+        });
+        source.deleted = true;
+        source.enabled = false;
+        let updates = source.apply_fetch(
+            &[FetchedMetric {
+                path: "$.v".into(),
+                name: "v".into(),
+                value: json!(2),
+            }],
+            false,
+            Utc::now(),
+        );
+        assert!(updates.is_empty());
+        assert_eq!(source.metrics[0].value, MetricValue::Number(2.0));
+    }
+}

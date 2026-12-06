@@ -36,11 +36,7 @@ pub fn handle_add_metric_entry(
             Some(cix) => cix,
             None => engine.hier.add_object(
                 None,
-                format!(
-                    "{} {}",
-                    engine.hier.object(oix).name,
-                    want.label_ru()
-                ),
+                format!("{} {}", engine.hier.object(oix).name, want.label_ru()),
                 NodeKind::Container,
                 Some(oix),
                 Some(want),
@@ -57,18 +53,26 @@ pub fn handle_add_metric_entry(
     let (n_req, n_out) = {
         let o = engine.hier.object(container_ix);
         (
-            o.children.iter().filter(|&&c| {
-                let cd = &engine.hier.objects[c.idx()];
-                cd.kind == NodeKind::Metric
-                    && cd.entry_ix.is_some()
-                    && engine.hier.object_metric(cd.entry_ix.unwrap()).direction == Direction::Request
-            }).count(),
-            o.children.iter().filter(|&&c| {
-                let cd = &engine.hier.objects[c.idx()];
-                cd.kind == NodeKind::Metric
-                    && cd.entry_ix.is_some()
-                    && engine.hier.object_metric(cd.entry_ix.unwrap()).direction == Direction::Result
-            }).count(),
+            o.children
+                .iter()
+                .filter(|&&c| {
+                    let cd = &engine.hier.objects[c.idx()];
+                    cd.kind == NodeKind::Metric
+                        && cd.entry_ix.is_some()
+                        && engine.hier.object_metric(cd.entry_ix.unwrap()).direction
+                            == Direction::Request
+                })
+                .count(),
+            o.children
+                .iter()
+                .filter(|&&c| {
+                    let cd = &engine.hier.objects[c.idx()];
+                    cd.kind == NodeKind::Metric
+                        && cd.entry_ix.is_some()
+                        && engine.hier.object_metric(cd.entry_ix.unwrap()).direction
+                            == Direction::Result
+                })
+                .count(),
         )
     };
     let plan = engine.plan_refit(container_ix, n_req, n_out)?;
@@ -114,18 +118,26 @@ pub fn handle_remove_metric_entry(
     let (n_req, n_out) = {
         let o = engine.hier.object(oix);
         (
-            o.children.iter().filter(|&&c| {
-                let cd = &engine.hier.objects[c.idx()];
-                cd.kind == NodeKind::Metric
-                    && cd.entry_ix.is_some()
-                    && engine.hier.object_metric(cd.entry_ix.unwrap()).direction == Direction::Request
-            }).count(),
-            o.children.iter().filter(|&&c| {
-                let cd = &engine.hier.objects[c.idx()];
-                cd.kind == NodeKind::Metric
-                    && cd.entry_ix.is_some()
-                    && engine.hier.object_metric(cd.entry_ix.unwrap()).direction == Direction::Result
-            }).count(),
+            o.children
+                .iter()
+                .filter(|&&c| {
+                    let cd = &engine.hier.objects[c.idx()];
+                    cd.kind == NodeKind::Metric
+                        && cd.entry_ix.is_some()
+                        && engine.hier.object_metric(cd.entry_ix.unwrap()).direction
+                            == Direction::Request
+                })
+                .count(),
+            o.children
+                .iter()
+                .filter(|&&c| {
+                    let cd = &engine.hier.objects[c.idx()];
+                    cd.kind == NodeKind::Metric
+                        && cd.entry_ix.is_some()
+                        && engine.hier.object_metric(cd.entry_ix.unwrap()).direction
+                            == Direction::Result
+                })
+                .count(),
         )
     };
     let plan = engine.plan_refit(oix, n_req, n_out).unwrap_or(None);
@@ -144,10 +156,18 @@ pub fn handle_set_value(
         return Ok(Applied::default());
     }
     engine.vals.value[e.idx()] = value;
-    engine.vals.mark_out(e);
-    for edge in engine.hier.out_entries(e) {
-        let to = engine.hier.edge(edge).to;
-        engine.vals.mark_in(to);
+    match engine.hier.object_metric(e).direction {
+        Direction::Result => {
+            engine.vals.mark_out(e);
+            for edge in engine.hier.out_entries(e) {
+                let to = engine.hier.edge(edge).to;
+                engine.vals.mark_in(to);
+            }
+        }
+        Direction::Request => {
+            engine.vals.mark_in(e);
+            engine.vals.mark_sources_of(&engine.hier, e);
+        }
     }
     engine
         .pending
@@ -247,7 +267,9 @@ pub fn handle_reorder_metric_entry(
     } else {
         oix
     };
-    engine.hier.reorder_object_metric(container_ix, dir, from_ix, to_ix)?;
+    engine
+        .hier
+        .reorder_object_metric(container_ix, dir, from_ix, to_ix)?;
     engine.sync_sizes();
     engine
         .pending

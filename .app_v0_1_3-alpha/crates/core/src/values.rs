@@ -134,7 +134,11 @@ impl Values {
         let kind = self.metric_kind(h, e);
 
         let new_status = match kind {
-            MetricKind::Number | MetricKind::Time | MetricKind::Percentage | MetricKind::Money | MetricKind::Duration => {
+            MetricKind::Number
+            | MetricKind::Time
+            | MetricKind::Percentage
+            | MetricKind::Money
+            | MetricKind::Duration => {
                 let result_value = match self.value[i] {
                     MetricValue::Number(v) => v,
                     MetricValue::Percentage(v) => v,
@@ -209,7 +213,11 @@ impl Values {
         let kind = self.metric_kind(h, e);
 
         let new_status = match kind {
-            MetricKind::Number | MetricKind::Time | MetricKind::Percentage | MetricKind::Money | MetricKind::Duration => {
+            MetricKind::Number
+            | MetricKind::Time
+            | MetricKind::Percentage
+            | MetricKind::Money
+            | MetricKind::Duration => {
                 let required = match self.required[i] {
                     MetricValue::Number(v) => v,
                     MetricValue::Percentage(v) => v,
@@ -218,7 +226,7 @@ impl Values {
                     _ => 0.0,
                 };
 
-                let mut sum_supply: f64 = 0.0;
+                let mut sum_supply = self.value[i].as_f64().unwrap_or(0.0);
                 for edge in h.in_entries(e) {
                     let from = h.edge(edge).from;
                     let src_meta = h.object_metric(from);

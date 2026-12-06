@@ -1,0 +1,408 @@
+//! Версионированное сохранение рабочего пространства с атомарной заменой файла.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use polygram_core::{Command, Direction, Engine};
+use serde::{Deserialize, Serialize};
+
+use super::sources::{SourcesSnapshot, SourcesState};
+use super::PolygramApp;
+
+const SCHEMA_VERSION: u32 = 1;
+const WORKSPACE_FILE: &str = "polygram.workspace.json";
+
+/// Сохраняемое положение камеры без зависимости формата от графической библиотеки.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CameraSnapshot {
+    pub offset: [f32; 2],
+    pub zoom: f32,
+    pub cell_size: f32,
+}
+
+impl Default for CameraSnapshot {
+    fn default() -> Self {
+        Self {
+            offset: [0.0, 0.0],
+            zoom: 1.0,
+            cell_size: 16.0,
+        }
+    }
+}
+
+/// Видимое состояние рабочего пространства, восстанавливаемое после запуска.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ViewSnapshot {
+    pub selected_objects: Vec<String>,
+    pub highlighted_metric: Option<(String, Direction, String)>,
+    pub log_panel_open: bool,
+    pub show_metrics_screen: bool,
+    pub metrics_target_object: Option<String>,
+    pub metrics_tab_chat: bool,
+    pub request_section_open: bool,
+    pub result_section_open: bool,
+}
+
+/// Полный снимок проекта: команды карты, источники, камера и открытые представления.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WorkspaceSnapshot {
+    pub schema_version: u32,
+    pub commands: Vec<Command>,
+    pub sources: SourcesSnapshot,
+    pub camera: CameraSnapshot,
+    pub view: ViewSnapshot,
+}
+
+impl WorkspaceSnapshot {
+    fn capture(app: &PolygramApp) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            commands: app.engine.command_journal().to_vec(),
+            sources: app.sources.snapshot(),
+            camera: CameraSnapshot {
+                offset: [app.canvas.camera.offset.x, app.canvas.camera.offset.y],
+                zoom: app.canvas.camera.zoom,
+                cell_size: app.canvas.cell_size,
+            },
+            view: ViewSnapshot {
+                selected_objects: app.selected_objects.clone(),
+                highlighted_metric: app.highlighted_metric.clone(),
+                log_panel_open: app.log_panel_open,
+                show_metrics_screen: app.dialogs.show_metrics_screen,
+                metrics_target_object: app.dialogs.metrics_target_object.clone(),
+                metrics_tab_chat: app.dialogs.container_menu_tab
+                    == super::dialogs::ContainerMenuTab::Chat,
+                request_section_open: app
+                    .dialogs
+                    .container_menu_section_open
+                    .get(&Direction::Request)
+                    .copied()
+                    .unwrap_or(false),
+                result_section_open: app
+                    .dialogs
+                    .container_menu_section_open
+                    .get(&Direction::Result)
+                    .copied()
+                    .unwrap_or(false),
+            },
+        }
+    }
+
+    fn restore(self, app: &mut PolygramApp) -> Result<(), String> {
+        if self.schema_version != SCHEMA_VERSION {
+            return Err(format!(
+                "неподдерживаемая версия рабочего пространства {}",
+                self.schema_version
+            ));
+        }
+        let engine = Engine::from_command_journal(self.commands)
+            .map_err(|(index, error)| format!("команда восстановления №{}: {error}", index + 1))?;
+        app.engine = engine;
+        app.sources = SourcesState::from_snapshot(self.sources);
+        let zoom = if self.camera.zoom.is_finite() {
+            self.camera.zoom.clamp(0.1, 10.0)
+        } else {
+            1.0
+        };
+        app.canvas.camera.zoom = zoom;
+        if self.camera.offset.iter().all(|value| value.is_finite()) {
+            app.canvas.camera.offset = egui::vec2(self.camera.offset[0], self.camera.offset[1]);
+        }
+        if self.camera.cell_size.is_finite() && self.camera.cell_size > 0.0 {
+            app.canvas.cell_size = self.camera.cell_size;
+        }
+        app.sync_canvas_from_engine();
+        let view = self.view;
+        app.selected_objects = view
+            .selected_objects
+            .into_iter()
+            .filter(|id| app.canvas.objects.iter().any(|object| object.id == *id))
+            .collect();
+        app.highlighted_metric = view.highlighted_metric;
+        app.log_panel_open = view.log_panel_open;
+        app.log_panel_was_open = view.log_panel_open;
+        app.dialogs.show_metrics_screen = view.show_metrics_screen;
+        app.dialogs.metrics_target_object = view
+            .metrics_target_object
+            .filter(|id| app.canvas.objects.iter().any(|object| object.id == *id));
+        if app.dialogs.metrics_target_object.is_none() {
+            app.dialogs.show_metrics_screen = false;
+        }
+        app.dialogs.container_menu_tab = if view.metrics_tab_chat {
+            super::dialogs::ContainerMenuTab::Chat
+        } else {
+            super::dialogs::ContainerMenuTab::Metrics
+        };
+        app.dialogs
+            .container_menu_section_open
+            .insert(Direction::Request, view.request_section_open);
+        app.dialogs
+            .container_menu_section_open
+            .insert(Direction::Result, view.result_section_open);
+        app.prev_camera_zoom = app.canvas.camera.zoom;
+        app.prev_camera_offset = app.canvas.camera.offset;
+        Ok(())
+    }
+}
+
+/// Состояние автосохранения и сигнатуры последнего записанного кадра.
+pub struct PersistenceState {
+    path: PathBuf,
+    last_check: Instant,
+    last_engine_rev: u64,
+    last_sources_rev: u64,
+    last_camera: CameraSnapshot,
+    last_view: ViewSnapshot,
+}
+
+impl PersistenceState {
+    /// Создаёт хранилище в рабочей папке приложения.
+    pub fn new() -> Self {
+        Self {
+            path: PathBuf::from(WORKSPACE_FILE),
+            last_check: Instant::now(),
+            last_engine_rev: 0,
+            last_sources_rev: 0,
+            last_camera: CameraSnapshot::default(),
+            last_view: ViewSnapshot::default(),
+        }
+    }
+}
+
+/// Загружает основной файл, а при его повреждении — предыдущую исправную копию.
+pub fn load() -> Option<WorkspaceSnapshot> {
+    let path = PathBuf::from(WORKSPACE_FILE);
+    match read_snapshot(&path) {
+        Ok(snapshot) => Some(snapshot),
+        Err(primary_error) => {
+            if !path.exists() {
+                return None;
+            }
+            let backup = backup_path(&path);
+            match read_snapshot(&backup) {
+                Ok(snapshot) => {
+                    eprintln!("Основное рабочее пространство повреждено ({primary_error}); восстановлена резервная копия");
+                    Some(snapshot)
+                }
+                Err(backup_error) => {
+                    eprintln!("Рабочее пространство не восстановлено: {primary_error}; резервная копия: {backup_error}");
+                    None
+                }
+            }
+        }
+    }
+}
+
+fn read_snapshot(path: &Path) -> Result<WorkspaceSnapshot, String> {
+    let data = std::fs::read(path).map_err(|error| error.to_string())?;
+    let snapshot: WorkspaceSnapshot =
+        serde_json::from_slice(&data).map_err(|error| error.to_string())?;
+    if snapshot.schema_version != SCHEMA_VERSION {
+        return Err(format!(
+            "неподдерживаемая версия {}",
+            snapshot.schema_version
+        ));
+    }
+    Ok(snapshot)
+}
+
+/// Восстанавливает снимок в уже созданное приложение.
+pub fn restore(app: &mut PolygramApp, snapshot: WorkspaceSnapshot) -> Result<(), String> {
+    snapshot.restore(app)
+}
+
+/// Отмечает загруженное состояние чистым, чтобы не перезаписывать его первым кадром.
+pub fn mark_clean(app: &mut PolygramApp) {
+    let snapshot = WorkspaceSnapshot::capture(app);
+    let engine_rev = app.engine.rev();
+    let sources_rev = app.sources.registry().revision();
+    app.persistence.last_engine_rev = engine_rev;
+    app.persistence.last_sources_rev = sources_rev;
+    app.persistence.last_camera = snapshot.camera;
+    app.persistence.last_view = snapshot.view;
+}
+
+/// Сохраняет изменения не чаще двух раз в секунду, включая открытые окна.
+pub fn autosave(app: &mut PolygramApp) {
+    if app.persistence.last_check.elapsed() < Duration::from_millis(500) {
+        return;
+    }
+    app.persistence.last_check = Instant::now();
+    let snapshot = WorkspaceSnapshot::capture(app);
+    let unchanged = app.persistence.last_engine_rev == app.engine.rev()
+        && app.persistence.last_sources_rev == app.sources.registry().revision()
+        && app.persistence.last_camera == snapshot.camera
+        && app.persistence.last_view == snapshot.view;
+    if !unchanged {
+        save_now(app);
+    }
+}
+
+/// Немедленно записывает текущее состояние с временным файлом и резервной копией.
+pub fn save_now(app: &mut PolygramApp) {
+    let snapshot = WorkspaceSnapshot::capture(app);
+    let path = app.persistence.path.clone();
+    let result = write_snapshot(&path, &snapshot);
+    if let Err(error) = result {
+        eprintln!("Не удалось сохранить рабочее пространство: {error}");
+        return;
+    }
+    app.persistence.last_engine_rev = app.engine.rev();
+    app.persistence.last_sources_rev = app.sources.registry().revision();
+    app.persistence.last_camera = snapshot.camera;
+    app.persistence.last_view = snapshot.view;
+}
+
+fn write_snapshot(path: &Path, snapshot: &WorkspaceSnapshot) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(snapshot).map_err(|error| error.to_string())?;
+    let temporary = path.with_file_name("polygram.workspace.tmp");
+    let backup = backup_path(path);
+    std::fs::write(&temporary, data).map_err(|error| error.to_string())?;
+    if backup.exists() {
+        std::fs::remove_file(&backup).map_err(|error| error.to_string())?;
+    }
+    if path.exists() {
+        std::fs::rename(path, &backup).map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        if backup.exists() {
+            let _ = std::fs::rename(&backup, path);
+        }
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    path.with_file_name("polygram.workspace.backup.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::sources::SourcesState;
+
+    fn snapshot(camera_zoom: f32) -> WorkspaceSnapshot {
+        WorkspaceSnapshot {
+            schema_version: SCHEMA_VERSION,
+            commands: Vec::new(),
+            sources: SourcesState::new().snapshot(),
+            camera: CameraSnapshot {
+                zoom: camera_zoom,
+                ..CameraSnapshot::default()
+            },
+            view: ViewSnapshot::default(),
+        }
+    }
+
+    #[test]
+    fn atomic_write_keeps_previous_good_copy() {
+        let directory =
+            std::env::temp_dir().join(format!("polygram_workspace_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create test directory");
+        let path = directory.join(WORKSPACE_FILE);
+        write_snapshot(&path, &snapshot(1.0)).expect("write primary snapshot");
+        write_snapshot(&path, &snapshot(2.0)).expect("replace primary snapshot");
+
+        assert_eq!(
+            read_snapshot(&path).expect("read new primary").camera.zoom,
+            2.0
+        );
+        assert_eq!(
+            read_snapshot(&backup_path(&path))
+                .expect("read previous backup")
+                .camera
+                .zoom,
+            1.0
+        );
+        std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn workspace_restore_recovers_map_values_camera_and_open_views() {
+        let directory =
+            std::env::temp_dir().join(format!("polygram_restore_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create test directory");
+        let path = directory.join(WORKSPACE_FILE);
+        let mut original = PolygramApp::new();
+        original.persistence.path = path.clone();
+        original.engine = Engine::new();
+        original.sources = SourcesState::new();
+        original.apply_cmd(Command::AddObject {
+            id: Some("process".to_owned()),
+            name: "Публичный канал".to_owned(),
+            kind: polygram_core::NodeKind::Process,
+            author: None,
+            at: Some([4, 6]),
+            parent: None,
+            direction: None,
+        });
+        original.apply_cmd(Command::AddMetricDef {
+            id: Some("subscribers".to_owned()),
+            name: "Подписчики".to_owned(),
+            kind: polygram_core::MetricKind::Number,
+            unit: "чел.".to_owned(),
+            api: None,
+        });
+        original.apply_cmd(Command::AddMetricEntry {
+            object: "process".to_owned(),
+            dir: Direction::Result,
+            id: Some("subscribers".to_owned()),
+            metric_def: "subscribers".to_owned(),
+            name: "Подписчики".to_owned(),
+            value: polygram_core::MetricValue::Number(42.0),
+            required: polygram_core::MetricValue::Null,
+            max: None,
+            fact: polygram_core::MetricValue::Null,
+        });
+        original.canvas.camera.zoom = 1.75;
+        original.canvas.camera.offset = egui::vec2(120.0, -40.0);
+        original.selected_objects = vec!["process".to_owned()];
+        original.dialogs.show_metrics_screen = true;
+        original.dialogs.metrics_target_object = Some("process".to_owned());
+        original.sources.open();
+        original.sources.ui.view.window_position = Some([30.0, 50.0]);
+        original.sources.ui.view.window_size = Some([900.0, 550.0]);
+        let snapshot = WorkspaceSnapshot::capture(&original);
+        drop(original);
+
+        let mut restored = PolygramApp::new();
+        restored.persistence.path = path.clone();
+        restored.engine = Engine::new();
+        restored.sources = SourcesState::new();
+        restore(&mut restored, snapshot).expect("restore workspace");
+        let (_, entry) = restored
+            .engine
+            .find_entry("process", "subscribers")
+            .expect("restored metric");
+        assert_eq!(
+            restored.engine.values().value[entry.idx()],
+            polygram_core::MetricValue::Number(42.0)
+        );
+        assert_eq!(restored.canvas.camera.zoom, 1.75);
+        assert_eq!(restored.canvas.camera.offset, egui::vec2(120.0, -40.0));
+        assert_eq!(restored.selected_objects, vec!["process".to_owned()]);
+        assert!(restored.dialogs.show_metrics_screen);
+        assert!(restored.sources.ui.view.open);
+        assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
+        drop(restored);
+        std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn unsupported_version_is_rejected() {
+        let directory =
+            std::env::temp_dir().join(format!("polygram_version_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create test directory");
+        let path = directory.join(WORKSPACE_FILE);
+        let mut snapshot = snapshot(1.0);
+        snapshot.schema_version = SCHEMA_VERSION + 1;
+        let data = serde_json::to_vec(&snapshot).expect("serialize snapshot");
+        std::fs::write(&path, data).expect("write snapshot");
+        assert!(read_snapshot(&path).is_err());
+        std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+}

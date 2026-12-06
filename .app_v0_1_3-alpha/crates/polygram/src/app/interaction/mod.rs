@@ -7,9 +7,7 @@ pub mod overlap_notification;
 pub mod place_object;
 pub mod rename;
 
-use polygram_core::{
-    geometry::ObjectGeom, id_allocator::allocate_id, types::NodeKind, Rect,
-};
+use polygram_core::{geometry::ObjectGeom, id_allocator::allocate_id, types::NodeKind, Rect};
 
 use crate::app::log::LogCategory;
 
@@ -68,6 +66,7 @@ pub fn context_menu(
     let mut submenu_create_process = false;
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
+    let mut submenu_settings_sources = false;
 
     // Логируем открытие контекстного меню один раз (только при первом кадре).
     if app.menu_just_opened {
@@ -135,7 +134,11 @@ pub fn context_menu(
                 items
                     .iter()
                     .map(|(item, _)| {
-                        let galley = f.layout_no_wrap(item.to_string(), font_id.clone(), egui::Color32::WHITE);
+                        let galley = f.layout_no_wrap(
+                            item.to_string(),
+                            font_id.clone(),
+                            egui::Color32::WHITE,
+                        );
                         galley.size().x
                     })
                     .fold(0.0, f32::max)
@@ -145,7 +148,12 @@ pub fn context_menu(
                     .size()
                     .x
             });
-            max_width = icon_size + icon_gap + max_text_width + arrow_text_width + 2.0 * button_padding.x + icon_gap;
+            max_width = icon_size
+                + icon_gap
+                + max_text_width
+                + arrow_text_width
+                + 2.0 * button_padding.x
+                + icon_gap;
             item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
             let menu_height = item_height * items.len() as f32;
 
@@ -171,10 +179,8 @@ pub fn context_menu(
 
             for (item, icon) in &items {
                 let cursor = ui.cursor();
-                let item_rect = egui::Rect::from_min_size(
-                    cursor.min,
-                    egui::vec2(max_width, item_height),
-                );
+                let item_rect =
+                    egui::Rect::from_min_size(cursor.min, egui::vec2(max_width, item_height));
                 item_rects.push(item_rect);
 
                 let is_hovered = hover_pos.map_or(false, |p| item_rect.contains(p));
@@ -185,24 +191,25 @@ pub fn context_menu(
                 };
                 ui.painter().rect_filled(item_rect, item_rounding, bg);
 
-                let response = ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
+                let response =
+                    ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
 
                 let icon_y_rel = (item_height - icon_size) / 2.0;
                 let icon_rect = egui::Rect::from_min_size(
                     item_rect.min + egui::vec2(button_padding.x, icon_y_rel),
                     egui::vec2(icon_size, icon_size),
                 );
-                icon.color(egui::Color32::WHITE).size(icon_size).image().paint_at(ui, icon_rect);
+                icon.color(egui::Color32::WHITE)
+                    .size(icon_size)
+                    .image()
+                    .paint_at(ui, icon_rect);
 
                 let text_color = egui::Color32::WHITE;
-                let galley = ui.fonts_mut(|f| {
-                    f.layout_no_wrap(item.to_string(), font_id.clone(), text_color)
-                });
+                let galley = ui
+                    .fonts_mut(|f| f.layout_no_wrap(item.to_string(), font_id.clone(), text_color));
                 let text_y_rel = (item_height - galley.size().y) / 2.0;
-                let text_pos = item_rect.min + egui::vec2(
-                    button_padding.x + icon_size + icon_gap,
-                    text_y_rel,
-                );
+                let text_pos =
+                    item_rect.min + egui::vec2(button_padding.x + icon_size + icon_gap, text_y_rel);
                 ui.painter().galley(text_pos, galley, text_color);
 
                 // Стрелка «>» по правому краю для пунктов с вложенным подменю.
@@ -213,11 +220,8 @@ pub fn context_menu(
                     });
                     let arrow_x = item_rect.max.x - button_padding.x - arrow_galley.size().x;
                     let arrow_y = item_rect.min.y + (item_height - arrow_galley.size().y) / 2.0;
-                    ui.painter().galley(
-                        egui::pos2(arrow_x, arrow_y),
-                        arrow_galley,
-                        text_color,
-                    );
+                    ui.painter()
+                        .galley(egui::pos2(arrow_x, arrow_y), arrow_galley, text_color);
                 }
 
                 if response.clicked() {
@@ -291,28 +295,30 @@ pub fn context_menu(
 
     // Какие пункты верхнего уровня с подменю наведены (с расширенной зоной до подменю).
     let hovering_create_trigger = hover_pos.map_or(false, |p| {
-        item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-            if *item != "Создать" {
-                return false;
-            }
-            let extended = egui::Rect::from_min_max(
-                rect.min,
-                egui::pos2(submenu_pos.x, rect.max.y),
-            );
-            extended.contains(p)
-        })
+        item_rects
+            .iter()
+            .zip(items.iter())
+            .any(|(rect, (item, _))| {
+                if *item != "Создать" {
+                    return false;
+                }
+                let extended =
+                    egui::Rect::from_min_max(rect.min, egui::pos2(submenu_pos.x, rect.max.y));
+                extended.contains(p)
+            })
     });
     let hovering_settings_trigger = hover_pos.map_or(false, |p| {
-        item_rects.iter().zip(items.iter()).any(|(rect, (item, _))| {
-            if *item != "Настройки" {
-                return false;
-            }
-            let extended = egui::Rect::from_min_max(
-                rect.min,
-                egui::pos2(submenu_pos.x, rect.max.y),
-            );
-            extended.contains(p)
-        })
+        item_rects
+            .iter()
+            .zip(items.iter())
+            .any(|(rect, (item, _))| {
+                if *item != "Настройки" {
+                    return false;
+                }
+                let extended =
+                    egui::Rect::from_min_max(rect.min, egui::pos2(submenu_pos.x, rect.max.y));
+                extended.contains(p)
+            })
     });
 
     match app.context_submenu {
@@ -355,12 +361,17 @@ pub fn context_menu(
                         sub_items
                             .iter()
                             .map(|(item, _)| {
-                                let galley = f.layout_no_wrap(item.to_string(), font_id.clone(), egui::Color32::WHITE);
+                                let galley = f.layout_no_wrap(
+                                    item.to_string(),
+                                    font_id.clone(),
+                                    egui::Color32::WHITE,
+                                );
                                 galley.size().x
                             })
                             .fold(0.0, f32::max)
                     });
-                    let sub_max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
+                    let sub_max_width =
+                        icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
                     let sub_item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
                     let sub_menu_height = sub_item_height * sub_items.len() as f32;
 
@@ -395,24 +406,26 @@ pub fn context_menu(
                         };
                         ui.painter().rect_filled(item_rect, item_rounding, bg);
 
-                        let response = ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
+                        let response =
+                            ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
 
                         let icon_y_rel = (sub_item_height - icon_size) / 2.0;
                         let icon_rect = egui::Rect::from_min_size(
                             item_rect.min + egui::vec2(button_padding.x, icon_y_rel),
                             egui::vec2(icon_size, icon_size),
                         );
-                        icon.color(egui::Color32::WHITE).size(icon_size).image().paint_at(ui, icon_rect);
+                        icon.color(egui::Color32::WHITE)
+                            .size(icon_size)
+                            .image()
+                            .paint_at(ui, icon_rect);
 
                         let text_color = egui::Color32::WHITE;
                         let galley = ui.fonts_mut(|f| {
                             f.layout_no_wrap(item.to_string(), font_id.clone(), text_color)
                         });
                         let text_y_rel = (sub_item_height - galley.size().y) / 2.0;
-                        let text_pos = item_rect.min + egui::vec2(
-                            button_padding.x + icon_size + icon_gap,
-                            text_y_rel,
-                        );
+                        let text_pos = item_rect.min
+                            + egui::vec2(button_padding.x + icon_size + icon_gap, text_y_rel);
                         ui.painter().galley(text_pos, galley, text_color);
 
                         if response.clicked() {
@@ -441,6 +454,7 @@ pub fn context_menu(
         }
         ContextSubmenu::Settings => {
             let sub_items: Vec<(&str, egui_lucide::Lucide)> = vec![
+                ("Источники", egui_lucide::Lucide::Database),
                 ("Лог", egui_lucide::Lucide::FileText),
             ];
 
@@ -477,12 +491,17 @@ pub fn context_menu(
                         sub_items
                             .iter()
                             .map(|(item, _)| {
-                                let galley = f.layout_no_wrap(item.to_string(), font_id.clone(), egui::Color32::WHITE);
+                                let galley = f.layout_no_wrap(
+                                    item.to_string(),
+                                    font_id.clone(),
+                                    egui::Color32::WHITE,
+                                );
                                 galley.size().x
                             })
                             .fold(0.0, f32::max)
                     });
-                    let sub_max_width = icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
+                    let sub_max_width =
+                        icon_size + icon_gap + max_text_width + 2.0 * button_padding.x;
                     let sub_item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
                     let sub_menu_height = sub_item_height * sub_items.len() as f32;
 
@@ -517,24 +536,26 @@ pub fn context_menu(
                         };
                         ui.painter().rect_filled(item_rect, item_rounding, bg);
 
-                        let response = ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
+                        let response =
+                            ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
 
                         let icon_y_rel = (sub_item_height - icon_size) / 2.0;
                         let icon_rect = egui::Rect::from_min_size(
                             item_rect.min + egui::vec2(button_padding.x, icon_y_rel),
                             egui::vec2(icon_size, icon_size),
                         );
-                        icon.color(egui::Color32::WHITE).size(icon_size).image().paint_at(ui, icon_rect);
+                        icon.color(egui::Color32::WHITE)
+                            .size(icon_size)
+                            .image()
+                            .paint_at(ui, icon_rect);
 
                         let text_color = egui::Color32::WHITE;
                         let galley = ui.fonts_mut(|f| {
                             f.layout_no_wrap(item.to_string(), font_id.clone(), text_color)
                         });
                         let text_y_rel = (sub_item_height - galley.size().y) / 2.0;
-                        let text_pos = item_rect.min + egui::vec2(
-                            button_padding.x + icon_size + icon_gap,
-                            text_y_rel,
-                        );
+                        let text_pos = item_rect.min
+                            + egui::vec2(button_padding.x + icon_size + icon_gap, text_y_rel);
                         ui.painter().galley(text_pos, galley, text_color);
 
                         if response.clicked() {
@@ -542,6 +563,8 @@ pub fn context_menu(
                             app.context_submenu = ContextSubmenu::None;
                             if *item == "Лог" {
                                 submenu_settings_log = true;
+                            } else if *item == "Источники" {
+                                submenu_settings_sources = true;
                             }
                         }
 
@@ -566,7 +589,8 @@ pub fn context_menu(
     if submenu_create_process {
         if let Some(pos) = app.right_click {
             let (cx, cy) = app.canvas.screen_to_cell(pos);
-            let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+            let existing_ids: Vec<String> =
+                app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Процесс {}", id);
 
@@ -586,7 +610,10 @@ pub fn context_menu(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
-                format!("Создан Процесс «{}» в клетке ({},{}), размер {}×{}", name, cx, cy, w, h),
+                format!(
+                    "Создан Процесс «{}» в клетке ({},{}), размер {}×{}",
+                    name, cx, cy, w, h
+                ),
                 None,
                 None,
                 true,
@@ -604,7 +631,8 @@ pub fn context_menu(
         if let Some(pos) = app.right_click {
             let (cx, cy) = app.canvas.screen_to_cell(pos);
             let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, 34, 34);
-            let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+            let existing_ids: Vec<String> =
+                app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
             app.apply_cmd(polygram_core::Command::AddObject {
@@ -620,7 +648,10 @@ pub fn context_menu(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
-                format!("Создан Отдел «{}» в клетке ({},{}), размер 34×34", name, cx, cy),
+                format!(
+                    "Создан Отдел «{}» в клетке ({},{}), размер 34×34",
+                    name, cx, cy
+                ),
                 None,
                 None,
                 true,
@@ -632,6 +663,12 @@ pub fn context_menu(
             );
         }
         app.right_click = None;
+    }
+
+    if submenu_settings_sources {
+        app.right_click = None;
+        app.context_submenu = ContextSubmenu::None;
+        app.sources.open();
     }
 
     if submenu_settings_log {
@@ -652,9 +689,9 @@ pub fn context_menu(
     if create_department {
         if let Some(pos) = app.right_click {
             let (cx, cy) = app.canvas.screen_to_cell(pos);
-            let (cx, cy) =
-                cell_with_one_cell_gap(&app.canvas.objects, cx, cy, 34, 34);
-            let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+            let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, 34, 34);
+            let existing_ids: Vec<String> =
+                app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
             app.apply_cmd(polygram_core::Command::AddObject {
@@ -670,17 +707,19 @@ pub fn context_menu(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
-                format!("Создан Отдел «{}» в клетке ({},{}), размер 34×34", name, cx, cy),
+                format!(
+                    "Создан Отдел «{}» в клетке ({},{}), размер 34×34",
+                    name, cx, cy
+                ),
                 None,
                 None,
                 true,
             );
-                crate::app::interaction::overlap_notification::compute_and_set_notifications(
-                    app,
-                    &[id.clone()],
-                    published,
-                );
-
+            crate::app::interaction::overlap_notification::compute_and_set_notifications(
+                app,
+                &[id.clone()],
+                published,
+            );
         }
         app.right_click = None;
     }
@@ -688,7 +727,8 @@ pub fn context_menu(
     if create_process {
         if let Some(pos) = app.right_click {
             let (cx, cy) = app.canvas.screen_to_cell(pos);
-            let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+            let existing_ids: Vec<String> =
+                app.canvas.objects.iter().map(|o| o.id.clone()).collect();
             let id = allocate_id(&existing_ids);
             let name = format!("Процесс {}", id);
 
@@ -708,7 +748,10 @@ pub fn context_menu(
                 LogCategory::State,
                 "create_object",
                 Some(&id),
-                format!("Создан Процесс «{}» в клетке ({},{}), размер {}×{}", name, cx, cy, w, h),
+                format!(
+                    "Создан Процесс «{}» в клетке ({},{}), размер {}×{}",
+                    name, cx, cy, w, h
+                ),
                 None,
                 None,
                 true,
@@ -718,7 +761,6 @@ pub fn context_menu(
                 &[id.clone()],
                 published,
             );
-
         }
         app.right_click = None;
     }
@@ -728,12 +770,14 @@ pub fn context_menu(
             let department_id = app.right_click_object.clone();
             if let Some(department_id) = department_id {
                 let (cx, cy) = app.canvas.screen_to_cell(pos);
-                let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+                let existing_ids: Vec<String> =
+                    app.canvas.objects.iter().map(|o| o.id.clone()).collect();
                 let id = allocate_id(&existing_ids);
                 let name = format!("Процесс {}", id);
 
                 let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
-                let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
+                let (cx, cy) =
+                    cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
 
                 app.apply_cmd(polygram_core::Command::AddObject {
                     id: Some(id.clone()),
@@ -748,7 +792,10 @@ pub fn context_menu(
                     LogCategory::State,
                     "create_object",
                     Some(&id),
-                    format!("Создан Процесс «{}» в клетке ({},{}), размер {}×{}, родитель {}", name, cx, cy, w, h, department_id),
+                    format!(
+                        "Создан Процесс «{}» в клетке ({},{}), размер {}×{}, родитель {}",
+                        name, cx, cy, w, h, department_id
+                    ),
                     None,
                     None,
                     true,
@@ -758,7 +805,6 @@ pub fn context_menu(
                     &[id.clone()],
                     published,
                 );
-
             }
         }
         app.right_click = None;
@@ -770,7 +816,8 @@ pub fn context_menu(
             let department_id = app.right_click_object.clone();
             if let Some(department_id) = department_id {
                 let (cx, cy) = app.canvas.screen_to_cell(pos);
-                let existing_ids: Vec<String> = app.canvas.objects.iter().map(|o| o.id.clone()).collect();
+                let existing_ids: Vec<String> =
+                    app.canvas.objects.iter().map(|o| o.id.clone()).collect();
                 let id = allocate_id(&existing_ids);
                 let name = format!("Отдел {}", app.engine.hierarchy().object_count() + 1);
 
@@ -787,7 +834,10 @@ pub fn context_menu(
                     LogCategory::State,
                     "create_object",
                     Some(&id),
-                    format!("Создан Отдел «{}» в клетке ({},{}), размер 34×34, родитель {}", name, cx, cy, department_id),
+                    format!(
+                        "Создан Отдел «{}» в клетке ({},{}), размер 34×34, родитель {}",
+                        name, cx, cy, department_id
+                    ),
                     None,
                     None,
                     true,
@@ -837,7 +887,11 @@ pub fn context_menu(
                 .find(|o| o.id == *id)
                 .map(|o| o.requests.len())
                 .unwrap_or(0);
-            app.dialogs.add_metric_defaults(id.clone(), polygram_core::types::Direction::Request, n);
+            app.dialogs.add_metric_defaults(
+                id.clone(),
+                polygram_core::types::Direction::Request,
+                n,
+            );
         }
         app.right_click = None;
     }
@@ -851,7 +905,8 @@ pub fn context_menu(
                 .find(|o| o.id == *id)
                 .map(|o| o.results.len())
                 .unwrap_or(0);
-            app.dialogs.add_metric_defaults(id.clone(), polygram_core::types::Direction::Result, n);
+            app.dialogs
+                .add_metric_defaults(id.clone(), polygram_core::types::Direction::Result, n);
         }
         app.right_click = None;
     }
@@ -867,7 +922,11 @@ pub fn context_menu(
     if open_cover_modal {
         if let Some(id) = &app.right_click_object {
             let obj = app.canvas.objects.iter().find(|o| o.id == *id);
-            if matches!(obj.map(|o| o.kind), Some(polygram_core::types::NodeKind::Process) | Some(polygram_core::types::NodeKind::Department)) {
+            if matches!(
+                obj.map(|o| o.kind),
+                Some(polygram_core::types::NodeKind::Process)
+                    | Some(polygram_core::types::NodeKind::Department)
+            ) {
                 app.dialogs.cover_modal_open = true;
                 app.dialogs.cover_modal_object = Some(id.clone());
                 app.dialogs.cover_modal_icon = obj.map(|o| o.icon.clone()).unwrap_or_default();
@@ -886,9 +945,8 @@ pub fn context_menu(
     // Закрыть меню по клику вне него.
     if !app.menu_just_opened && ctx.input(|i| i.pointer.any_click()) {
         let pointer_pos = ctx.input(|i| i.pointer.hover_pos());
-        let clicked_in_menu = pointer_pos.map_or(false, |p| {
-            item_rects.iter().any(|r| r.contains(p))
-        });
+        let clicked_in_menu =
+            pointer_pos.map_or(false, |p| item_rects.iter().any(|r| r.contains(p)));
         if !clicked_in_menu {
             close = true;
         }
@@ -900,7 +958,11 @@ pub fn context_menu(
 
     if !app.menu_just_opened
         && !any_modifier
-        && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. })))
+        && ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        })
     {
         close = true;
     }
@@ -1029,10 +1091,11 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
             });
     }
     if do_rename && !app.rename_input.is_empty() {
-        if let Some(target) = &app.rename_target {
-            if let Some(obj) = app.canvas.objects.iter_mut().find(|o| o.id == *target) {
-                obj.name = app.rename_input.clone();
-            }
+        if let Some(target) = app.rename_target.clone() {
+            app.apply_cmd(polygram_core::Command::RenameObject {
+                object: target,
+                name: app.rename_input.clone(),
+            });
         }
         app.rename_target = None;
         app.rename_input.clear();
@@ -1065,7 +1128,11 @@ mod tests {
     #[test]
     fn cell_with_one_cell_gap_keeps_one_cell_distance() {
         // Существующий объект занимает клетку (10, 10) размером 34×34.
-        let objects = vec![test_object("o1", Rect::new(10, 10, 34, 34), NodeKind::Department)];
+        let objects = vec![test_object(
+            "o1",
+            Rect::new(10, 10, 34, 34),
+            NodeKind::Department,
+        )];
         // Клик вплотную справа (клетка 44, 10) — без отступа.
         let (cx, cy) = cell_with_one_cell_gap(&objects, 44, 10, 34, 34);
         // Новый объект должен иметь отступ в одну клетку от существующего.
@@ -1080,6 +1147,9 @@ mod tests {
     #[test]
     fn cell_with_one_cell_gap_uses_free_cell_as_is() {
         let objects: Vec<ObjectGeom> = Vec::new();
-        assert_eq!(cell_with_one_cell_gap(&objects, 100, 100, 34, 34), (100, 100));
+        assert_eq!(
+            cell_with_one_cell_gap(&objects, 100, 100, 34, 34),
+            (100, 100)
+        );
     }
 }

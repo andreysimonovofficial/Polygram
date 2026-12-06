@@ -11,6 +11,11 @@ target/doc/
 .vscode/
 .idea/
 
+# Local workspace and credentials
+polygram.workspace.json
+polygram.workspace.backup.json
+polygram.workspace.tmp
+
 # OS
 .DS_Store
 Thumbs.db
