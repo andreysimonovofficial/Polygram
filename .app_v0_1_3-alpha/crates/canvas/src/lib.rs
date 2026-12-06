@@ -15,21 +15,21 @@
 mod camera;
 mod hit_test;
 mod icons;
+pub mod modal;
 mod object_rect;
 pub mod paint;
 mod paint_department;
-pub mod theme;
-pub mod modal;
 pub mod routing;
+pub mod theme;
 
 pub use camera::Camera;
-pub use icons::{paint_lucide, default_icon_for, lucide_by_name};
+pub use icons::{default_icon_for, lucide_by_name, paint_lucide};
 pub use object_rect::ObjectRect;
 pub use paint::{paint_add_row, paint_process, ProcessPaintResult};
 pub use paint_department::paint_department_frame;
-pub use theme::{status_dot_color, status_label_ru, Theme};
-pub use polygram_core::types::{Direction, NodeKind, StatusCode};
 pub use polygram_core::geometry::{EdgeGeom, EntryGeom, ObjectGeom};
+pub use polygram_core::types::{Direction, NodeKind, StatusCode};
+pub use theme::{status_dot_color, status_label_ru, Theme};
 
 use std::collections::HashSet;
 
@@ -42,7 +42,7 @@ pub const INTER_SEMIBOLD: &'static [u8] = include_bytes!("../assets/fonts/Inter-
 /// Встроенные данные шрифта Inter Bold (700).
 pub const INTER_BOLD: &'static [u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
 
-/// Регистрировать шрифты Inter (500/600/700) в контексте egui.
+/// Регистрирует начертания Inter (400/500/600/700) в контексте egui.
 /// Вызывать один раз при инициализации приложения.
 pub fn register_inter_fonts(ctx: &egui::Context) {
     use std::sync::Arc;
@@ -63,15 +63,37 @@ pub fn register_inter_fonts(ctx: &egui::Context) {
         "inter_bold".to_owned(),
         Arc::new(egui::FontData::from_static(INTER_BOLD)),
     );
-    // Inter-Regular как первый выбор для пропорционального шрифта (fallback цепочка сохранит системные шрифты).
+    let proportional_fallbacks = font_defs
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+
+    // Inter-Regular остаётся основным пропорциональным шрифтом, а стандартная
+    // цепочка продолжает обслуживать символы, которых нет в Inter.
     if let Some(proportional) = font_defs.families.get_mut(&egui::FontFamily::Proportional) {
         proportional.insert(0, "inter_regular".to_owned());
     }
+
+    // Именованные начертания используются холстом и окнами напрямую. Каждое
+    // получает собственную family с Regular и стандартными шрифтами в fallback.
+    for font_name in ["inter_medium", "inter_semibold", "inter_bold"] {
+        let mut family_fonts = vec![font_name.to_owned(), "inter_regular".to_owned()];
+        family_fonts.extend(proportional_fallbacks.iter().cloned());
+        font_defs
+            .families
+            .insert(egui::FontFamily::Name(font_name.into()), family_fonts);
+    }
+
+    // Monospace намеренно не изменяется.
     ctx.set_fonts(font_defs);
 }
 
-use egui::{Align2, Color32, Context, FontFamily, FontId, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Vec2};
-use polygram_core::{DynamicState, id_allocator::allocate_id};
+use egui::{
+    Align2, Color32, Context, FontFamily, FontId, PointerButton, Pos2, Rect, Response, Stroke,
+    StrokeKind, Vec2,
+};
+use polygram_core::{id_allocator::allocate_id, DynamicState};
 
 /// Canvas Polygram.
 pub struct Canvas {
@@ -153,12 +175,7 @@ impl Canvas {
 
     /// Обработка камеры холста: зум колёсиком мыши к курсору и
     /// панорамирование правой или средней кнопкой мыши.
-    pub fn handle_camera(
-        &mut self,
-        ctx: &Context,
-        canvas_response: &Response,
-        ui: &egui::Ui,
-    ) {
+    pub fn handle_camera(&mut self, ctx: &Context, canvas_response: &Response, ui: &egui::Ui) {
         if !canvas_response.hovered() {
             return;
         }
@@ -210,18 +227,18 @@ impl Canvas {
         let id = allocate_id(&existing_ids);
         let name = name.into();
         let ix = self.objects.len() as u32;
-            self.objects.push(ObjectGeom {
-                ix,
-                id: id.clone(),
-                name,
-                kind: NodeKind::Department,
-                rect: polygram_core::layout::Rect::new(cell_x, cell_y, 30, 30),
-                direction: None,
-                requests: Vec::new(),
-                results: Vec::new(),
-                parent: None,
-                icon: String::new(),
-            });
+        self.objects.push(ObjectGeom {
+            ix,
+            id: id.clone(),
+            name,
+            kind: NodeKind::Department,
+            rect: polygram_core::layout::Rect::new(cell_x, cell_y, 30, 30),
+            direction: None,
+            requests: Vec::new(),
+            results: Vec::new(),
+            parent: None,
+            icon: String::new(),
+        });
         id
     }
 
@@ -231,18 +248,18 @@ impl Canvas {
         let id = allocate_id(&existing_ids);
         let name = name.into();
         let ix = self.objects.len() as u32;
-            self.objects.push(ObjectGeom {
-                ix,
-                id: id.clone(),
-                name,
-                kind: NodeKind::Process,
-                rect: polygram_core::layout::Rect::new(cell_x, cell_y, 16, 16),
-                direction: None,
-                requests: Vec::new(),
-                results: Vec::new(),
-                parent: None,
-                icon: String::new(),
-            });
+        self.objects.push(ObjectGeom {
+            ix,
+            id: id.clone(),
+            name,
+            kind: NodeKind::Process,
+            rect: polygram_core::layout::Rect::new(cell_x, cell_y, 16, 16),
+            direction: None,
+            requests: Vec::new(),
+            results: Vec::new(),
+            parent: None,
+            icon: String::new(),
+        });
         id
     }
 
@@ -372,7 +389,9 @@ impl Canvas {
             if self.department_covered_by_cover(pointer_pos, object) {
                 continue;
             }
-            let process_count = self.objects.iter()
+            let process_count = self
+                .objects
+                .iter()
                 .filter(|o| o.kind == NodeKind::Process && o.parent.as_ref() == Some(&object.id))
                 .count();
             paint_department_frame(
@@ -413,15 +432,17 @@ impl Canvas {
                         screen_pos,
                         Vec2::new(
                             512.0 * zoom,
-                            crate::paint::object::process_total_height(o, dynamic, zoom, 512.0 * zoom),
+                            crate::paint::object::process_total_height(
+                                o,
+                                dynamic,
+                                zoom,
+                                512.0 * zoom,
+                            ),
                         ),
                     ),
                     _ => Rect::from_min_size(
                         screen_pos,
-                        Vec2::new(
-                            o.rect.w as f32 * cell_px,
-                            o.rect.h as f32 * cell_px,
-                        ),
+                        Vec2::new(o.rect.w as f32 * cell_px, o.rect.h as f32 * cell_px),
                     ),
                 }
             };
@@ -470,10 +491,7 @@ impl Canvas {
                 }
                 let rect_a = screen_rect_of(oa);
                 for (ib, ob) in self.objects.iter().enumerate() {
-                    if ia == ib
-                        || ob.kind != NodeKind::Process
-                        || !has_real_overlap[ib]
-                    {
+                    if ia == ib || ob.kind != NodeKind::Process || !has_real_overlap[ib] {
                         continue;
                     }
                     let rect_b = screen_rect_of(ob);
@@ -509,7 +527,8 @@ impl Canvas {
         }
 
         // Построить цель перемещения для каждого объекта с уведомлением о наложении.
-        let mut overlap_targets: std::collections::HashMap<usize, (i32, i32)> = std::collections::HashMap::new();
+        let mut overlap_targets: std::collections::HashMap<usize, (i32, i32)> =
+            std::collections::HashMap::new();
         for (oid, tx, ty) in overlap_notifications {
             if let Some(ix) = self.objects.iter().position(|o| o.id == *oid) {
                 overlap_targets.insert(ix, (*tx, *ty));
@@ -591,7 +610,8 @@ impl Canvas {
             self.add_metric_hotspots.extend(result.add_hotspots);
             self.container_menu_hotspots.extend(result.menu_hotspots);
             self.drag_metric_hotspots.extend(result.drag_hotspots);
-            self.container_header_hotspots.extend(result.header_hotspots);
+            self.container_header_hotspots
+                .extend(result.header_hotspots);
             if result.overlap_confirm {
                 if let Some((tx, ty)) = overlap_targets.get(&ix) {
                     self.overlap_confirms.push((object.id.clone(), [*tx, *ty]));
@@ -628,7 +648,9 @@ impl Canvas {
             if self.department_covered_by_cover(pointer_pos, object) {
                 continue;
             }
-            let process_count = self.objects.iter()
+            let process_count = self
+                .objects
+                .iter()
                 .filter(|o| o.kind == NodeKind::Process && o.parent.as_ref() == Some(&object.id))
                 .count();
             paint_department_frame(
@@ -721,7 +743,10 @@ impl Canvas {
                     self.theme.text,
                 );
                 painter.text(
-                    Pos2::new(rect_px.min.x + pad + icon_size + 8.0 * zoom, rect_px.center().y),
+                    Pos2::new(
+                        rect_px.min.x + pad + icon_size + 8.0 * zoom,
+                        rect_px.center().y,
+                    ),
                     Align2::LEFT_CENTER,
                     name,
                     FontId::new(16.0 * zoom, FontFamily::Proportional),
@@ -744,7 +769,11 @@ impl Canvas {
             let container_rect = Rect::from_min_size(copy_pos, Vec2::new(width, height));
             if container_rect.intersects(clip_rect) {
                 // Фон контейнера #222222.
-                painter.rect_filled(container_rect, container_radius, Color32::from_rgb(34, 34, 34));
+                painter.rect_filled(
+                    container_rect,
+                    container_radius,
+                    Color32::from_rgb(34, 34, 34),
+                );
                 // Граница контейнера #373839.
                 painter.rect_stroke(
                     container_rect,
@@ -837,6 +866,47 @@ mod tests {
     use polygram_core::layout::Rect;
     use polygram_core::types::NodeKind;
 
+    #[test]
+    fn inter_named_families_resolve_and_preserve_default_families() {
+        let defaults = egui::FontDefinitions::default();
+        let default_proportional = defaults.families[&FontFamily::Proportional].clone();
+        let default_monospace = defaults.families[&FontFamily::Monospace].clone();
+        let ctx = Context::default();
+
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            register_inter_fonts(ctx);
+
+            ctx.fonts(|fonts| {
+                let definitions = fonts.definitions();
+                let proportional = &definitions.families[&FontFamily::Proportional];
+                assert_eq!(proportional[0], "inter_regular");
+                assert_eq!(&proportional[1..], default_proportional.as_slice());
+                assert_eq!(
+                    definitions.families[&FontFamily::Monospace],
+                    default_monospace
+                );
+
+                for font_name in ["inter_medium", "inter_semibold", "inter_bold"] {
+                    let family = &definitions.families[&FontFamily::Name(font_name.into())];
+                    assert_eq!(family[0], font_name);
+                    assert_eq!(family[1], "inter_regular");
+                    assert_eq!(&family[2..], default_proportional.as_slice());
+                }
+            });
+
+            ctx.fonts_mut(|fonts| {
+                for font_name in ["inter_medium", "inter_semibold", "inter_bold"] {
+                    let font_id = FontId::new(13.0, FontFamily::Name(font_name.into()));
+                    assert!(
+                        fonts.glyph_width(&font_id, 'A') > 0.0,
+                        "{font_name} did not resolve to a usable font"
+                    );
+                }
+            });
+        });
+        output.drop_without_applying_deltas();
+    }
+
     fn dept(id: &str, rect: Rect, parent: Option<&str>) -> ObjectGeom {
         ObjectGeom {
             ix: 0,
@@ -905,8 +975,12 @@ mod tests {
     #[test]
     fn child_department_covered_by_non_hovered_parent() {
         let mut canvas = Canvas::new();
-        canvas.objects.push(dept("d1", Rect::new(0, 0, 30, 30), None));
-        canvas.objects.push(dept("d2", Rect::new(5, 5, 16, 16), Some("d1")));
+        canvas
+            .objects
+            .push(dept("d1", Rect::new(0, 0, 30, 30), None));
+        canvas
+            .objects
+            .push(dept("d2", Rect::new(5, 5, 16, 16), Some("d1")));
         let d2 = &canvas.objects[1];
 
         // Без наведения оба отдела не наведены: дочерний d2 прикрыт обложкой родителя d1.
@@ -920,7 +994,9 @@ mod tests {
     #[test]
     fn top_level_department_not_covered() {
         let mut canvas = Canvas::new();
-        canvas.objects.push(dept("d1", Rect::new(0, 0, 30, 30), None));
+        canvas
+            .objects
+            .push(dept("d1", Rect::new(0, 0, 30, 30), None));
         let d1 = &canvas.objects[0];
         assert!(!canvas.department_covered_by_cover(None, d1));
     }
@@ -956,7 +1032,7 @@ mod tests {
         fix_ixs(&mut canvas.objects);
         let top = top_overlap_for(&canvas.objects);
         assert!(!top[0]); // p1 проигрывает p2
-        assert!(top[1]);  // p2 выигрывает у p1
-        assert!(top[2]);  // p3 выигрывает у p2
+        assert!(top[1]); // p2 выигрывает у p1
+        assert!(top[2]); // p3 выигрывает у p2
     }
 }

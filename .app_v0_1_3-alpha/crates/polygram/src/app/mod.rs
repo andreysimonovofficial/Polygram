@@ -23,6 +23,7 @@ use polygram_core::types::{ContainerDirection, Direction};
 use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
 mod departments;
+mod design;
 mod dialogs;
 mod drag;
 mod hit_test;
@@ -336,6 +337,7 @@ impl eframe::App for PolygramApp {
         // Регистрируем шрифты Inter (500/600/700) при первом кадре.
         if !self.inter_fonts_installed {
             register_inter_fonts(ui.ctx());
+            self.canvas.theme.apply_egui_style(ui.ctx());
             self.inter_fonts_installed = true;
         }
 
@@ -364,12 +366,45 @@ impl eframe::App for PolygramApp {
         // Боковая панель лога.
         if self.log_panel_open {
             let screen_rect = ui.ctx().viewport_rect();
-            egui::Window::new("Лог")
+            let log_window_id = egui::Id::new("log_window");
+            egui::Window::new("")
+                .id(log_window_id)
+                .title_bar(false)
+                .drag_area(egui::containers::WindowDrag::Off)
+                .frame(design::window_frame(&self.canvas.theme))
                 .default_pos(egui::pos2(screen_rect.right() - 380.0, 0.0))
                 .default_size(egui::vec2(380.0, screen_rect.height()))
                 .resizable(false)
-                .collapsible(true)
+                .collapsible(false)
                 .show(ui.ctx(), |ui| {
+                    let theme = &self.canvas.theme;
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: 16,
+                            top: 16,
+                            right: 16,
+                            bottom: 10,
+                        })
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                design::window_title(ui, theme, "Лог");
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if design::icon_button(
+                                            ui,
+                                            theme,
+                                            egui_lucide::Lucide::X,
+                                            "Закрыть",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.log_panel_open = false;
+                                        }
+                                    },
+                                );
+                            });
+                        });
                     self.log_state.render_sidebar(ui);
                 });
         }

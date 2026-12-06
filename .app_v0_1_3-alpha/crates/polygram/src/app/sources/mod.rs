@@ -2,6 +2,7 @@
 
 pub mod editor;
 pub mod editor_window;
+pub mod metric_detail;
 pub mod model;
 pub mod service;
 pub mod window;
@@ -37,6 +38,7 @@ pub struct SourcesSnapshot {
 pub struct SourcesUiState {
     pub view: SourcesView,
     pub editor: Option<SourceDraft>,
+    pub editor_position: Option<[f32; 2]>,
     pub confirm_delete: Option<String>,
     pub pending_binding: Option<MetricBinding>,
     pub binding_selection: Option<MetricBinding>,

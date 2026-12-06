@@ -1,16 +1,17 @@
-//! Главное окно источников: поиск, источники, внешние показатели и привязки.
+//! Главное окно источников в визуальной системе референса Stitch.
 
-use egui_lucide::Lucide;
-use polygram_core::{runtime::Published, Direction, MetricKind};
+use egui::{CornerRadius, Margin, Rect, Sense, Stroke, StrokeKind, Vec2};
+use polygram_core::{runtime::Published, Direction};
 
 use super::editor_window;
 use super::model::{MetricBinding, SourceConfig};
-use crate::app::PolygramApp;
+use crate::app::{design, PolygramApp};
 
 #[derive(Clone)]
-enum Action {
+pub(crate) enum Action {
     SelectSource(String),
     SelectMetric(String),
+    ClearMetric,
     AddSource,
     EditSource(String),
     Refresh(String, bool),
@@ -33,9 +34,9 @@ enum Action {
 }
 
 #[derive(Clone)]
-struct LocalTarget {
-    binding: MetricBinding,
-    label: String,
+pub(crate) struct LocalTarget {
+    pub binding: MetricBinding,
+    pub label: String,
 }
 
 /// Отображает окно источников и связанные модальные сценарии.
@@ -53,71 +54,70 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
             .and_then(|id| sources.iter().find(|source| source.id == *id))
             .cloned();
         let local_targets = local_targets(published);
-        let mut open = true;
-        let mut window = egui::Window::new("Источники")
-            .id(egui::Id::new("sources_window"))
-            .open(&mut open)
-            .default_size([920.0, 600.0])
-            .min_size([680.0, 420.0]);
+        let window_id = egui::Id::new("sources_window");
+        let mut window = egui::Window::new("")
+            .id(window_id)
+            .title_bar(false)
+            .drag_area(egui::containers::WindowDrag::Off)
+            .frame(design::window_frame(&app.canvas.theme))
+            .default_size([860.0, 620.0])
+            .min_size([680.0, 440.0])
+            .resizable(true)
+            .collapsible(false);
         if let Some(position) = app.sources.ui.view.window_position {
-            window = window.default_pos(position);
+            window = window.current_pos(position);
         }
         if let Some(size) = app.sources.ui.view.window_size {
             window = window.default_size(size);
         }
         let response = window.show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(Lucide::Search.size(16.0));
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.sources.ui.view.search)
-                        .hint_text("Поиск источников и показателей")
-                        .desired_width(300.0),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Добавить источник").clicked() {
-                        actions.push(Action::AddSource);
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            if let Some(binding) = app.sources.ui.pending_binding.clone() {
-                ui.horizontal(|ui| {
-                    ui.label(format!(
-                        "Привязка к «{}» / «{}». Выберите внешний показатель.",
-                        binding.object, binding.entry
-                    ));
-                    if ui.small_button("Отмена").clicked() {
-                        app.sources.ui.pending_binding = None;
-                    }
-                });
-                ui.add_space(6.0);
-            }
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(245.0, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| render_source_list(ui, app, &sources, &mut actions),
-                );
-                ui.separator();
-                ui.vertical(|ui| {
-                    if let Some(source) = selected_source {
-                        render_selected_source(ui, app, &source, &local_targets, &mut actions);
-                    } else {
-                        ui.centered_and_justified(|ui| {
-                            ui.label(
-                                "Добавьте источник, чтобы получить список внешних показателей",
-                            );
+            let header_dragged = render_header(ui, app, &mut actions, window_id);
+            egui::Frame::new()
+                .inner_margin(Margin {
+                    left: 20,
+                    top: 0,
+                    right: 20,
+                    bottom: 20,
+                })
+                .show(ui, |ui| {
+                    render_search(ui, app);
+                    ui.add_space(12.0);
+                    render_pending_binding(ui, app);
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(250.0, ui.available_height()),
+                            egui::Layout::top_down(egui::Align::LEFT),
+                            |ui| render_source_list(ui, app, &sources, &mut actions),
+                        );
+                        ui.add_space(12.0);
+                        ui.vertical(|ui| {
+                            if let Some(source) = selected_source {
+                                render_selected_source(
+                                    ui,
+                                    app,
+                                    &source,
+                                    &local_targets,
+                                    &mut actions,
+                                );
+                            } else {
+                                design::empty_state(
+                                    ui,
+                                    &app.canvas.theme,
+                                    "Добавьте первый источник",
+                                );
+                            }
                         });
-                    }
+                    });
                 });
-            });
+            header_dragged
         });
         if let Some(response) = response {
             let rect = response.response.rect;
-            app.sources.ui.view.window_position = Some([rect.left(), rect.top()]);
+            if response.inner != Some(true) {
+                app.sources.ui.view.window_position = Some([rect.left(), rect.top()]);
+            }
             app.sources.ui.view.window_size = Some([rect.width(), rect.height()]);
         }
-        app.sources.ui.view.open = open;
     }
 
     for action in actions {
@@ -127,6 +127,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                 app.sources.ui.view.selected_metric = None;
             }
             Action::SelectMetric(id) => app.sources.ui.view.selected_metric = Some(id),
+            Action::ClearMetric => app.sources.ui.view.selected_metric = None,
             Action::AddSource => app.sources.add_source(),
             Action::EditSource(id) => app.sources.edit_source(&id),
             Action::Refresh(id, discover) => app.sources.refresh_source(&id, discover),
@@ -146,9 +147,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                 metric_id,
                 binding,
             } => {
-                app.sources
-                    .registry_mut()
-                    .add_binding(&source_id, &metric_id, binding);
+                app.sources.add_binding(&source_id, &metric_id, binding);
                 app.sources.refresh_source(&source_id, false);
             }
             Action::RemoveBinding {
@@ -164,6 +163,90 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     }
     render_delete_confirmation(app, ctx);
     editor_window::render(app, ctx);
+}
+
+fn render_header(
+    ui: &mut egui::Ui,
+    app: &mut PolygramApp,
+    actions: &mut Vec<Action>,
+    window_id: egui::Id,
+) -> bool {
+    let theme = &app.canvas.theme;
+    let mut dragged = false;
+    egui::Frame::new()
+        .fill(theme.window_bg)
+        .inner_margin(Margin {
+            left: 20,
+            top: 18,
+            right: 20,
+            bottom: 14,
+        })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let title = design::window_title(ui, theme, "Источники");
+                let mut drag_rect = title.rect;
+                drag_rect.max.x = drag_rect.min.x + 240.0;
+                dragged = design::drag_window(
+                    ui,
+                    window_id,
+                    drag_rect,
+                    &mut app.sources.ui.view.window_position,
+                )
+                .dragged();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if design::icon_button(ui, theme, egui_lucide::Lucide::X, "Закрыть").clicked()
+                    {
+                        app.sources.ui.view.open = false;
+                    }
+                    if design::secondary_button(ui, theme, "+ Добавить источник").clicked()
+                    {
+                        actions.push(Action::AddSource);
+                    }
+                });
+            });
+        });
+    dragged
+}
+
+fn render_search(ui: &mut egui::Ui, app: &mut PolygramApp) {
+    let theme = &app.canvas.theme;
+    design::input_frame(theme, false, false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            design::paint_icon(
+                ui,
+                Rect::from_center_size(ui.cursor().min + Vec2::splat(7.0), Vec2::splat(14.0)),
+                egui_lucide::Lucide::Search,
+                theme.text_dim,
+            );
+            ui.add_space(18.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut app.sources.ui.view.search)
+                    .frame(egui::Frame::NONE)
+                    .hint_text("Поиск по источникам и показателям")
+                    .desired_width(f32::INFINITY),
+            );
+        });
+    });
+}
+
+fn render_pending_binding(ui: &mut egui::Ui, app: &mut PolygramApp) {
+    let Some(binding) = app.sources.ui.pending_binding.clone() else {
+        return;
+    };
+    let theme = &app.canvas.theme;
+    design::panel_frame(theme, false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            design::label(
+                ui,
+                theme,
+                format!("Привязка к «{}» / «{}»", binding.object, binding.entry),
+            );
+            if design::secondary_button(ui, theme, "Отмена").clicked() {
+                app.sources.ui.pending_binding = None;
+            }
+        });
+    });
+    ui.add_space(10.0);
 }
 
 fn ensure_selection(app: &mut PolygramApp) {
@@ -188,8 +271,7 @@ fn render_source_list(
     sources: &[SourceConfig],
     actions: &mut Vec<Action>,
 ) {
-    ui.strong("Источники");
-    ui.add_space(6.0);
+    let theme = &app.canvas.theme;
     let search = app.sources.ui.view.search.to_lowercase();
     egui::ScrollArea::vertical()
         .id_salt("sources_list")
@@ -203,31 +285,67 @@ fn render_source_list(
                     })
             }) {
                 let selected = app.sources.ui.view.selected_source.as_ref() == Some(&source.id);
-                let response = ui.selectable_label(
-                    selected,
-                    format!("{}  {}", source_icon(&source.icon), source_name(source)),
+                let frame = design::panel_frame(theme, selected).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        source_icon_box(ui, theme, source);
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            design::section_title(ui, theme, source_name(source));
+                            ui.horizontal(|ui| {
+                                design::status_dot(ui, source_status_color(app, source));
+                                design::muted(ui, theme, source_status_text(app, source));
+                            });
+                        });
+                    });
+                });
+                let response = ui.interact(
+                    frame.response.rect,
+                    egui::Id::new(("source_card", &source.id)),
+                    Sense::click(),
                 );
+                if response.hovered() {
+                    ui.painter().rect_stroke(
+                        frame.response.rect,
+                        CornerRadius::same(6),
+                        Stroke::new(
+                            1.0,
+                            if selected {
+                                theme.accent
+                            } else {
+                                theme.border_hover
+                            },
+                        ),
+                        StrokeKind::Outside,
+                    );
+                }
                 if response.clicked() {
                     actions.push(Action::SelectSource(source.id.clone()));
                 }
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    let status = if app.sources.is_in_flight(&source.id) {
-                        "Синхронизация…".to_owned()
-                    } else if source.deleted {
-                        "Отключён".to_owned()
-                    } else if source.last_error.is_some() {
-                        "Ошибка".to_owned()
-                    } else if let Some(last) = source.last_sync {
-                        format!("Обновлено {}", last.format("%H:%M:%S"))
-                    } else {
-                        "Ожидает подключения".to_owned()
-                    };
-                    ui.small(status);
-                });
-                ui.add_space(4.0);
+                ui.add_space(8.0);
+            }
+            if sources.is_empty() {
+                design::empty_state(ui, theme, "Пока нет источников");
             }
         });
+}
+
+fn source_icon_box(ui: &mut egui::Ui, theme: &polygram_canvas::Theme, source: &SourceConfig) {
+    let rect = Rect::from_center_size(ui.cursor().min + Vec2::splat(16.0), Vec2::splat(32.0));
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(4), theme.input_bg);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0, theme.card_border),
+        StrokeKind::Outside,
+    );
+    design::paint_icon(
+        ui,
+        rect.shrink(8.0),
+        design::source_icon(&source.icon),
+        theme.accent,
+    );
+    ui.advance_cursor_after_rect(rect);
 }
 
 fn render_selected_source(
@@ -237,23 +355,29 @@ fn render_selected_source(
     local_targets: &[LocalTarget],
     actions: &mut Vec<Action>,
 ) {
+    let theme = &app.canvas.theme;
     ui.horizontal(|ui| {
-        ui.heading(source_name(source));
+        design::section_title(ui, theme, source_name(source));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if source.deleted {
-                if ui.button("Восстановить").clicked() {
+                if design::secondary_button(ui, theme, "Восстановить").clicked() {
                     actions.push(Action::Restore(source.id.clone()));
                 }
             } else {
-                if ui.button("Удалить").clicked() {
+                if design::icon_button(ui, theme, egui_lucide::Lucide::Trash, "Удалить источник")
+                    .clicked()
+                {
                     actions.push(Action::Delete(source.id.clone()));
                 }
-                if ui.button("Настроить").clicked() {
+                if design::icon_button(ui, theme, egui_lucide::Lucide::Pencil, "Настроить источник")
+                    .clicked()
+                {
                     actions.push(Action::EditSource(source.id.clone()));
                 }
             }
         });
     });
+    ui.add_space(10.0);
     ui.horizontal(|ui| {
         if ui
             .add_enabled(!source.deleted, egui::Button::new("Обновить всё"))
@@ -262,28 +386,28 @@ fn render_selected_source(
             actions.push(Action::Refresh(source.id.clone(), false));
         }
         if ui
-            .add_enabled(
-                !source.deleted,
-                egui::Button::new("Получить список показателей"),
-            )
+            .add_enabled(!source.deleted, egui::Button::new("Получить список"))
             .clicked()
         {
             actions.push(Action::Refresh(source.id.clone(), true));
         }
-        ui.label(format!("Показателей: {}", source.metrics.len()));
+        design::muted(ui, theme, format!("Показателей: {}", source.metrics.len()));
     });
     if let Some(error) = &source.last_error {
-        ui.colored_label(egui::Color32::LIGHT_RED, error);
+        ui.add_space(6.0);
+        ui.colored_label(theme.status_deficit, error);
     }
-    ui.separator();
+    ui.add_space(12.0);
 
     if let Some(metric_id) = app.sources.ui.view.selected_metric.clone() {
         if let Some(metric) = source.metrics.iter().find(|metric| metric.id == metric_id) {
-            if ui.button("← Все показатели").clicked() {
-                app.sources.ui.view.selected_metric = None;
-            }
-            ui.add_space(6.0);
-            render_metric_detail(ui, app, source, metric, local_targets, actions);
+            egui::ScrollArea::vertical()
+                .id_salt("metric_detail_scroll")
+                .auto_shrink([false, false])
+                .max_height(ui.available_height())
+                .show(ui, |ui| {
+                    super::metric_detail::render(ui, app, source, metric, local_targets, actions);
+                });
             return;
         }
     }
@@ -297,229 +421,100 @@ fn render_selected_source(
                     || metric.name.to_lowercase().contains(&search)
                     || metric.path.to_lowercase().contains(&search)
             }) {
-                ui.horizontal(|ui| {
-                    ui.label(metric_icon(&metric.icon));
-                    let response = ui.selectable_label(false, &metric.name);
-                    if response.clicked() {
-                        actions.push(Action::SelectMetric(metric.id.clone()));
-                    }
-                    ui.label(format!("{} {}", metric.value, metric.unit));
-                    if app.sources.ui.pending_binding.is_some()
-                        && ui.small_button("Привязать").clicked()
-                    {
-                        actions.push(Action::AddPendingBinding {
-                            source_id: source.id.clone(),
-                            metric_id: metric.id.clone(),
+                let frame = design::input_frame(theme, false, false).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        design::paint_icon(
+                            ui,
+                            Rect::from_center_size(
+                                ui.cursor().min + Vec2::splat(7.0),
+                                Vec2::splat(14.0),
+                            ),
+                            design::metric_icon(&metric.icon),
+                            theme.text_muted,
+                        );
+                        ui.add_space(18.0);
+                        design::label(ui, theme, &metric.name);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if app.sources.ui.pending_binding.is_some()
+                                && design::secondary_button(ui, theme, "Привязать").clicked()
+                            {
+                                actions.push(Action::AddPendingBinding {
+                                    source_id: source.id.clone(),
+                                    metric_id: metric.id.clone(),
+                                });
+                            }
+                            design::mono(ui, theme, format!("{} {}", metric.value, metric.unit));
                         });
-                    }
+                    });
                 });
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    ui.small(format!(
-                        "{} · привязок: {}",
-                        metric.path,
-                        metric.bindings.len()
-                    ));
-                });
-                ui.separator();
+                let mut selection_rect = frame.response.rect;
+                if app.sources.ui.pending_binding.is_some() {
+                    selection_rect.max.x -= 100.0;
+                }
+                let response = ui.interact(
+                    selection_rect,
+                    egui::Id::new(("metric_row", &metric.id)),
+                    Sense::click(),
+                );
+                if response.hovered() {
+                    ui.painter().rect_stroke(
+                        frame.response.rect,
+                        CornerRadius::same(4),
+                        Stroke::new(1.0, theme.border_hover),
+                        StrokeKind::Outside,
+                    );
+                }
+                if response.clicked() {
+                    actions.push(Action::SelectMetric(metric.id.clone()));
+                }
+                response.on_hover_text(format!(
+                    "{} · привязок: {}",
+                    metric.path,
+                    metric.bindings.len()
+                ));
+                ui.add_space(5.0);
             }
             if source.metrics.is_empty() {
-                ui.label("Нажмите «Получить список показателей» после настройки соединения.");
-            }
-        });
-}
-
-fn render_metric_detail(
-    ui: &mut egui::Ui,
-    app: &mut PolygramApp,
-    source: &SourceConfig,
-    metric: &super::model::ExternalMetric,
-    local_targets: &[LocalTarget],
-    actions: &mut Vec<Action>,
-) {
-    ui.strong(&metric.name);
-    ui.label(format!("Путь: {}", metric.path));
-    ui.label(format!(
-        "Текущее значение: {} {}",
-        metric.value, metric.unit
-    ));
-    if let Some(updated) = metric.updated_at {
-        ui.small(format!(
-            "Обновлено: {}",
-            updated.format("%d.%m.%Y %H:%M:%S UTC")
-        ));
-    }
-    ui.small(format!("Сохранено наблюдений: {}", metric.history.len()));
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        ui.label("Название:");
-        let mut name = metric.name.clone();
-        if ui.text_edit_singleline(&mut name).changed() {
-            app.sources.registry_mut().update_metric(
-                &source.id,
-                &metric.id,
-                name,
-                metric.icon.clone(),
-                metric.kind,
-                metric.unit.clone(),
-                metric.scale,
-            );
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Единица:");
-        let mut unit = metric.unit.clone();
-        if ui.text_edit_singleline(&mut unit).changed() {
-            app.sources.registry_mut().update_metric(
-                &source.id,
-                &metric.id,
-                metric.name.clone(),
-                metric.icon.clone(),
-                metric.kind,
-                unit,
-                metric.scale,
-            );
-        }
-        ui.label("Множитель:");
-        let mut scale = metric.scale;
-        if ui
-            .add(egui::DragValue::new(&mut scale).speed(0.01))
-            .changed()
-        {
-            app.sources.registry_mut().update_metric(
-                &source.id,
-                &metric.id,
-                metric.name.clone(),
-                metric.icon.clone(),
-                metric.kind,
-                metric.unit.clone(),
-                scale,
-            );
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Иконка:");
-        let mut icon = metric.icon.clone();
-        egui::ComboBox::from_id_salt("external_metric_icon")
-            .selected_text(&icon)
-            .show_ui(ui, |ui| {
-                for candidate in ["number", "money", "text", "date", "binary"] {
-                    ui.selectable_value(&mut icon, candidate.to_owned(), candidate);
-                }
-            });
-        if icon != metric.icon {
-            app.sources.registry_mut().update_metric(
-                &source.id,
-                &metric.id,
-                metric.name.clone(),
-                icon,
-                metric.kind,
-                metric.unit.clone(),
-                metric.scale,
-            );
-        }
-        ui.label("Тип:");
-        let mut kind = metric.kind;
-        egui::ComboBox::from_id_salt("external_metric_kind")
-            .selected_text(kind_label(kind))
-            .show_ui(ui, |ui| {
-                for candidate in [
-                    MetricKind::Number,
-                    MetricKind::Money,
-                    MetricKind::Percentage,
-                    MetricKind::Duration,
-                    MetricKind::Binary,
-                    MetricKind::Text,
-                    MetricKind::Date,
-                    MetricKind::Deadline,
-                ] {
-                    ui.selectable_value(&mut kind, candidate, kind_label(candidate));
-                }
-            });
-        if kind != metric.kind {
-            app.sources.registry_mut().update_metric(
-                &source.id,
-                &metric.id,
-                metric.name.clone(),
-                metric.icon.clone(),
-                kind,
-                metric.unit.clone(),
-                metric.scale,
-            );
-        }
-    });
-    ui.separator();
-    ui.strong("Привязанные показатели Polygram");
-    for binding in &metric.bindings {
-        ui.horizontal(|ui| {
-            ui.label(format!("{} / {}", binding.object, binding.entry));
-            if ui.small_button("Отвязать").clicked() {
-                actions.push(Action::RemoveBinding {
-                    source_id: source.id.clone(),
-                    metric_id: metric.id.clone(),
-                    binding: binding.clone(),
-                });
-            }
-        });
-    }
-    if local_targets.is_empty() {
-        ui.label("Сначала создайте показатель в Запросе или Результате Процесса.");
-        return;
-    }
-    let selected = app.sources.ui.binding_selection.clone();
-    egui::ComboBox::from_id_salt("binding_target")
-        .selected_text(
-            selected
-                .as_ref()
-                .and_then(|selected| {
-                    local_targets
-                        .iter()
-                        .find(|target| target.binding == *selected)
-                })
-                .map(|target| target.label.clone())
-                .unwrap_or_else(|| "Выберите показатель".to_owned()),
-        )
-        .show_ui(ui, |ui| {
-            for target in local_targets {
-                ui.selectable_value(
-                    &mut app.sources.ui.binding_selection,
-                    Some(target.binding.clone()),
-                    &target.label,
+                design::empty_state(
+                    ui,
+                    theme,
+                    "Получите список показателей после настройки соединения",
                 );
             }
         });
-    if let Some(binding) = app.sources.ui.binding_selection.clone() {
-        if ui.button("Добавить привязку").clicked() {
-            actions.push(Action::AddBinding {
-                source_id: source.id.clone(),
-                metric_id: metric.id.clone(),
-                binding,
-            });
-        }
-    }
 }
 
 fn render_delete_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
     let Some(source_id) = app.sources.ui.confirm_delete.clone() else {
         return;
     };
-    egui::Window::new("Удалить источник")
-        .id(egui::Id::new("delete_source_confirmation"))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+    egui::Modal::new(egui::Id::new("delete_source_confirmation"))
+        .backdrop_color(egui::Color32::from_black_alpha(128))
+        .frame(design::window_frame(&app.canvas.theme))
         .show(ctx, |ui| {
-            ui.label("Связи будут отключены. Последние значения и история сохранятся.");
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if ui.button("Удалить").clicked() {
-                    app.sources.registry_mut().set_deleted(&source_id, true);
-                    app.sources.ui.confirm_delete = None;
-                }
-                if ui.button("Отмена").clicked() {
-                    app.sources.ui.confirm_delete = None;
-                }
-            });
+            ui.set_width(400.0);
+            let theme = &app.canvas.theme;
+            egui::Frame::new()
+                .inner_margin(Margin::same(20))
+                .show(ui, |ui| {
+                    design::window_title(ui, theme, "Удалить источник");
+                    ui.add_space(12.0);
+                    design::label(
+                        ui,
+                        theme,
+                        "Связи будут отключены. Последние значения и история сохранятся.",
+                    );
+                    ui.add_space(18.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if design::primary_button(ui, theme, "Удалить").clicked() {
+                            app.sources.registry_mut().set_deleted(&source_id, true);
+                            app.sources.ui.confirm_delete = None;
+                        }
+                        if design::secondary_button(ui, theme, "Отмена").clicked() {
+                            app.sources.ui.confirm_delete = None;
+                        }
+                    });
+                });
         });
 }
 
@@ -552,17 +547,7 @@ fn local_targets(published: &Published) -> Vec<LocalTarget> {
     targets
 }
 
-fn metric_icon(icon: &str) -> &'static str {
-    match icon {
-        "money" => "$",
-        "text" => "T",
-        "date" => "D",
-        "binary" => "0/1",
-        _ => "#",
-    }
-}
-
-fn source_name(source: &SourceConfig) -> String {
+pub(crate) fn source_name(source: &SourceConfig) -> String {
     if source.name.trim().is_empty() {
         "Без названия".to_owned()
     } else {
@@ -570,25 +555,94 @@ fn source_name(source: &SourceConfig) -> String {
     }
 }
 
-fn source_icon(icon: &str) -> &'static str {
-    match icon {
-        "database" => "▦",
-        "video" => "▶",
-        "bank" => "◆",
-        _ => "↗",
+fn source_status_text(app: &PolygramApp, source: &SourceConfig) -> String {
+    if app.sources.is_in_flight(&source.id) {
+        "Синхронизация…".to_owned()
+    } else if source.deleted {
+        "Отключён".to_owned()
+    } else if source.last_error.is_some() {
+        "Ошибка соединения".to_owned()
+    } else if let Some(last) = source.last_sync {
+        format!("Обновлено {}", last.format("%H:%M:%S"))
+    } else {
+        "Ожидает подключения".to_owned()
     }
 }
 
-fn kind_label(kind: MetricKind) -> &'static str {
-    match kind {
-        MetricKind::Number => "Число",
-        MetricKind::Money => "Деньги",
-        MetricKind::Percentage => "Процент",
-        MetricKind::Duration => "Длительность",
-        MetricKind::Binary => "Да / нет",
-        MetricKind::Text => "Текст",
-        MetricKind::Date => "Дата",
-        MetricKind::Deadline => "Срок",
-        _ => "Другой",
+fn source_status_color(app: &PolygramApp, source: &SourceConfig) -> egui::Color32 {
+    let theme = &app.canvas.theme;
+    if app.sources.is_in_flight(&source.id) {
+        theme.status_warning
+    } else if source.deleted {
+        theme.text_dim
+    } else if source.last_error.is_some() {
+        theme.status_deficit
+    } else if source.last_sync.is_some() {
+        theme.status_ok
+    } else {
+        theme.text_dim
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::persistence::set_path_for_tests;
+    use crate::app::sources::model::FetchedMetric;
+    use crate::app::sources::SourcesState;
+    use polygram_canvas::register_inter_fonts;
+    use polygram_core::Engine;
+
+    #[test]
+    fn reference_windows_render_together_without_panics() {
+        let directory =
+            std::env::temp_dir().join(format!("polygram_sources_ui_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create UI test directory");
+        let mut app = PolygramApp::new();
+        set_path_for_tests(&mut app, directory.join("workspace.json"));
+        app.engine = Engine::new();
+        app.sources = SourcesState::new();
+        let mut source = SourceConfig::new();
+        source.name = "Проверка API".to_owned();
+        source.apply_fetch(
+            &[FetchedMetric {
+                path: "$.subscribers".to_owned(),
+                name: "Подписчики".to_owned(),
+                value: serde_json::json!(42),
+            }],
+            true,
+            chrono::Utc::now(),
+        );
+        let source_id = source.id.clone();
+        let metric_id = source.metrics[0].id.clone();
+        app.sources.registry_mut().add_source(source);
+        app.sources.ui.view.open = true;
+        app.sources.ui.view.selected_source = Some(source_id.clone());
+        app.sources.ui.view.selected_metric = Some(metric_id);
+        app.sources.ui.confirm_delete = Some(source_id);
+        app.sources.add_source();
+        let context = egui::Context::default();
+        register_inter_fonts(&context);
+        app.canvas.theme.apply_egui_style(&context);
+        let published = app.published();
+        let mut output = context.run_pass(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            },
+            |context| {
+                render(&mut app, context, &published);
+            },
+        );
+        output.textures_delta.clear();
+        assert!(app.sources.ui.view.open);
+        assert!(app.sources.ui.editor.is_some());
+        assert!(app.sources.ui.confirm_delete.is_some());
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove UI test directory");
     }
 }

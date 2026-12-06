@@ -278,6 +278,11 @@ fn backup_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+pub(crate) fn set_path_for_tests(app: &mut PolygramApp, path: PathBuf) {
+    app.persistence.path = path;
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::sources::SourcesState;

@@ -1053,40 +1053,53 @@ pub fn rename_dialog(app: &mut super::PolygramApp, ctx: &egui::Context) {
     }
 
     if let Some(target) = &rename_target {
-        egui::Window::new("Переименовать отдел")
-            .default_pos(egui::pos2(400.0, 300.0))
+        polygram_canvas::modal::paint_overlay(ctx);
+        egui::Window::new("")
+            .id(egui::Id::new("rename_department_window"))
+            .title_bar(false)
+            .drag_area(egui::containers::WindowDrag::Off)
+            .frame(crate::app::design::window_frame(&app.canvas.theme))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_size([400.0, 180.0])
             .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label(format!("Отдел: {target}"));
-                ui.text_edit_singleline(&mut app.rename_input);
-                ui.horizontal(|ui| {
-                    if ui.button("OK").clicked() {
-                        do_rename = true;
-                        app.log_event(
-                            LogCategory::Ui,
-                            "modal_choice",
-                            Some(target),
-                            format!("Выбор в модальном окне переименования отдела «{target}»: OK, новое имя «{}»", app.rename_input),
-                            None,
-                            None,
-                            true,
-                        );
-                    }
-                    if ui.button("Отмена").clicked() {
-                        app.log_event(
-                            LogCategory::Ui,
-                            "modal_choice",
-                            Some(target),
-                            format!("Выбор в модальном окне переименования отдела «{target}»: Отмена"),
-                            None,
-                            None,
-                            true,
-                        );
-                        app.rename_target = None;
-                        app.rename_input.clear();
-                        app.prev_rename_target = false;
-                    }
+                let theme = app.canvas.theme;
+                egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+                    crate::app::design::window_title(ui, &theme, "Переименовать отдел");
+                    ui.add_space(6.0);
+                    crate::app::design::muted(ui, &theme, format!("Отдел: {target}"));
+                    ui.add_space(12.0);
+                    ui.add(egui::TextEdit::singleline(&mut app.rename_input).desired_width(f32::INFINITY));
+                    ui.add_space(16.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::app::design::primary_button(ui, &theme, "Сохранить").clicked() {
+                            do_rename = true;
+                            app.log_event(
+                                LogCategory::Ui,
+                                "modal_choice",
+                                Some(target),
+                                format!("Выбор в модальном окне переименования отдела «{target}»: Сохранить, новое имя «{}»", app.rename_input),
+                                None,
+                                None,
+                                true,
+                            );
+                        }
+                        if crate::app::design::secondary_button(ui, &theme, "Отмена").clicked() {
+                            app.log_event(
+                                LogCategory::Ui,
+                                "modal_choice",
+                                Some(target),
+                                format!("Выбор в модальном окне переименования отдела «{target}»: Отмена"),
+                                None,
+                                None,
+                                true,
+                            );
+                            app.rename_target = None;
+                            app.rename_input.clear();
+                            app.prev_rename_target = false;
+                        }
+                    });
                 });
             });
     }
