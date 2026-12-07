@@ -240,17 +240,21 @@ pub fn autosave(app: &mut PolygramApp) {
 
 /// Немедленно записывает текущее состояние с временным файлом и резервной копией.
 pub fn save_now(app: &mut PolygramApp) {
+    if let Err(error) = save_now_result(app) {
+        eprintln!("Не удалось сохранить рабочее пространство: {error}");
+    }
+}
+
+/// Подтверждает durable-сохранение или возвращает ошибку вызывающему контуру.
+pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
     let snapshot = WorkspaceSnapshot::capture(app);
     let path = app.persistence.path.clone();
-    let result = write_snapshot(&path, &snapshot);
-    if let Err(error) = result {
-        eprintln!("Не удалось сохранить рабочее пространство: {error}");
-        return;
-    }
+    write_snapshot(&path, &snapshot)?;
     app.persistence.last_engine_rev = app.engine.rev();
     app.persistence.last_sources_rev = app.sources.registry().revision();
     app.persistence.last_camera = snapshot.camera;
     app.persistence.last_view = snapshot.view;
+    Ok(())
 }
 
 fn write_snapshot(path: &Path, snapshot: &WorkspaceSnapshot) -> Result<(), String> {

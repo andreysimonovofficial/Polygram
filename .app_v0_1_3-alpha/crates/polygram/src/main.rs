@@ -30,6 +30,12 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Polygram",
         options,
-        Box::new(|_cc| Ok(Box::new(PolygramApp::new()))),
+        Box::new(|cc| {
+            let mut app = PolygramApp::new();
+            if let Err(error) = app.enable_mcp(&cc.egui_ctx) {
+                eprintln!("Не удалось запустить локальный MCP-канал: {error}");
+            }
+            Ok(Box::new(app))
+        }),
     )
 }

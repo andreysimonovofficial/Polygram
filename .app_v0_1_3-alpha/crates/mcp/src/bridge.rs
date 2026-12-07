@@ -1,0 +1,129 @@
+//! Подключение MCP-процесса к локальному каналу запущенного Polygram.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde_json::{Value as JsonValue, json};
+
+/// Параметры подключения, которые приложение записывает при запуске.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Connection {
+    pub host: String,
+    pub port: u16,
+    pub token: String,
+}
+
+/// Клиент локального канала управления живым приложением.
+#[derive(Clone)]
+pub struct BridgeClient {
+    connection: Connection,
+    agent: ureq::Agent,
+}
+
+impl BridgeClient {
+    /// Читает параметры подключения из файла текущего экземпляра Polygram.
+    pub fn discover() -> Result<Self, String> {
+        let path = std::env::var_os("POLYGRAM_MCP_CONNECTION")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("logs/mcp-connection.json"));
+        let text = std::fs::read_to_string(&path).map_err(|error| {
+            format!(
+                "Polygram MCP connection is unavailable at {}: {error}. Start Polygram first.",
+                path.display()
+            )
+        })?;
+        let connection = serde_json::from_str(&text)
+            .map_err(|error| format!("Invalid Polygram MCP connection file: {error}"))?;
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(35))
+            .build();
+        Ok(Self { connection, agent })
+    }
+
+    /// Выполняет одну команду в UI-потоке приложения.
+    pub fn call(&self, method: &str, params: JsonValue) -> Result<JsonValue, String> {
+        let url = format!(
+            "http://{}:{}/rpc",
+            self.connection.host, self.connection.port
+        );
+        let response = self
+            .agent
+            .post(&url)
+            .set(
+                "Authorization",
+                &format!("Bearer {}", self.connection.token),
+            )
+            .set("Content-Type", "application/json")
+            .send_json(json!({ "method": method, "params": params }));
+        match response {
+            Ok(response) => decode_response(response.into_json::<JsonValue>()),
+            Err(ureq::Error::Status(_, response)) => {
+                let message = response
+                    .into_json::<JsonValue>()
+                    .ok()
+                    .and_then(|body| {
+                        body.get("error")
+                            .and_then(JsonValue::as_str)
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_else(|| "Polygram rejected the MCP request".to_owned());
+                Err(message)
+            }
+            Err(ureq::Error::Transport(error)) => Err(format!(
+                "Polygram is not reachable through MCP: {error}. Restart Polygram and retry."
+            )),
+        }
+    }
+
+    /// Ждёт завершения фонового обновления и возвращает санитизированный источник.
+    pub fn wait_for_source(&self, source_id: &str) -> Result<JsonValue, String> {
+        let started = Instant::now();
+        loop {
+            let source = self.call("get_source", json!({ "source_id": source_id }))?;
+            let in_flight = source
+                .get("in_flight")
+                .and_then(JsonValue::as_bool)
+                .unwrap_or(false);
+            if !in_flight {
+                self.call("save_workspace", json!({}))?;
+                return Ok(source);
+            }
+            if started.elapsed() >= Duration::from_secs(30) {
+                return Err(
+                    "Source refresh did not finish within 30 seconds; inspect it with get_source"
+                        .to_owned(),
+                );
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+fn decode_response(response: Result<JsonValue, std::io::Error>) -> Result<JsonValue, String> {
+    let body = response.map_err(|error| format!("Invalid Polygram response: {error}"))?;
+    if let Some(error) = body.get("error").and_then(JsonValue::as_str) {
+        return Err(error.to_owned());
+    }
+    body.get("result")
+        .cloned()
+        .ok_or_else(|| "Polygram response has no result".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn response_errors_are_not_returned_as_successful_values() {
+        assert_eq!(
+            decode_response(Ok(json!({ "error": "invalid object" }))).unwrap_err(),
+            "invalid object"
+        );
+        assert_eq!(
+            decode_response(Ok(json!({ "result": { "ok": true } }))).unwrap(),
+            json!({ "ok": true })
+        );
+    }
+}

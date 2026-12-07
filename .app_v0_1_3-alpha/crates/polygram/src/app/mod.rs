@@ -30,6 +30,7 @@ mod hit_test;
 mod icons;
 mod interaction;
 mod log;
+mod mcp;
 mod navigation;
 mod persistence;
 mod selection;
@@ -150,6 +151,8 @@ pub struct PolygramApp {
     sources: sources::SourcesState,
     /// Автосохранение рабочего пространства.
     persistence: persistence::PersistenceState,
+    /// Локальный канал управления запущенным экземпляром через MCP.
+    mcp: Option<mcp::McpState>,
 }
 
 impl PolygramApp {
@@ -200,6 +203,7 @@ impl PolygramApp {
             cached_geometry: None,
             sources: sources::SourcesState::new(),
             persistence: persistence::PersistenceState::new(),
+            mcp: None,
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {
@@ -341,6 +345,7 @@ impl eframe::App for PolygramApp {
             self.inter_fonts_installed = true;
         }
 
+        self.tick_mcp();
         self.tick_sources();
         let published = self.published();
 

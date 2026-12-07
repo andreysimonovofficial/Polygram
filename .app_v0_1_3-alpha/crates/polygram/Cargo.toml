@@ -17,6 +17,7 @@ egui-lucide = "0.2.0"
 image = "0.25"
 polygram-canvas = { path = "../canvas" }
 polygram-core = { path = "../core" }
+rand = "0.9"
 chrono = "0.4"
 thiserror = "1"
 serde = { version = "1", features = ["derive"] }
