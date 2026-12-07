@@ -24,21 +24,32 @@ pub struct BridgeClient {
 impl BridgeClient {
     /// Читает параметры подключения из файла текущего экземпляра Polygram.
     pub fn discover() -> Result<Self, String> {
-        let path = std::env::var_os("POLYGRAM_MCP_CONNECTION")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("logs/mcp-connection.json"));
-        let text = std::fs::read_to_string(&path).map_err(|error| {
-            format!(
-                "Polygram MCP connection is unavailable at {}: {error}. Start Polygram first.",
-                path.display()
-            )
-        })?;
-        let connection = serde_json::from_str(&text)
-            .map_err(|error| format!("Invalid Polygram MCP connection file: {error}"))?;
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(35))
-            .build();
-        Ok(Self { connection, agent })
+        let paths = match std::env::var_os("POLYGRAM_MCP_CONNECTION") {
+            Some(path) => vec![PathBuf::from(path)],
+            None => vec![
+                PathBuf::from("logs/mcp-connection.json"),
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../logs/mcp-connection.json"),
+            ],
+        };
+        let mut attempts = Vec::new();
+        for path in paths {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    let connection = serde_json::from_str(&text).map_err(|error| {
+                        format!("Invalid Polygram MCP connection file: {error}")
+                    })?;
+                    let agent = ureq::AgentBuilder::new()
+                        .timeout(Duration::from_secs(35))
+                        .build();
+                    return Ok(Self { connection, agent });
+                }
+                Err(error) => attempts.push(format!("{}: {error}", path.display())),
+            }
+        }
+        Err(format!(
+            "Polygram MCP connection is unavailable. Start Polygram first. Tried: {}",
+            attempts.join("; ")
+        ))
     }
 
     /// Выполняет одну команду в UI-потоке приложения.
