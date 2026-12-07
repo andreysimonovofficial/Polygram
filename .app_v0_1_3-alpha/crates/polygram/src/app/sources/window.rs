@@ -7,6 +7,10 @@ use super::editor_window;
 use super::model::{MetricBinding, SourceConfig};
 use crate::app::{design, PolygramApp};
 
+const SCREEN_MARGIN: f32 = 24.0;
+const DEFAULT_WINDOW_WIDTH: f32 = 860.0;
+const MIN_WINDOW_WIDTH: f32 = 680.0;
+
 #[derive(Clone)]
 pub(crate) enum Action {
     SelectSource(String),
@@ -55,20 +59,34 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
             .cloned();
         let local_targets = local_targets(published);
         let window_id = egui::Id::new("sources_window");
+        let screen_rect = ctx.viewport_rect();
+        let available_width = (screen_rect.width() - 2.0 * SCREEN_MARGIN).max(1.0);
+        let min_width = MIN_WINDOW_WIDTH.min(available_width);
+        let width = app
+            .sources
+            .ui
+            .view
+            .window_size
+            .map(|[width, _]| width)
+            .unwrap_or(DEFAULT_WINDOW_WIDTH)
+            .clamp(min_width, available_width);
+        let height = (screen_rect.height() - 2.0 * SCREEN_MARGIN).max(1.0);
+        let top = screen_rect.top() + SCREEN_MARGIN;
         let mut window = egui::Window::new("")
             .id(window_id)
             .title_bar(false)
             .drag_area(egui::containers::WindowDrag::Off)
             .frame(design::window_frame(&app.canvas.theme))
-            .default_size([860.0, 620.0])
-            .min_size([680.0, 440.0])
+            .default_size([width, height])
+            .min_width(min_width)
+            .min_height(height)
+            .max_height(height)
             .resizable(true)
             .collapsible(false);
-        if let Some(position) = app.sources.ui.view.window_position {
-            window = window.current_pos(position);
-        }
-        if let Some(size) = app.sources.ui.view.window_size {
-            window = window.default_size(size);
+        if let Some([x, _]) = app.sources.ui.view.window_position {
+            window = window.current_pos([x, top]);
+        } else {
+            window = window.default_pos([screen_rect.center().x - width / 2.0, top]);
         }
         let response = window.show(ctx, |ui| {
             let header_dragged = render_header(ui, app, &mut actions, window_id);
@@ -83,31 +101,35 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                     render_search(ui, app);
                     ui.add_space(12.0);
                     render_pending_binding(ui, app);
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(250.0, ui.available_height()),
-                            egui::Layout::top_down(egui::Align::LEFT),
-                            |ui| render_source_list(ui, app, &sources, &mut actions),
-                        );
-                        ui.add_space(12.0);
-                        ui.vertical(|ui| {
-                            if let Some(source) = selected_source {
-                                render_selected_source(
-                                    ui,
-                                    app,
-                                    &source,
-                                    &local_targets,
-                                    &mut actions,
-                                );
-                            } else {
-                                design::empty_state(
-                                    ui,
-                                    &app.canvas.theme,
-                                    "Добавьте первый источник",
-                                );
-                            }
+                    egui::ScrollArea::vertical()
+                        .id_salt("sources_content_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_width(250.0);
+                                    render_source_list(ui, app, &sources, &mut actions);
+                                });
+                                ui.add_space(12.0);
+                                ui.vertical(|ui| {
+                                    if let Some(source) = selected_source {
+                                        render_selected_source(
+                                            ui,
+                                            app,
+                                            &source,
+                                            &local_targets,
+                                            &mut actions,
+                                        );
+                                    } else {
+                                        design::empty_state(
+                                            ui,
+                                            &app.canvas.theme,
+                                            "Добавьте первый источник",
+                                        );
+                                    }
+                                });
+                            });
                         });
-                    });
                 });
             header_dragged
         });
@@ -273,60 +295,56 @@ fn render_source_list(
 ) {
     let theme = &app.canvas.theme;
     let search = app.sources.ui.view.search.to_lowercase();
-    egui::ScrollArea::vertical()
-        .id_salt("sources_list")
-        .show(ui, |ui| {
-            for source in sources.iter().filter(|source| {
-                search.is_empty()
-                    || source.name.to_lowercase().contains(&search)
-                    || source.metrics.iter().any(|metric| {
-                        metric.name.to_lowercase().contains(&search)
-                            || metric.path.to_lowercase().contains(&search)
-                    })
-            }) {
-                let selected = app.sources.ui.view.selected_source.as_ref() == Some(&source.id);
-                let frame = design::panel_frame(theme, selected).show(ui, |ui| {
+    for source in sources.iter().filter(|source| {
+        search.is_empty()
+            || source.name.to_lowercase().contains(&search)
+            || source.metrics.iter().any(|metric| {
+                metric.name.to_lowercase().contains(&search)
+                    || metric.path.to_lowercase().contains(&search)
+            })
+    }) {
+        let selected = app.sources.ui.view.selected_source.as_ref() == Some(&source.id);
+        let frame = design::panel_frame(theme, selected).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                source_icon_box(ui, theme, source);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    design::section_title(ui, theme, source_name(source));
                     ui.horizontal(|ui| {
-                        source_icon_box(ui, theme, source);
-                        ui.add_space(6.0);
-                        ui.vertical(|ui| {
-                            design::section_title(ui, theme, source_name(source));
-                            ui.horizontal(|ui| {
-                                design::status_dot(ui, source_status_color(app, source));
-                                design::muted(ui, theme, source_status_text(app, source));
-                            });
-                        });
+                        design::status_dot(ui, source_status_color(app, source));
+                        design::muted(ui, theme, source_status_text(app, source));
                     });
                 });
-                let response = ui.interact(
-                    frame.response.rect,
-                    egui::Id::new(("source_card", &source.id)),
-                    Sense::click(),
-                );
-                if response.hovered() {
-                    ui.painter().rect_stroke(
-                        frame.response.rect,
-                        CornerRadius::same(6),
-                        Stroke::new(
-                            1.0,
-                            if selected {
-                                theme.accent
-                            } else {
-                                theme.border_hover
-                            },
-                        ),
-                        StrokeKind::Outside,
-                    );
-                }
-                if response.clicked() {
-                    actions.push(Action::SelectSource(source.id.clone()));
-                }
-                ui.add_space(8.0);
-            }
-            if sources.is_empty() {
-                design::empty_state(ui, theme, "Пока нет источников");
-            }
+            });
         });
+        let response = ui.interact(
+            frame.response.rect,
+            egui::Id::new(("source_card", &source.id)),
+            Sense::click(),
+        );
+        if response.hovered() {
+            ui.painter().rect_stroke(
+                frame.response.rect,
+                CornerRadius::same(6),
+                Stroke::new(
+                    1.0,
+                    if selected {
+                        theme.accent
+                    } else {
+                        theme.border_hover
+                    },
+                ),
+                StrokeKind::Outside,
+            );
+        }
+        if response.clicked() {
+            actions.push(Action::SelectSource(source.id.clone()));
+        }
+        ui.add_space(8.0);
+    }
+    if sources.is_empty() {
+        design::empty_state(ui, theme, "Пока нет источников");
+    }
 }
 
 fn source_icon_box(ui: &mut egui::Ui, theme: &polygram_canvas::Theme, source: &SourceConfig) {
@@ -401,87 +419,74 @@ fn render_selected_source(
 
     if let Some(metric_id) = app.sources.ui.view.selected_metric.clone() {
         if let Some(metric) = source.metrics.iter().find(|metric| metric.id == metric_id) {
-            egui::ScrollArea::vertical()
-                .id_salt("metric_detail_scroll")
-                .auto_shrink([false, false])
-                .max_height(ui.available_height())
-                .show(ui, |ui| {
-                    super::metric_detail::render(ui, app, source, metric, local_targets, actions);
-                });
+            super::metric_detail::render(ui, app, source, metric, local_targets, actions);
             return;
         }
     }
 
     let search = app.sources.ui.view.search.to_lowercase();
-    egui::ScrollArea::vertical()
-        .id_salt("source_metrics")
-        .show(ui, |ui| {
-            for metric in source.metrics.iter().filter(|metric| {
-                search.is_empty()
-                    || metric.name.to_lowercase().contains(&search)
-                    || metric.path.to_lowercase().contains(&search)
-            }) {
-                let frame = design::input_frame(theme, false, false).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        design::paint_icon(
-                            ui,
-                            Rect::from_center_size(
-                                ui.cursor().min + Vec2::splat(7.0),
-                                Vec2::splat(14.0),
-                            ),
-                            design::metric_icon(&metric.icon),
-                            theme.text_muted,
-                        );
-                        ui.add_space(18.0);
-                        design::label(ui, theme, &metric.name);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if app.sources.ui.pending_binding.is_some()
-                                && design::secondary_button(ui, theme, "Привязать").clicked()
-                            {
-                                actions.push(Action::AddPendingBinding {
-                                    source_id: source.id.clone(),
-                                    metric_id: metric.id.clone(),
-                                });
-                            }
-                            design::mono(ui, theme, format!("{} {}", metric.value, metric.unit));
-                        });
-                    });
-                });
-                let mut selection_rect = frame.response.rect;
-                if app.sources.ui.pending_binding.is_some() {
-                    selection_rect.max.x -= 100.0;
-                }
-                let response = ui.interact(
-                    selection_rect,
-                    egui::Id::new(("metric_row", &metric.id)),
-                    Sense::click(),
-                );
-                if response.hovered() {
-                    ui.painter().rect_stroke(
-                        frame.response.rect,
-                        CornerRadius::same(4),
-                        Stroke::new(1.0, theme.border_hover),
-                        StrokeKind::Outside,
-                    );
-                }
-                if response.clicked() {
-                    actions.push(Action::SelectMetric(metric.id.clone()));
-                }
-                response.on_hover_text(format!(
-                    "{} · привязок: {}",
-                    metric.path,
-                    metric.bindings.len()
-                ));
-                ui.add_space(5.0);
-            }
-            if source.metrics.is_empty() {
-                design::empty_state(
+    for metric in source.metrics.iter().filter(|metric| {
+        search.is_empty()
+            || metric.name.to_lowercase().contains(&search)
+            || metric.path.to_lowercase().contains(&search)
+    }) {
+        let frame = design::input_frame(theme, false, false).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                design::paint_icon(
                     ui,
-                    theme,
-                    "Получите список показателей после настройки соединения",
+                    Rect::from_center_size(ui.cursor().min + Vec2::splat(7.0), Vec2::splat(14.0)),
+                    design::metric_icon(&metric.icon),
+                    theme.text_muted,
                 );
-            }
+                ui.add_space(18.0);
+                design::label(ui, theme, &metric.name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if app.sources.ui.pending_binding.is_some()
+                        && design::secondary_button(ui, theme, "Привязать").clicked()
+                    {
+                        actions.push(Action::AddPendingBinding {
+                            source_id: source.id.clone(),
+                            metric_id: metric.id.clone(),
+                        });
+                    }
+                    design::mono(ui, theme, format!("{} {}", metric.value, metric.unit));
+                });
+            });
         });
+        let mut selection_rect = frame.response.rect;
+        if app.sources.ui.pending_binding.is_some() {
+            selection_rect.max.x -= 100.0;
+        }
+        let response = ui.interact(
+            selection_rect,
+            egui::Id::new(("metric_row", &metric.id)),
+            Sense::click(),
+        );
+        if response.hovered() {
+            ui.painter().rect_stroke(
+                frame.response.rect,
+                CornerRadius::same(4),
+                Stroke::new(1.0, theme.border_hover),
+                StrokeKind::Outside,
+            );
+        }
+        if response.clicked() {
+            actions.push(Action::SelectMetric(metric.id.clone()));
+        }
+        response.on_hover_text(format!(
+            "{} · привязок: {}",
+            metric.path,
+            metric.bindings.len()
+        ));
+        ui.add_space(5.0);
+    }
+    if source.metrics.is_empty() {
+        design::empty_state(
+            ui,
+            theme,
+            "Получите список показателей после настройки соединения",
+        );
+    }
 }
 
 fn render_delete_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
@@ -620,6 +625,8 @@ mod tests {
         app.sources.ui.view.open = true;
         app.sources.ui.view.selected_source = Some(source_id.clone());
         app.sources.ui.view.selected_metric = Some(metric_id);
+        app.sources.ui.view.window_position = Some([40.0, 500.0]);
+        app.sources.ui.view.window_size = Some([900.0, 120.0]);
         app.sources.ui.confirm_delete = Some(source_id);
         app.sources.add_source();
         let context = egui::Context::default();
@@ -639,6 +646,12 @@ mod tests {
             },
         );
         output.textures_delta.clear();
+        let sources_rect = context
+            .memory(|memory| memory.area_rect(egui::Id::new("sources_window")))
+            .expect("sources window rectangle");
+        assert!((sources_rect.top() - SCREEN_MARGIN).abs() < 0.01);
+        assert!((sources_rect.bottom() - (900.0 - SCREEN_MARGIN)).abs() < 0.01);
+        assert!((sources_rect.width() - 900.0).abs() < 0.01);
         assert!(app.sources.ui.view.open);
         assert!(app.sources.ui.editor.is_some());
         assert!(app.sources.ui.confirm_delete.is_some());
