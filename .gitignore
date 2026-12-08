@@ -14,8 +14,11 @@ docs/.obsidian/
 # Kilo
 .kilo/
 
-# Polygram app logs
+# Polygram app logs and local voice runtime
 .app_v0_1_3-alpha/logs/
+.app_v0_1_3-alpha/voice/.venv/
+.app_v0_1_3-alpha/voice/models/
+__pycache__/
 
 # Windows
 *.lnk
