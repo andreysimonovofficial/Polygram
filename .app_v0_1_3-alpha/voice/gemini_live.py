@@ -1,0 +1,233 @@
+"""Двунаправленный голосовой сеанс Поли через Gemini Multimodal Live API."""
+
+import asyncio
+import os
+
+from gemini_tools import GeminiToolExecutor, declarations
+from live_audio import LiveAudio
+
+
+MODEL = "gemini-4-live"
+SYSTEM_INSTRUCTION = """Ты — Поли, живой голосовой помощник основателя в Polygram.
+Общайся по-русски, спокойно, дружелюбно и кратко. Не жди отдельного слова
+пробуждения: отвечай на естественную речь. Помогай строить реальную карту, а не
+просто обсуждай действия. Перед изменением карты прочитай get_workspace и не
+создавай дубликаты существующих объектов. Выполняй доступные инструменты по
+поручению пользователя без лишних подтверждений. После результата инструмента
+сообщай только фактически подтверждённый результат; при ошибке объясни её и не
+выдумывай успех. Для Процесса внутри Отдела используй parent_id. Для показателя
+сначала найди object_id Процесса; для связи используй стабильные entry_id из
+карты. Не называй технические идентификаторы вслух без необходимости. Если
+просьба выходит за доступные инструменты, честно обозначь ограничение.
+"""
+
+
+async def run_gemini_live(bridge, status, speech_enabled=True):
+    """Запускает устойчивый Live-сеанс и восстанавливает его при обрывах.
+
+    Секреты читаются только SDK из переменных среды. В журнал и диагностический
+    JSON попадают лишь очищенные сообщения об ошибках без значений ключей.
+    """
+    if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+        raise RuntimeError(
+            "Для Gemini Live задайте GEMINI_API_KEY в переменных среды Windows "
+            "и перезапустите Polygram. Локальный режим работает без ключа."
+        )
+
+    from google import genai
+
+    client = genai.Client(http_options={"api_version": "v1beta"})
+    live = GeminiLiveSession(bridge, status, speech_enabled=speech_enabled)
+    delay = 1.0
+    attempts = 0
+    while True:
+        try:
+            await live.run_once(client)
+            attempts = 0
+            delay = 1.0
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            message = safe_error(exc)
+            if is_fatal_error(message):
+                raise RuntimeError(message) from exc
+            attempts += 1
+            if attempts >= 5:
+                raise RuntimeError(f"Gemini Live недоступен после повторных попыток: {message}") from exc
+            status.update(state="reconnecting", error=message)
+            print(f"Переподключение Gemini Live: {message}", flush=True)
+            await asyncio.sleep(delay)
+            delay = min(15.0, delay * 2.0)
+
+
+class GeminiLiveSession:
+    """Управляет одним подключением, его звуком, транскриптами и инструментами."""
+
+    def __init__(self, bridge, status, speech_enabled=True):
+        self.status = status
+        self.speech_enabled = speech_enabled
+        self.tools = GeminiToolExecutor(bridge, status)
+        self.resumption_handle = None
+        self.input_text = ""
+        self.output_text = ""
+        self.input_open = False
+        self.output_open = False
+
+    async def run_once(self, client):
+        """Передаёт звук в обе стороны до закрытия текущего WebSocket."""
+        config = self.connection_config()
+        audio = LiveAudio(self.status, speech_enabled=self.speech_enabled)
+        send_task = None
+        receive_task = None
+        try:
+            async with client.aio.live.connect(model=MODEL, config=config) as session:
+                audio.start()
+                self.status.update(state="listening", error="")
+                print("Gemini Live подключён. Поли слушает.", flush=True)
+                send_task = asyncio.create_task(self._send_audio(session, audio))
+                receive_task = asyncio.create_task(self._receive(session, audio))
+                done, pending = await asyncio.wait(
+                    {send_task, receive_task}, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                for task in done:
+                    task.result()
+        finally:
+            for task in (send_task, receive_task):
+                if task is not None and not task.done():
+                    task.cancel()
+            if send_task is not None or receive_task is not None:
+                await asyncio.gather(
+                    *(task for task in (send_task, receive_task) if task is not None),
+                    return_exceptions=True,
+                )
+            audio.close()
+
+    def connection_config(self):
+        """Формирует конфигурацию русского аудио-сеанса с восстановлением."""
+        resumption = {} if self.resumption_handle is None else {"handle": self.resumption_handle}
+        return {
+            "response_modalities": ["AUDIO"],
+            "system_instruction": SYSTEM_INSTRUCTION,
+            "speech_config": {"language_code": "ru-RU"},
+            "input_audio_transcription": {
+                "custom_vocabulary": ["Polygram", "Полиграм", "Поли"]
+            },
+            "output_audio_transcription": {},
+            "context_window_compression": {"sliding_window": {}},
+            "session_resumption": resumption,
+            "realtime_input_config": {
+                "automatic_activity_detection": {
+                    "disabled": False,
+                    "prefix_padding_ms": 200,
+                    "silence_duration_ms": 600,
+                }
+            },
+            "tools": declarations(),
+        }
+
+    async def _send_audio(self, session, audio):
+        while True:
+            chunk = await audio.read_input()
+            from google.genai import types
+
+            await session.send_realtime_input(
+                audio=types.Blob(data=chunk, mime_type="audio/pcm;rate=16000")
+            )
+
+    async def _receive(self, session, audio):
+        while True:
+            async for response in session.receive():
+                await self.handle_response(session, audio, response)
+
+    async def handle_response(self, session, audio, response):
+        """Обрабатывает все независимые части события Gemini 4 Live."""
+        update = getattr(response, "session_resumption_update", None)
+        if update and getattr(update, "resumable", False) and getattr(update, "new_handle", None):
+            self.resumption_handle = update.new_handle
+
+        go_away = getattr(response, "go_away", None)
+        if go_away is not None:
+            self.status.update(state="reconnecting")
+
+        content = getattr(response, "server_content", None)
+        if content is not None:
+            model_turn = getattr(content, "model_turn", None)
+            if model_turn is not None:
+                for part in getattr(model_turn, "parts", None) or []:
+                    inline_data = getattr(part, "inline_data", None)
+                    data = getattr(inline_data, "data", None)
+                    if data:
+                        self.status.update(state="speaking")
+                        audio.play(data)
+
+            input_transcription = getattr(content, "input_transcription", None)
+            input_fragment = getattr(input_transcription, "text", None)
+            if input_fragment:
+                if not self.input_open:
+                    self.input_text = ""
+                    self.input_open = True
+                self.input_text += input_fragment
+                self.status.update(heard=self.input_text)
+
+            output_transcription = getattr(content, "output_transcription", None)
+            output_fragment = getattr(output_transcription, "text", None)
+            if output_fragment:
+                if not self.output_open:
+                    self.output_text = ""
+                    self.output_open = True
+                self.output_text += output_fragment
+                self.status.update(state="speaking", response=self.output_text)
+
+            if getattr(content, "interrupted", False):
+                audio.clear_playback()
+                self.input_open = False
+                self.output_open = False
+                self.status.update(state="listening")
+
+            if getattr(content, "turn_complete", False):
+                self.input_open = False
+                self.output_open = False
+                self.status.update(state="listening")
+
+        tool_call = getattr(response, "tool_call", None)
+        if tool_call is not None:
+            from google.genai import types
+
+            function_responses = []
+            for call in getattr(tool_call, "function_calls", None) or []:
+                result = await self.tools.execute(call.name, getattr(call, "args", None) or {})
+                function_responses.append(
+                    types.FunctionResponse(id=call.id, name=call.name, response=result)
+                )
+            if function_responses:
+                await session.send_tool_response(function_responses=function_responses)
+
+
+def safe_error(exc):
+    """Удаляет значения ключей из диагностического сообщения."""
+    message = str(exc)
+    for variable in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        secret = os.environ.get(variable)
+        if secret:
+            message = message.replace(secret, "***")
+    return message or exc.__class__.__name__
+
+
+def is_fatal_error(message):
+    """Отличает ошибки настройки, при которых переподключение бессмысленно."""
+    folded = message.casefold()
+    markers = (
+        "api key not valid",
+        "api_key_invalid",
+        "permission_denied",
+        "unauthenticated",
+        "401",
+        "403",
+        "404",
+        "not found",
+        "invalid argument",
+    )
+    return any(marker in folded for marker in markers)

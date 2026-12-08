@@ -1,6 +1,7 @@
-"""Локальная Поли: микрофон → офлайн-распознавание → MCP → голосовой ответ."""
+"""Поли: локальный голосовой контур или двунаправленный Gemini Live."""
 
 import argparse
+import asyncio
 import json
 import queue
 from pathlib import Path
@@ -14,8 +15,14 @@ from status import VoiceStatus
 
 def main():
     """Запускает текстовую проверку или непрерывное прослушивание с пробуждением «Поли»."""
-    parser = argparse.ArgumentParser(description="Локальный голосовой посредник Polygram")
-    parser.add_argument("--text", help="Выполнить одну команду текстом без микрофона")
+    parser = argparse.ArgumentParser(description="Голосовой посредник Polygram")
+    parser.add_argument(
+        "--mode",
+        choices=("local", "gemini"),
+        default="local",
+        help="Автономная Поли или облачный Gemini Live",
+    )
+    parser.add_argument("--text", help="Выполнить одну локальную команду текстом без микрофона")
     parser.add_argument("--no-speech", action="store_true", help="Не произносить ответы")
     parser.add_argument("--devices", action="store_true", help="Показать звуковые устройства")
     parser.add_argument("--once", action="store_true", help="Завершиться после одной голосовой команды")
@@ -27,17 +34,33 @@ def main():
         print(sounddevice.query_devices())
         return
 
-    status = VoiceStatus()
+    status = VoiceStatus(mode=args.mode)
     try:
         if args.text is None:
             status.update(state="starting")
-        agent = VoiceAgent(PolygramBridge())
+        bridge = PolygramBridge()
+        if args.mode == "gemini":
+            if args.text is not None:
+                raise RuntimeError("Параметр --text доступен только в локальном режиме.")
+            from gemini_live import run_gemini_live
+
+            asyncio.run(
+                run_gemini_live(
+                    bridge,
+                    status,
+                    speech_enabled=not args.no_speech,
+                )
+            )
+            return
+        agent = VoiceAgent(bridge)
         if args.text is not None:
             reply = agent.execute(args.text)
             print(reply.text)
             speak(reply.text, not args.no_speech)
             return
         listen(agent, status, once=args.once, speech_enabled=not args.no_speech)
+    except KeyboardInterrupt:
+        status.update(state="stopped")
     except Exception as exc:
         status.fail(exc)
         print(f"Ошибка Поли: {exc}", flush=True)

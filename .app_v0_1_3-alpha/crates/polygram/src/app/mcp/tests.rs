@@ -28,11 +28,13 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
         "create_object",
         json!({ "id": "media", "name": "Медиа", "kind": "department" }),
     );
+    assert_eq!(app.camera_navigation.pending_focus_id(), Some("media"));
     call(
         &mut app,
         "create_object",
         json!({ "id": "youtube", "name": "YouTube", "kind": "process", "parent_id": "media" }),
     );
+    assert_eq!(app.camera_navigation.pending_focus_id(), Some("youtube"));
     call(
         &mut app,
         "create_object",

@@ -12,10 +12,11 @@ class VoiceStatusTests(unittest.TestCase):
     def test_writes_heard_text_response_and_microphone_level(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "voice-status.json"
-            status = VoiceStatus(path)
+            status = VoiceStatus(path, mode="gemini")
             status.update(state="executing", heard="создай процесс", response="Выполняю")
             status.update(level=0.42)
             payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["mode"], "gemini")
             self.assertEqual(payload["state"], "executing")
             self.assertEqual(payload["last_heard"], "создай процесс")
             self.assertEqual(payload["response"], "Выполняю")

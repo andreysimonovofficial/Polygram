@@ -1,4 +1,4 @@
-//! Кнопки перехода к объектам за пределами видимой области холста.
+//! Навигация к объектам за пределами видимой области и центрирование новых объектов.
 //! Подсчитывает объекты по сторонам, выбирает ближайший и управляет
 //! коротким перемещением камеры без изменения масштаба и выделения.
 
@@ -76,6 +76,8 @@ impl OffscreenCounts {
 #[derive(Default)]
 pub(super) struct CameraNavigation {
     transition: Option<CameraTransition>,
+    /// Объект, созданный агентом и ожидающий центрирования в следующем кадре.
+    pending_focus: Option<String>,
     /// Цели, уже выбранные серией быстрых повторных нажатий в одном направлении.
     visited_objects: Vec<String>,
     /// Объект, которого кнопки не должны перекрывать после перехода.
@@ -83,9 +85,23 @@ pub(super) struct CameraNavigation {
 }
 
 impl CameraNavigation {
+    /// Запросить центрирование созданного агентом объекта в следующем кадре.
+    /// Повторный запрос заменяет прежний, поэтому серия созданий завершается на последнем объекте.
+    pub(super) fn focus_created(&mut self, object_id: String) {
+        self.pending_focus = Some(object_id);
+        self.visited_objects.clear();
+    }
+
+    /// Тестовый признак того, что MCP-создание поставило объект в очередь центрирования.
+    #[cfg(test)]
+    pub(super) fn pending_focus_id(&self) -> Option<&str> {
+        self.pending_focus.as_deref()
+    }
+
     /// Отменить переход и очистить связанное с ним состояние.
     fn cancel(&mut self) {
         self.transition = None;
+        self.pending_focus = None;
         self.visited_objects.clear();
         self.avoid_object = None;
     }
@@ -103,7 +119,7 @@ struct CameraTransition {
     target_rect: polygram_core::Rect,
     target_request_count: usize,
     target_result_count: usize,
-    direction: NavigationDirection,
+    direction: Option<NavigationDirection>,
     start_offset: Vec2,
     target_offset: Vec2,
     started_at: f64,
@@ -115,7 +131,7 @@ impl CameraTransition {
     /// Зафиксировать цель и её геометрию на момент начала перехода.
     fn new(
         target: &ObjectGeom,
-        direction: NavigationDirection,
+        direction: Option<NavigationDirection>,
         start_offset: Vec2,
         target_offset: Vec2,
         started_at: f64,
@@ -154,13 +170,27 @@ impl PolygramApp {
             self.camera_navigation.cancel();
         }
 
+        if self.camera_navigation.pending_focus.is_some() {
+            let dynamic = self.engine.dynamic_state();
+            self.begin_agent_focus(ctx, &dynamic, viewport);
+        }
+
         let Some(transition) = self.camera_navigation.transition.as_ref() else {
             return;
         };
-        if transition.viewport != viewport
-            || !target_geometry_is_current(&self.canvas.objects, transition)
-        {
-            self.camera_navigation.cancel();
+        let viewport_changed = transition.viewport != viewport;
+        let geometry_current = target_geometry_is_current(&self.canvas.objects, transition);
+        if viewport_changed || !geometry_current {
+            // Агент может сразу добавить показатель к новому Процессу и изменить
+            // его высоту. Центрирование тогда пересчитывается, а не теряется.
+            let retry_focus = (!viewport_changed && transition.direction.is_none())
+                .then(|| transition.target_object.clone())
+                .filter(|object_id| self.canvas.objects.iter().any(|object| &object.id == object_id));
+            if let Some(object_id) = retry_focus {
+                self.camera_navigation.focus_created(object_id);
+            } else {
+                self.camera_navigation.cancel();
+            }
             ctx.request_repaint();
             return;
         }
@@ -257,6 +287,50 @@ impl PolygramApp {
         pointer_over_button
     }
 
+    /// Начать центрирование объекта, созданного агентом через живой MCP-контур.
+    fn begin_agent_focus(&mut self, ctx: &Context, dynamic: &DynamicState, viewport: Rect) {
+        let Some(object_id) = self.camera_navigation.pending_focus.take() else {
+            return;
+        };
+        let Some(target) = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == object_id)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(target_offset) =
+            geometry::centered_target_offset(&self.canvas, dynamic, &target, viewport)
+        else {
+            return;
+        };
+        let frozen_counts =
+            geometry::count_offscreen(&self.canvas, dynamic, self.canvas.camera.offset, viewport);
+        let now = ctx.input(|input| input.time);
+        self.camera_navigation.avoid_object = Some(target.id.clone());
+        self.camera_navigation.transition = Some(CameraTransition::new(
+            &target,
+            None,
+            self.canvas.camera.offset,
+            target_offset,
+            now,
+            viewport,
+            frozen_counts,
+        ));
+        self.log_event(
+            LogCategory::Ui,
+            "agent_created_focus",
+            Some(&target.id),
+            format!("Центрирование созданного агентом объекта {}", target.id),
+            None,
+            None,
+            true,
+        );
+        ctx.request_repaint();
+    }
+
     /// Выбрать ближайший объект и начать новый переход от текущего положения камеры.
     fn begin_camera_navigation(
         &mut self,
@@ -266,11 +340,12 @@ impl PolygramApp {
         direction: NavigationDirection,
         displayed_counts: OffscreenCounts,
     ) {
+        self.camera_navigation.pending_focus = None;
         let repeated_same_direction = self
             .camera_navigation
             .transition
             .as_ref()
-            .is_some_and(|transition| transition.direction == direction);
+            .is_some_and(|transition| transition.direction == Some(direction));
         if !repeated_same_direction {
             self.camera_navigation.visited_objects.clear();
         }
@@ -302,7 +377,7 @@ impl PolygramApp {
         self.camera_navigation.avoid_object = Some(target.id.clone());
         self.camera_navigation.transition = Some(CameraTransition::new(
             &target,
-            direction,
+            Some(direction),
             self.canvas.camera.offset,
             target_offset,
             now,
@@ -405,6 +480,16 @@ mod tests {
     }
 
     #[test]
+    fn latest_agent_created_focus_wins_and_manual_cancel_clears_it() {
+        let mut navigation = CameraNavigation::default();
+        navigation.focus_created("first".to_owned());
+        navigation.focus_created("last".to_owned());
+        assert_eq!(navigation.pending_focus_id(), Some("last"));
+        navigation.cancel();
+        assert_eq!(navigation.pending_focus_id(), None);
+    }
+
+    #[test]
     fn target_geometry_change_invalidates_transition() {
         let mut canvas = Canvas::new();
         let id = canvas.add_department(70, 10, "target");
@@ -417,7 +502,7 @@ mod tests {
         let viewport = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 800.0));
         let transition = CameraTransition::new(
             &target,
-            NavigationDirection::Right,
+            Some(NavigationDirection::Right),
             Vec2::ZERO,
             Vec2::new(-300.0, 160.0),
             0.0,

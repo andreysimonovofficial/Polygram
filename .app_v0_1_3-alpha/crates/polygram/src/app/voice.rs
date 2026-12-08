@@ -1,4 +1,4 @@
-//! Видимое управление локальной Поли, её микрофоном и диагностикой.
+//! Видимое управление локальной Поли или Gemini Live, микрофоном и диагностикой.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -6,11 +6,39 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::{PolygramApp, design};
+use super::{design, PolygramApp};
+
+/// Выбранный голосовой контур; автономный режим остаётся режимом по умолчанию.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum VoiceMode {
+    #[default]
+    Local,
+    GeminiLive,
+}
+
+impl VoiceMode {
+    /// Аргумент командной строки локального посредника.
+    fn argument(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::GeminiLive => "gemini",
+        }
+    }
+
+    /// Понятное название режима в окне Поли.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Local => "Локально",
+            Self::GeminiLive => "Gemini Live",
+        }
+    }
+}
 
 /// Диагностика, которую локальный посредник атомарно пишет в JSON.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct VoiceStatus {
+    #[serde(default)]
+    pub mode: String,
     pub state: String,
     pub last_heard: String,
     pub response: String,
@@ -23,6 +51,7 @@ pub struct VoiceStatus {
 /// Процесс прослушивания и состояние окна; голосовой режим по умолчанию выключен.
 pub struct VoiceState {
     pub open: bool,
+    mode: VoiceMode,
     child: Option<Child>,
     status: VoiceStatus,
     last_read: Option<Instant>,
@@ -32,6 +61,7 @@ impl Default for VoiceState {
     fn default() -> Self {
         Self {
             open: false,
+            mode: VoiceMode::Local,
             child: None,
             status: VoiceStatus {
                 state: "stopped".to_owned(),
@@ -53,12 +83,30 @@ impl VoiceState {
         }
         let python = PathBuf::from("voice/.venv/Scripts/python.exe");
         let script = PathBuf::from("voice/polygram_voice.py");
-        let model = PathBuf::from("voice/models/vosk-model-small-ru-0.22");
-        if !python.exists() || !script.exists() || !model.exists() {
-            self.status.state = "error".to_owned();
-            self.status.error = "Сначала выполните voice\\setup.ps1".to_owned();
-            self.open = true;
+        if !python.exists() || !script.exists() {
+            self.fail("Сначала выполните voice\\setup.ps1".to_owned());
             return;
+        }
+        match self.mode {
+            VoiceMode::Local => {
+                let model = PathBuf::from("voice/models/vosk-model-small-ru-0.22");
+                if !model.exists() {
+                    self.fail("Сначала выполните voice\\setup.ps1".to_owned());
+                    return;
+                }
+            }
+            VoiceMode::GeminiLive => {
+                let key_present = std::env::var_os("GEMINI_API_KEY")
+                    .is_some_and(|key| !key.is_empty())
+                    || std::env::var_os("GOOGLE_API_KEY").is_some_and(|key| !key.is_empty());
+                if !key_present {
+                    self.fail(
+                        "Задайте GEMINI_API_KEY в переменных среды Windows и перезапустите Polygram. Локальный режим работает без ключа."
+                            .to_owned(),
+                    );
+                    return;
+                }
+            }
         }
         let log = std::fs::create_dir_all("logs").and_then(|_| {
             std::fs::OpenOptions::new()
@@ -84,6 +132,7 @@ impl VoiceState {
         let mut command = Command::new(python);
         command
             .arg(script)
+            .args(["--mode", self.mode.argument()])
             .current_dir(std::env::current_dir().unwrap_or_default())
             .env("PYTHONIOENCODING", "utf-8")
             .env("POLYGRAM_VOICE_STATUS", "logs/voice-status.json")
@@ -98,6 +147,7 @@ impl VoiceState {
             Ok(child) => {
                 self.child = Some(child);
                 self.status = VoiceStatus {
+                    mode: self.mode.argument().to_owned(),
                     state: "starting".to_owned(),
                     ..VoiceStatus::default()
                 };
@@ -120,8 +170,10 @@ impl VoiceState {
             let _ = child.wait();
         }
         self.status.state = "stopped".to_owned();
+        self.status.error.clear();
         self.status.level = 0.0;
         self.last_read = None;
+        let _ = std::fs::remove_file("logs/voice-status.json");
     }
 
     fn toggle(&mut self) {
@@ -130,6 +182,21 @@ impl VoiceState {
         } else {
             self.start();
         }
+    }
+
+    /// Переключает контур только в остановленном состоянии и очищает старую ошибку.
+    fn set_mode(&mut self, mode: VoiceMode) {
+        if self.active() || self.mode == mode {
+            return;
+        }
+        self.mode = mode;
+        self.status = VoiceStatus {
+            mode: mode.argument().to_owned(),
+            state: "stopped".to_owned(),
+            ..VoiceStatus::default()
+        };
+        self.last_read = None;
+        let _ = std::fs::remove_file("logs/voice-status.json");
     }
 
     fn tick(&mut self) {
@@ -163,6 +230,7 @@ impl VoiceState {
         self.status.state = "error".to_owned();
         self.status.error = error;
         self.open = true;
+        let _ = std::fs::remove_file("logs/voice-status.json");
     }
 
     fn state_text(&self) -> &str {
@@ -171,6 +239,8 @@ impl VoiceState {
         }
         match self.status.state.as_str() {
             "starting" => "Запускается",
+            "connecting" => "Подключается",
+            "reconnecting" => "Переподключается",
             "loading_model" => "Загружает русскую модель",
             "listening" => "Слушает",
             "armed" => "Ждёт команду",
@@ -180,6 +250,11 @@ impl VoiceState {
             "stopped" => "Остановлена",
             _ => "Проверьте статус",
         }
+    }
+
+    /// Название активного контура и его текущее состояние для индикатора.
+    fn status_title(&self) -> String {
+        format!("{} · {}", self.mode.title(), self.state_text())
     }
 }
 
@@ -204,11 +279,12 @@ impl PolygramApp {
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     let mut open = app.voice.open;
     let mut toggle = false;
+    let mut selected_mode = app.voice.mode;
     if app.voice.active() && !open {
         egui::Area::new(egui::Id::new("voice_activity_indicator"))
             .fixed_pos(egui::pos2(16.0, 16.0))
             .show(ctx, |ui| {
-                let text = format!("● Поли · {}", app.voice.state_text());
+                let text = format!("● Поли · {}", app.voice.status_title());
                 if design::secondary_button(ui, &app.canvas.theme, text).clicked() {
                     open = true;
                 }
@@ -222,7 +298,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             .drag_area(egui::containers::WindowDrag::Off)
             .frame(design::window_frame(&app.canvas.theme))
             .default_pos(egui::pos2((screen.right() - 380.0).max(16.0), 70.0))
-            .default_size([360.0, 410.0])
+            .default_size([360.0, 470.0])
             .min_size([320.0, 300.0])
             .resizable(false)
             .collapsible(false)
@@ -259,7 +335,25 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                 theme.text_muted
                             };
                             design::status_dot(ui, color);
-                            design::section_title(ui, theme, app.voice.state_text());
+                            design::section_title(ui, theme, app.voice.status_title());
+                        });
+                        ui.add_space(16.0);
+                        design::muted(ui, theme, "Режим");
+                        ui.add_enabled_ui(!app.voice.active(), |ui| {
+                            egui::ComboBox::from_id_salt("voice_mode_selector")
+                                .selected_text(selected_mode.title())
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut selected_mode,
+                                        VoiceMode::Local,
+                                        VoiceMode::Local.title(),
+                                    );
+                                    ui.selectable_value(
+                                        &mut selected_mode,
+                                        VoiceMode::GeminiLive,
+                                        VoiceMode::GeminiLive.title(),
+                                    );
+                                });
                         });
                         ui.add_space(16.0);
                         design::muted(ui, theme, "Микрофон");
@@ -303,15 +397,20 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                             toggle = true;
                         }
                         ui.add_space(12.0);
-                        design::muted(
-                            ui,
-                            theme,
-                            "Скажите: «Поли, создай процесс Проверка голоса».",
-                        );
+                        let hint = match selected_mode {
+                            VoiceMode::Local => {
+                                "Скажите: «Поли, создай процесс Проверка голоса»."
+                            }
+                            VoiceMode::GeminiLive => {
+                                "Говорите естественно. Поли ответит голосом и сможет изменить карту."
+                            }
+                        };
+                        design::muted(ui, theme, hint);
                     });
             });
     }
     app.voice.open = open;
+    app.voice.set_mode(selected_mode);
     if toggle {
         app.voice.toggle();
     }
@@ -324,13 +423,24 @@ mod tests {
     #[test]
     fn reads_python_diagnostic_status() {
         let status: VoiceStatus = serde_json::from_str(
-            r#"{"state":"listening","last_heard":"Поли","response":"Слушаю","error":"","level":0.25,"pid":42,"updated_at":"now"}"#,
+            r#"{"mode":"gemini","state":"listening","last_heard":"Поли","response":"Слушаю","error":"","level":0.25,"pid":42,"updated_at":"now"}"#,
         )
         .expect("voice status");
+        assert_eq!(status.mode, "gemini");
         assert_eq!(status.state, "listening");
         assert_eq!(status.last_heard, "Поли");
         assert_eq!(status.pid, 42);
         assert_eq!(status.level, 0.25);
+    }
+
+    #[test]
+    fn changing_stopped_voice_mode_clears_previous_error() {
+        let mut state = VoiceState::default();
+        state.status.error = "old error".to_owned();
+        state.set_mode(VoiceMode::GeminiLive);
+        assert_eq!(state.mode, VoiceMode::GeminiLive);
+        assert_eq!(state.status.mode, "gemini");
+        assert!(state.status.error.is_empty());
     }
 
     #[test]
@@ -351,11 +461,9 @@ mod tests {
             render(&mut app, ctx);
         });
         output.textures_delta.clear();
-        assert!(
-            context
-                .memory(|memory| memory.area_rect(egui::Id::new("voice_control_window")))
-                .is_some()
-        );
+        assert!(context
+            .memory(|memory| memory.area_rect(egui::Id::new("voice_control_window")))
+            .is_some());
         assert!(!app.voice.active());
     }
 }

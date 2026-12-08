@@ -66,6 +66,22 @@ pub(super) fn nearest_object(
     best.map(|(_, _, id, offset)| (id, offset))
 }
 
+/// Вычислить положение камеры, при котором центр объекта совпадает с центром холста.
+/// Масштаб не изменяется; учитывается фактическая высота карточки Процесса.
+pub(super) fn centered_target_offset(
+    canvas: &Canvas,
+    dynamic: &DynamicState,
+    object: &ObjectGeom,
+    viewport: Rect,
+) -> Option<Vec2> {
+    let size = object_screen_size(canvas, dynamic, object)?;
+    Some(offset_for_desired_min(
+        canvas,
+        object,
+        viewport.center() - size * 0.5,
+    ))
+}
+
 /// Вычислить положение камеры, при котором объект оказывается у нужного края
 /// и центрируется по другому направлению. Слишком большой объект центрируется целиком.
 pub(super) fn base_target_offset(
@@ -294,6 +310,29 @@ mod tests {
         assert_close(rect.center().x, 500.0);
         assert_close(rect.center().y, 400.0);
         assert_close(canvas.camera.zoom, 1.0);
+    }
+
+    #[test]
+    fn agent_created_objects_are_centered_at_current_zoom() {
+        let mut canvas = Canvas::new();
+        canvas.camera.zoom = 1.5;
+        let department = add_department(&mut canvas, 100, 80, 34, 34);
+        let process = canvas.add_process(140, 90, "created process");
+        let dynamic = DynamicState::default();
+        let viewport = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(1000.0, 800.0));
+
+        for id in [department, process] {
+            let object = canvas
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .unwrap();
+            let offset = centered_target_offset(&canvas, &dynamic, object, viewport).unwrap();
+            let rect = object_screen_rect(&canvas, &dynamic, object, offset).unwrap();
+            assert_close(rect.center().x, viewport.center().x);
+            assert_close(rect.center().y, viewport.center().y);
+        }
+        assert_close(canvas.camera.zoom, 1.5);
     }
 
     #[test]

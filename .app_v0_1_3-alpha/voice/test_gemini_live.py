@@ -1,0 +1,117 @@
+"""События Gemini Live проверяются на модельных ответах без облака и микрофона."""
+
+import os
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from gemini_live import GeminiLiveSession, safe_error
+
+
+class FakeStatus:
+    def __init__(self):
+        self.updates = []
+        self.state = ""
+        self.last_heard = ""
+        self.response = ""
+
+    def update(self, state=None, heard=None, response=None, **kwargs):
+        self.updates.append({"state": state, "heard": heard, "response": response})
+        if state is not None:
+            self.state = state
+        if heard is not None:
+            self.last_heard = heard
+        if response is not None:
+            self.response = response
+
+
+class FakeAudio:
+    def __init__(self):
+        self.played = []
+        self.cleared = 0
+
+    def play(self, data):
+        self.played.append(data)
+
+    def clear_playback(self):
+        self.cleared += 1
+
+
+class FakeBridge:
+    def call(self, method, params=None):
+        return {"id": "process-1", "saved": True}
+
+
+class FakeSession:
+    def __init__(self):
+        self.tool_responses = []
+
+    async def send_tool_response(self, function_responses):
+        self.tool_responses.extend(function_responses)
+
+
+class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.status = FakeStatus()
+        self.live = GeminiLiveSession(FakeBridge(), self.status)
+        self.audio = FakeAudio()
+        self.session = FakeSession()
+
+    async def test_audio_transcripts_and_tool_result_are_all_processed(self):
+        response = SimpleNamespace(
+            session_resumption_update=SimpleNamespace(resumable=True, new_handle="resume-1"),
+            go_away=None,
+            server_content=SimpleNamespace(
+                model_turn=SimpleNamespace(
+                    parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b"pcm"))]
+                ),
+                input_transcription=SimpleNamespace(text="Создай "),
+                output_transcription=SimpleNamespace(text="Создаю "),
+                interrupted=False,
+                turn_complete=False,
+            ),
+            tool_call=SimpleNamespace(
+                function_calls=[
+                    SimpleNamespace(
+                        id="call-1",
+                        name="create_object",
+                        args={"name": "Проект", "kind": "process"},
+                    )
+                ]
+            ),
+        )
+        await self.live.handle_response(self.session, self.audio, response)
+
+        self.assertEqual(self.live.resumption_handle, "resume-1")
+        self.assertEqual(self.audio.played, [b"pcm"])
+        self.assertEqual(self.status.last_heard, "Создай ")
+        self.assertEqual(self.status.response, "Создаю ")
+        self.assertEqual(len(self.session.tool_responses), 1)
+        tool_response = self.session.tool_responses[0]
+        self.assertEqual(tool_response.id, "call-1")
+        self.assertTrue(tool_response.response["result"]["saved"])
+
+    async def test_barge_in_clears_audio_and_turn_completion_restores_listening(self):
+        interrupted = SimpleNamespace(
+            session_resumption_update=None,
+            go_away=None,
+            server_content=SimpleNamespace(
+                model_turn=None,
+                input_transcription=None,
+                output_transcription=None,
+                interrupted=True,
+                turn_complete=True,
+            ),
+            tool_call=None,
+        )
+        await self.live.handle_response(self.session, self.audio, interrupted)
+        self.assertEqual(self.audio.cleared, 1)
+        self.assertEqual(self.status.state, "listening")
+
+    def test_diagnostic_error_does_not_expose_api_key(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):
+            self.assertNotIn("secret-key", safe_error(RuntimeError("bad secret-key")))
+
+
+if __name__ == "__main__":
+    unittest.main()

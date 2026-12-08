@@ -92,8 +92,10 @@ fn create_object(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue,
         .map_err(|error| error.to_string())?;
     app.sync_canvas_from_engine();
     persistence::save_now_result(app)?;
+    let created_id = applied.created.clone().unwrap_or(id);
+    app.camera_navigation.focus_created(created_id.clone());
     Ok(json!({
-        "id": applied.created.unwrap_or(id),
+        "id": created_id,
         "name": name,
         "kind": kind,
         "parent_id": parent,

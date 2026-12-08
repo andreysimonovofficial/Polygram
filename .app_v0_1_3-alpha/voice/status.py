@@ -10,9 +10,10 @@ from pathlib import Path
 class VoiceStatus:
     """Пишет только диагностические данные, без аудио и секретов."""
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, mode="local"):
         default = Path(__file__).resolve().parents[1] / "logs" / "voice-status.json"
         self.path = Path(path or os.environ.get("POLYGRAM_VOICE_STATUS", default))
+        self.mode = mode
         self.state = "stopped"
         self.last_heard = ""
         self.response = ""
@@ -33,6 +34,7 @@ class VoiceStatus:
         if level is not None:
             self.level = max(0.0, min(1.0, float(level)))
         payload = {
+            "mode": self.mode,
             "state": self.state,
             "last_heard": self.last_heard,
             "response": self.response,
