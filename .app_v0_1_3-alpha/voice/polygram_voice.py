@@ -2,12 +2,11 @@
 
 import argparse
 import json
-import math
 import queue
-from array import array
 from pathlib import Path
 
 from agent import WAKE_WORDS, VoiceAgent
+from audio import pcm16_level
 from bridge import PolygramBridge
 from speech import speak
 from status import VoiceStatus
@@ -63,10 +62,7 @@ def listen(agent, status, once=False, speech_enabled=True):
 
     def callback(indata, frames, time_info, stream_status):
         if not muted:
-            samples = array("h", indata)
-            rms = math.sqrt(sum(sample * sample for sample in samples) / max(1, len(samples)))
-            level = min(1.0, rms / 32768.0 * 8.0)
-            status.set_level(level)
+            status.set_level(pcm16_level(indata))
             audio.put(bytes(indata))
 
     def execute(text):
