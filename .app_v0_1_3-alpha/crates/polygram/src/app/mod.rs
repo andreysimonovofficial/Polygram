@@ -36,6 +36,7 @@ mod persistence;
 mod selection;
 mod sources;
 mod ui_event;
+mod voice;
 
 /// Визуальная копия перетаскиваемого элемента под курсором.
 /// Исключительно визуальная: не влияет на данные, состояние системы и интерактивность.
@@ -153,6 +154,8 @@ pub struct PolygramApp {
     persistence: persistence::PersistenceState,
     /// Локальный канал управления запущенным экземпляром через MCP.
     mcp: Option<mcp::McpState>,
+    /// Видимый контур локального голосового посредника.
+    voice: voice::VoiceState,
 }
 
 impl PolygramApp {
@@ -204,6 +207,7 @@ impl PolygramApp {
             sources: sources::SourcesState::new(),
             persistence: persistence::PersistenceState::new(),
             mcp: None,
+            voice: voice::VoiceState::default(),
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {
@@ -326,6 +330,7 @@ impl Default for PolygramApp {
 
 impl Drop for PolygramApp {
     fn drop(&mut self) {
+        self.stop_voice();
         persistence::save_now(self);
     }
 }
@@ -347,6 +352,7 @@ impl eframe::App for PolygramApp {
 
         self.tick_mcp();
         self.tick_sources();
+        self.tick_voice();
         let published = self.published();
 
         // Если открыт полноэкранный экран показателей — рисуем его вместо холста.
@@ -358,6 +364,7 @@ impl eframe::App for PolygramApp {
                 self.canvas.theme,
             );
             sources::window::render(self, ui.ctx(), &published);
+            voice::render(self, ui.ctx());
             persistence::autosave(self);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(500));
@@ -453,6 +460,7 @@ impl eframe::App for PolygramApp {
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
         sources::window::render(self, ui.ctx(), &published);
+        voice::render(self, ui.ctx());
         persistence::autosave(self);
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));

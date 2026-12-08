@@ -67,6 +67,7 @@ pub fn context_menu(
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
     let mut submenu_settings_sources = false;
+    let mut submenu_settings_voice = false;
 
     // Логируем открытие контекстного меню один раз (только при первом кадре).
     if app.menu_just_opened {
@@ -455,6 +456,7 @@ pub fn context_menu(
         ContextSubmenu::Settings => {
             let sub_items: Vec<(&str, egui_lucide::Lucide)> = vec![
                 ("Источники", egui_lucide::Lucide::Database),
+                ("Поли", egui_lucide::Lucide::Mic),
                 ("Лог", egui_lucide::Lucide::FileText),
             ];
 
@@ -565,6 +567,8 @@ pub fn context_menu(
                                 submenu_settings_log = true;
                             } else if *item == "Источники" {
                                 submenu_settings_sources = true;
+                            } else if *item == "Поли" {
+                                submenu_settings_voice = true;
                             }
                         }
 
@@ -669,6 +673,12 @@ pub fn context_menu(
         app.right_click = None;
         app.context_submenu = ContextSubmenu::None;
         app.sources.open();
+    }
+
+    if submenu_settings_voice {
+        app.right_click = None;
+        app.context_submenu = ContextSubmenu::None;
+        app.open_voice();
     }
 
     if submenu_settings_log {
