@@ -2,7 +2,7 @@
 
 import unittest
 
-from agent import VoiceAgent
+from agent import VoiceAgent, command_after_wake_word
 
 
 class FakeBridge:
@@ -57,6 +57,14 @@ class VoiceAgentTests(unittest.TestCase):
     def test_reads_process_count(self):
         self.agent.execute("создай процесс YouTube")
         self.assertEqual(self.agent.execute("сколько процессов на карте").text, "На карте 1 процессов.")
+
+    def test_exact_recognized_phrase_with_pole_creates_process(self):
+        recognized = "поле создай процесс проверка голоса"
+        self.assertEqual(command_after_wake_word(recognized), "создай процесс проверка голоса")
+        reply = self.agent.execute(recognized)
+        self.assertTrue(reply.changed)
+        self.assertEqual(self.bridge.objects[0]["kind"], "process")
+        self.assertEqual(self.bridge.objects[0]["name"], "проверка голоса")
 
 
 if __name__ == "__main__":

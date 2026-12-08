@@ -3,11 +3,19 @@
 import re
 from dataclasses import dataclass
 
-WAKE_WORDS = ("поли", "пали", "поля")
-WAKE_RE = re.compile(
-    r"^\W*(?:" + "|".join(WAKE_WORDS) + r")[\s,:\-—]*",
-    flags=re.IGNORECASE,
-)
+WAKE_WORDS = ("поли", "пали", "поля", "поле")
+
+
+def command_after_wake_word(text):
+    """Возвращает команду после любого распознанного обращения либо None."""
+    stripped = text.strip()
+    folded = stripped.casefold()
+    for word in WAKE_WORDS:
+        if folded == word:
+            return ""
+        if folded.startswith(f"{word} "):
+            return stripped[len(word):].strip(" \t\r\n.,:;!?-—")
+    return None
 
 
 @dataclass
@@ -127,4 +135,5 @@ class VoiceAgent:
 
     @staticmethod
     def _without_wake_word(text):
-        return WAKE_RE.sub("", text.strip()).strip()
+        command = command_after_wake_word(text)
+        return text.strip() if command is None else command

@@ -5,7 +5,7 @@ import json
 import queue
 from pathlib import Path
 
-from agent import WAKE_WORDS, VoiceAgent
+from agent import VoiceAgent, command_after_wake_word
 from audio import pcm16_level
 from bridge import PolygramBridge
 from speech import speak
@@ -104,18 +104,13 @@ def listen(agent, status, once=False, speech_enabled=True):
                 continue
             status.update(heard=text)
             print(f"Слышу: {text}", flush=True)
-            folded = text.casefold()
             if armed:
                 if execute(text):
                     status.update(state="stopped")
                     return
                 continue
-            wake_word = next(
-                (word for word in WAKE_WORDS if folded == word or folded.startswith(f"{word} ")),
-                None,
-            )
-            if wake_word:
-                command = text[len(wake_word):].strip()
+            command = command_after_wake_word(text)
+            if command is not None:
                 if command:
                     if execute(command):
                         status.update(state="stopped")
