@@ -1,14 +1,13 @@
-//! Проверенные команды MCP поверх существующего журнала, источников и сохранения.
+//! Маршрутизация MCP-команд и операции над универсальными источниками.
 
-use polygram_core::{Command, Direction, MetricKind, MetricValue, NodeKind, Scope};
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
-use super::state;
-use crate::app::PolygramApp;
-use crate::app::persistence;
+use super::{metrics, objects, state};
+use crate::app::{actions, persistence};
 use crate::app::sources::model::{
-    AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig, unique_id,
+    AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig,
 };
+use crate::app::PolygramApp;
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
 pub fn execute(
@@ -30,217 +29,32 @@ pub fn execute(
                 .ok_or_else(|| format!("Source not found: {source_id}"))?;
             Ok(state::source_json(app, source))
         }
-        "create_object" => create_object(app, &params),
-        "add_metric" => add_metric(app, &params),
-        "connect_metrics" => connect_metrics(app, &params),
+        "create_object" => objects::create(app, &params),
+        "rename_object" => objects::rename(app, &params),
+        "move_object" => objects::move_object(app, &params),
+        "set_object_icon" => objects::set_icon(app, &params),
+        "focus_object" => objects::focus(app, &params),
+        "delete_objects" => objects::delete(app, &params),
+        "add_metric" => metrics::add(app, &params),
+        "update_metric" => metrics::update(app, &params),
+        "delete_metric" => metrics::delete(app, &params),
+        "connect_metrics" => metrics::connect(app, &params),
+        "disconnect_metrics" => metrics::disconnect(app, &params),
         "add_source" => add_source(app, &params),
         "update_source" => update_source(app, &params),
         "refresh_source" => refresh_source(app, &params),
         "bind_source_metric" => bind_source_metric(app, &params),
+        "delete_source" => actions::delete_source_request(app, required_str(&params, "source_id")?),
+        "get_action_result" => {
+            let action_id = required_str(&params, "action_id")?;
+            app.actions.result(action_id)
+        }
         "save_workspace" => {
             persistence::save_now_result(app)?;
             Ok(json!({ "saved": true }))
         }
         _ => Err(format!("Unknown Polygram command: {method}")),
     }
-}
-
-fn create_object(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    let name = required_str(params, "name")?.trim().to_owned();
-    if name.is_empty() {
-        return Err("Object name must not be empty".to_owned());
-    }
-    let kind = match required_str(params, "kind")? {
-        "department" => NodeKind::Department,
-        "process" => NodeKind::Process,
-        other => return Err(format!("Unsupported object kind: {other}")),
-    };
-    let id = optional_str(params, "id")?.unwrap_or_else(|| unique_id("object"));
-    if app.engine.hierarchy().find_object(&id).is_some() {
-        return Err(format!("Object already exists: {id}"));
-    }
-    let parent = optional_str(params, "parent_id")?;
-    if let Some(parent_id) = &parent {
-        let parent_ix = app
-            .engine
-            .find_object(parent_id)
-            .map_err(|error| error.to_string())?;
-        if app.engine.hierarchy().object(parent_ix).kind != NodeKind::Department {
-            return Err("Only a Department can be a parent in this MCP scenario".to_owned());
-        }
-    }
-    let at = params
-        .get("at")
-        .filter(|value| !value.is_null())
-        .map(|value| serde_json::from_value::<[i32; 2]>(value.clone()))
-        .transpose()
-        .map_err(|error| format!("Invalid object position: {error}"))?;
-    let applied = app
-        .engine
-        .apply(
-            Scope::Root,
-            Command::AddObject {
-                id: Some(id.clone()),
-                name: name.clone(),
-                kind,
-                author: Some("mcp".to_owned()),
-                at,
-                parent: parent.clone(),
-                direction: None,
-            },
-        )
-        .map_err(|error| error.to_string())?;
-    app.sync_canvas_from_engine();
-    persistence::save_now_result(app)?;
-    let created_id = applied.created.clone().unwrap_or(id);
-    app.camera_navigation.focus_created(created_id.clone());
-    Ok(json!({
-        "id": created_id,
-        "name": name,
-        "kind": kind,
-        "parent_id": parent,
-        "at": applied.at,
-        "saved": true,
-    }))
-}
-
-fn add_metric(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    let object_id = required_str(params, "object_id")?;
-    let object_ix = app
-        .engine
-        .find_object(object_id)
-        .map_err(|error| error.to_string())?;
-    if app.engine.hierarchy().object(object_ix).kind != NodeKind::Process {
-        return Err("Metrics can be added only to a Process".to_owned());
-    }
-    let name = required_str(params, "name")?.trim().to_owned();
-    if name.is_empty() {
-        return Err("Metric name must not be empty".to_owned());
-    }
-    let direction = match required_str(params, "direction")? {
-        "request" => Direction::Request,
-        "result" => Direction::Result,
-        other => return Err(format!("Unsupported metric direction: {other}")),
-    };
-    let kind = match optional_str(params, "kind")?.as_deref() {
-        None | Some("number") => MetricKind::Number,
-        Some("time") => MetricKind::Time,
-        Some("date") => MetricKind::Date,
-        Some("deadline") => MetricKind::Deadline,
-        Some("percentage") => MetricKind::Percentage,
-        Some("binary") => MetricKind::Binary,
-        Some("duration") => MetricKind::Duration,
-        Some("money") => MetricKind::Money,
-        Some("text") => MetricKind::Text,
-        Some("formula") => MetricKind::Formula,
-        Some("timestamp") => MetricKind::Timestamp,
-        Some(other) => return Err(format!("Unsupported metric kind: {other}")),
-    };
-    let entry_id = optional_str(params, "id")?.unwrap_or_else(|| unique_id("entry"));
-    if app.engine.find_entry(object_id, &entry_id).is_ok() {
-        return Err(format!("Metric entry already exists: {entry_id}"));
-    }
-    let definition_id = unique_id("metric_def");
-    let unit = optional_str(params, "unit")?.unwrap_or_default();
-    let commands = vec![
-        Command::AddMetricDef {
-            id: Some(definition_id.clone()),
-            name: name.clone(),
-            kind,
-            unit: unit.clone(),
-            api: None,
-        },
-        Command::AddMetricEntry {
-            object: object_id.to_owned(),
-            dir: direction,
-            id: Some(entry_id.clone()),
-            metric_def: definition_id.clone(),
-            name: name.clone(),
-            value: MetricValue::Null,
-            required: MetricValue::Null,
-            max: None,
-            fact: MetricValue::Null,
-        },
-    ];
-    let applied = match app.engine.apply_batch(Scope::Root, commands) {
-        Ok(applied) => applied,
-        Err((index, error)) => {
-            app.sync_canvas_from_engine();
-            persistence::save_now_result(app)?;
-            return Err(format!(
-                "Metric command {} failed; earlier commands remain in the journal: {error}",
-                index + 1
-            ));
-        }
-    };
-    app.sync_canvas_from_engine();
-    persistence::save_now_result(app)?;
-    Ok(json!({
-        "object_id": object_id,
-        "entry_id": applied.get(1).and_then(|item| item.created.clone()).unwrap_or(entry_id),
-        "metric_def_id": definition_id,
-        "name": name,
-        "kind": kind,
-        "unit": unit,
-        "direction": direction,
-        "saved": true,
-    }))
-}
-
-fn connect_metrics(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    let from_object = required_str(params, "from_object")?;
-    let from_entry = required_str(params, "from_entry")?;
-    let to_object = required_str(params, "to_object")?;
-    let to_entry = required_str(params, "to_entry")?;
-    let (_, from_ix) = app
-        .engine
-        .find_entry(from_object, from_entry)
-        .map_err(|error| error.to_string())?;
-    let (_, to_ix) = app
-        .engine
-        .find_entry(to_object, to_entry)
-        .map_err(|error| error.to_string())?;
-    if app.engine.hierarchy().object_metric(from_ix).direction != Direction::Result {
-        return Err("The source entry must belong to a Result container".to_owned());
-    }
-    if app.engine.hierarchy().object_metric(to_ix).direction != Direction::Request {
-        return Err("The target entry must belong to a Request container".to_owned());
-    }
-    let throughput = params
-        .get("throughput")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_f64()
-                .ok_or_else(|| "throughput must be a number".to_owned())
-        })
-        .transpose()?
-        .unwrap_or(100.0);
-    if !throughput.is_finite() || throughput <= 0.0 {
-        return Err("throughput must be a finite positive percentage".to_owned());
-    }
-    app.engine
-        .apply(
-            Scope::Root,
-            Command::Connect {
-                from_object: from_object.to_owned(),
-                from_entry: from_entry.to_owned(),
-                to_object: to_object.to_owned(),
-                to_entry: to_entry.to_owned(),
-                throughput,
-            },
-        )
-        .map_err(|error| error.to_string())?;
-    app.sync_canvas_from_engine();
-    persistence::save_now_result(app)?;
-    Ok(json!({
-        "from_object": from_object,
-        "from_entry": from_entry,
-        "to_object": to_object,
-        "to_entry": to_entry,
-        "throughput": throughput,
-        "saved": true,
-    }))
 }
 
 fn add_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
@@ -422,14 +236,14 @@ fn configure_source(
     Ok(())
 }
 
-fn required_str<'a>(params: &'a JsonValue, key: &str) -> Result<&'a str, String> {
+pub(super) fn required_str<'a>(params: &'a JsonValue, key: &str) -> Result<&'a str, String> {
     params
         .get(key)
         .and_then(JsonValue::as_str)
         .ok_or_else(|| format!("Missing or invalid string argument: {key}"))
 }
 
-fn optional_str(params: &JsonValue, key: &str) -> Result<Option<String>, String> {
+pub(super) fn optional_str(params: &JsonValue, key: &str) -> Result<Option<String>, String> {
     match params.get(key) {
         None | Some(JsonValue::Null) => Ok(None),
         Some(JsonValue::String(value)) => Ok(Some(value.clone())),

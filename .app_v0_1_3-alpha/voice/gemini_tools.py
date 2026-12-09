@@ -1,88 +1,130 @@
-"""Разрешённые инструменты живой карты для Gemini Live.
+"""Инструменты живой карты для Gemini Live.
 
-Схемы не содержат операций удаления и не передают облачной модели секреты
-источников. Все команды исполняются последовательно через локальный bridge.
+Gemini не назначает технические ID. Разрушительные операции возвращают запрос
+подтверждения; посредник ждёт решения пользователя и возвращает фактический исход.
 """
 
 import asyncio
 import copy
+import time
 
+
+def _tool(name, description, properties=None, required=None):
+    return {
+        "name": name,
+        "description": description,
+        "behavior": "BLOCKING",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": properties or {},
+            "required": required or [],
+        },
+    }
+
+
+_OBJECT_ID = {"object_id": {"type": "STRING", "description": "ID из get_workspace; не придумывать."}}
+_ENTRY_ID = {"entry_id": {"type": "STRING", "description": "Стабильный ID записи из get_workspace."}}
+_SOURCE_ID = {"source_id": {"type": "STRING", "description": "ID источника из list_sources."}}
+_SOURCE_FIELDS = {
+    "name": {"type": "STRING"},
+    "url": {"type": "STRING", "description": "Полный HTTP/JSON URL, включая параметры."},
+    "method": {"type": "STRING", "enum": ["get", "post"]},
+    "body": {"type": "STRING", "description": "JSON-тело POST строкой."},
+    "auth_mode": {"type": "STRING", "enum": ["none", "bearer", "header"]},
+    "auth_header": {"type": "STRING"},
+    "auth_token": {"type": "STRING", "description": "Секрет не произносить и не показывать пользователю."},
+    "refresh_mode": {"type": "STRING", "enum": ["manual", "interval"]},
+    "refresh_interval_secs": {"type": "INTEGER"},
+    "icon": {"type": "STRING"},
+}
 
 _DECLARATIONS = [
-    {
-        "name": "get_workspace",
-        "description": "Прочитать живую карту Polygram: объекты, иерархию, показатели, значения и связи.",
-        "behavior": "BLOCKING",
-        "parameters": {"type": "OBJECT", "properties": {}},
-    },
-    {
-        "name": "create_object",
-        "description": "Создать Отдел или Процесс на живой карте и сразу сохранить изменение.",
-        "behavior": "BLOCKING",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "name": {"type": "STRING", "description": "Человекочитаемое название объекта."},
-                "kind": {"type": "STRING", "enum": ["department", "process"]},
-                "id": {"type": "STRING", "description": "Необязательный стабильный идентификатор."},
-                "parent_id": {"type": "STRING", "description": "Необязательный идентификатор родительского Отдела."},
-                "at": {
-                    "type": "ARRAY",
-                    "items": {"type": "INTEGER"},
-                    "description": "Необязательное положение [x, y] в клетках холста.",
-                },
-            },
-            "required": ["name", "kind"],
+    _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),
+    _tool(
+        "create_object",
+        "Создать Отдел или Процесс. ID назначает приложение; не передавать технический id.",
+        {
+            "name": {"type": "STRING"},
+            "kind": {"type": "STRING", "enum": ["department", "process"]},
+            "parent_id": {"type": "STRING", "nullable": True},
+            "at": {"type": "ARRAY", "items": {"type": "INTEGER"}},
         },
-    },
-    {
-        "name": "add_metric",
-        "description": "Добавить показатель в Запрос или Результат существующего Процесса.",
-        "behavior": "BLOCKING",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "object_id": {"type": "STRING"},
-                "name": {"type": "STRING"},
-                "direction": {"type": "STRING", "enum": ["request", "result"]},
-                "kind": {
-                    "type": "STRING",
-                    "enum": [
-                        "number",
-                        "time",
-                        "date",
-                        "deadline",
-                        "percentage",
-                        "binary",
-                        "duration",
-                        "money",
-                        "text",
-                        "formula",
-                        "timestamp",
-                    ],
-                },
-                "unit": {"type": "STRING"},
-                "id": {"type": "STRING"},
-            },
-            "required": ["object_id", "name", "direction"],
+        ["name", "kind"],
+    ),
+    _tool("rename_object", "Переименовать существующий Отдел или Процесс.", {**_OBJECT_ID, "name": {"type": "STRING"}}, ["object_id", "name"]),
+    _tool(
+        "move_object",
+        "Переместить существующий объект в Отдел или на корневой уровень. Для корня parent_id=null.",
+        {**_OBJECT_ID, "parent_id": {"type": "STRING", "nullable": True}, "at": {"type": "ARRAY", "items": {"type": "INTEGER"}}},
+        ["object_id"],
+    ),
+    _tool("set_object_icon", "Установить или очистить иконку обложки объекта.", {**_OBJECT_ID, "icon": {"type": "STRING"}}, ["object_id", "icon"]),
+    _tool("focus_object", "Показать объект: плавно центрировать камеру без изменения масштаба.", _OBJECT_ID, ["object_id"]),
+    _tool(
+        "delete_objects",
+        "Удалить один или несколько объектов с потомками. Требует модального подтверждения пользователя.",
+        {"object_ids": {"type": "ARRAY", "items": {"type": "STRING"}}},
+        ["object_ids"],
+    ),
+    _tool(
+        "add_metric",
+        "Добавить показатель с указанным человекочитаемым названием в Запрос или Результат Процесса.",
+        {
+            **_OBJECT_ID,
+            "name": {"type": "STRING", "description": "Именно отображаемое название, например Просмотры."},
+            "direction": {"type": "STRING", "enum": ["request", "result"], "description": "По умолчанию result."},
+            "kind": {"type": "STRING", "enum": ["number", "time", "date", "deadline", "percentage", "binary", "duration", "money", "text", "formula", "timestamp"]},
+            "unit": {"type": "STRING"},
         },
-    },
-    {
-        "name": "connect_metrics",
-        "description": "Связать показатель Результата одного Процесса с показателем Запроса другого.",
-        "behavior": "BLOCKING",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "from_object": {"type": "STRING"},
-                "from_entry": {"type": "STRING"},
-                "to_object": {"type": "STRING"},
-                "to_entry": {"type": "STRING"},
-                "throughput": {"type": "NUMBER", "description": "Процент передачи результата; по умолчанию 100."},
-            },
-            "required": ["from_object", "from_entry", "to_object", "to_entry"],
+        ["object_id", "name"],
+    ),
+    _tool(
+        "update_metric",
+        "Изменить название, единицу или значения конкретного показателя; ID и привязки сохраняются.",
+        {
+            **_OBJECT_ID,
+            **_ENTRY_ID,
+            "name": {"type": "STRING"},
+            "unit": {"type": "STRING"},
+            "value": {},
+            "required": {},
+            "fact": {},
+            "max": {},
         },
-    },
+        ["object_id", "entry_id"],
+    ),
+    _tool("delete_metric", "Удалить конкретный показатель и его связи после подтверждения.", {**_OBJECT_ID, **_ENTRY_ID}, ["object_id", "entry_id"]),
+    _tool(
+        "connect_metrics",
+        "Связать Результат одного Процесса с Запросом другого.",
+        {
+            "from_object": {"type": "STRING"}, "from_entry": {"type": "STRING"},
+            "to_object": {"type": "STRING"}, "to_entry": {"type": "STRING"},
+            "throughput": {"type": "NUMBER"},
+        },
+        ["from_object", "from_entry", "to_object", "to_entry"],
+    ),
+    _tool(
+        "disconnect_metrics",
+        "Удалить связь между показателями, не удаляя сами показатели.",
+        {
+            "from_object": {"type": "STRING"}, "from_entry": {"type": "STRING"},
+            "to_object": {"type": "STRING"}, "to_entry": {"type": "STRING"},
+        },
+        ["from_object", "from_entry", "to_object", "to_entry"],
+    ),
+    _tool("list_sources", "Найти источники по URL и прочитать доступные внешние поля и привязки без секретов."),
+    _tool("get_source", "Прочитать один источник и его внешние показатели без секрета.", _SOURCE_ID, ["source_id"]),
+    _tool("add_source", "Добавить HTTP/JSON-источник и начать получение полей.", _SOURCE_FIELDS, ["name", "url"]),
+    _tool("update_source", "Изменить настройки существующего источника.", {**_SOURCE_ID, **_SOURCE_FIELDS, "refresh": {"type": "BOOLEAN"}}, ["source_id"]),
+    _tool("refresh_source", "Обновить источник и при необходимости заново получить список полей.", {**_SOURCE_ID, "discover": {"type": "BOOLEAN"}}, ["source_id"]),
+    _tool(
+        "bind_source_metric",
+        "Привязать внешнее поле источника к показателю Процесса по их стабильным ID.",
+        {**_SOURCE_ID, "external_metric_id": {"type": "STRING"}, **_OBJECT_ID, **_ENTRY_ID},
+        ["source_id", "external_metric_id", "object_id", "entry_id"],
+    ),
+    _tool("delete_source", "Отключить источник после модального подтверждения; последние значения сохраняются.", _SOURCE_ID, ["source_id"]),
 ]
 
 
@@ -92,7 +134,7 @@ def declarations():
 
 
 class GeminiToolExecutor:
-    """Выполняет только объявленные команды, не блокируя аудио-цикл ожиданием HTTP."""
+    """Выполняет команды последовательно и ждёт модальные подтверждения."""
 
     def __init__(self, bridge, status):
         self.bridge = bridge
@@ -107,6 +149,31 @@ class GeminiToolExecutor:
         print(f"Gemini вызывает инструмент: {name}", flush=True)
         try:
             result = await asyncio.to_thread(self.bridge.call, name, args or {})
+            if isinstance(result, dict) and result.get("confirmation_required"):
+                return await self._wait_for_confirmation(result)
             return {"result": result}
         except Exception as exc:
             return {"error": str(exc)}
+
+    async def _wait_for_confirmation(self, request):
+        """Ждёт решения в UI, не блокируя звук и обработку новых событий."""
+        action_id = request["action_id"]
+        self.status.update(
+            state="executing",
+            response="Нужно ваше подтверждение в окне Polygram. Действие пока не выполнено.",
+        )
+        deadline = time.monotonic() + 120.0
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+            result = await asyncio.to_thread(
+                self.bridge.call, "get_action_result", {"action_id": action_id}
+            )
+            if result.get("status") != "pending":
+                return {"result": result}
+        return {
+            "result": {
+                "status": "pending",
+                "action_id": action_id,
+                "message": "Подтверждение всё ещё ожидается. Не сообщай об удалении как о выполненном.",
+            }
+        }

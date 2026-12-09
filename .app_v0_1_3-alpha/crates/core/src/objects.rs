@@ -139,85 +139,76 @@ pub fn handle_add_object(
     })
 }
 
+/// Удалить объект и всё его поддерево, включая вложенные Отделы, записи и связи.
 pub fn handle_remove_object(engine: &mut Engine, object: &str) -> Result<Applied> {
-    let ix = engine.find_object(object)?;
-    let parent_ix = engine.hier.object(ix).parent;
-    // Рекурсивно удаляем всех потомков (контейнеры и их метрики).
-    let children = engine.hier.object(ix).children.clone();
-    for &c in &children {
-        let c_kind = engine.hier.object(c).kind;
-        if c_kind == NodeKind::Metric {
-            let e_ix = engine.hier.object(c).entry_ix;
-            if let Some(e) = e_ix {
-                let edges: Vec<crate::types::EdgeIx> = match engine.hier.object_metric(e).direction {
-                    Direction::Result => engine.hier.out_entries(e).collect(),
-                    Direction::Request => engine.hier.in_entries(e).collect(),
-                };
-                for edge in edges {
-                    engine.hier.remove_edge_internal(edge);
-                }
-                engine.vals.reset_metric(e);
-                engine.hier.remove_object_metric(e);
-                engine
-                    .pending
-                    .push(crate::event::EventKind::MetricRemoved { metric: e.0 });
-            }
-        } else {
-            // Рекурсивно удаляем потомков контейнера/отдела/процесса.
-            let grand_children = engine.hier.object(c).children.clone();
-            for &gc in &grand_children {
-                if engine.hier.object(gc).kind == NodeKind::Metric {
-                    let e_ix = engine.hier.object(gc).entry_ix;
-                    if let Some(e) = e_ix {
-                        let edges: Vec<crate::types::EdgeIx> = match engine
-                            .hier
-                            .object_metric(e)
-                            .direction
-                        {
-                            Direction::Result => engine.hier.out_entries(e).collect(),
-                            Direction::Request => engine.hier.in_entries(e).collect(),
-                        };
-                        for edge in edges {
-                            engine.hier.remove_edge_internal(edge);
-                        }
-                        engine.vals.reset_metric(e);
-                        engine.hier.remove_object_metric(e);
-                        engine
-                            .pending
-                            .push(crate::event::EventKind::MetricRemoved { metric: e.0 });
-                    }
-                }
-            }
-        }
+    let root = engine.find_object(object)?;
+    let parent_ix = engine.hier.object(root).parent;
+    let mut objects = Vec::new();
+    let mut entries = Vec::new();
+    collect_subtree(engine, root, &mut objects, &mut entries);
+    entries.sort_unstable_by_key(|entry| entry.0);
+    entries.dedup();
+
+    for entry in entries {
+        remove_entry_completely(engine, entry);
     }
-    let entries: Vec<crate::types::EntryIx> = {
-        let o = engine.hier.object(ix);
-        o.requests.iter().chain(o.results.iter()).copied().collect()
-    };
-    for e in entries {
-        let edges: Vec<crate::types::EdgeIx> = match engine.hier.object_metric(e).direction {
-            Direction::Result => engine.hier.out_entries(e).collect(),
-            Direction::Request => engine.hier.in_entries(e).collect(),
-        };
-        for edge in edges {
-            engine.hier.remove_edge_internal(edge);
+    for object_ix in objects.into_iter().rev() {
+        if engine.hier.object(object_ix).kind == NodeKind::Metric {
+            continue;
         }
-        engine.vals.reset_metric(e);
-        engine.hier.remove_object_metric(e);
+        engine.layout.unplace(object_ix);
+        engine.hier.remove_object_slot(object_ix);
         engine
             .pending
-            .push(crate::event::EventKind::MetricRemoved { metric: e.0 });
+            .push(crate::event::EventKind::ObjectRemoved { object: object_ix.0 });
     }
-    engine.layout.unplace(ix);
-    engine.hier.remove_object_slot(ix);
-    // Если удалялся объект из отдела — пытаемся сжать родительский отдел.
-    if let Some(p) = parent_ix {
-        engine.shrink_department_to_fit(p);
+    if let Some(parent) = parent_ix {
+        engine.shrink_department_to_fit(parent);
     }
+    Ok(Applied::default())
+}
+
+/// Собрать объекты поддерева и все записи, включая записи обратной совместимости.
+fn collect_subtree(
+    engine: &Engine,
+    object_ix: ObjectIx,
+    objects: &mut Vec<ObjectIx>,
+    entries: &mut Vec<EntryIx>,
+) {
+    let object = engine.hier.object(object_ix);
+    objects.push(object_ix);
+    entries.extend(object.requests.iter().chain(object.results.iter()).copied());
+    if let Some(entry) = object.entry_ix {
+        entries.push(entry);
+    }
+    for child in &object.children {
+        collect_subtree(engine, *child, objects, entries);
+    }
+}
+
+/// Удалить запись, все входящие или исходящие связи и её объект на иерархии.
+pub(crate) fn remove_entry_completely(engine: &mut Engine, entry: EntryIx) {
+    if !engine.hier.object_metric(entry).alive {
+        return;
+    }
+    let edges: Vec<crate::types::EdgeIx> = match engine.hier.object_metric(entry).direction {
+        Direction::Result => engine.hier.out_entries(entry).collect(),
+        Direction::Request => engine.hier.in_entries(entry).collect(),
+    };
+    for edge in edges {
+        let data = engine.hier.edge(edge);
+        let (source, target) = (data.from, data.to);
+        engine.hier.remove_edge_internal(edge);
+        match engine.hier.object_metric(entry).direction {
+            Direction::Result => engine.vals.mark_in(target),
+            Direction::Request => engine.vals.mark_out(source),
+        }
+    }
+    engine.vals.reset_metric(entry);
+    engine.hier.remove_object_metric(entry);
     engine
         .pending
-        .push(crate::event::EventKind::ObjectRemoved { object: ix.0 });
-    Ok(Applied::default())
+        .push(crate::event::EventKind::MetricRemoved { metric: entry.0 });
 }
 
 pub fn handle_rename_object(engine: &mut Engine, object: &str, name: String) -> Result<Applied> {

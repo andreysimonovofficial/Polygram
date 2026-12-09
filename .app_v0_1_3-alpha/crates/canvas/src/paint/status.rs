@@ -109,6 +109,7 @@ mod tests {
                 .map(|&ix| EntryGeom {
                     ix,
                     name: "r".into(),
+                    title: "r".into(),
                     value: MetricValue::Number(0.0),
                     supplied: MetricValue::Number(0.0),
                     unit: "".into(),

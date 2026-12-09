@@ -1,5 +1,7 @@
 //! Видимое управление локальной Поли или Gemini Live, микрофоном и диагностикой.
 
+mod key_store;
+
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -55,10 +57,15 @@ pub struct VoiceState {
     child: Option<Child>,
     status: VoiceStatus,
     last_read: Option<Instant>,
+    gemini_key: String,
+    key_origin: key_store::GeminiKeyOrigin,
+    key_input: String,
+    key_notice: String,
 }
 
 impl Default for VoiceState {
     fn default() -> Self {
+        let loaded_key = key_store::load();
         Self {
             open: false,
             mode: VoiceMode::Local,
@@ -68,6 +75,10 @@ impl Default for VoiceState {
                 ..VoiceStatus::default()
             },
             last_read: None,
+            gemini_key: loaded_key.secret,
+            key_origin: loaded_key.origin,
+            key_input: String::new(),
+            key_notice: String::new(),
         }
     }
 }
@@ -96,12 +107,9 @@ impl VoiceState {
                 }
             }
             VoiceMode::GeminiLive => {
-                let key_present = std::env::var_os("GEMINI_API_KEY")
-                    .is_some_and(|key| !key.is_empty())
-                    || std::env::var_os("GOOGLE_API_KEY").is_some_and(|key| !key.is_empty());
-                if !key_present {
+                if self.gemini_key.trim().is_empty() {
                     self.fail(
-                        "Задайте GEMINI_API_KEY в переменных среды Windows и перезапустите Polygram. Локальный режим работает без ключа."
+                        "Введите GEMINI_API_KEY в окне Поли и нажмите «Сохранить ключ». Локальный режим работает без ключа."
                             .to_owned(),
                     );
                     return;
@@ -138,6 +146,9 @@ impl VoiceState {
             .env("POLYGRAM_VOICE_STATUS", "logs/voice-status.json")
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr));
+        if self.mode == VoiceMode::GeminiLive {
+            command.env("GEMINI_API_KEY", &self.gemini_key);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -280,6 +291,8 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     let mut open = app.voice.open;
     let mut toggle = false;
     let mut selected_mode = app.voice.mode;
+    let mut save_key = false;
+    let mut delete_key = false;
     if app.voice.active() && !open {
         egui::Area::new(egui::Id::new("voice_activity_indicator"))
             .fixed_pos(egui::pos2(16.0, 16.0))
@@ -298,7 +311,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             .drag_area(egui::containers::WindowDrag::Off)
             .frame(design::window_frame(&app.canvas.theme))
             .default_pos(egui::pos2((screen.right() - 380.0).max(16.0), 70.0))
-            .default_size([360.0, 470.0])
+            .default_size([380.0, 620.0])
             .min_size([320.0, 300.0])
             .resizable(false)
             .collapsible(false)
@@ -355,6 +368,45 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                     );
                                 });
                         });
+                        if selected_mode == VoiceMode::GeminiLive {
+                            ui.add_space(16.0);
+                            design::muted(ui, theme, "GEMINI_API_KEY");
+                            ui.add_enabled_ui(!app.voice.active(), |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut app.voice.key_input)
+                                        .password(true)
+                                        .hint_text("Вставьте ключ Gemini API")
+                                        .desired_width(f32::INFINITY),
+                                );
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    if design::primary_button(ui, theme, "Сохранить ключ").clicked() {
+                                        save_key = true;
+                                    }
+                                    if app.voice.key_origin
+                                        == key_store::GeminiKeyOrigin::CredentialManager
+                                        && design::secondary_button(ui, theme, "Удалить").clicked()
+                                    {
+                                        delete_key = true;
+                                    }
+                                });
+                            });
+                            let origin = match app.voice.key_origin {
+                                key_store::GeminiKeyOrigin::CredentialManager => {
+                                    "Ключ сохранён в Диспетчере учётных данных Windows."
+                                }
+                                key_store::GeminiKeyOrigin::Environment => {
+                                    "Используется ключ из переменной среды; можно сохранить другой в интерфейсе."
+                                }
+                                key_store::GeminiKeyOrigin::None => {
+                                    "Ключ хранится только в системном хранилище, не в файлах проекта."
+                                }
+                            };
+                            design::muted(ui, theme, origin);
+                            if !app.voice.key_notice.is_empty() {
+                                design::muted(ui, theme, &app.voice.key_notice);
+                            }
+                        }
                         ui.add_space(16.0);
                         design::muted(ui, theme, "Микрофон");
                         ui.add(
@@ -411,59 +463,16 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     }
     app.voice.open = open;
     app.voice.set_mode(selected_mode);
+    if save_key {
+        app.voice.save_gemini_key();
+    }
+    if delete_key {
+        app.voice.delete_gemini_key();
+    }
     if toggle {
         app.voice.toggle();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_python_diagnostic_status() {
-        let status: VoiceStatus = serde_json::from_str(
-            r#"{"mode":"gemini","state":"listening","last_heard":"Поли","response":"Слушаю","error":"","level":0.25,"pid":42,"updated_at":"now"}"#,
-        )
-        .expect("voice status");
-        assert_eq!(status.mode, "gemini");
-        assert_eq!(status.state, "listening");
-        assert_eq!(status.last_heard, "Поли");
-        assert_eq!(status.pid, 42);
-        assert_eq!(status.level, 0.25);
-    }
-
-    #[test]
-    fn changing_stopped_voice_mode_clears_previous_error() {
-        let mut state = VoiceState::default();
-        state.status.error = "old error".to_owned();
-        state.set_mode(VoiceMode::GeminiLive);
-        assert_eq!(state.mode, VoiceMode::GeminiLive);
-        assert_eq!(state.status.mode, "gemini");
-        assert!(state.status.error.is_empty());
-    }
-
-    #[test]
-    fn voice_control_window_is_visible_when_opened() {
-        let context = egui::Context::default();
-        context.set_pixels_per_point(1.0);
-        let mut app = PolygramApp::new();
-        app.engine = polygram_core::Engine::new();
-        app.sources = crate::app::sources::SourcesState::new();
-        app.sync_canvas_from_engine();
-        app.open_voice();
-        let mut raw_input = egui::RawInput::default();
-        raw_input.screen_rect = Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1280.0, 800.0),
-        ));
-        let mut output = context.run_ui(raw_input, |ctx| {
-            render(&mut app, ctx);
-        });
-        output.textures_delta.clear();
-        assert!(context
-            .memory(|memory| memory.area_rect(egui::Id::new("voice_control_window")))
-            .is_some());
-        assert!(!app.voice.active());
-    }
-}
+mod tests;

@@ -3,6 +3,7 @@
 pub mod add_metric;
 pub mod container_menu;
 pub mod cover_modal;
+pub mod metric_menu;
 pub mod overlap_notification;
 pub mod place_object;
 pub mod rename;
@@ -31,6 +32,10 @@ pub fn context_menu(
     let Some(pos) = app.right_click else {
         return;
     };
+    if app.right_click_metric.is_some() {
+        metric_menu::render_menu(app, ctx, published);
+        return;
+    }
 
     let mut items: Vec<(&str, egui_lucide::Lucide)> = vec![];
     let mut add_metric_request = false;
@@ -45,15 +50,18 @@ pub fn context_menu(
                 items.push(("Добавить в Результат", egui_lucide::Lucide::Plus));
                 items.push(("Показатели", egui_lucide::Lucide::Settings));
                 items.push(("Переименовать", egui_lucide::Lucide::Pencil));
+                items.push(("Удалить", egui_lucide::Lucide::Trash));
             } else if obj.kind == polygram_core::types::NodeKind::Department {
                 items.push(("Создать Процесс в отделе", egui_lucide::Lucide::SquareEqual));
                 items.push(("Создать Подотдел в Отделе", egui_lucide::Lucide::Group));
                 items.push(("Настроить иконку", egui_lucide::Lucide::Image));
                 items.push(("Переименовать", egui_lucide::Lucide::Pencil));
+                items.push(("Удалить", egui_lucide::Lucide::Trash));
             }
         }
     } else {
         items.push(("Создать", egui_lucide::Lucide::SquarePlus));
+        items.push(("Поиск", egui_lucide::Lucide::Search));
         items.push(("Настройки", egui_lucide::Lucide::Settings));
     }
     let mut close = false;
@@ -63,6 +71,8 @@ pub fn context_menu(
     let mut create_department_in_department = false;
     let mut rename = false;
     let mut open_cover_modal = false;
+    let mut delete_objects = false;
+    let mut open_search = false;
     let mut submenu_create_process = false;
     let mut submenu_create_department = false;
     let mut submenu_settings_log = false;
@@ -259,6 +269,10 @@ pub fn context_menu(
                             open_metrics = true;
                         } else if *item == "Настроить иконку" {
                             open_cover_modal = true;
+                        } else if *item == "Удалить" {
+                            delete_objects = true;
+                        } else if *item == "Поиск" {
+                            open_search = true;
                         }
                     }
                 }
@@ -975,6 +989,25 @@ pub fn context_menu(
         })
     {
         close = true;
+    }
+
+    if delete_objects {
+        if let Some(target) = app.right_click_object.clone() {
+            let object_ids = if app.selected_objects.contains(&target) {
+                app.selected_objects.clone()
+            } else {
+                vec![target]
+            };
+            let _ = crate::app::actions::delete_objects_request(app, object_ids);
+        }
+        app.right_click = None;
+        app.right_click_object = None;
+    }
+
+    if open_search {
+        app.search.open();
+        app.right_click = None;
+        app.right_click_object = None;
     }
 
     if need_clamp {

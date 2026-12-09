@@ -7,7 +7,11 @@ use crate::types::{ContainerDirection, MetricValue, NodeKind};
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EntryGeom {
     pub ix: u32,
+    /// Стабильный внешний идентификатор записи, используемый командами и привязками.
     pub name: String,
+    /// Человекочитаемое название конкретной записи, отображаемое пользователю.
+    #[serde(default)]
+    pub title: String,
     pub value: MetricValue,
     pub supplied: MetricValue,
     pub unit: String,

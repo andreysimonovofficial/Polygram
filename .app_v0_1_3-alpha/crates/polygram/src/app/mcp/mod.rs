@@ -1,6 +1,8 @@
 //! Локальный защищённый канал MCP с исполнением команд только в UI-потоке.
 
 mod commands;
+mod metrics;
+mod objects;
 mod server;
 mod state;
 #[cfg(test)]

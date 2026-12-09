@@ -101,6 +101,7 @@ pub fn paint_process(
     ox: f32,
     oy: f32,
     card_w: f32,
+    parent_card_width: Option<f32>,
     zoom: f32,
     mouse_pos: Option<Pos2>,
     is_selected: bool,
@@ -135,6 +136,7 @@ pub fn paint_process(
             ui,
             object,
             card_rect,
+            parent_card_width,
             process_radius,
             zoom,
             theme,
@@ -487,7 +489,7 @@ fn paint_metric_container(
         painter.text(
             Pos2::new(name_x, cy_row),
             Align2::LEFT_CENTER,
-            &entry.name,
+            &entry.title,
             FontId::new(16.0 * zoom, FontFamily::Proportional),
             if row_hovered {
                 theme.text

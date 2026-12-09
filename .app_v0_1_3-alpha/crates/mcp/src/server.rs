@@ -137,6 +137,60 @@ pub struct BindMetricArgs {
     pub entry_id: String,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ObjectIdArgs {
+    pub object_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct RenameObjectArgs {
+    pub object_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct MoveObjectArgs {
+    pub object_id: String,
+    /// Отдел назначения или null для корневого уровня.
+    pub parent_id: Option<String>,
+    pub at: Option<[i32; 2]>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct SetIconArgs {
+    pub object_id: String,
+    /// Имя иконки или пустая строка для сброса.
+    pub icon: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct DeleteObjectsArgs {
+    pub object_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ObjectEntryArgs {
+    pub object_id: String,
+    pub entry_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct UpdateMetricArgs {
+    pub object_id: String,
+    pub entry_id: String,
+    pub name: Option<String>,
+    pub unit: Option<String>,
+    pub value: Option<JsonValue>,
+    pub required: Option<JsonValue>,
+    pub fact: Option<JsonValue>,
+    pub max: Option<JsonValue>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ActionIdArgs {
+    pub action_id: String,
+}
+
 #[tool_router]
 impl PolygramMcp {
     #[tool(
@@ -249,6 +303,56 @@ impl PolygramMcp {
             serde_json::to_value(args).unwrap_or_default(),
         ))
     }
+
+    #[tool(description = "Переименовать существующий Отдел или Процесс.")]
+    fn rename_object(&self, Parameters(args): Parameters<RenameObjectArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("rename_object", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Переместить объект в Отдел или на корневой уровень с сохранением его потомков.")]
+    fn move_object(&self, Parameters(args): Parameters<MoveObjectArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("move_object", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Установить или сбросить иконку обложки объекта.")]
+    fn set_object_icon(&self, Parameters(args): Parameters<SetIconArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("set_object_icon", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Плавно центрировать камеру на существующем объекте.")]
+    fn focus_object(&self, Parameters(args): Parameters<ObjectIdArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("focus_object", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Запросить модальное подтверждение удаления объектов и их потомков.")]
+    fn delete_objects(&self, Parameters(args): Parameters<DeleteObjectsArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("delete_objects", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Изменить название, единицу или значения конкретной записи без изменения её ID.")]
+    fn update_metric(&self, Parameters(args): Parameters<UpdateMetricArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("update_metric", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Запросить модальное подтверждение удаления показателя и его связей.")]
+    fn delete_metric(&self, Parameters(args): Parameters<ObjectEntryArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("delete_metric", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Удалить вычислительную связь, сохранив оба показателя.")]
+    fn disconnect_metrics(&self, Parameters(args): Parameters<ConnectMetricsArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("disconnect_metrics", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Запросить модальное подтверждение мягкого удаления источника.")]
+    fn delete_source(&self, Parameters(args): Parameters<SourceIdArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("delete_source", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Прочитать исход ожидающего модального подтверждения: pending, completed, cancelled или error.")]
+    fn get_action_result(&self, Parameters(args): Parameters<ActionIdArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("get_action_result", serde_json::to_value(args).unwrap_or_default()))
+    }
 }
 
 #[tool_handler]
@@ -261,7 +365,7 @@ impl ServerHandler for PolygramMcp {
         info.server_info = implementation;
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.instructions = Some(
-            "Исполняй поручения основателя до готового результата. Сначала изучи живую карту и источники; используй существующие объекты и создавай только недостающие. Для внешнего значения добавь или исправь источник, дождись получения полей, выбери подходящее поле по path, привяжи его к показателю и проверь результат через get_workspace. Создание Отделов, Процессов, показателей, источников, привязок и связей не требует отдельного подтверждения и сохраняется сразу. Обращайся к основателю только за недоступными учётными данными, разрешением на платное действие, при критической неоднозначности или риске потери данных. Разрушительных инструментов нет."
+            "Исполняй поручения основателя до готового результата. Если цель или объект неоднозначны, задай один точный вопрос и не выбирай наугад. Сначала изучи живую карту и источники; используй существующие объекты и создавай только недостающие. Не назначай ID новых объектов без необходимости: приложение выдаёт системные ID. Для внешнего значения найди источник по URL, дождись полей, выбери подходящее по смыслу поле, привяжи его и проверь результат. Переименование, перемещение, изменение показателей, навигация, источники и связи сохраняются сразу. Удаление объектов, показателей и источников требует модального подтверждения: после delete_* дождись решения через get_action_result и сообщай только фактический исход. Обращайся к основателю за недоступными учётными данными, разрешением на платное действие или при критической неоднозначности."
                 .to_owned(),
         );
         info

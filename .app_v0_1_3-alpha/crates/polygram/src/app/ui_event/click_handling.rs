@@ -19,8 +19,31 @@ impl PolygramApp {
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                 self.selection_box_start = None;
                 self.right_click = Some(pos);
+                self.right_click_metric = self
+                    .canvas
+                    .drag_metric_hotspots
+                    .iter()
+                    .rev()
+                    .find(|(_, _, name, rect)| !name.is_empty() && rect.contains(pos))
+                    .map(|(object_id, direction, entry_id, _)| {
+                        crate::app::dialogs::MetricTarget {
+                            object_id: object_id.clone(),
+                            direction: *direction,
+                            entry_id: entry_id.clone(),
+                        }
+                    });
                 self.right_click_object = self.process_under(pos, &published.dynamic)
                     .or_else(|| self.object_under(pos));
+                if self.right_click_metric.is_none() {
+                    if let Some(object_id) = &self.right_click_object {
+                        if !self.selected_objects.contains(object_id) {
+                            self.selected_objects.clear();
+                            self.selected_objects.push(object_id.clone());
+                            self.highlighted_metric = None;
+                        }
+                    }
+                }
+                self.context_submenu = crate::app::interaction::ContextSubmenu::None;
                 self.menu_just_opened = true;
             }
         }

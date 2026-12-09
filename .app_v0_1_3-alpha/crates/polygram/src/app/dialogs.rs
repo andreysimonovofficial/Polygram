@@ -23,6 +23,25 @@ pub enum ContainerMenuTab {
     Chat,
 }
 
+/// Конкретная запись Процесса, выбранная для контекстных действий.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetricTarget {
+    pub object_id: String,
+    pub direction: Direction,
+    pub entry_id: String,
+}
+
+/// Черновик отдельного окна изменения показателя.
+#[derive(Clone, Debug)]
+pub struct MetricEditDialog {
+    pub target: MetricTarget,
+    pub name: String,
+    pub value: String,
+    pub unit: String,
+    pub kind: polygram_core::MetricKind,
+    pub error: Option<String>,
+}
+
 /// Состояние диалогов приложения.
 #[derive(Clone, Default)]
 pub struct DialogState {
@@ -34,6 +53,8 @@ pub struct DialogState {
     /// (id объекта, имя объекта, вид объекта, id цели, имя цели, вид цели, клетка размещения, стартовая клетка).
     pub place_object_confirm: Option<PlaceObjectConfirmData>,
     pub add_metric_target: Option<(String, Direction)>,
+    /// Отдельное редактирование существующей записи через контекстное меню.
+    pub metric_edit: Option<MetricEditDialog>,
     pub add_metric_process_name: String,
     pub add_metric_name: String,
     pub add_metric_kind: MetricKind,
@@ -72,6 +93,7 @@ impl DialogState {
             edit_input: String::new(),
             place_object_confirm: None,
             add_metric_target: None,
+            metric_edit: None,
             add_metric_process_name: String::new(),
             add_metric_name: String::new(),
             add_metric_kind: MetricKind::Number,

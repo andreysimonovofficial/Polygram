@@ -273,6 +273,7 @@ impl Engine {
                                         let geom = EntryGeom {
                                             ix: e.0,
                                             name: meta.ext_id.clone(),
+                                            title: self.hier.objects[mc.idx()].name.clone(),
                                             value: self.vals.value[e.idx()].clone(),
                                             supplied: self.vals.supplied[e.idx()].clone(),
                                             unit: md.unit.clone(),
@@ -294,6 +295,7 @@ impl Engine {
                                 let geom = EntryGeom {
                                     ix: e.0,
                                     name: meta.ext_id.clone(),
+                                    title: self.hier.objects[c.ix.idx()].name.clone(),
                                     value: self.vals.value[e.idx()].clone(),
                                     supplied: self.vals.supplied[e.idx()].clone(),
                                     unit: md.unit.clone(),
@@ -314,6 +316,7 @@ impl Engine {
                         requests.push(EntryGeom {
                             ix: e.0,
                             name: meta.ext_id.clone(),
+                            title: md.name.clone(),
                             value: self.vals.value[e.idx()].clone(),
                             supplied: self.vals.supplied[e.idx()].clone(),
                             unit: md.unit.clone(),
@@ -327,6 +330,7 @@ impl Engine {
                         results.push(EntryGeom {
                             ix: e.0,
                             name: meta.ext_id.clone(),
+                            title: md.name.clone(),
                             value: self.vals.value[e.idx()].clone(),
                             supplied: self.vals.supplied[e.idx()].clone(),
                             unit: md.unit.clone(),

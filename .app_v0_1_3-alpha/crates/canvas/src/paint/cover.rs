@@ -5,7 +5,51 @@ use polygram_core::ObjectGeom;
 use polygram_core::types::StatusCode;
 use polygram_core::DynamicState;
 use crate::icons::{default_icon_for, paint_lucide};
-use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
+use crate::paint::constants::COVER_CONTENT_SCALE;
+
+/// Вычислить предел ширины содержимого обложки по карточке и родительскому отделу.
+fn cover_content_max_width(card_width: f32, parent_card_width: Option<f32>) -> f32 {
+    card_width
+        .min(parent_card_width.unwrap_or(card_width))
+        .max(0.0)
+}
+
+/// Укоротить текст с многоточием так, чтобы его измеренная ширина не превышала предел.
+fn ellipsize_to_width(
+    text: &str,
+    max_width: f32,
+    mut measure: impl FnMut(&str) -> f32,
+) -> String {
+    const ELLIPSIS: char = '…';
+
+    if max_width <= 0.0 {
+        return String::new();
+    }
+    if measure(text) <= max_width {
+        return text.to_owned();
+    }
+    if measure(&ELLIPSIS.to_string()) > max_width {
+        return String::new();
+    }
+
+    let chars: Vec<char> = text.chars().collect();
+    let mut low = 0usize;
+    let mut high = chars.len();
+    while low < high {
+        let mid = (low + high + 1) / 2;
+        let mut candidate: String = chars[..mid].iter().copied().collect();
+        candidate.push(ELLIPSIS);
+        if measure(&candidate) <= max_width {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+
+    let mut shortened: String = chars[..low].iter().copied().collect();
+    shortened.push(ELLIPSIS);
+    shortened
+}
 
 /// Нарисовать обложку процесса (фон + иконка + название + плашка #ID + строка со статусом).
 /// Возвращает `true`, если обложка была нарисована (т.е. процесс не наведён).
@@ -14,6 +58,7 @@ pub fn paint_process_cover(
     ui: &egui::Ui,
     object: &ObjectGeom,
     card_rect: Rect,
+    parent_card_width: Option<f32>,
     process_radius: f32,
     zoom: f32,
     theme: &crate::Theme,
@@ -42,8 +87,8 @@ pub fn paint_process_cover(
 
     // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
     // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
-    // Ширина ограничена максимумом в 30 клеток при масштабировании.
-    let max_cover_width = COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom;
+    // Ширина ограничена собственной карточкой и экранной шириной родительского отдела.
+    let max_cover_width = cover_content_max_width(card_rect.width(), parent_card_width);
     let cover_icon_side = (10.0 / 3.0) * (theme.cell_size * zoom) * COVER_CONTENT_SCALE;
     let cover_icon_side = cover_icon_side.min(max_cover_width);
     let cover_icon = default_icon_for(object.kind, &object.icon);
@@ -63,10 +108,23 @@ pub fn paint_process_cover(
 
     let name_font = FontId::new(name_size, FontFamily::Name("inter_semibold".into()));
     let id_font = FontId::new(id_size, FontFamily::Name("inter_medium".into()));
+    let name_sig = ellipsize_to_width(&name_sig, max_cover_width, |text| {
+        painter
+            .layout_no_wrap(text.to_owned(), name_font.clone(), name_color)
+            .size()
+            .x
+    });
     let pill_h = id_size * 1.4;
-    let pill_w = id_sig.len() as f32 * id_size * 0.52 + 8.0 * zoom * COVER_CONTENT_SCALE;
+    let pill_padding = 8.0 * zoom * COVER_CONTENT_SCALE;
+    let pill_w = id_sig.len() as f32 * id_size * 0.52 + pill_padding;
     let pill_w = pill_w.max(id_size * 2.0);
     let pill_w = pill_w.min(max_cover_width);
+    let id_sig = ellipsize_to_width(&id_sig, (pill_w - pill_padding).max(0.0), |text| {
+        painter
+            .layout_no_wrap(text.to_owned(), id_font.clone(), id_color)
+            .size()
+            .x
+    });
 
     // Статус процесса: ожидание и избыток вычисляются независимо,
     // чтобы оба индикатора горели одновременно при наличии обоих статусов.
@@ -136,11 +194,18 @@ pub fn paint_process_cover(
 
     // Строка со статусом: две иконки (Ожидание, Избыток) под плашкой #ID.
     let status_y = pill_y + pill_h / 2.0 + status_gap + status_h / 2.0;
-    let status_icon_size = status_h;
-    let total_w = 2.0 * status_icon_size + status_gap;
+    let status_content_w = 2.0 * status_h + status_gap;
+    let status_scale = if status_content_w > max_cover_width && status_content_w > 0.0 {
+        max_cover_width / status_content_w
+    } else {
+        1.0
+    };
+    let status_icon_size = status_h * status_scale;
+    let status_icon_gap = status_gap * status_scale;
+    let total_w = 2.0 * status_icon_size + status_icon_gap;
     let left_x = center.x - total_w / 2.0;
     let waiting_cx = left_x + status_icon_size / 2.0;
-    let surplus_cx = left_x + status_icon_size + status_gap + status_icon_size / 2.0;
+    let surplus_cx = left_x + status_icon_size + status_icon_gap + status_icon_size / 2.0;
     paint_lucide(
         ui,
         Rect::from_center_size(Pos2::new(waiting_cx, status_y), Vec2::splat(status_icon_size)),
@@ -155,4 +220,33 @@ pub fn paint_process_cover(
     );
 
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cover_content_max_width, ellipsize_to_width};
+
+    fn char_width(text: &str) -> f32 {
+        text.chars().count() as f32
+    }
+
+    #[test]
+    fn cover_width_uses_card_and_parent_limits() {
+        assert_eq!(cover_content_max_width(512.0, None), 512.0);
+        assert_eq!(cover_content_max_width(512.0, Some(480.0)), 480.0);
+        assert_eq!(cover_content_max_width(320.0, Some(480.0)), 320.0);
+        assert_eq!(cover_content_max_width(512.0, Some(-1.0)), 0.0);
+    }
+
+    #[test]
+    fn text_is_shortened_to_the_available_width() {
+        assert_eq!(ellipsize_to_width("abc", 3.0, char_width), "abc");
+        assert_eq!(ellipsize_to_width("abcdef", 4.0, char_width), "abc…");
+        assert_eq!(ellipsize_to_width("abcdef", 0.5, char_width), "");
+    }
+
+    #[test]
+    fn text_shortening_preserves_utf8_boundaries() {
+        assert_eq!(ellipsize_to_width("Привет", 4.0, char_width), "При…");
+    }
 }

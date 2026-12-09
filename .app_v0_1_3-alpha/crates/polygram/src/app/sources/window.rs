@@ -543,7 +543,7 @@ fn local_targets(published: &Published) -> Vec<LocalTarget> {
                             Direction::Request => "Запрос",
                             Direction::Result => "Результат",
                         },
-                        entry.name
+                        entry.title
                     ),
                 });
             }

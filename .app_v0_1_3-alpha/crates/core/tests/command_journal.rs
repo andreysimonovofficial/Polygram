@@ -289,3 +289,100 @@ fn external_request_value_combines_with_linked_supply() {
     assert_eq!(engine.values().status[request], StatusCode::Expected);
     assert_eq!(engine.values().supplied[request], MetricValue::Number(6.0));
 }
+
+#[test]
+fn removing_metric_detaches_all_of_its_edges() {
+    let mut engine = Engine::new();
+    engine.apply_batch(Scope::Root, vec![
+        Command::AddMetricDef {
+            id: Some("widgets".to_owned()),
+            name: "Детали".to_owned(),
+            kind: MetricKind::Number,
+            unit: "шт.".to_owned(),
+            api: None,
+        },
+        add_object("producer", NodeKind::Process, [0, 0], None),
+        add_object("consumer", NodeKind::Process, [40, 0], None),
+        add_metric("producer", Direction::Result, "output", MetricValue::Number(6.0), MetricValue::Null),
+        add_metric("consumer", Direction::Request, "need", MetricValue::Null, MetricValue::Number(10.0)),
+        Command::Connect {
+            from_object: "producer".to_owned(),
+            from_entry: "output".to_owned(),
+            to_object: "consumer".to_owned(),
+            to_entry: "need".to_owned(),
+            throughput: 100.0,
+        },
+    ]).unwrap();
+
+    apply(&mut engine, Command::RemoveMetricEntry {
+        object: "producer".to_owned(),
+        entry: "output".to_owned(),
+    });
+    assert!(engine.find_entry("producer", "output").is_err());
+    let (_, need) = engine.find_entry("consumer", "need").unwrap();
+    assert!(engine.find_entry("consumer", "need").is_ok());
+    assert_eq!(engine.values().supplied[need.idx()], MetricValue::Number(0.0));
+    assert_eq!(engine.hierarchy().live_edges().count(), 0);
+}
+
+#[test]
+fn removing_department_removes_recursive_descendants_and_edges() {
+    let mut engine = Engine::new();
+    engine.apply_batch(Scope::Root, vec![
+        Command::AddMetricDef {
+            id: Some("widgets".to_owned()),
+            name: "Детали".to_owned(),
+            kind: MetricKind::Number,
+            unit: "шт.".to_owned(),
+            api: None,
+        },
+        add_object("root", NodeKind::Department, [0, 0], None),
+        add_object("child", NodeKind::Department, [4, 4], Some("root")),
+        add_object("producer", NodeKind::Process, [8, 8], Some("child")),
+        add_object("external", NodeKind::Process, [100, 0], None),
+        add_metric("producer", Direction::Result, "output", MetricValue::Number(6.0), MetricValue::Null),
+        add_metric("external", Direction::Request, "need", MetricValue::Null, MetricValue::Number(10.0)),
+        Command::Connect {
+            from_object: "producer".to_owned(),
+            from_entry: "output".to_owned(),
+            to_object: "external".to_owned(),
+            to_entry: "need".to_owned(),
+            throughput: 100.0,
+        },
+    ]).unwrap();
+
+    apply(&mut engine, Command::RemoveObject { object: "root".to_owned() });
+    for object in ["root", "child", "producer"] {
+        assert!(engine.find_object(object).is_err(), "{object} must be removed");
+    }
+    assert!(engine.find_object("external").is_ok());
+    assert!(engine.find_entry("external", "need").is_ok());
+    assert_eq!(engine.hierarchy().live_edges().count(), 0);
+}
+
+#[test]
+fn metric_rename_changes_only_title_and_survives_journal_restore() {
+    let mut engine = Engine::new();
+    engine.apply_batch(Scope::Root, vec![
+        Command::AddMetricDef {
+            id: Some("widgets".to_owned()),
+            name: "Детали".to_owned(),
+            kind: MetricKind::Number,
+            unit: "шт.".to_owned(),
+            api: None,
+        },
+        add_object("process", NodeKind::Process, [0, 0], None),
+        add_metric("process", Direction::Result, "views", MetricValue::Number(1.0), MetricValue::Null),
+    ]).unwrap();
+    apply(&mut engine, Command::RenameMetricEntry {
+        object: "process".to_owned(),
+        entry: "views".to_owned(),
+        name: "Просмотры".to_owned(),
+    });
+
+    let restored = Engine::from_command_journal(engine.command_journal().to_vec()).unwrap();
+    let geometry = restored.geometry();
+    let process = geometry.objects.iter().find(|object| object.id == "process").unwrap();
+    assert_eq!(process.results[0].name, "views");
+    assert_eq!(process.results[0].title, "Просмотры");
+}

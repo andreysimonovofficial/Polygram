@@ -18,6 +18,7 @@ fn entry(ix: u32) -> EntryGeom {
     EntryGeom {
         ix,
         name: format!("m{ix}"),
+        title: format!("m{ix}"),
         value: MetricValue::Null,
         supplied: MetricValue::Null,
         unit: String::new(),

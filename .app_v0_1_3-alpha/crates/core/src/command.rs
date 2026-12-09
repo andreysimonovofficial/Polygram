@@ -96,6 +96,12 @@ pub enum Command {
         object: String,
         entry: String,
     },
+    /// Изменить отображаемое название конкретной записи, не затрагивая другие Процессы.
+    RenameMetricEntry {
+        object: String,
+        entry: String,
+        name: String,
+    },
     ReorderMetricEntry {
         object: String,
         dir: Direction,

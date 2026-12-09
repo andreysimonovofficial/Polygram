@@ -69,7 +69,7 @@ fn render_metric_section(
     for entry in entries.iter() {
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(&entry.name);
+            ui.label(&entry.title);
             ui.label(field_label);
 
             let buf_idx = app.dialogs.find_container_menu_edit(&entry.name, dir);

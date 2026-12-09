@@ -87,7 +87,7 @@ pub(super) struct CameraNavigation {
 impl CameraNavigation {
     /// Запросить центрирование созданного агентом объекта в следующем кадре.
     /// Повторный запрос заменяет прежний, поэтому серия созданий завершается на последнем объекте.
-    pub(super) fn focus_created(&mut self, object_id: String) {
+    pub(super) fn focus_object(&mut self, object_id: String) {
         self.pending_focus = Some(object_id);
         self.visited_objects.clear();
     }
@@ -187,7 +187,7 @@ impl PolygramApp {
                 .then(|| transition.target_object.clone())
                 .filter(|object_id| self.canvas.objects.iter().any(|object| &object.id == object_id));
             if let Some(object_id) = retry_focus {
-                self.camera_navigation.focus_created(object_id);
+                self.camera_navigation.focus_object(object_id);
             } else {
                 self.camera_navigation.cancel();
             }
@@ -482,8 +482,8 @@ mod tests {
     #[test]
     fn latest_agent_created_focus_wins_and_manual_cancel_clears_it() {
         let mut navigation = CameraNavigation::default();
-        navigation.focus_created("first".to_owned());
-        navigation.focus_created("last".to_owned());
+        navigation.focus_object("first".to_owned());
+        navigation.focus_object("last".to_owned());
         assert_eq!(navigation.pending_focus_id(), Some("last"));
         navigation.cancel();
         assert_eq!(navigation.pending_focus_id(), None);

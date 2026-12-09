@@ -96,7 +96,7 @@ fn entry_json(app: &PolygramApp, object_id: &str, entry: &EntryGeom) -> JsonValu
     let status = values.status[entry_ix.idx()];
     json!({
         "id": metadata.ext_id,
-        "name": definition.name,
+        "name": entry.title,
         "metric_def_id": definition.ext_id,
         "kind": definition.kind,
         "unit": definition.unit,

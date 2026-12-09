@@ -95,6 +95,21 @@ use egui::{
 };
 use polygram_core::{id_allocator::allocate_id, DynamicState};
 
+/// Вычислить экранную ширину непосредственного родительского отдела процесса.
+fn parent_department_screen_width(
+    object: &ObjectGeom,
+    objects: &[ObjectGeom],
+    cell_px: f32,
+) -> Option<f32> {
+    let parent_id = object.parent.as_deref()?;
+    objects
+        .iter()
+        .find(|candidate| {
+            candidate.kind == NodeKind::Department && candidate.id.as_str() == parent_id
+        })
+        .map(|parent| parent.rect.w as f32 * cell_px)
+}
+
 /// Canvas Polygram.
 pub struct Canvas {
     /// Theme of the canvas (colors and geometry).
@@ -600,6 +615,7 @@ impl Canvas {
                 rect_px.min.x,
                 rect_px.min.y,
                 card_w,
+                parent_department_screen_width(object, &self.objects, cell_px),
                 zoom,
                 mouse_pos,
                 is_selected,
@@ -706,6 +722,7 @@ impl Canvas {
                         rect_px.min.x,
                         rect_px.min.y,
                         card_w,
+                        parent_department_screen_width(obj, &self.objects, cell_px),
                         zoom,
                         pointer_pos,
                         false,
@@ -848,7 +865,7 @@ impl Canvas {
                         painter.text(
                             Pos2::new(row_left + row_pad + icon_size + 8.0 * zoom, cy_row),
                             Align2::LEFT_CENTER,
-                            &entry.name,
+                            &entry.title,
                             FontId::new(16.0 * zoom, FontFamily::Proportional),
                             self.theme.text,
                         );

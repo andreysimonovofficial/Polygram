@@ -133,6 +133,91 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
     std::fs::remove_dir_all(directory).expect("remove MCP test directory");
 }
 
+#[test]
+fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
+    let directory = std::env::temp_dir().join(unique_id("polygram_agent_actions_test"));
+    std::fs::create_dir_all(&directory).expect("create action test directory");
+    let mut app = PolygramApp::new();
+    set_path_for_tests(&mut app, directory.join("polygram.workspace.json"));
+    app.engine = Engine::new();
+    app.sources = SourcesState::new();
+    app.sync_canvas_from_engine();
+
+    let created = call(
+        &mut app,
+        "create_object",
+        json!({ "name": "YouTube", "kind": "process" }),
+    );
+    let object_id = created["id"].as_str().unwrap();
+    assert!(object_id.len() == 3 && object_id.chars().all(|character| character.is_ascii_digit()));
+    call(
+        &mut app,
+        "create_object",
+        json!({ "id": "marketing", "name": "Маркетинг", "kind": "department" }),
+    );
+    let moved = call(
+        &mut app,
+        "move_object",
+        json!({ "object_id": object_id, "parent_id": "marketing" }),
+    );
+    assert_eq!(moved["parent_id"], "marketing");
+    assert_eq!(app.camera_navigation.pending_focus_id(), Some(object_id));
+    call(&mut app, "focus_object", json!({ "object_id": "marketing" }));
+    assert_eq!(app.camera_navigation.pending_focus_id(), Some("marketing"));
+
+    let metric = call(
+        &mut app,
+        "add_metric",
+        json!({ "object_id": object_id, "name": "Просмотры", "direction": "result" }),
+    );
+    assert_eq!(metric["entry_id"], "Просмотры");
+    assert_eq!(metric["name"], "Просмотры");
+    call(
+        &mut app,
+        "update_metric",
+        json!({ "object_id": object_id, "entry_id": "Просмотры", "name": "Просмотры видео", "unit": "просмотров", "value": 42 }),
+    );
+    let workspace = call(&mut app, "get_workspace", json!({}));
+    let process = workspace["objects"].as_array().unwrap().iter().find(|object| object["id"] == object_id).unwrap();
+    assert_eq!(process["parent_id"], "marketing");
+    assert_eq!(process["results"][0]["id"], "Просмотры");
+    assert_eq!(process["results"][0]["name"], "Просмотры видео");
+    assert_eq!(process["results"][0]["value"]["value"], 42.0);
+
+    let pending = call(
+        &mut app,
+        "delete_metric",
+        json!({ "object_id": object_id, "entry_id": "Просмотры" }),
+    );
+    let action_id = pending["action_id"].as_str().unwrap();
+    assert_eq!(pending["status"], "pending");
+    assert!(app.engine.find_entry(object_id, "Просмотры").is_ok());
+    crate::app::actions::resolve_for_tests(&mut app, false);
+    assert_eq!(call(&mut app, "get_action_result", json!({ "action_id": action_id }))["status"], "cancelled");
+    assert!(app.engine.find_entry(object_id, "Просмотры").is_ok());
+
+    let pending = call(
+        &mut app,
+        "delete_metric",
+        json!({ "object_id": object_id, "entry_id": "Просмотры" }),
+    );
+    crate::app::actions::resolve_for_tests(&mut app, true);
+    assert_eq!(call(&mut app, "get_action_result", json!({ "action_id": pending["action_id"] }))["status"], "completed");
+    assert!(app.engine.find_entry(object_id, "Просмотры").is_err());
+
+    call(
+        &mut app,
+        "delete_objects",
+        json!({ "object_ids": [object_id, "marketing"] }),
+    );
+    crate::app::actions::resolve_for_tests(&mut app, true);
+    let workspace = call(&mut app, "get_workspace", json!({}));
+    assert!(workspace["objects"].as_array().unwrap().is_empty());
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove action test directory");
+}
+
 fn call(app: &mut PolygramApp, method: &str, params: JsonValue) -> JsonValue {
     commands::execute(app, method, params)
         .unwrap_or_else(|error| panic!("{method} failed: {error}"))

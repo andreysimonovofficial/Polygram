@@ -131,7 +131,7 @@ pub fn compute_container_drop(
                 dir: target_dir.into_direction(),
                 id: Some(entry.name.clone()),
                 metric_def: entry.name.clone(),
-                name: entry.name.clone(),
+                name: entry.title.clone(),
                 value: MetricValue::Null,
                 required: MetricValue::Null,
                 max: None,

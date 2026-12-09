@@ -102,19 +102,7 @@ pub fn handle_remove_metric_entry(
     entry: &str,
 ) -> Result<Applied> {
     let (oix, e) = engine.find_entry(object, entry)?;
-    let edges: Vec<crate::types::EdgeIx> = match engine.hier.object_metric(e).direction {
-        Direction::Result => engine.hier.out_entries(e).collect(),
-        Direction::Request => engine.hier.in_entries(e).collect(),
-    };
-    for edge in edges {
-        // edge removal handled by hierarchy
-        let _ = edge;
-    }
-    engine.vals.reset_metric(e);
-    engine.hier.remove_object_metric(e);
-    engine
-        .pending
-        .push(crate::event::EventKind::MetricRemoved { metric: e.0 });
+    crate::objects::remove_entry_completely(engine, e);
     let (n_req, n_out) = {
         let o = engine.hier.object(oix);
         (
@@ -142,6 +130,37 @@ pub fn handle_remove_metric_entry(
     };
     let plan = engine.plan_refit(oix, n_req, n_out).unwrap_or(None);
     engine.apply_refit(oix, plan);
+    Ok(Applied::default())
+}
+
+/// Переименовать только одну запись; стабильный ID и привязки источников сохраняются.
+pub fn handle_rename_metric_entry(
+    engine: &mut Engine,
+    object: &str,
+    entry: &str,
+    name: String,
+) -> Result<Applied> {
+    if name.trim().is_empty() {
+        return Err(crate::error::EngineError::InvalidConnection(
+            "название показателя не должно быть пустым".to_owned(),
+        ));
+    }
+    let (_, entry_ix) = engine.find_entry(object, entry)?;
+    let metric_object = engine
+        .hier
+        .objects
+        .iter_mut()
+        .find(|object| object.alive && object.entry_ix == Some(entry_ix));
+    if let Some(object) = metric_object {
+        object.name = name;
+    } else {
+        // Записи ранних рабочих пространств могли не иметь отдельного объекта.
+        let definition = engine.hier.object_metric(entry_ix).metric_def;
+        engine.hier.rename_metric_def(definition, name);
+    }
+    engine
+        .pending
+        .push(crate::event::EventKind::MetricChanged { metric: entry_ix.0 });
     Ok(Applied::default())
 }
 

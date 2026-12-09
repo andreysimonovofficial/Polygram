@@ -15,6 +15,7 @@ egui = "0.37"
 egui_extras = { version = "0.37", features = ["svg"] }
 egui-lucide = "0.2.0"
 image = "0.25"
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 polygram-canvas = { path = "../canvas" }
 polygram-core = { path = "../core" }
 rand = "0.9"

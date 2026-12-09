@@ -22,6 +22,7 @@ use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
 use polygram_core::types::{ContainerDirection, Direction};
 use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
+mod actions;
 mod departments;
 mod design;
 mod dialogs;
@@ -33,6 +34,7 @@ mod log;
 mod mcp;
 mod navigation;
 mod persistence;
+mod search;
 mod selection;
 mod sources;
 mod ui_event;
@@ -74,6 +76,8 @@ pub struct PolygramApp {
     right_click: Option<Pos2>,
     /// Объект, на который был сделан правый клик (если отдел или процесс).
     right_click_object: Option<String>,
+    /// Конкретный показатель под правым кликом, если он перехватывает контекстное меню.
+    right_click_metric: Option<dialogs::MetricTarget>,
     /// Установлены ли загрузчики изображений egui_extras (включая SVG).
     image_loaders_installed: bool,
     /// Зарегистрированы ли шрифты Inter в контексте egui.
@@ -84,6 +88,10 @@ pub struct PolygramApp {
     context_submenu: crate::app::interaction::ContextSubmenu,
     /// Выделенные объекты.
     pub selected_objects: Vec<String>,
+    /// Активное подтверждение рискованного действия и результаты для агента.
+    actions: actions::ActionState,
+    /// Поиск объектов по названию и идентификатору.
+    search: search::SearchState,
     /// Подсвеченный показатель: (id объекта, направление, имя показателя).
     pub highlighted_metric: Option<(String, polygram_core::types::Direction, String)>,
     /// Объекты, которые сейчас перетаскиваются (один или группа выделенных).
@@ -167,11 +175,14 @@ impl PolygramApp {
             engine: Engine::new(),
             right_click: None,
             right_click_object: None,
+            right_click_metric: None,
             image_loaders_installed: false,
             inter_fonts_installed: false,
             menu_just_opened: false,
             context_submenu: crate::app::interaction::ContextSubmenu::default(),
             selected_objects: Vec::new(),
+            actions: actions::ActionState::default(),
+            search: search::SearchState::default(),
             highlighted_metric: None,
             drag_objects: Vec::new(),
             overlap_notifications: Vec::new(),
@@ -455,12 +466,15 @@ impl eframe::App for PolygramApp {
             &screen_bounds,
         );
         interaction::add_metric::handle_add_metric_dialog(self, ui.ctx(), &published);
+        interaction::metric_menu::render_editor(self, ui.ctx());
         interaction::rename_dialog(self, ui.ctx());
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
         sources::window::render(self, ui.ctx(), &published);
         voice::render(self, ui.ctx());
+        search::render(self, ui.ctx());
+        actions::render_confirmation(self, ui.ctx());
         persistence::autosave(self);
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));

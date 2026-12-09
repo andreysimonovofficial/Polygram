@@ -36,7 +36,7 @@ pub fn paint_metric_row(
     painter.text(
         Pos2::new(rect.min.x + TEXT_X_PAD * zoom, cy),
         egui::Align2::LEFT_CENTER,
-        &entry.name,
+        &entry.title,
         egui::FontId::new(theme.text_size * zoom, egui::FontFamily::Proportional),
         name_color,
     );

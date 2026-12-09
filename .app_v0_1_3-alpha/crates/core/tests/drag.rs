@@ -346,6 +346,7 @@ fn metric_drop_target_already_has_entry_only_connects() {
             requests: vec![polygram_core::geometry::EntryGeom {
                 ix: 0,
                 name: "energy".to_owned(),
+                title: "energy".to_owned(),
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
@@ -426,6 +427,7 @@ fn container_obj(
             .map(|(name, _)| EntryGeom {
                 ix: 0,
                 name: (*name).to_owned(),
+                title: (*name).to_owned(),
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
@@ -437,6 +439,7 @@ fn container_obj(
             .map(|(name, _)| EntryGeom {
                 ix: 0,
                 name: (*name).to_owned(),
+                title: (*name).to_owned(),
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
@@ -850,6 +853,7 @@ fn object_drop_container_reuses_matching_target_entry_without_overwriting_it() {
     target.results.push(EntryGeom {
         ix: 42,
         name: "shared".to_owned(),
+        title: "shared".to_owned(),
         value: MetricValue::Number(12.0),
         supplied: MetricValue::Number(7.0),
         unit: "кг".to_owned(),
@@ -896,6 +900,7 @@ fn object_drop_result_container_connects_to_target_request() {
     target.requests.push(EntryGeom {
         ix: 8,
         name: "shared".to_owned(),
+        title: "shared".to_owned(),
         value: MetricValue::Null,
         supplied: MetricValue::Null,
         unit: String::new(),
@@ -944,6 +949,7 @@ fn object_drop_skips_a_connection_that_already_exists() {
             target.results.push(EntryGeom {
                 ix: 42,
                 name: "shared".to_owned(),
+                title: "shared".to_owned(),
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
