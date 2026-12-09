@@ -150,9 +150,12 @@ impl Engine {
     }
 
     pub fn sync_sizes(&mut self) {
-        let n_objects = self.hier.object_count();
-        let n_metrics = self.hier.object_metric_count();
-        let n_edges = self.hier.edge_count();
+        // Индексы назначаются по слотам, а не по текущему числу живых сущностей.
+        // После удалений live_count меньше следующего индекса, поэтому таблицы
+        // должны сохранять ёмкость по всем выделенным слотам.
+        let n_objects = self.hier.object_slots();
+        let n_metrics = self.hier.object_metric_slots();
+        let n_edges = self.hier.edge_slots();
         self.vals.ensure(n_metrics, n_edges);
         self.layout.ensure(n_objects);
     }

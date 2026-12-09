@@ -3,12 +3,13 @@
 pub mod add_metric;
 pub mod container_menu;
 pub mod cover_modal;
+pub mod create_process;
 pub mod metric_menu;
 pub mod overlap_notification;
 pub mod place_object;
 pub mod rename;
 
-use polygram_core::{geometry::ObjectGeom, id_allocator::allocate_id, types::NodeKind, Rect};
+use polygram_core::{geometry::ObjectGeom, id_allocator::allocate_id, Rect};
 
 use crate::app::log::LogCategory;
 
@@ -606,41 +607,7 @@ pub fn context_menu(
     // Обработка действий из подменю «Создать».
     if submenu_create_process {
         if let Some(pos) = app.right_click {
-            let (cx, cy) = app.canvas.screen_to_cell(pos);
-            let existing_ids: Vec<String> =
-                app.canvas.objects.iter().map(|o| o.id.clone()).collect();
-            let id = allocate_id(&existing_ids);
-            let name = format!("Процесс {}", id);
-
-            let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
-            let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
-
-            app.apply_cmd(polygram_core::Command::AddObject {
-                id: Some(id.clone()),
-                name: name.clone(),
-                kind: polygram_core::types::NodeKind::Process,
-                at: Some([cx, cy]),
-                parent: None,
-                direction: None,
-                author: None,
-            });
-            app.log_event(
-                LogCategory::State,
-                "create_object",
-                Some(&id),
-                format!(
-                    "Создан Процесс «{}» в клетке ({},{}), размер {}×{}",
-                    name, cx, cy, w, h
-                ),
-                None,
-                None,
-                true,
-            );
-            crate::app::interaction::overlap_notification::compute_and_set_notifications(
-                app,
-                &[id.clone()],
-                published,
-            );
+            create_process::create_process_at(app, pos, None, published);
         }
         app.right_click = None;
     }
@@ -750,86 +717,14 @@ pub fn context_menu(
 
     if create_process {
         if let Some(pos) = app.right_click {
-            let (cx, cy) = app.canvas.screen_to_cell(pos);
-            let existing_ids: Vec<String> =
-                app.canvas.objects.iter().map(|o| o.id.clone()).collect();
-            let id = allocate_id(&existing_ids);
-            let name = format!("Процесс {}", id);
-
-            let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
-            let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
-
-            app.apply_cmd(polygram_core::Command::AddObject {
-                id: Some(id.clone()),
-                name: name.clone(),
-                kind: polygram_core::types::NodeKind::Process,
-                at: Some([cx, cy]),
-                parent: None,
-                direction: None,
-                author: None,
-            });
-            app.log_event(
-                LogCategory::State,
-                "create_object",
-                Some(&id),
-                format!(
-                    "Создан Процесс «{}» в клетке ({},{}), размер {}×{}",
-                    name, cx, cy, w, h
-                ),
-                None,
-                None,
-                true,
-            );
-            crate::app::interaction::overlap_notification::compute_and_set_notifications(
-                app,
-                &[id.clone()],
-                published,
-            );
+            create_process::create_process_at(app, pos, None, published);
         }
         app.right_click = None;
     }
 
     if create_process_in_department {
         if let Some(pos) = app.right_click {
-            let department_id = app.right_click_object.clone();
-            if let Some(department_id) = department_id {
-                let (cx, cy) = app.canvas.screen_to_cell(pos);
-                let existing_ids: Vec<String> =
-                    app.canvas.objects.iter().map(|o| o.id.clone()).collect();
-                let id = allocate_id(&existing_ids);
-                let name = format!("Процесс {}", id);
-
-                let (w, h) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
-                let (cx, cy) =
-                    cell_with_one_cell_gap(&app.canvas.objects, cx, cy, w as i32, h as i32);
-
-                app.apply_cmd(polygram_core::Command::AddObject {
-                    id: Some(id.clone()),
-                    name: name.clone(),
-                    kind: polygram_core::types::NodeKind::Process,
-                    at: Some([cx, cy]),
-                    parent: Some(department_id.clone()),
-                    direction: None,
-                    author: None,
-                });
-                app.log_event(
-                    LogCategory::State,
-                    "create_object",
-                    Some(&id),
-                    format!(
-                        "Создан Процесс «{}» в клетке ({},{}), размер {}×{}, родитель {}",
-                        name, cx, cy, w, h, department_id
-                    ),
-                    None,
-                    None,
-                    true,
-                );
-                crate::app::interaction::overlap_notification::compute_and_set_notifications(
-                    app,
-                    &[id.clone()],
-                    published,
-                );
-            }
+            create_process::create_process_at(app, pos, app.right_click_object.clone(), published);
         }
         app.right_click = None;
         app.right_click_object = None;

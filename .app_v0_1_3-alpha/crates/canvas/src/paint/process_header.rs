@@ -74,25 +74,39 @@ pub fn paint_process_header(
         process_type_color,
     );
 
-    // Название процесса.
-    let title = object.name.clone();
+    // Название процесса укорачивается до фактически свободного места перед ID.
     let title_x = ox + padding + icon_size + 8.0 * zoom;
+    let id_right = ox + card_w - padding - 2.0 * icon_size - 2.0 * gap;
+    let id_text = format!("#{}", object.id);
+    let title_font = FontId::new(20.0 * zoom, FontFamily::Proportional);
+    let id_font = FontId::new(20.0 * zoom, FontFamily::Proportional);
+    let id_width = painter
+        .layout_no_wrap(id_text.clone(), id_font.clone(), theme.text_muted)
+        .size()
+        .x;
+    let title = header_title(
+        painter,
+        &object.name,
+        title_font.clone(),
+        title_x,
+        id_right,
+        id_width,
+        zoom,
+    );
     painter.text(
         Pos2::new(title_x, header_cy),
         Align2::LEFT_CENTER,
         &title,
-        FontId::new(20.0 * zoom, FontFamily::Proportional),
+        title_font,
         theme.text,
     );
 
     // #ID процесса (справа, до иконок статуса).
-    let id_right = ox + card_w - padding - 2.0 * icon_size - 2.0 * gap;
-    let id_text = format!("#{}", object.id);
     painter.text(
         Pos2::new(id_right, header_cy),
         Align2::RIGHT_CENTER,
         &id_text,
-        FontId::new(20.0 * zoom, FontFamily::Proportional),
+        id_font,
         theme.text_muted,
     );
 
@@ -115,4 +129,52 @@ pub fn paint_process_header(
     );
 
     process_status
+}
+
+/// Укоротить название шапки до свободного места между иконкой типа и ID.
+fn header_title(
+    painter: &Painter,
+    name: &str,
+    font: FontId,
+    title_x: f32,
+    id_right: f32,
+    id_width: f32,
+    zoom: f32,
+) -> String {
+    let available = (id_right - id_width - 8.0 * zoom - title_x).max(0.0);
+    super::cover::ellipsize_to_width(name, available, |text| {
+        painter
+            .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hovered_header_ellipsizes_long_name_before_id() {
+        let context = egui::Context::default();
+        let mut title = String::new();
+        let mut available = 0.0;
+        let mut output = context.run_ui(egui::RawInput::default(), |ctx| {
+            let painter = ctx.debug_painter();
+            available = 72.0;
+            title = header_title(
+                &painter,
+                "Очень длинное название Процесса, которое не должно перекрывать ID",
+                FontId::new(20.0, FontFamily::Proportional),
+                0.0,
+                100.0,
+                20.0,
+                1.0,
+            );
+        });
+        output.textures_delta.clear();
+        assert!(title.ends_with('…'), "title must be shortened: {title}");
+        assert!(title.len() < 72);
+        assert!(available > 0.0);
+    }
 }

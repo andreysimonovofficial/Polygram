@@ -15,7 +15,7 @@ fn cover_content_max_width(card_width: f32, parent_card_width: Option<f32>) -> f
 }
 
 /// Укоротить текст с многоточием так, чтобы его измеренная ширина не превышала предел.
-fn ellipsize_to_width(
+pub(crate) fn ellipsize_to_width(
     text: &str,
     max_width: f32,
     mut measure: impl FnMut(&str) -> f32,

@@ -73,6 +73,22 @@ impl Hierarchy {
     pub fn object_count(&self) -> usize {
         self.live_objects
     }
+
+    /// Общее число слотов объектов, включая удалённые, для размера сторонних таблиц.
+    pub fn object_slots(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// Общее число слотов записей, включая удалённые, для таблиц значений.
+    pub fn object_metric_slots(&self) -> usize {
+        self.object_metrics.len()
+    }
+
+    /// Общее число слотов связей, включая удалённые, для таблиц распределения.
+    pub fn edge_slots(&self) -> usize {
+        self.edges.len()
+    }
+
     pub fn metric_def_count(&self) -> usize {
         self.live_metric_defs
     }

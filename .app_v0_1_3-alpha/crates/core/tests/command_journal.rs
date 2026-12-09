@@ -361,6 +361,38 @@ fn removing_department_removes_recursive_descendants_and_edges() {
 }
 
 #[test]
+fn adding_metrics_and_edges_after_deletions_preserves_slot_capacity() {
+    let mut engine = Engine::new();
+    engine.apply_batch(Scope::Root, vec![
+        Command::AddMetricDef {
+            id: Some("widgets".to_owned()), name: "Детали".to_owned(),
+            kind: MetricKind::Number, unit: "шт.".to_owned(), api: None,
+        },
+        add_object("producer", NodeKind::Process, [0, 0], None),
+        add_object("consumer", NodeKind::Process, [40, 0], None),
+        add_metric("producer", Direction::Result, "old", MetricValue::Number(2.0), MetricValue::Null),
+        add_metric("consumer", Direction::Request, "need", MetricValue::Null, MetricValue::Number(10.0)),
+        Command::Connect {
+            from_object: "producer".to_owned(), from_entry: "old".to_owned(),
+            to_object: "consumer".to_owned(), to_entry: "need".to_owned(), throughput: 100.0,
+        },
+    ]).unwrap();
+    apply(&mut engine, Command::RemoveMetricEntry {
+        object: "producer".to_owned(), entry: "old".to_owned(),
+    });
+    engine.apply_batch(Scope::Root, vec![
+        add_metric("producer", Direction::Result, "new", MetricValue::Number(6.0), MetricValue::Null),
+        Command::Connect {
+            from_object: "producer".to_owned(), from_entry: "new".to_owned(),
+            to_object: "consumer".to_owned(), to_entry: "need".to_owned(), throughput: 100.0,
+        },
+    ]).unwrap();
+    let (_, need) = engine.find_entry("consumer", "need").unwrap();
+    assert_eq!(engine.values().supplied[need.idx()], MetricValue::Number(6.0));
+    assert_eq!(engine.hierarchy().live_edges().count(), 1);
+}
+
+#[test]
 fn metric_rename_changes_only_title_and_survives_journal_restore() {
     let mut engine = Engine::new();
     engine.apply_batch(Scope::Root, vec![
