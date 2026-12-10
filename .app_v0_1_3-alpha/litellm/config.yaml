@@ -1,12 +1,5 @@
 model_list:
-  - model_name: openai/gpt-3.5-turbo
+  - model_name: kimi-k3.1-pro
     litellm_params:
-      model: openai/gpt-3.5-turbo
-      api_key: os.environ/OPENAI_API_KEY
-
-general_settings:
-  max_tokens: 1000
-  temperature: 0.7
-
-litellm_settings:
-  telemetry: false
+      model: kimi-k3.1-pro
+      api_key: os.environ/MOONSHOT_API_KEY
