@@ -1,5 +1,6 @@
 model_list:
-  - model_name: kimi-k3.1-pro
+  - model_name: nvidia-nim
     litellm_params:
-      model: kimi-k3.1-pro
-      api_key: os.environ/MOONSHOT_API_KEY
+      model: nvidia/nemotron-4-340b-instruct
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: os.environ/NVIDIA_API_KEY
