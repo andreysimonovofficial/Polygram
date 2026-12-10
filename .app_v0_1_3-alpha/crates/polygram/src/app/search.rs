@@ -100,7 +100,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         });
     app.search.open &= open;
     if let Some(object_id) = selected {
-        app.camera_navigation.focus_object(object_id);
+        app.focus_object(object_id);
         app.search.open = false;
     }
 }

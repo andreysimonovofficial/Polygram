@@ -51,6 +51,9 @@ impl PolygramApp {
                     let ctrl = ui.ctx().input(|i| i.modifiers.ctrl);
                     let mut newly_selected: Vec<String> = Vec::new();
                     for object in &self.canvas.objects {
+                        if !matches!(object.kind, NodeKind::Department | NodeKind::Process) {
+                            continue;
+                        }
                         let r = &object.rect;
                         let rect_px = if object.kind == NodeKind::Process {
                             let zoom = self.canvas.camera.zoom;
@@ -84,6 +87,8 @@ impl PolygramApp {
                     } else {
                         self.selected_objects = newly_selected.clone();
                     }
+                    self.selected_container = None;
+                    self.highlighted_metric = None;
                     self.log_event(
                         LogCategory::Ui,
                         "selection_box",

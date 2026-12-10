@@ -138,8 +138,12 @@ pub struct BindMetricArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct ObjectIdArgs {
+pub struct FocusObjectArgs {
     pub object_id: String,
+    /// Контейнер Процесса: request или result; без него выделяется весь объект.
+    pub direction: Option<String>,
+    /// Стабильный ID Показателя; требует direction.
+    pub entry_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -319,8 +323,8 @@ impl PolygramMcp {
         tool_result(self.call("set_object_icon", serde_json::to_value(args).unwrap_or_default()))
     }
 
-    #[tool(description = "Плавно центрировать камеру на существующем объекте.")]
-    fn focus_object(&self, Parameters(args): Parameters<ObjectIdArgs>) -> Result<CallToolResult, ErrorData> {
+    #[tool(description = "Выделить и центрировать объект, Контейнер или Показатель.")]
+    fn focus_object(&self, Parameters(args): Parameters<FocusObjectArgs>) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("focus_object", serde_json::to_value(args).unwrap_or_default()))
     }
 

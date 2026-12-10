@@ -12,10 +12,14 @@ use crate::Canvas;
 
 impl Canvas {
     /// Является ли отдел `obj` прикрыт обложкой не наведённого родительского отдела.
-    /// Если какой-то departamentos-предок не наведён, его обложка (третий проход `paint`)
-    /// перекрывает всё содержимое отдела, включая сам этот отдел — так же, как дочерние
-    /// процессы скрываются обложкой не наведённого родителя.
-    pub fn department_covered_by_cover(&self, pointer_pos: Option<Pos2>, obj: &ObjectGeom) -> bool {
+    /// Если какой-либо предок не наведён и не раскрыт выделением, его обложка
+    /// скрывает содержимое отдела. Выделенный потомок раскрывает всю цепочку.
+    pub fn department_covered_by_cover(
+        &self,
+        pointer_pos: Option<Pos2>,
+        obj: &ObjectGeom,
+        selected_objects: &[String],
+    ) -> bool {
         let cell_px = self.cell_px();
         let mut parent_id = obj.parent.clone();
         while let Some(pid) = parent_id {
@@ -27,7 +31,13 @@ impl Canvas {
                         Vec2::new(pr.w as f32 * cell_px, pr.h as f32 * cell_px),
                     );
                     let p_hovered = pointer_pos.map_or(false, |p| prect.contains(p));
-                    if !p_hovered {
+                    let p_revealed = p_hovered
+                        || crate::selection::department_is_revealed(
+                            &self.objects,
+                            &parent.id,
+                            selected_objects,
+                        );
+                    if !p_revealed {
                         return true;
                     }
                     parent_id = parent.parent.clone();

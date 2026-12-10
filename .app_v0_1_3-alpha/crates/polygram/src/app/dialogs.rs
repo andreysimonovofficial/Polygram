@@ -37,8 +37,12 @@ pub struct MetricEditDialog {
     pub target: MetricTarget,
     pub name: String,
     pub value: String,
+    pub original_value: polygram_core::MetricValue,
     pub unit: String,
     pub kind: polygram_core::MetricKind,
+    pub date: Option<NaiveDate>,
+    pub date_popup_open: bool,
+    pub time: Option<NaiveTime>,
     pub error: Option<String>,
 }
 
@@ -166,7 +170,12 @@ impl DialogState {
         self.cover_modal_scrolled = false;
     }
 
-    pub fn can_add_metric(&self, object_id: &str, dir: Direction, geometry: &polygram_core::Geometry) -> bool {
+    pub fn can_add_metric(
+        &self,
+        object_id: &str,
+        dir: Direction,
+        geometry: &polygram_core::Geometry,
+    ) -> bool {
         let n = match dir {
             Direction::Request => geometry
                 .objects
@@ -207,10 +216,9 @@ impl DialogState {
         if self.container_menu_edits.is_empty() {
             for entry in entries {
                 let buf_value = match dir {
-                    polygram_core::types::Direction::Request => format!(
-                        "{:.0}",
-                        published.dynamic.required[entry.ix as usize]
-                    ),
+                    polygram_core::types::Direction::Request => {
+                        format!("{:.0}", published.dynamic.required[entry.ix as usize])
+                    }
                     polygram_core::types::Direction::Result => format!("{:.0}", entry.value),
                 };
                 self.container_menu_edits.push((
@@ -234,10 +242,9 @@ impl DialogState {
                     continue;
                 }
                 let buf_value = match dir {
-                    polygram_core::types::Direction::Request => format!(
-                        "{:.0}",
-                        published.dynamic.required[entry.ix as usize]
-                    ),
+                    polygram_core::types::Direction::Request => {
+                        format!("{:.0}", published.dynamic.required[entry.ix as usize])
+                    }
                     polygram_core::types::Direction::Result => format!("{:.0}", entry.value),
                 };
                 self.container_menu_edits.push((
@@ -258,10 +265,7 @@ impl DialogState {
 
     pub fn apply_container_edits(
         &mut self,
-    ) -> (
-        Vec<(String, Direction, f64)>,
-        Vec<(String, String)>,
-    ) {
+    ) -> (Vec<(String, Direction, f64)>, Vec<(String, String)>) {
         let value_cmds: Vec<(String, Direction, f64)> = self
             .container_menu_edits
             .iter()

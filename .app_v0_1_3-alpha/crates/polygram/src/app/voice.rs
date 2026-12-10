@@ -6,15 +6,17 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{design, PolygramApp};
 
-/// Выбранный голосовой контур; автономный режим остаётся режимом по умолчанию.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum VoiceMode {
-    #[default]
+/// Выбранный голосовой контур; для новой конфигурации по умолчанию Gemini.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum VoiceMode {
+    #[serde(rename = "local")]
     Local,
+    #[default]
+    #[serde(rename = "gemini")]
     GeminiLive,
 }
 
@@ -53,6 +55,7 @@ pub struct VoiceStatus {
 /// Процесс прослушивания и состояние окна; голосовой режим по умолчанию выключен.
 pub struct VoiceState {
     pub open: bool,
+    settings_open: bool,
     mode: VoiceMode,
     child: Option<Child>,
     status: VoiceStatus,
@@ -68,7 +71,8 @@ impl Default for VoiceState {
         let loaded_key = key_store::load();
         Self {
             open: false,
-            mode: VoiceMode::Local,
+            settings_open: false,
+            mode: VoiceMode::default(),
             child: None,
             status: VoiceStatus {
                 state: "stopped".to_owned(),
@@ -195,8 +199,13 @@ impl VoiceState {
         }
     }
 
+    /// Последний выбранный режим для сохранения без ключа и состояния процесса.
+    pub(crate) fn mode(&self) -> VoiceMode {
+        self.mode
+    }
+
     /// Переключает контур только в остановленном состоянии и очищает старую ошибку.
-    fn set_mode(&mut self, mode: VoiceMode) {
+    pub(crate) fn set_mode(&mut self, mode: VoiceMode) {
         if self.active() || self.mode == mode {
             return;
         }
@@ -335,6 +344,16 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                     {
                                         open = false;
                                     }
+                                    if design::icon_button(
+                                        ui,
+                                        theme,
+                                        egui_lucide::Lucide::Settings,
+                                        "Настройки Поли",
+                                    )
+                                    .clicked()
+                                    {
+                                        app.voice.settings_open = !app.voice.settings_open;
+                                    }
                                 },
                             );
                         });
@@ -351,7 +370,8 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                             design::section_title(ui, theme, app.voice.status_title());
                         });
                         ui.add_space(16.0);
-                        design::muted(ui, theme, "Режим");
+                        if app.voice.settings_open {
+                            design::muted(ui, theme, "Режим");
                         ui.add_enabled_ui(!app.voice.active(), |ui| {
                             egui::ComboBox::from_id_salt("voice_mode_selector")
                                 .selected_text(selected_mode.title())
@@ -406,6 +426,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                             if !app.voice.key_notice.is_empty() {
                                 design::muted(ui, theme, &app.voice.key_notice);
                             }
+                        }
                         }
                         ui.add_space(16.0);
                         design::muted(ui, theme, "Микрофон");

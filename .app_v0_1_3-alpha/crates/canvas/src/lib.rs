@@ -20,6 +20,7 @@ mod object_rect;
 pub mod paint;
 mod paint_department;
 pub mod routing;
+mod selection;
 pub mod theme;
 
 pub use camera::Camera;
@@ -94,6 +95,8 @@ use egui::{
     StrokeKind, Vec2,
 };
 use polygram_core::{id_allocator::allocate_id, DynamicState};
+use selection::department_is_revealed;
+use paint::cover_geometry::department_cover_rect;
 
 /// Вычислить экранную ширину непосредственного родительского отдела процесса.
 fn parent_department_screen_width(
@@ -126,6 +129,8 @@ pub struct Canvas {
     edge_layer: routing::EdgeLayer,
     /// Подсвеченный показатель: (id объекта, направление, имя показателя).
     pub highlighted_metric: Option<(String, Direction, String)>,
+    /// Выделенный контейнер: (id родительского процесса, направление).
+    pub selected_container: Option<(String, Direction)>,
 
     /// Горячие зоны добавления показателя (id объекта, направление, экранный rect).
     pub add_metric_hotspots: Vec<(String, Direction, Rect)>,
@@ -157,6 +162,7 @@ impl Canvas {
             edge_layer: routing::EdgeLayer::new(),
             add_metric_hotspots: Vec::new(),
             highlighted_metric: None,
+            selected_container: None,
             container_menu_hotspots: Vec::new(),
             container_header_hotspots: Vec::new(),
             drag_metric_hotspots: Vec::new(),
@@ -395,13 +401,14 @@ impl Canvas {
             }
             let is_selected = selected_objects.iter().any(|id| id == &object.id);
             let is_hovered = pointer_pos.map_or(false, |p| rect_px.contains(p));
-            if !is_hovered {
-                continue; // Nicht-hovered отделы рисуются обложкой в третьем проходе (поверх детей).
+            let is_revealed = is_hovered
+                || department_is_revealed(&self.objects, &object.id, selected_objects);
+            if !is_revealed {
+                continue; // Свернутые отделы рисуются фиксированной обложкой в третьем проходе.
             }
-            // Отдел, прикрытый обложкой не наведённого родительского отдела,
-            // не рисуется своим содержимым — родительская обложка (третий проход)
-            // перекрывает всё его содержимое, как у дочерних процессов.
-            if self.department_covered_by_cover(pointer_pos, object) {
+            // Выделенный потомок раскрывает всю цепочку отделов, поэтому
+            // обложка предка не скрывает текущий объект.
+            if self.department_covered_by_cover(pointer_pos, object, selected_objects) {
                 continue;
             }
             let process_count = self
@@ -417,7 +424,7 @@ impl Canvas {
                 rect_px,
                 zoom,
                 &self.theme,
-                is_hovered,
+                is_revealed,
                 is_selected,
                 process_count,
                 dynamic,
@@ -574,7 +581,9 @@ impl Canvas {
                             Vec2::new(pr.w as f32 * cell_px, pr.h as f32 * cell_px),
                         );
                         let p_hovered = pointer_pos.map_or(false, |p| prect.contains(p));
-                        if !p_hovered {
+                        let p_revealed = p_hovered
+                            || department_is_revealed(&self.objects, &parent_obj.id, selected_objects);
+                        if !p_revealed {
                             skip_process = true;
                             break;
                         }
@@ -622,6 +631,9 @@ impl Canvas {
                 is_overlap[ix],
                 overlap_targets.get(&ix).copied(),
                 &highlighted_entries,
+                self.selected_container.as_ref().and_then(|(id, direction)| {
+                    (id == &object.id).then_some(*direction)
+                }),
             );
             self.add_metric_hotspots.extend(result.add_hotspots);
             self.container_menu_hotspots.extend(result.menu_hotspots);
@@ -656,12 +668,18 @@ impl Canvas {
             }
             let is_hovered = pointer_pos.map_or(false, |p| rect_px.contains(p));
             let is_selected = selected_objects.iter().any(|id| id == &object.id);
-            if is_hovered {
-                continue; // Наведённый отдел уже нарисован в первом проходе (обычное содержимое).
+            let is_revealed = is_hovered
+                || department_is_revealed(&self.objects, &object.id, selected_objects);
+            if is_revealed {
+                continue; // Раскрытый отдел уже нарисован в первом проходе.
             }
-            // Отдел, прикрытый обложкой не наведённого родительского отдела,
-            // не рисуется своей обложкой — родительская обложка уже перекрывает его.
-            if self.department_covered_by_cover(pointer_pos, object) {
+            let cover_rect = department_cover_rect(rect_px, zoom);
+            if !cover_rect.intersects(clip_rect) {
+                continue;
+            }
+            // Отдел, прикрытый обложкой не раскрытого родительского отдела,
+            // не рисуется собственной обложкой.
+            if self.department_covered_by_cover(pointer_pos, object, selected_objects) {
                 continue;
             }
             let process_count = self
@@ -674,10 +692,10 @@ impl Canvas {
                 ui,
                 object,
                 &self.objects,
-                rect_px,
+                cover_rect,
                 zoom,
                 &self.theme,
-                is_hovered,
+                false,
                 is_selected,
                 process_count,
                 dynamic,
@@ -729,6 +747,7 @@ impl Canvas {
                         false,
                         None,
                         &dummy_highlighted,
+                        None,
                     );
                     let _ = (dummy_add, dummy_menu, dummy_header, dummy_drag);
                 }
@@ -1001,11 +1020,13 @@ mod tests {
         let d2 = &canvas.objects[1];
 
         // Без наведения оба отдела не наведены: дочерний d2 прикрыт обложкой родителя d1.
-        assert!(canvas.department_covered_by_cover(None, d2));
+        assert!(canvas.department_covered_by_cover(None, d2, &[]));
 
         // Наведён родитель d1 — обложка родителя не показывается, дочерний d2 не прикрыт.
         let pos = canvas.cell_to_screen(15, 15); // внутри rect d1
-        assert!(!canvas.department_covered_by_cover(Some(pos), d2));
+        assert!(!canvas.department_covered_by_cover(Some(pos), d2, &[]));
+        // Выделение потомка также раскрывает родительскую обложку.
+        assert!(!canvas.department_covered_by_cover(None, d2, &["d2".to_owned()]));
     }
 
     #[test]
@@ -1015,7 +1036,7 @@ mod tests {
             .objects
             .push(dept("d1", Rect::new(0, 0, 30, 30), None));
         let d1 = &canvas.objects[0];
-        assert!(!canvas.department_covered_by_cover(None, d1));
+        assert!(!canvas.department_covered_by_cover(None, d1, &[]));
     }
 
     #[test]

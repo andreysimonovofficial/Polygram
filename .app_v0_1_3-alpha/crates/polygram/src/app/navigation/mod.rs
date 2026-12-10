@@ -1,12 +1,12 @@
 //! Навигация к объектам за пределами видимой области и центрирование новых объектов.
 //! Подсчитывает объекты по сторонам, выбирает ближайший и управляет
-//! коротким перемещением камеры без изменения масштаба и выделения.
+//! коротким перемещением камеры без изменения масштаба и со стандартным выделением цели.
 
 mod button;
 mod geometry;
 
 use egui::{Context, FontId, PointerButton, Rect, Response, RichText, Vec2};
-use polygram_core::{DynamicState, ObjectGeom};
+use polygram_core::{Direction, DynamicState, ObjectGeom};
 
 use crate::app::log::LogCategory;
 use crate::app::PolygramApp;
@@ -72,12 +72,30 @@ impl OffscreenCounts {
     }
 }
 
+/// Точный объект экскурсии или обычного центрирования.
+#[derive(Clone, Debug)]
+struct FocusRequest {
+    object_id: String,
+    direction: Option<Direction>,
+    entry_id: Option<String>,
+}
+
+impl FocusRequest {
+    fn object(object_id: String) -> Self {
+        Self {
+            object_id,
+            direction: None,
+            entry_id: None,
+        }
+    }
+}
+
 /// Состояние автоматического перемещения камеры к объекту.
 #[derive(Default)]
 pub(super) struct CameraNavigation {
     transition: Option<CameraTransition>,
-    /// Объект, созданный агентом и ожидающий центрирования в следующем кадре.
-    pending_focus: Option<String>,
+    /// Объект и необязательная строка, ожидающие центрирования в следующем кадре.
+    pending_focus: Option<FocusRequest>,
     /// Цели, уже выбранные серией быстрых повторных нажатий в одном направлении.
     visited_objects: Vec<String>,
     /// Объект, которого кнопки не должны перекрывать после перехода.
@@ -85,17 +103,24 @@ pub(super) struct CameraNavigation {
 }
 
 impl CameraNavigation {
-    /// Запросить центрирование созданного агентом объекта в следующем кадре.
-    /// Повторный запрос заменяет прежний, поэтому серия созданий завершается на последнем объекте.
+    /// Запросить центрирование объекта в следующем кадре.
+    /// Повторный запрос заменяет прежний, поэтому серия завершается на последней цели.
     pub(super) fn focus_object(&mut self, object_id: String) {
-        self.pending_focus = Some(object_id);
+        self.focus_detail(FocusRequest::object(object_id));
+    }
+
+    /// Запросить центрирование Контейнера или конкретного Показателя.
+    fn focus_detail(&mut self, request: FocusRequest) {
+        self.pending_focus = Some(request);
         self.visited_objects.clear();
     }
 
-    /// Тестовый признак того, что MCP-создание поставило объект в очередь центрирования.
+    /// Тестовый признак того, что команда поставила объект в очередь центрирования.
     #[cfg(test)]
     pub(super) fn pending_focus_id(&self) -> Option<&str> {
-        self.pending_focus.as_deref()
+        self.pending_focus
+            .as_ref()
+            .map(|request| request.object_id.as_str())
     }
 
     /// Отменить переход и очистить связанное с ним состояние.
@@ -119,6 +144,8 @@ struct CameraTransition {
     target_rect: polygram_core::Rect,
     target_request_count: usize,
     target_result_count: usize,
+    focus_direction: Option<Direction>,
+    focus_entry_id: Option<String>,
     direction: Option<NavigationDirection>,
     start_offset: Vec2,
     target_offset: Vec2,
@@ -137,12 +164,15 @@ impl CameraTransition {
         started_at: f64,
         viewport: Rect,
         frozen_counts: OffscreenCounts,
+        focus: Option<&FocusRequest>,
     ) -> Self {
         Self {
             target_object: target.id.clone(),
             target_rect: target.rect,
             target_request_count: target.requests.len(),
             target_result_count: target.results.len(),
+            focus_direction: focus.and_then(|request| request.direction),
+            focus_entry_id: focus.and_then(|request| request.entry_id.clone()),
             direction,
             start_offset,
             target_offset,
@@ -154,6 +184,47 @@ impl CameraTransition {
 }
 
 impl PolygramApp {
+    /// Применить стандартное одиночное выделение к объекту, на который наводится камера.
+    fn select_centered_object(&mut self, object_id: String) {
+        self.toggle_select(object_id, false);
+        self.highlighted_metric = None;
+        self.selected_container = None;
+    }
+
+    /// Выделить объект и плавно центрировать на нём камеру без изменения масштаба.
+    /// Единая точка для создания агентом, поиска, голосовых команд и экскурсии.
+    pub(crate) fn focus_object(&mut self, object_id: String) {
+        self.select_centered_object(object_id.clone());
+        self.camera_navigation.focus_object(object_id);
+    }
+
+    /// Выделить Контейнер и центрировать камеру на его содержимом.
+    pub(crate) fn focus_container(&mut self, object_id: String, direction: Direction) {
+        self.select_centered_object(object_id.clone());
+        self.selected_container = Some((object_id.clone(), direction));
+        self.camera_navigation.focus_detail(FocusRequest {
+            object_id,
+            direction: Some(direction),
+            entry_id: None,
+        });
+    }
+
+    /// Выделить конкретный Показатель и центрировать камеру на его строке.
+    pub(crate) fn focus_metric(
+        &mut self,
+        object_id: String,
+        direction: Direction,
+        entry_id: String,
+    ) {
+        self.select_centered_object(object_id.clone());
+        self.highlighted_metric = Some((object_id.clone(), direction, entry_id.clone()));
+        self.camera_navigation.focus_detail(FocusRequest {
+            object_id,
+            direction: Some(direction),
+            entry_id: Some(entry_id),
+        });
+    }
+
     /// Обновить плавный переход камеры и отменить его при ручном управлении
     /// или изменении геометрии цели. Действие пользователя имеет приоритет.
     pub(crate) fn update_camera_navigation(
@@ -184,10 +255,19 @@ impl PolygramApp {
             // Агент может сразу добавить показатель к новому Процессу и изменить
             // его высоту. Центрирование тогда пересчитывается, а не теряется.
             let retry_focus = (!viewport_changed && transition.direction.is_none())
-                .then(|| transition.target_object.clone())
-                .filter(|object_id| self.canvas.objects.iter().any(|object| &object.id == object_id));
-            if let Some(object_id) = retry_focus {
-                self.camera_navigation.focus_object(object_id);
+                .then(|| FocusRequest {
+                    object_id: transition.target_object.clone(),
+                    direction: transition.focus_direction,
+                    entry_id: transition.focus_entry_id.clone(),
+                })
+                .filter(|request| {
+                    self.canvas
+                        .objects
+                        .iter()
+                        .any(|object| object.id == request.object_id)
+                });
+            if let Some(request) = retry_focus {
+                self.camera_navigation.focus_detail(request);
             } else {
                 self.camera_navigation.cancel();
             }
@@ -287,23 +367,28 @@ impl PolygramApp {
         pointer_over_button
     }
 
-    /// Начать центрирование объекта, созданного агентом через живой MCP-контур.
+    /// Начать центрирование цели, запрошенной через живой MCP-контур.
     fn begin_agent_focus(&mut self, ctx: &Context, dynamic: &DynamicState, viewport: Rect) {
-        let Some(object_id) = self.camera_navigation.pending_focus.take() else {
+        let Some(request) = self.camera_navigation.pending_focus.take() else {
             return;
         };
         let Some(target) = self
             .canvas
             .objects
             .iter()
-            .find(|object| object.id == object_id)
+            .find(|object| object.id == request.object_id)
             .cloned()
         else {
             return;
         };
-        let Some(target_offset) =
-            geometry::centered_target_offset(&self.canvas, dynamic, &target, viewport)
-        else {
+        let Some(target_offset) = geometry::focused_target_offset(
+            &self.canvas,
+            dynamic,
+            &target,
+            viewport,
+            request.direction,
+            request.entry_id.as_deref(),
+        ) else {
             return;
         };
         let frozen_counts =
@@ -318,6 +403,7 @@ impl PolygramApp {
             now,
             viewport,
             frozen_counts,
+            Some(&request),
         ));
         self.log_event(
             LogCategory::Ui,
@@ -373,6 +459,7 @@ impl PolygramApp {
             return;
         };
         let now = ui.ctx().input(|input| input.time);
+        self.select_centered_object(target.id.clone());
         self.camera_navigation.visited_objects.push(target_object);
         self.camera_navigation.avoid_object = Some(target.id.clone());
         self.camera_navigation.transition = Some(CameraTransition::new(
@@ -383,6 +470,7 @@ impl PolygramApp {
             now,
             viewport,
             displayed_counts,
+            None,
         ));
         self.log_event(
             LogCategory::Ui,
@@ -508,6 +596,7 @@ mod tests {
             0.0,
             viewport,
             OffscreenCounts::default(),
+            None,
         );
         assert!(target_geometry_is_current(&canvas.objects, &transition));
 

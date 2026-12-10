@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from tour import build_tour, describe_step, focus_params
+
 WAKE_WORDS = ("поли", "пали", "поля", "поле")
 
 
@@ -25,6 +27,7 @@ class AgentReply:
     text: str
     changed: bool = False
     result: dict | None = None
+    tour: list[dict] | None = None
 
 
 class VoiceAgent:
@@ -32,6 +35,7 @@ class VoiceAgent:
 
     def __init__(self, bridge):
         self.bridge = bridge
+        self.last_tour_step = None
 
     def execute(self, utterance):
         """Выполняет одно поручение, не требуя облачной модели или платного API."""
@@ -44,6 +48,12 @@ class VoiceAgent:
             return AgentReply(f"Не удалось выполнить команду. {exc}")
 
     def _execute_command(self, text):
+        folded = text.casefold()
+        if "экскурс" in folded:
+            return self._start_tour(text)
+        if folded in ("подробнее", "расскажи подробнее", "уточни", "уточни подробнее"):
+            if self.last_tour_step is not None:
+                return AgentReply(describe_step(self._objects(), self.last_tour_step))
         if "сколько" in text.casefold() and "процесс" in text.casefold():
             objects = self._objects()
             count = sum(obj["kind"] == "process" for obj in objects)
@@ -110,7 +120,65 @@ class VoiceAgent:
             result = self.bridge.call("create_object", params)
             prefix = f"Отдел {parent['name']} создан. " if created_parent else ""
             return AgentReply(f"{prefix}{self._kind_label(kind)} {name} создан.", True, result)
-        return AgentReply("Пока умею создавать отделы, процессы и показатели, а также читать количество объектов. Повторите команду в этой форме.")
+        return AgentReply("Пока умею создавать отделы, процессы и показатели, читать карту и проводить экскурсии. Повторите команду в этой форме.")
+
+    def _start_tour(self, text):
+        """Создаёт маршрут только по явному запросу экскурсии."""
+        objects = self._objects()
+        object_id = None
+        direction = None
+        entry_id = None
+        target = re.search(
+            r"\bпо\s+(отделу|отдела|процессу|процесса|показателю|показателя)\s+(.+)$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if target:
+            kind_text, raw_name = target.groups()
+            name = self._name(raw_name)
+            folded_kind = kind_text.casefold()
+            if folded_kind.startswith("показател"):
+                for process in objects:
+                    if process.get("kind") != "process":
+                        continue
+                    for candidate_direction, key in (("request", "requests"), ("result", "results")):
+                        metric = next(
+                            (
+                                item
+                                for item in process.get(key, [])
+                                if item.get("name", "").strip().casefold() == name.casefold()
+                            ),
+                            None,
+                        )
+                        if metric is not None:
+                            object_id = process["id"]
+                            direction = candidate_direction
+                            entry_id = metric["id"]
+                            break
+                    if entry_id is not None:
+                        break
+                if entry_id is None:
+                    return AgentReply(f"Показатель {name} не найден.")
+            else:
+                kind = "department" if folded_kind.startswith("отдел") else "process"
+                obj = self._find_object(name, kind)
+                if obj is None:
+                    return AgentReply(f"{self._kind_label(kind)} {name} не найден.")
+                object_id = obj["id"]
+        try:
+            steps = build_tour(objects, object_id, direction, entry_id)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if not steps:
+            return AgentReply("На карте пока нет объектов для экскурсии.")
+        self.last_tour_step = None
+        return AgentReply("", tour=steps)
+
+    def present_tour_step(self, step):
+        """Выделяет и центрирует объект непосредственно перед произнесением шага."""
+        result = self.bridge.call("focus_object", focus_params(step))
+        self.last_tour_step = dict(step)
+        return result
 
     def _objects(self):
         return self.bridge.call("get_workspace").get("objects", [])

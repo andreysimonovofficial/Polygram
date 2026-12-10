@@ -18,6 +18,7 @@ use crate::paint::constants::{
     ROW_H_PX, ROW_PADDING_X_PX,
 };
 use crate::paint::cover::paint_process_cover;
+use crate::paint::cover_geometry::should_show_cover;
 use crate::paint::process_header::paint_process_header;
 use crate::paint::status::worst_status;
 use crate::status_label_ru;
@@ -87,6 +88,17 @@ fn container_total_height(
     }
 }
 
+/// Вычислить высоту Контейнера в пикселях при текущем масштабе.
+pub fn container_height(entries: usize, zoom: f32) -> f32 {
+    container_total_height(
+        entries,
+        CONTAINER_HEADER_H_PX * zoom,
+        ROW_H_PX * zoom,
+        GAP_PX * zoom,
+        CONTAINER_PADDING_PX * zoom,
+    )
+}
+
 /// Высокопроизводительный процедурный рендер объекта "Процесс" по динамической CSS-геометрии.
 /// Карточка: заголовок (Имя + #ID + ◆) → контейнер Запрос → контейнер Результат.
 /// Каждый контейнер: шапка (LABEL (N) СТАТУС + ◆) + строки показателя.
@@ -108,6 +120,7 @@ pub fn paint_process(
     is_overlap: bool,
     overlap_target_cell: Option<(i32, i32)>,
     highlighted_entries: &std::collections::HashSet<u32>,
+    selected_container: Option<Direction>,
 ) -> ProcessPaintResult {
     let mut add_hotspots: Vec<(String, Direction, Rect)> = Vec::new();
     let mut menu_hotspots: Vec<(String, Direction, Rect)> = Vec::new();
@@ -128,9 +141,9 @@ pub fn paint_process(
 
     let card_rect = Rect::from_min_size(Pos2::new(ox, oy), Vec2::new(card_w, total_height));
 
-    // === Обложка процесса (когда не наведено) ===
+    // Обложка процесса показывается только без наведения и выделения.
     let is_hovered = mouse_pos.map_or(false, |p| card_rect.contains(p));
-    if !is_hovered {
+    if should_show_cover(is_hovered, is_selected) {
         paint_process_cover(
             painter,
             ui,
@@ -225,6 +238,7 @@ pub fn paint_process(
         &mut header_hotspots,
         &mut drag_hotspots,
         highlighted_entries,
+        selected_container == Some(Direction::Request),
     );
     y += req_container_h + gap;
 
@@ -260,6 +274,7 @@ pub fn paint_process(
         &mut header_hotspots,
         &mut drag_hotspots,
         highlighted_entries,
+        selected_container == Some(Direction::Result),
     );
 
     // Уведомление о наложении — визуальное состояние карточки, поверх содержимого.
@@ -302,6 +317,7 @@ fn paint_metric_container(
     header_hotspots: &mut Vec<(String, Direction, Rect)>,
     drag_hotspots: &mut Vec<(String, Direction, String, Rect)>,
     highlighted_entries: &HashSet<u32>,
+    container_is_selected: bool,
 ) {
     let cx = container_rect.min.x;
     let cy = container_rect.min.y;
@@ -317,11 +333,18 @@ fn paint_metric_container(
         Color32::from_rgb(34, 34, 34),
     );
 
-    // Граница контейнера #373839.
+    // Граница контейнера — белая при стандартном выделении, иначе #373839.
     painter.rect_stroke(
         container_rect,
         container_radius,
-        Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
+        Stroke::new(
+            1.0 * zoom,
+            if container_is_selected {
+                Color32::WHITE
+            } else {
+                Color32::from_rgb(55, 56, 57)
+            },
+        ),
         StrokeKind::Middle,
     );
 

@@ -1,8 +1,11 @@
 """Проверки голосовых поручений без микрофона и внешних сервисов."""
 
 import unittest
+from unittest.mock import patch
 
 from agent import VoiceAgent, command_after_wake_word
+from polygram_voice import speak_agent_reply
+from test_tour import sample_objects
 
 
 class FakeBridge:
@@ -26,7 +29,14 @@ class FakeBridge:
             return result
         if method == "add_metric":
             return {"object_id": params["object_id"], "name": params["name"], **params}
+        if method == "focus_object":
+            return {"focused": True, **params}
         raise AssertionError(method)
+
+
+class FakeStatus:
+    def update(self, **kwargs):
+        pass
 
 
 class VoiceAgentTests(unittest.TestCase):
@@ -57,6 +67,39 @@ class VoiceAgentTests(unittest.TestCase):
     def test_reads_process_count(self):
         self.agent.execute("создай процесс YouTube")
         self.assertEqual(self.agent.execute("сколько процессов на карте").text, "На карте 1 процессов.")
+
+    def test_tour_is_opt_in_and_each_presented_step_has_exact_focus(self):
+        self.bridge.objects = sample_objects()
+        ordinary = self.agent.execute("что на карте")
+        self.assertIsNone(ordinary.tour)
+        self.assertFalse(any(method == "focus_object" for method, _ in self.bridge.calls))
+
+        reply = self.agent.execute("проведи экскурсию по отделу Маркетинг")
+        self.assertEqual(len(reply.tour), 4)
+        for step in reply.tour:
+            self.agent.present_tour_step(step)
+        focus_calls = [params for method, params in self.bridge.calls if method == "focus_object"]
+        self.assertEqual(len(focus_calls), 4)
+        self.assertEqual(
+            focus_calls[-1],
+            {"object_id": "002", "direction": "result", "entry_id": "views"},
+        )
+        detail = self.agent.execute("подробнее")
+        self.assertIn("Поступает", detail.text)
+
+    def test_tts_is_called_once_for_every_focused_tour_step(self):
+        self.bridge.objects = sample_objects()
+        reply = self.agent.execute("проведи экскурсию")
+        status = FakeStatus()
+        with patch("polygram_voice.speak") as speech:
+            speak_agent_reply(self.agent, reply, status, True)
+        self.assertEqual(speech.call_count, len(reply.tour))
+        self.assertEqual(
+            [call.args[0] for call in speech.call_args_list],
+            [step["text"] for step in reply.tour],
+        )
+        focus_calls = [method for method, _ in self.bridge.calls if method == "focus_object"]
+        self.assertEqual(len(focus_calls), len(reply.tour))
 
     def test_exact_recognized_phrase_with_pole_creates_process(self):
         recognized = "поле создай процесс проверка голоса"

@@ -55,8 +55,7 @@ def main():
         agent = VoiceAgent(bridge)
         if args.text is not None:
             reply = agent.execute(args.text)
-            print(reply.text)
-            speak(reply.text, not args.no_speech)
+            speak_agent_reply(agent, reply, status, not args.no_speech)
             return
         listen(agent, status, once=args.once, speech_enabled=not args.no_speech)
     except KeyboardInterrupt:
@@ -65,6 +64,18 @@ def main():
         status.fail(exc)
         print(f"Ошибка Поли: {exc}", flush=True)
         raise SystemExit(1) from exc
+
+
+def speak_agent_reply(agent, reply, status, speech_enabled):
+    """Произносит ответ, синхронизируя каждый шаг экскурсии с фокусом и TTS."""
+    steps = reply.tour if reply.tour is not None else [None]
+    for step in steps:
+        if step is not None:
+            agent.present_tour_step(step)
+        text = step["text"] if step is not None else reply.text
+        print(text, flush=True)
+        status.update(state="speaking", response=text)
+        speak(text, speech_enabled)
 
 
 def listen(agent, status, once=False, speech_enabled=True):
@@ -93,11 +104,9 @@ def listen(agent, status, once=False, speech_enabled=True):
         print(f"Команда: {text}", flush=True)
         status.update(state="executing", heard=text)
         reply = agent.execute(text)
-        print(reply.text, flush=True)
-        status.update(state="speaking", response=reply.text)
         muted = True
         try:
-            speak(reply.text, speech_enabled)
+            speak_agent_reply(agent, reply, status, speech_enabled)
         finally:
             while not audio.empty():
                 audio.get_nowait()

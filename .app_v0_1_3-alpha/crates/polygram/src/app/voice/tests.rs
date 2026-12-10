@@ -16,10 +16,12 @@ fn reads_python_diagnostic_status() {
 #[test]
 fn changing_stopped_voice_mode_clears_previous_error() {
     let mut state = VoiceState::default();
-    state.status.error = "old error".to_owned();
-    state.set_mode(VoiceMode::GeminiLive);
     assert_eq!(state.mode, VoiceMode::GeminiLive);
-    assert_eq!(state.status.mode, "gemini");
+    assert!(!state.settings_open);
+    state.status.error = "old error".to_owned();
+    state.set_mode(VoiceMode::Local);
+    assert_eq!(state.mode, VoiceMode::Local);
+    assert_eq!(state.status.mode, "local");
     assert!(state.status.error.is_empty());
 }
 
@@ -37,12 +39,63 @@ fn voice_control_window_is_visible_when_opened() {
         egui::Pos2::ZERO,
         egui::vec2(1280.0, 800.0),
     ));
+    let mut output = context.run_ui(raw_input.clone(), |ctx| {
+        render(&mut app, ctx);
+    });
+    output.textures_delta.clear();
+    let panel_rect = context
+        .memory(|memory| memory.area_rect(egui::Id::new("voice_control_window")))
+        .expect("voice panel rect");
+    assert!(!app.voice.active());
+    assert!(!app.voice.settings_open);
+
+    let gear_position = egui::pos2(panel_rect.right() - 70.0, panel_rect.top() + 34.0);
+    raw_input.events = vec![
+        egui::Event::PointerMoved(gear_position),
+        egui::Event::PointerButton {
+            pos: gear_position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::default(),
+        },
+    ];
+    let mut output = context.run_ui(raw_input.clone(), |ctx| {
+        render(&mut app, ctx);
+    });
+    output.textures_delta.clear();
+    raw_input.events = vec![egui::Event::PointerButton {
+        pos: gear_position,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    }];
+    let mut output = context.run_ui(raw_input.clone(), |ctx| {
+        render(&mut app, ctx);
+    });
+    output.textures_delta.clear();
+    raw_input.events = vec![egui::Event::PointerButton {
+        pos: gear_position,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    }];
+    let mut output = context.run_ui(raw_input.clone(), |ctx| {
+        render(&mut app, ctx);
+    });
+    output.textures_delta.clear();
+    raw_input.events = vec![egui::Event::PointerButton {
+        pos: gear_position,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    }];
     let mut output = context.run_ui(raw_input, |ctx| {
         render(&mut app, ctx);
     });
     output.textures_delta.clear();
-    assert!(context
-        .memory(|memory| memory.area_rect(egui::Id::new("voice_control_window")))
-        .is_some());
-    assert!(!app.voice.active());
+    assert!(
+        app.voice.settings_open,
+        "panel={panel_rect:?}, click={gear_position:?}, open={}",
+        app.voice.open
+    );
 }

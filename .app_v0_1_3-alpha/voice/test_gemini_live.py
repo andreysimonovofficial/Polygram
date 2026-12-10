@@ -108,6 +108,14 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.audio.cleared, 1)
         self.assertEqual(self.status.state, "listening")
 
+    def test_tour_is_a_separate_opt_in_live_interaction(self):
+        config = self.live.connection_config()
+        instruction = config["system_instruction"]
+        self.assertIn("Экскурсия — отдельный режим только по явной просьбе", instruction)
+        self.assertIn("строго по одному шагу", instruction)
+        declarations = config["tools"][0]["function_declarations"]
+        self.assertIn("get_tour", {item["name"] for item in declarations})
+
     def test_diagnostic_error_does_not_expose_api_key(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):
             self.assertNotIn("secret-key", safe_error(RuntimeError("bad secret-key")))

@@ -108,8 +108,9 @@ impl PolygramApp {
             .drag_visual_offset
             .map(|(ox, oy)| egui::Vec2::new(ox * cell_px, oy * cell_px));
         let drag_ids = &self.drag_visual_ids;
-        // Синхронизируем подсвеченный показатель с холстом для отрисовки.
+        // Синхронизируем выделение показателя и контейнера с холстом для отрисовки.
         self.canvas.highlighted_metric = self.highlighted_metric.clone();
+        self.canvas.selected_container = self.selected_container.clone();
         // Уведомления о наложении: (id объекта, target_x, target_y) для отрисовки
         // как визуального состояния карточки.
         let overlap_notifications: Vec<(String, i32, i32)> = self

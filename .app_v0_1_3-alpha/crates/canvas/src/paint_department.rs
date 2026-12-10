@@ -1,18 +1,19 @@
 //! Рисование рамки отдела по CSS спецификации.
 //! Отдел: background #1E1E1E, border #373839, border-radius 8px, padding 8px.
 //! Шапка: высота 80px, иконка graph-hub, шрифт 22px.
-//! Обложка (когда не наведено): фон отдела + центрированная иконка 10 клеток.
+//! Обложка без раскрытия: фиксированная карточка размером с пустой Процесс.
 
 use crate::icons::{default_icon_for, paint_lucide};
-use crate::paint::constants::{COVER_CONTENT_SCALE, COVER_MAX_WIDTH_CELLS};
+use crate::paint::constants::COVER_CONTENT_SCALE;
+use crate::paint::cover::ellipsize_to_width;
 use crate::theme::Theme;
-use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use polygram_core::{ObjectGeom, DynamicState, types::{NodeKind, StatusCode}};
 use egui_lucide::Lucide;
 
 /// Нарисовать рамку отдела по CSS спецификации.
 /// Когда мышь не наведена — отображается обложка (фон + иконка по центру).
-/// Когда наведена — обычный заголовок и содержимое.
+/// Когда отдел раскрыт наведением или выделением — обычный заголовок и содержимое.
 pub fn paint_department_frame(
     painter: &Painter,
     ui: &egui::Ui,
@@ -21,7 +22,7 @@ pub fn paint_department_frame(
     rect_px: Rect,
     zoom: f32,
     theme: &Theme,
-    is_hovered: bool,
+    is_revealed: bool,
     is_selected: bool,
     process_count: usize,
     dynamic: &DynamicState,
@@ -34,8 +35,8 @@ pub fn paint_department_frame(
     let padding = 8.0 * zoom;
     let gap = 8.0 * zoom;
 
-    if !is_hovered {
-        // === Обложка отдела ===
+    if !is_revealed {
+        // === Фиксированная обложка отдела ===
         // Фон полностью перекрывает площадь отдела.
         painter.rect_filled(rect_px, corner_radius, Color32::from_rgb(30, 30, 30));
         // Контур обложки — белый при выделении, иначе #373839.
@@ -50,16 +51,10 @@ pub fn paint_department_frame(
             Stroke::new(border_width, cover_border_color),
             StrokeKind::Middle,
         );
-        // Масштабирование содержимого обложки при отдалении камеры (RTS-принцип):
-        // при zoom < 1.0 содержимое увеличивается, чтобы остаться читабельным издалека.
-        // Содержимое не ограничено рамкой карточки объекта и может выходить за её пределы.
-        // RTS-масштабирование применяется только к отделу.
-        let cover_scale = if zoom < 1.0 { 1.0 / zoom } else { 1.0 };
-        // Иконка обложки: 10 клеток / 3, строго по центру, белый цвет.
-        // Содержимое обложки увеличено в 2 раза, чтобы быть соразмерным площади карточки.
-        // Ширина ограничена максимумом в 30 клеток при масштабировании.
-        let max_cover_width = COVER_MAX_WIDTH_CELLS * theme.cell_size * zoom;
-        let cover_icon_side = (10.0 / 3.0) * theme.cell_size * zoom * cover_scale * COVER_CONTENT_SCALE;
+        // Содержимое масштабируется только вместе с камерой, как у Процесса.
+        // Размер обложки фиксирован и не зависит от вложенных объектов.
+        let max_cover_width = rect_px.width().max(0.0);
+        let cover_icon_side = (10.0 / 3.0) * theme.cell_size * zoom * COVER_CONTENT_SCALE;
         let cover_icon_side = cover_icon_side.min(max_cover_width);
         let cover_icon = default_icon_for(object.kind, &object.icon);
         let center = rect_px.center();
@@ -68,20 +63,25 @@ pub fn paint_department_frame(
         // центрируется относительно центра обложки.
         let name_sig = format!("{}", object.name);
         let id_sig = format!("#{}", object.id);
-        let name_size = 13.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
-        let name_size = name_size.min(max_cover_width);
-        let id_size = 11.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
-        let id_size = id_size.min(max_cover_width);
+        let name_size = (13.0 * zoom * COVER_CONTENT_SCALE).min(max_cover_width);
+        let id_size = (11.0 * zoom * COVER_CONTENT_SCALE).min(max_cover_width);
         let name_color = Color32::WHITE;
         let id_color = Color32::from_rgb(0xA1, 0xA1, 0xAA);
-        let gap = 8.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
+        let gap = 8.0 * zoom * COVER_CONTENT_SCALE;
 
         let name_font = FontId::new(name_size, FontFamily::Name("inter_semibold".into()));
         let id_font = FontId::new(id_size, FontFamily::Name("inter_medium".into()));
+        let name_sig = ellipsize_to_width(&name_sig, max_cover_width, |text| {
+            painter.layout_no_wrap(text.to_owned(), name_font.clone(), name_color).size().x
+        });
         let pill_h = id_size * 1.4;
-        let pill_w = id_sig.len() as f32 * id_size * 0.52 + 8.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
-        let pill_w = pill_w.max(id_size * 2.0);
-        let pill_w = pill_w.min(max_cover_width);
+        let pill_padding = 8.0 * zoom * COVER_CONTENT_SCALE;
+        let pill_w = (id_sig.len() as f32 * id_size * 0.52 + pill_padding)
+            .max(id_size * 2.0)
+            .min(max_cover_width);
+        let id_sig = ellipsize_to_width(&id_sig, (pill_w - pill_padding).max(0.0), |text| {
+            painter.layout_no_wrap(text.to_owned(), id_font.clone(), id_color).size().x
+        });
 
         // Статус отдела: ожидание и избыток вычисляются независимо по всем вложенным записям.
         // Рекурсивно обходим все вложенные процессы и отделы, как в department_status.
@@ -140,8 +140,8 @@ pub fn paint_department_frame(
             Pos2::new(center.x, pill_y),
             Vec2::new(pill_w, pill_h),
         );
-        let pill_radius = 2.0 * zoom * cover_scale * COVER_CONTENT_SCALE;
-        let pill_border = Stroke::new(1.0 * zoom * cover_scale * COVER_CONTENT_SCALE, Color32::from_rgb(0x37, 0x38, 0x39));
+        let pill_radius = 2.0 * zoom * COVER_CONTENT_SCALE;
+        let pill_border = Stroke::new(1.0 * zoom * COVER_CONTENT_SCALE, Color32::from_rgb(0x37, 0x38, 0x39));
         painter.rect_filled(
             pill_rect,
             pill_radius,

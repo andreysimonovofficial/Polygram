@@ -1,6 +1,6 @@
 //! Иконка типа показателя, логика циклического перебора типов и парсинг значений.
 
-use chrono::{NaiveDate, Utc};
+use chrono::{NaiveDate, NaiveDateTime, Utc};
 use egui_lucide::Lucide;
 use polygram_core::{MetricKind, MetricValue};
 
@@ -58,24 +58,35 @@ pub fn parse_metric_value(s: &str, kind: MetricKind) -> MetricValue {
             .map(|v| MetricValue::Money(v as i64))
             .unwrap_or(MetricValue::Null),
         MetricKind::Percentage => trimmed
+            .trim_end_matches('%')
+            .trim()
             .parse::<f64>()
             .map(MetricValue::Percentage)
             .unwrap_or(MetricValue::Null),
-        MetricKind::Duration => trimmed
-            .parse::<f64>()
-            .map(|v| MetricValue::Duration(v as i64))
-            .unwrap_or(MetricValue::Null),
+        MetricKind::Duration => {
+            if let Some((hours, minutes)) = trimmed.split_once(':') {
+                match (hours.parse::<i64>(), minutes.parse::<i64>()) {
+                    (Ok(hours), Ok(minutes)) => {
+                        MetricValue::Duration((hours * 3600 + minutes * 60) * 1000)
+                    }
+                    _ => MetricValue::Null,
+                }
+            } else {
+                trimmed
+                    .parse::<f64>()
+                    .map(|value| MetricValue::Duration(value as i64))
+                    .unwrap_or(MetricValue::Null)
+            }
+        }
         MetricKind::Date | MetricKind::Deadline => {
-            if let Ok(dt) = NaiveDate::parse_from_str(trimmed, "%d.%m.%Y %H:%M")
-                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
+            if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%d.%m.%Y %H:%M")
+                .map(|date_time| date_time.and_utc())
                 .or_else(|_| {
-                    NaiveDate::parse_from_str(trimmed, "%d.%m.%Y").map(|d| {
-                        d.and_hms_opt(0, 0, 0).unwrap().and_utc()
-                    })
+                    NaiveDate::parse_from_str(trimmed, "%d.%m.%Y")
+                        .map(|date| date.and_hms_opt(0, 0, 0).unwrap().and_utc())
                 })
                 .or_else(|_| {
-                    chrono::DateTime::parse_from_rfc3339(trimmed)
-                        .map(|dt| dt.with_timezone(&Utc))
+                    chrono::DateTime::parse_from_rfc3339(trimmed).map(|dt| dt.with_timezone(&Utc))
                 })
             {
                 match kind {
@@ -93,5 +104,34 @@ pub fn parse_metric_value(s: &str, kind: MetricKind) -> MetricValue {
         },
         MetricKind::Text => MetricValue::Text(trimmed.to_owned()),
         _ => MetricValue::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Datelike, Timelike};
+
+    use super::parse_metric_value;
+    use polygram_core::{MetricKind, MetricValue};
+
+    #[test]
+    fn parses_formatted_percentage_duration_and_deadline_without_value_loss() {
+        assert_eq!(
+            parse_metric_value("42.5%", MetricKind::Percentage),
+            MetricValue::Percentage(42.5)
+        );
+        assert_eq!(
+            parse_metric_value("2:05", MetricKind::Duration),
+            MetricValue::Duration(7_500_000)
+        );
+        let deadline = parse_metric_value("10.12.2026 18:30", MetricKind::Deadline);
+        let MetricValue::Deadline(date_time) = deadline else {
+            panic!("Ожидался срок с датой и временем");
+        };
+        assert_eq!(date_time.day(), 10);
+        assert_eq!(date_time.month(), 12);
+        assert_eq!(date_time.year(), 2026);
+        assert_eq!(date_time.hour(), 18);
+        assert_eq!(date_time.minute(), 30);
     }
 }

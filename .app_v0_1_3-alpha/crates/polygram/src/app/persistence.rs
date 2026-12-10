@@ -7,6 +7,7 @@ use polygram_core::{Command, Direction, Engine};
 use serde::{Deserialize, Serialize};
 
 use super::sources::{SourcesSnapshot, SourcesState};
+use super::voice::VoiceMode;
 use super::PolygramApp;
 
 const SCHEMA_VERSION: u32 = 1;
@@ -35,6 +36,10 @@ impl Default for CameraSnapshot {
 pub struct ViewSnapshot {
     pub selected_objects: Vec<String>,
     pub highlighted_metric: Option<(String, Direction, String)>,
+    #[serde(default)]
+    pub selected_container: Option<(String, Direction)>,
+    #[serde(default)]
+    pub voice_mode: VoiceMode,
     pub log_panel_open: bool,
     pub show_metrics_screen: bool,
     pub metrics_target_object: Option<String>,
@@ -67,6 +72,8 @@ impl WorkspaceSnapshot {
             view: ViewSnapshot {
                 selected_objects: app.selected_objects.clone(),
                 highlighted_metric: app.highlighted_metric.clone(),
+                selected_container: app.selected_container.clone(),
+                voice_mode: app.voice.mode(),
                 log_panel_open: app.log_panel_open,
                 show_metrics_screen: app.dialogs.show_metrics_screen,
                 metrics_target_object: app.dialogs.metrics_target_object.clone(),
@@ -113,12 +120,19 @@ impl WorkspaceSnapshot {
         }
         app.sync_canvas_from_engine();
         let view = self.view;
+        app.voice.set_mode(view.voice_mode);
         app.selected_objects = view
             .selected_objects
             .into_iter()
             .filter(|id| app.canvas.objects.iter().any(|object| object.id == *id))
             .collect();
         app.highlighted_metric = view.highlighted_metric;
+        app.selected_container = view.selected_container.filter(|(object_id, _)| {
+            app.canvas
+                .objects
+                .iter()
+                .any(|object| &object.id == object_id)
+        });
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
         app.dialogs.show_metrics_screen = view.show_metrics_screen;
@@ -374,6 +388,7 @@ mod tests {
         original.sources.open();
         original.sources.ui.view.window_position = Some([30.0, 50.0]);
         original.sources.ui.view.window_size = Some([900.0, 550.0]);
+        original.voice.set_mode(VoiceMode::Local);
         let snapshot = WorkspaceSnapshot::capture(&original);
         drop(original);
 
@@ -396,8 +411,30 @@ mod tests {
         assert!(restored.dialogs.show_metrics_screen);
         assert!(restored.sources.ui.view.open);
         assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
+        assert_eq!(restored.voice.mode(), VoiceMode::Local);
         drop(restored);
         std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn missing_voice_mode_defaults_to_gemini_and_serializes_last_choice() {
+        let mut old_json = serde_json::to_value(ViewSnapshot::default()).expect("view json");
+        old_json
+            .as_object_mut()
+            .expect("view object")
+            .remove("voice_mode");
+        let old_view: ViewSnapshot = serde_json::from_value(old_json).expect("old view");
+        assert_eq!(old_view.voice_mode, VoiceMode::GeminiLive);
+
+        let local_view = ViewSnapshot {
+            voice_mode: VoiceMode::Local,
+            ..ViewSnapshot::default()
+        };
+        let json = serde_json::to_string(&local_view).expect("serialize local mode");
+        assert!(json.contains("\"voice_mode\":\"local\""));
+        let restored: ViewSnapshot = serde_json::from_str(&json).expect("restore local mode");
+        assert_eq!(restored.voice_mode, VoiceMode::Local);
+        assert!(!json.contains("GEMINI_API_KEY"));
     }
 
     #[test]

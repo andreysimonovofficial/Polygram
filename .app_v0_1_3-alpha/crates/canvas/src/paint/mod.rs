@@ -12,6 +12,7 @@
 pub mod container;
 pub mod constants;
 pub mod cover;
+pub mod cover_geometry;
 pub mod edge;
 pub mod object;
 pub mod process_header;

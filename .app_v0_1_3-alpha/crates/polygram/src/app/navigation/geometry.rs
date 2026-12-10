@@ -2,7 +2,7 @@
 
 use egui::{Pos2, Rect, Vec2};
 use polygram_canvas::{Canvas, NodeKind};
-use polygram_core::{DynamicState, ObjectGeom};
+use polygram_core::{Direction, DynamicState, ObjectGeom};
 
 use super::{NavigationDirection, OffscreenCounts, OBJECT_EDGE_MARGIN};
 
@@ -79,6 +79,60 @@ pub(super) fn centered_target_offset(
         canvas,
         object,
         viewport.center() - size * 0.5,
+    ))
+}
+
+/// Центрировать объект целиком, Контейнер или конкретную строку Показателя.
+pub(super) fn focused_target_offset(
+    canvas: &Canvas,
+    dynamic: &DynamicState,
+    object: &ObjectGeom,
+    viewport: Rect,
+    direction: Option<Direction>,
+    entry_id: Option<&str>,
+) -> Option<Vec2> {
+    let Some(direction) = direction else {
+        return entry_id
+            .is_none()
+            .then(|| centered_target_offset(canvas, dynamic, object, viewport))
+            .flatten();
+    };
+    if object.kind != NodeKind::Process {
+        return None;
+    }
+
+    use polygram_canvas::paint::constants::{
+        CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, PROCESS_CARD_W_PX,
+        PROCESS_HEADER_H_PX, PROCESS_PADDING_PX, ROW_H_PX,
+    };
+
+    let request_y = PROCESS_PADDING_PX + PROCESS_HEADER_H_PX + GAP_PX;
+    let request_height = polygram_canvas::paint::object::container_height(object.requests.len(), 1.0);
+    let result_y = request_y + request_height + GAP_PX;
+    let (container_y, entries) = match direction {
+        Direction::Request => (request_y, &object.requests),
+        Direction::Result => (result_y, &object.results),
+    };
+    let relative_y = if let Some(entry_id) = entry_id {
+        let row_index = entries.iter().position(|entry| entry.name == entry_id)? as f32;
+        container_y
+            + CONTAINER_PADDING_PX
+            + CONTAINER_HEADER_H_PX
+            + row_index * (ROW_H_PX + GAP_PX)
+            + ROW_H_PX * 0.5
+    } else {
+        let height = polygram_canvas::paint::object::container_height(entries.len(), 1.0);
+        container_y + height * 0.5
+    };
+    let world_min = object_world_min(canvas, object);
+    let target_center = Pos2::new(
+        world_min.x + PROCESS_CARD_W_PX * 0.5,
+        world_min.y + relative_y,
+    );
+    let zoom = canvas.camera.zoom;
+    Some(Vec2::new(
+        viewport.center().x / zoom - target_center.x,
+        viewport.center().y / zoom - target_center.y,
     ))
 }
 
@@ -333,6 +387,73 @@ mod tests {
             assert_close(rect.center().y, viewport.center().y);
         }
         assert_close(canvas.camera.zoom, 1.5);
+    }
+
+    #[test]
+    fn metric_focus_centers_the_selected_row_at_current_zoom() {
+        use polygram_canvas::paint::constants::{
+            CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, PROCESS_HEADER_H_PX,
+            PROCESS_PADDING_PX, ROW_H_PX,
+        };
+
+        let mut canvas = Canvas::new();
+        canvas.camera.zoom = 1.5;
+        let process_id = canvas.add_process(140, 90, "target process");
+        let process = canvas
+            .objects
+            .iter_mut()
+            .find(|object| object.id == process_id)
+            .unwrap();
+        process.results = vec![
+            polygram_core::EntryGeom {
+                ix: 0,
+                name: "views".to_owned(),
+                title: "Просмотры".to_owned(),
+                value: polygram_core::MetricValue::Null,
+                supplied: polygram_core::MetricValue::Null,
+                unit: String::new(),
+            },
+            polygram_core::EntryGeom {
+                ix: 1,
+                name: "likes".to_owned(),
+                title: "Лайки".to_owned(),
+                value: polygram_core::MetricValue::Null,
+                supplied: polygram_core::MetricValue::Null,
+                unit: String::new(),
+            },
+        ];
+        let process = canvas
+            .objects
+            .iter()
+            .find(|object| object.id == process_id)
+            .unwrap();
+        let viewport = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(1000.0, 800.0));
+        let offset = focused_target_offset(
+            &canvas,
+            &DynamicState::default(),
+            process,
+            viewport,
+            Some(Direction::Result),
+            Some("likes"),
+        )
+        .expect("metric focus");
+        let world_min = object_world_min(&canvas, process);
+        let result_y = PROCESS_PADDING_PX + PROCESS_HEADER_H_PX + GAP_PX
+            + polygram_canvas::paint::object::container_height(0, 1.0)
+            + GAP_PX;
+        let target_center = Pos2::new(
+            world_min.x + polygram_canvas::paint::constants::PROCESS_CARD_W_PX * 0.5,
+            world_min.y
+                + result_y
+                + CONTAINER_PADDING_PX
+                + CONTAINER_HEADER_H_PX
+                + ROW_H_PX
+                + GAP_PX
+                + ROW_H_PX * 0.5,
+        );
+        let screen_center = (target_center + offset) * canvas.camera.zoom;
+        assert_close(screen_center.x, viewport.center().x);
+        assert_close(screen_center.y, viewport.center().y);
     }
 
     #[test]

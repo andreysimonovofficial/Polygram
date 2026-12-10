@@ -40,6 +40,7 @@ impl PolygramApp {
                             self.selected_objects.clear();
                             self.selected_objects.push(object_id.clone());
                             self.highlighted_metric = None;
+                            self.selected_container = None;
                         }
                     }
                 }
@@ -57,6 +58,8 @@ impl PolygramApp {
                 if let Some(id) = self.header_under(pos) {
                     self.selection_box_start = None;
                     self.toggle_select(id.clone(), ctrl);
+                    self.highlighted_metric = None;
+                    self.selected_container = None;
                     self.log_event(
                         LogCategory::Ui,
                         "click",
@@ -66,8 +69,22 @@ impl PolygramApp {
                         None,
                         true,
                     );
+                } else if let Some((obj_id, container_dir)) = self.container_header_under(pos) {
+                    let direction = container_dir.into_direction();
+                    self.selection_box_start = None;
+                    self.selected_objects = vec![obj_id.clone()];
+                    self.selected_container = Some((obj_id.clone(), direction));
+                    self.highlighted_metric = None;
+                    self.log_event(
+                        LogCategory::Ui,
+                        "click",
+                        Some(&obj_id),
+                        format!("Выделен контейнер ({:?})", direction),
+                        None,
+                        None,
+                        true,
+                    );
                 } else {
-                    // Извлекаем данные о клике на показатель, чтобы завершить заимствование self.canvas.
                     let add_metric_hit: Option<(String, Direction)> = self.canvas.add_metric_hotspots.iter()
                         .find(|(_, _, rect)| rect.contains(pos))
                         .map(|(id, dir, _)| (id.clone(), *dir));
@@ -107,9 +124,10 @@ impl PolygramApp {
                                 .map(|(id, dir, name, _)| (id.clone(), *dir, name.clone()));
 
                         if let Some((obj_id, dir, name)) = metric_hotspot {
-                            // Клик по строке показателя — подсветить её и связанные линии связи,
-                            // не выделяя объекты.
+                            // Клик выделяет показатель и раскрывает родительский процесс.
                             self.selection_box_start = None;
+                            self.selected_objects = vec![obj_id.clone()];
+                            self.selected_container = None;
                             self.highlighted_metric = Some((obj_id.clone(), dir, name.clone()));
                             self.log_event(
                                 LogCategory::Ui,
@@ -128,6 +146,7 @@ impl PolygramApp {
                             if let Some(obj_id) = self.process_under(pos, &published.dynamic) {
                                 self.selection_box_start = None;
                                 self.toggle_select(obj_id.clone(), ctrl);
+                                self.selected_container = None;
                                 clicked_process = true;
                                 self.log_event(
                                     LogCategory::Ui,
@@ -142,6 +161,7 @@ impl PolygramApp {
                             if !clicked_process {
                                 // Клик по пустому месту — сбрасываем выделение.
                                 self.selected_objects.clear();
+                                self.selected_container = None;
                                 self.log_event(
                                     LogCategory::Ui,
                                     "click",
@@ -172,6 +192,8 @@ impl PolygramApp {
                     self.dialogs.edit_target = Some(obj_id.clone());
                     self.dialogs.edit_input = obj_name.clone();
                     self.selected_objects.clear();
+                    self.selected_container = None;
+                    self.highlighted_metric = None;
                     self.cancel_drag();
                     self.drag_metric_source = None;
                     self.selection_box_start = None;

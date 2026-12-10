@@ -1,6 +1,6 @@
 //! Команды агента над объектами: создание, изменение, перемещение и навигация.
 
-use polygram_core::{id_allocator::allocate_id, Command, NodeKind, Scope};
+use polygram_core::{id_allocator::allocate_id, Command, Direction, NodeKind, Scope};
 use serde_json::{json, Value as JsonValue};
 
 use super::commands::{optional_str, required_str};
@@ -64,7 +64,7 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     app.sync_canvas_from_engine();
     persistence::save_now_result(app)?;
     let created_id = applied.created.clone().unwrap_or(id);
-    app.camera_navigation.focus_object(created_id.clone());
+    app.focus_object(created_id.clone());
     Ok(json!({
         "id": created_id,
         "name": name,
@@ -181,7 +181,7 @@ pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<J
         .map_err(|(index, error)| format!("Move command {} failed: {error}", index + 1))?;
     app.sync_canvas_from_engine();
     persistence::save_now_result(app)?;
-    app.camera_navigation.focus_object(object_id.to_owned());
+    app.focus_object(object_id.to_owned());
     Ok(json!({
         "updated": true,
         "object_id": object_id,
@@ -198,13 +198,49 @@ pub(super) fn focus(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVal
         .objects
         .iter()
         .find(|object| object.id == object_id)
+        .cloned()
         .ok_or_else(|| format!("Object not found: {object_id}"))?;
-    app.camera_navigation.focus_object(object.id.clone());
+    let direction = params
+        .get("direction")
+        .and_then(JsonValue::as_str)
+        .map(|direction| match direction {
+            "request" => Ok(Direction::Request),
+            "result" => Ok(Direction::Result),
+            _ => Err("direction must be request or result".to_owned()),
+        })
+        .transpose()?;
+    let entry_id = params.get("entry_id").and_then(JsonValue::as_str);
+    if entry_id.is_some() && direction.is_none() {
+        return Err("entry_id requires direction".to_owned());
+    }
+    if direction.is_some() && object.kind != NodeKind::Process {
+        return Err("Container and metric focus require a Process".to_owned());
+    }
+    if let (Some(direction), Some(entry_id)) = (direction, entry_id) {
+        let entries = match direction {
+            Direction::Request => &object.requests,
+            Direction::Result => &object.results,
+        };
+        if !entries.iter().any(|entry| entry.name == entry_id) {
+            return Err(format!("Metric not found: {entry_id}"));
+        }
+    }
+
+    match (direction, entry_id) {
+        (Some(direction), Some(entry_id)) => {
+            app.focus_metric(object.id.clone(), direction, entry_id.to_owned())
+        }
+        (Some(direction), None) => app.focus_container(object.id.clone(), direction),
+        (None, None) => app.focus_object(object.id.clone()),
+        (None, Some(_)) => unreachable!("entry direction was validated"),
+    }
     Ok(json!({
         "focused": true,
         "object_id": object.id,
         "name": object.name,
         "kind": object.kind,
+        "direction": direction,
+        "entry_id": entry_id,
     }))
 }
 

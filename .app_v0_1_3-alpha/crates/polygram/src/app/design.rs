@@ -226,6 +226,52 @@ pub fn metric_icon(icon: &str) -> Lucide {
     }
 }
 
+/// Пункт контекстного меню в едином фирменном стиле холста.
+pub fn context_menu_item(
+    ui: &mut Ui,
+    theme: &Theme,
+    text: &str,
+    icon: Lucide,
+    width: f32,
+    height: f32,
+) -> egui::Response {
+    let cursor = ui.cursor();
+    let item_rect = Rect::from_min_size(cursor.min, Vec2::new(width, height));
+    let response = ui.interact(item_rect, ui.scope_id().with(text), Sense::click());
+    let fill = if response.hovered() {
+        Color32::from_rgb(52, 52, 52)
+    } else {
+        theme.menu_item_bg_fill
+    };
+    ui.painter()
+        .rect_filled(item_rect, theme.menu_item_rounding, fill);
+
+    let style = ui.style().clone();
+    let font_id = egui::TextStyle::Button.resolve(&style);
+    let button_padding = style.spacing.button_padding;
+    let icon_size = 16.0;
+    let icon_gap = 8.0;
+    let icon_rect = Rect::from_min_size(
+        item_rect.min + Vec2::new(button_padding.x, (height - icon_size) / 2.0),
+        Vec2::splat(icon_size),
+    );
+    icon.color(Color32::WHITE)
+        .size(icon_size)
+        .image()
+        .paint_at(ui, icon_rect);
+
+    let galley =
+        ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font_id, Color32::WHITE));
+    let text_pos = item_rect.min
+        + Vec2::new(
+            button_padding.x + icon_size + icon_gap,
+            (height - galley.size().y) / 2.0,
+        );
+    ui.painter().galley(text_pos, galley, Color32::WHITE);
+    ui.allocate_space(item_rect.size());
+    response
+}
+
 /// Пустое состояние списка в приглушённой типографике.
 pub fn empty_state(ui: &mut Ui, theme: &Theme, text: &str) {
     ui.add_space(24.0);

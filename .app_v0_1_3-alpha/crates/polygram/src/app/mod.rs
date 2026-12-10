@@ -94,6 +94,8 @@ pub struct PolygramApp {
     search: search::SearchState,
     /// Подсвеченный показатель: (id объекта, направление, имя показателя).
     pub highlighted_metric: Option<(String, polygram_core::types::Direction, String)>,
+    /// Выделенный контейнер: (id родительского процесса, направление).
+    pub selected_container: Option<(String, Direction)>,
     /// Объекты, которые сейчас перетаскиваются (один или группа выделенных).
     drag_objects: Vec<String>,
     /// Уведомления о наложении объектов с предложением перемещения в ближайшее свободное место.
@@ -184,6 +186,7 @@ impl PolygramApp {
             actions: actions::ActionState::default(),
             search: search::SearchState::default(),
             highlighted_metric: None,
+            selected_container: None,
             drag_objects: Vec::new(),
             overlap_notifications: Vec::new(),
             drag_offsets: Vec::new(),

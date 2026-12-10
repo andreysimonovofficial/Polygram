@@ -8,6 +8,8 @@ import asyncio
 import copy
 import time
 
+from tour import build_tour
+
 
 def _tool(name, description, properties=None, required=None):
     return {
@@ -41,6 +43,15 @@ _SOURCE_FIELDS = {
 _DECLARATIONS = [
     _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),
     _tool(
+        "get_tour",
+        "Только по явной просьбе об экскурсии: получить упорядоченные лаконичные шаги с текстом и фокусом по живой карте, объекту, контейнеру или показателю.",
+        {
+            "object_id": {"type": "STRING", "nullable": True},
+            "direction": {"type": "STRING", "enum": ["request", "result"], "nullable": True},
+            "entry_id": {"type": "STRING", "nullable": True},
+        },
+    ),
+    _tool(
         "create_object",
         "Создать Отдел или Процесс. ID назначает приложение; не передавать технический id.",
         {
@@ -59,7 +70,16 @@ _DECLARATIONS = [
         ["object_id"],
     ),
     _tool("set_object_icon", "Установить или очистить иконку обложки объекта.", {**_OBJECT_ID, "icon": {"type": "STRING"}}, ["object_id", "icon"]),
-    _tool("focus_object", "Показать объект: плавно центрировать камеру без изменения масштаба.", _OBJECT_ID, ["object_id"]),
+    _tool(
+        "focus_object",
+        "Выделить и плавно центрировать объект. Для контейнера добавь direction, для показателя — direction и entry_id из карты или шага экскурсии.",
+        {
+            **_OBJECT_ID,
+            "direction": {"type": "STRING", "enum": ["request", "result"], "nullable": True},
+            "entry_id": {"type": "STRING", "nullable": True},
+        },
+        ["object_id"],
+    ),
     _tool(
         "delete_objects",
         "Удалить один или несколько объектов с потомками. Требует модального подтверждения пользователя.",
@@ -148,12 +168,27 @@ class GeminiToolExecutor:
         self.status.update(state="executing")
         print(f"Gemini вызывает инструмент: {name}", flush=True)
         try:
-            result = await asyncio.to_thread(self.bridge.call, name, args or {})
+            params = args or {}
+            if name == "get_tour":
+                result = await asyncio.to_thread(self._build_tour, params)
+            else:
+                result = await asyncio.to_thread(self.bridge.call, name, params)
             if isinstance(result, dict) and result.get("confirmation_required"):
                 return await self._wait_for_confirmation(result)
             return {"result": result}
         except Exception as exc:
             return {"error": str(exc)}
+
+    def _build_tour(self, params):
+        """Читает одну живую карту и возвращает общий с локальной Поли маршрут."""
+        objects = self.bridge.call("get_workspace").get("objects", [])
+        steps = build_tour(
+            objects,
+            params.get("object_id"),
+            params.get("direction"),
+            params.get("entry_id"),
+        )
+        return {"steps": steps}
 
     async def _wait_for_confirmation(self, request):
         """Ждёт решения в UI, не блокируя звук и обработку новых событий."""

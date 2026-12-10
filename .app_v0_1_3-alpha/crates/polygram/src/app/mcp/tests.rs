@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use polygram_core::Engine;
+use polygram_core::{Direction, Engine};
 use serde_json::{Value as JsonValue, json};
 
 use super::commands;
@@ -150,6 +150,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     );
     let object_id = created["id"].as_str().unwrap();
     assert!(object_id.len() == 3 && object_id.chars().all(|character| character.is_ascii_digit()));
+    assert_eq!(app.selected_objects, vec![object_id.to_owned()]);
     call(
         &mut app,
         "create_object",
@@ -164,6 +165,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     assert_eq!(app.camera_navigation.pending_focus_id(), Some(object_id));
     call(&mut app, "focus_object", json!({ "object_id": "marketing" }));
     assert_eq!(app.camera_navigation.pending_focus_id(), Some("marketing"));
+    assert_eq!(app.selected_objects, vec!["marketing".to_owned()]);
 
     let metric = call(
         &mut app,
@@ -183,6 +185,33 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     assert_eq!(process["results"][0]["id"], "Просмотры");
     assert_eq!(process["results"][0]["name"], "Просмотры видео");
     assert_eq!(process["results"][0]["value"]["value"], 42.0);
+
+    call(
+        &mut app,
+        "focus_object",
+        json!({"object_id": object_id, "direction": "result"}),
+    );
+    assert_eq!(
+        app.selected_container,
+        Some((object_id.to_owned(), Direction::Result))
+    );
+    assert!(app.highlighted_metric.is_none());
+    call(
+        &mut app,
+        "focus_object",
+        json!({"object_id": object_id, "direction": "result", "entry_id": "Просмотры"}),
+    );
+    assert_eq!(
+        app.highlighted_metric,
+        Some((object_id.to_owned(), Direction::Result, "Просмотры".to_owned()))
+    );
+    assert_eq!(app.selected_container, None);
+    assert!(commands::execute(
+        &mut app,
+        "focus_object",
+        json!({"object_id": object_id, "direction": "result", "entry_id": "missing"}),
+    )
+    .is_err());
 
     let pending = call(
         &mut app,

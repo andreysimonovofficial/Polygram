@@ -3,6 +3,7 @@
 import unittest
 
 from gemini_tools import GeminiToolExecutor, declarations
+from test_tour import sample_objects
 
 
 class FakeStatus:
@@ -23,6 +24,14 @@ class FakeBridge:
         if method == "add_metric":
             raise RuntimeError("process not found")
         return {"id": "process-1", **(params or {})}
+
+
+class WorkspaceBridge(FakeBridge):
+    def call(self, method, params=None):
+        if method == "get_workspace":
+            self.calls.append((method, params))
+            return {"objects": sample_objects()}
+        return super().call(method, params)
 
 
 class ConfirmationBridge(FakeBridge):
@@ -76,6 +85,19 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["result"]["deleted"])
         self.assertEqual(bridge.polls, 2)
 
+    async def test_tour_route_and_detailed_focus_share_the_live_workspace(self):
+        bridge = WorkspaceBridge()
+        executor = GeminiToolExecutor(bridge, FakeStatus())
+        route = await executor.execute("get_tour", {"object_id": "002"})
+        self.assertEqual(len(route["result"]["steps"]), 3)
+        self.assertEqual(bridge.calls[0][0], "get_workspace")
+        await executor.execute(
+            "focus_object",
+            {"object_id": "002", "direction": "result", "entry_id": "views"},
+        )
+        self.assertEqual(bridge.calls[-1][0], "focus_object")
+        self.assertEqual(bridge.calls[-1][1]["entry_id"], "views")
+
     def test_declarations_are_blocking_and_cannot_mutate_global_schema(self):
         first = declarations()
         names = first[0]["function_declarations"]
@@ -85,6 +107,10 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("id", by_name["add_metric"]["parameters"]["properties"])
         self.assertIn("move_object", by_name)
         self.assertIn("focus_object", by_name)
+        self.assertIn("get_tour", by_name)
+        focus_properties = by_name["focus_object"]["parameters"]["properties"]
+        self.assertIn("direction", focus_properties)
+        self.assertIn("entry_id", focus_properties)
         self.assertIn("bind_source_metric", by_name)
         names[0]["name"] = "changed"
         self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "get_workspace")
