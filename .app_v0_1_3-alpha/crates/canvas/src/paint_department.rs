@@ -1,19 +1,20 @@
-//! Рисование рамки отдела по CSS спецификации.
-//! Отдел: background #1E1E1E, border #373839, border-radius 8px, padding 8px.
-//! Шапка: высота 80px, иконка graph-hub, шрифт 22px.
-//! Обложка без раскрытия: фиксированная карточка размером с пустой Процесс.
+﻿//! Рамка и компактная обложка отдела по CSS-референсу «Фоновый силуэт».
 
-use crate::icons::{default_icon_for, paint_lucide};
-use crate::paint::constants::COVER_CONTENT_SCALE;
-use crate::paint::cover::ellipsize_to_width;
-use crate::theme::Theme;
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
-use polygram_core::{ObjectGeom, DynamicState, types::{NodeKind, StatusCode}};
-use egui_lucide::Lucide;
+use polygram_core::{DynamicState, ObjectGeom};
 
-/// Нарисовать рамку отдела по CSS спецификации.
-/// Когда мышь не наведена — отображается обложка (фон + иконка по центру).
-/// Когда отдел раскрыт наведением или выделением — обычный заголовок и содержимое.
+use crate::icons::{default_icon_for, paint_lucide, paint_lucide_rotated};
+use crate::paint::constants::{
+    DEPARTMENT_BORDER_RADIUS_PX, DEPARTMENT_HEADER_H_PX, DEPARTMENT_ICON_SIZE_PX,
+    DEPARTMENT_LEFT_PX, DEPARTMENT_RIGHT_PX, OBJECT_ACCENT_WIDTH_PX,
+};
+use crate::paint::cover::ellipsize_to_width;
+use crate::paint::status::StatusFlags;
+use crate::paint::style::{self, BORDER, ID_TEXT, TEXT};
+use crate::theme::Theme;
+
+/// Нарисовать раскрытую рамку или фиксированную обложку отдела.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_department_frame(
     painter: &Painter,
     ui: &egui::Ui,
@@ -21,259 +22,129 @@ pub fn paint_department_frame(
     objects: &[ObjectGeom],
     rect_px: Rect,
     zoom: f32,
-    theme: &Theme,
+    _theme: &Theme,
     is_revealed: bool,
     is_selected: bool,
     process_count: usize,
     dynamic: &DynamicState,
 ) {
-    // CSS значения (масштабируются под zoom).
-    let corner_radius = 8.0 * zoom;
-    let border_width = 1.0 * zoom;
-    let header_h = 80.0 * zoom;
-    let icon_size = 16.0 * zoom;
-    let padding = 8.0 * zoom;
-    let gap = 8.0 * zoom;
+    let flags = StatusFlags::from_department(objects, dynamic, object);
+    let radius = DEPARTMENT_BORDER_RADIUS_PX * zoom;
+    style::paint_card_background(painter, rect_px, radius, style::DEPARTMENT_BG, flags);
 
-    if !is_revealed {
-        // === Фиксированная обложка отдела ===
-        // Фон полностью перекрывает площадь отдела.
-        painter.rect_filled(rect_px, corner_radius, Color32::from_rgb(30, 30, 30));
-        // Контур обложки — белый при выделении, иначе #373839.
-        let cover_border_color = if is_selected {
-            Color32::WHITE
-        } else {
-            Color32::from_rgb(55, 56, 57)
-        };
-        painter.rect_stroke(
-            rect_px,
-            corner_radius,
-            Stroke::new(border_width, cover_border_color),
-            StrokeKind::Middle,
-        );
-        // Содержимое масштабируется только вместе с камерой, как у Процесса.
-        // Размер обложки фиксирован и не зависит от вложенных объектов.
-        let max_cover_width = rect_px.width().max(0.0);
-        let cover_icon_side = (10.0 / 3.0) * theme.cell_size * zoom * COVER_CONTENT_SCALE;
-        let cover_icon_side = cover_icon_side.min(max_cover_width);
-        let cover_icon = default_icon_for(object.kind, &object.icon);
-        let center = rect_px.center();
-
-        // Имя объекта и #ID — в вертикальный стек с иконкой, весь стек
-        // центрируется относительно центра обложки.
-        let name_sig = format!("{}", object.name);
-        let id_sig = format!("#{}", object.id);
-        let name_size = (13.0 * zoom * COVER_CONTENT_SCALE).min(max_cover_width);
-        let id_size = (11.0 * zoom * COVER_CONTENT_SCALE).min(max_cover_width);
-        let name_color = Color32::WHITE;
-        let id_color = Color32::from_rgb(0xA1, 0xA1, 0xAA);
-        let gap = 8.0 * zoom * COVER_CONTENT_SCALE;
-
-        let name_font = FontId::new(name_size, FontFamily::Name("inter_semibold".into()));
-        let id_font = FontId::new(id_size, FontFamily::Name("inter_medium".into()));
-        let name_sig = ellipsize_to_width(&name_sig, max_cover_width, |text| {
-            painter.layout_no_wrap(text.to_owned(), name_font.clone(), name_color).size().x
-        });
-        let pill_h = id_size * 1.4;
-        let pill_padding = 8.0 * zoom * COVER_CONTENT_SCALE;
-        let pill_w = (id_sig.len() as f32 * id_size * 0.52 + pill_padding)
-            .max(id_size * 2.0)
-            .min(max_cover_width);
-        let id_sig = ellipsize_to_width(&id_sig, (pill_w - pill_padding).max(0.0), |text| {
-            painter.layout_no_wrap(text.to_owned(), id_font.clone(), id_color).size().x
-        });
-
-        // Статус отдела: ожидание и избыток вычисляются независимо по всем вложенным записям.
-        // Рекурсивно обходим все вложенные процессы и отделы, как в department_status.
-        let mut dept_stack: Vec<&ObjectGeom> = objects
-            .iter()
-            .filter(|o| o.parent.as_deref() == Some(object.id.as_str()))
-            .collect();
-        let mut has_expected = false;
-        let mut has_surplus = false;
-        while let Some(cur) = dept_stack.pop() {
-            for e in cur.requests.iter().chain(cur.results.iter()) {
-                match dynamic.status[e.ix as usize] {
-                    StatusCode::Expected => has_expected = true,
-                    StatusCode::Surplus => has_surplus = true,
-                    _ => {}
-                }
-            }
-            if cur.kind == NodeKind::Department {
-                for o in objects.iter() {
-                    if o.parent.as_deref() == Some(cur.id.as_str()) {
-                        dept_stack.push(o);
-                    }
-                }
-            }
-        }
-        let waiting_color = if has_expected { theme.status_deficit } else { Color32::from_rgb(77, 77, 77) };
-        let surplus_color = if has_surplus { theme.status_warning } else { Color32::from_rgb(77, 77, 77) };
-
-        // Высота строки со статусом равна высоте плашки #ID.
-        let status_h = pill_h;
-        let status_gap = gap;
-
-        let stack_h = cover_icon_side + gap + name_size + gap + pill_h + status_gap + status_h;
-        let start_y = center.y - stack_h / 2.0;
-
-        // Иконка — сверху стека, по горизонтали по центру обложки.
-        let icon_rect = Rect::from_center_size(
-            Pos2::new(center.x, start_y + cover_icon_side / 2.0),
-            Vec2::splat(cover_icon_side),
-        );
-        paint_lucide(ui, icon_rect, cover_icon, Color32::WHITE);
-
-        // Название объекта — по центру стека, по горизонтали по центру обложки.
-        let name_y = start_y + cover_icon_side + gap + name_size / 2.0;
-        painter.text(
-            Pos2::new(center.x, name_y),
-            Align2::CENTER_CENTER,
-            &name_sig,
-            name_font,
-            name_color,
-        );
-
-        // Плашка #ID — снизу стека, по горизонтали по центру обложки.
-        let pill_y = start_y + cover_icon_side + gap + name_size + gap + pill_h / 2.0;
-        let pill_rect = Rect::from_center_size(
-            Pos2::new(center.x, pill_y),
-            Vec2::new(pill_w, pill_h),
-        );
-        let pill_radius = 2.0 * zoom * COVER_CONTENT_SCALE;
-        let pill_border = Stroke::new(1.0 * zoom * COVER_CONTENT_SCALE, Color32::from_rgb(0x37, 0x38, 0x39));
-        painter.rect_filled(
-            pill_rect,
-            pill_radius,
-            Color32::from_rgb(0x25, 0x25, 0x25),
-        );
-        painter.rect_stroke(
-            pill_rect,
-            pill_radius,
-            pill_border,
-            StrokeKind::Middle,
-        );
-        painter.text(
-            pill_rect.center(),
-            Align2::CENTER_CENTER,
-            &id_sig,
-            id_font,
-            id_color,
-        );
-
-        // Строка со статусом: две иконки (Ожидание, Избыток) под плашкой #ID.
-        let status_y = pill_y + pill_h / 2.0 + status_gap + status_h / 2.0;
-        let status_icon_size = status_h;
-        let total_w = 2.0 * status_icon_size + status_gap;
-        let left_x = center.x - total_w / 2.0;
-        let waiting_cx = left_x + status_icon_size / 2.0;
-        let surplus_cx = left_x + status_icon_size + status_gap + status_icon_size / 2.0;
-        paint_lucide(
-            ui,
-            Rect::from_center_size(Pos2::new(waiting_cx, status_y), Vec2::splat(status_icon_size)),
-            Lucide::Clock,
-            waiting_color,
-        );
-        paint_lucide(
-            ui,
-            Rect::from_center_size(Pos2::new(surplus_cx, status_y), Vec2::splat(status_icon_size)),
-            Lucide::SquareExclamationPoint,
-            surplus_color,
-        );
-
-        return;
-    }
-
-    // Фон отдела #1E1E1E (всегда, без переопределения при наведении).
-    painter.rect_filled(rect_px, corner_radius, Color32::from_rgb(30, 30, 30));
-
-    // Контур отдела — белый при выделении, иначе #373839.
-    let frame_border_color = if is_selected {
-        Color32::WHITE
+    let header_rect = if is_revealed {
+        Rect::from_min_size(
+            rect_px.min,
+            Vec2::new(rect_px.width(), DEPARTMENT_HEADER_H_PX * zoom),
+        )
     } else {
-        Color32::from_rgb(55, 56, 57)
+        rect_px
     };
+    paint_department_header(
+        painter,
+        ui,
+        object,
+        header_rect,
+        process_count,
+        radius,
+        !is_revealed,
+        flags,
+        zoom,
+    );
     painter.rect_stroke(
         rect_px,
-        corner_radius,
-        Stroke::new(border_width, frame_border_color),
-        StrokeKind::Middle,
+        radius,
+        Stroke::new(zoom, if is_selected { Color32::WHITE } else { BORDER }),
+        StrokeKind::Inside,
     );
+    // Акцент находится выше рамки, как ::before с z-index: 2 в CSS.
+    style::paint_left_accent(
+        painter,
+        rect_px,
+        radius,
+        OBJECT_ACCENT_WIDTH_PX * zoom,
+        flags,
+        is_selected,
+    );
+}
 
-    // === Шапка отдела ===
-    let header_cy = rect_px.min.y + header_h / 2.0;
+fn paint_department_header(
+    painter: &Painter,
+    ui: &egui::Ui,
+    object: &ObjectGeom,
+    rect: Rect,
+    process_count: usize,
+    radius: f32,
+    round_bottom: bool,
+    flags: StatusFlags,
+    zoom: f32,
+) {
+    style::paint_header_background(painter, rect, radius, round_bottom, flags);
 
-    // Иконка типа отдела (graph-hub).
-    paint_lucide(
+    let icon = default_icon_for(object.kind, &object.icon);
+    let watermark_size = 58.0 * zoom;
+    let watermark_rect = Rect::from_center_size(
+        Pos2::new(
+            rect.max.x - 46.0 * zoom - watermark_size / 2.0,
+            rect.center().y,
+        ),
+        Vec2::splat(watermark_size),
+    );
+    let (watermark_color, watermark_alpha) = style::watermark_style(flags, true);
+    paint_lucide_rotated(
         ui,
-        Rect::from_center_size(Pos2::new(rect_px.min.x + padding + icon_size / 2.0, header_cy), Vec2::splat(icon_size)),
-        default_icon_for(NodeKind::Department, &object.icon),
-        theme.text,
+        watermark_rect,
+        icon,
+        watermark_color,
+        watermark_alpha,
+        -10.0,
     );
 
-    // Название отдела: "{Имя} ({Кол. проц})".
-    let title = format!("'{}' ({})", object.name, process_count);
-    let title_x = rect_px.min.x + padding + icon_size + gap;
-    painter.text(
-        Pos2::new(title_x, header_cy),
-        Align2::LEFT_CENTER,
-        &title,
-        FontId::new(22.0 * zoom, FontFamily::Proportional),
-        theme.text,
+    let icon_size = DEPARTMENT_ICON_SIZE_PX * zoom;
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(
+            rect.min.x + DEPARTMENT_LEFT_PX * zoom + icon_size / 2.0,
+            rect.center().y,
+        ),
+        Vec2::splat(icon_size),
     );
+    paint_lucide(ui, icon_rect, icon, style::status_color(flags));
 
-    // #ID отдела (справа, до иконок статуса).
-    let id_right = rect_px.max.x - padding - 2.0 * icon_size - 2.0 * gap;
+    let title_x = icon_rect.max.x + 9.0 * zoom;
+    let id_right = rect.max.x - DEPARTMENT_RIGHT_PX * zoom;
     let id_text = format!("#{}", object.id);
+    let id_font = FontId::new(
+        12.0 * zoom,
+        FontFamily::Name("jetbrains_mono_regular".into()),
+    );
+    let id_width = painter
+        .layout_no_wrap(id_text.clone(), id_font.clone(), ID_TEXT)
+        .size()
+        .x;
+    let title = format!("{} ({})", object.name, process_count);
+    let title_font = FontId::new(20.0 * zoom, FontFamily::Name("inter_semibold".into()));
+    let title = ellipsize_to_width(
+        &title,
+        (id_right - id_width - 10.0 * zoom - title_x).max(0.0),
+        |text| {
+            painter
+                .layout_no_wrap(text.to_owned(), title_font.clone(), TEXT)
+                .size()
+                .x
+        },
+    );
     painter.text(
-        Pos2::new(id_right, header_cy),
+        Pos2::new(title_x, rect.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        title_font,
+        TEXT,
+    );
+    painter.text(
+        Pos2::new(id_right, rect.center().y),
         Align2::RIGHT_CENTER,
-        &id_text,
-        FontId::new(22.0 * zoom, FontFamily::Proportional),
-        theme.text_muted,
-    );
-
-    // Ожидание и избыток отдела вычисляются независимо по всем вложенным записям.
-    let mut dept_stack: Vec<&ObjectGeom> = objects
-        .iter()
-        .filter(|o| o.parent.as_deref() == Some(object.id.as_str()))
-        .collect();
-    let mut has_expected = false;
-    let mut has_surplus = false;
-    while let Some(cur) = dept_stack.pop() {
-        for e in cur.requests.iter().chain(cur.results.iter()) {
-            match dynamic.status[e.ix as usize] {
-                StatusCode::Expected => has_expected = true,
-                StatusCode::Surplus => has_surplus = true,
-                _ => {}
-            }
-        }
-        if cur.kind == NodeKind::Department {
-            for o in objects.iter() {
-                if o.parent.as_deref() == Some(cur.id.as_str()) {
-                    dept_stack.push(o);
-                }
-            }
-        }
-    }
-    let waiting_color = if has_expected { theme.status_deficit } else { Color32::from_rgb(77, 77, 77) };
-    let surplus_color = if has_surplus { theme.status_warning } else { Color32::from_rgb(77, 77, 77) };
-
-    // Иконка Ожидание (clock-exclamation-point) — перед иконкой избытка.
-    let surplus_cx = rect_px.max.x - padding - icon_size / 2.0;
-    let waiting_cx = surplus_cx - icon_size - gap;
-    paint_lucide(
-        ui,
-        Rect::from_center_size(Pos2::new(waiting_cx, header_cy), Vec2::splat(icon_size)),
-        Lucide::Clock,
-        waiting_color,
-    );
-
-    // Иконка Избыток (square-exclamation-point) — крайнюю справа.
-    paint_lucide(
-        ui,
-        Rect::from_center_size(Pos2::new(surplus_cx, header_cy), Vec2::splat(icon_size)),
-        Lucide::SquareExclamationPoint,
-        surplus_color,
+        id_text,
+        id_font,
+        ID_TEXT,
     );
 }

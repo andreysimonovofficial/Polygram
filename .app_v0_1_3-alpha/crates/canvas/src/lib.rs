@@ -42,8 +42,14 @@ pub const INTER_MEDIUM: &'static [u8] = include_bytes!("../assets/fonts/Inter-Me
 pub const INTER_SEMIBOLD: &'static [u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 /// Встроенные данные шрифта Inter Bold (700).
 pub const INTER_BOLD: &'static [u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
+/// Встроенные данные шрифта JetBrains Mono Regular (400).
+pub const JETBRAINS_MONO_REGULAR: &'static [u8] =
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
+/// Встроенные данные шрифта JetBrains Mono Medium (500).
+pub const JETBRAINS_MONO_MEDIUM: &'static [u8] =
+    include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf");
 
-/// Регистрирует начертания Inter (400/500/600/700) в контексте egui.
+/// Регистрирует начертания Inter и JetBrains Mono в контексте egui.
 /// Вызывать один раз при инициализации приложения.
 pub fn register_inter_fonts(ctx: &egui::Context) {
     use std::sync::Arc;
@@ -63,6 +69,14 @@ pub fn register_inter_fonts(ctx: &egui::Context) {
     font_defs.font_data.insert(
         "inter_bold".to_owned(),
         Arc::new(egui::FontData::from_static(INTER_BOLD)),
+    );
+    font_defs.font_data.insert(
+        "jetbrains_mono_regular".to_owned(),
+        Arc::new(egui::FontData::from_static(JETBRAINS_MONO_REGULAR)),
+    );
+    font_defs.font_data.insert(
+        "jetbrains_mono_medium".to_owned(),
+        Arc::new(egui::FontData::from_static(JETBRAINS_MONO_MEDIUM)),
     );
     let proportional_fallbacks = font_defs
         .families
@@ -86,13 +100,25 @@ pub fn register_inter_fonts(ctx: &egui::Context) {
             .insert(egui::FontFamily::Name(font_name.into()), family_fonts);
     }
 
-    // Monospace намеренно не изменяется.
+    let monospace_fallbacks = font_defs
+        .families
+        .get(&egui::FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    for font_name in ["jetbrains_mono_regular", "jetbrains_mono_medium"] {
+        let mut family_fonts = vec![font_name.to_owned()];
+        family_fonts.extend(monospace_fallbacks.iter().cloned());
+        font_defs
+            .families
+            .insert(egui::FontFamily::Name(font_name.into()), family_fonts);
+    }
+
+    // Стандартная Monospace-family окон намеренно не изменяется.
     ctx.set_fonts(font_defs);
 }
 
 use egui::{
-    Align2, Color32, Context, FontFamily, FontId, PointerButton, Pos2, Rect, Response, Stroke,
-    StrokeKind, Vec2,
+    Color32, Context, PointerButton, Pos2, Rect, Response, Vec2,
 };
 use polygram_core::{id_allocator::allocate_id, DynamicState};
 use selection::department_is_revealed;
@@ -754,142 +780,62 @@ impl Canvas {
             }
         }
 
-        // Визуальная копия строки показателя под курсором.
+        // Визуальная копия строки показателя использует основной рендер строки.
         if let Some((obj_id, dir, name, row_w, copy_pos)) = drag_visual_metric {
-            let row_h = crate::paint::constants::ROW_H_PX * zoom;
-            let rect_px = Rect::from_min_size(copy_pos, Vec2::new(row_w, row_h));
-            if rect_px.intersects(clip_rect) {
-                let radius = crate::paint::constants::ROW_BORDER_RADIUS_PX * zoom;
-                painter.rect_filled(rect_px, radius, Color32::from_rgb(37, 37, 37));
-                painter.rect_stroke(
-                    rect_px,
-                    radius,
-                    Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
-                    StrokeKind::Middle,
-                );
-                let icon_size = crate::paint::constants::ICON_SIZE_PX * zoom;
-                let pad = crate::paint::constants::ROW_PADDING_X_PX * zoom;
-                crate::icons::paint_lucide(
-                    ui,
-                    Rect::from_center_size(
-                        Pos2::new(rect_px.min.x + pad + icon_size / 2.0, rect_px.center().y),
-                        Vec2::splat(icon_size),
-                    ),
-                    egui_lucide::Lucide::List,
-                    self.theme.text,
-                );
-                painter.text(
-                    Pos2::new(
-                        rect_px.min.x + pad + icon_size + 8.0 * zoom,
-                        rect_px.center().y,
-                    ),
-                    Align2::LEFT_CENTER,
-                    name,
-                    FontId::new(16.0 * zoom, FontFamily::Proportional),
-                    self.theme.text,
-                );
+            let rect = Rect::from_min_size(
+                copy_pos,
+                Vec2::new(row_w, crate::paint::constants::ROW_H_PX * zoom),
+            );
+            let entry = self
+                .objects
+                .iter()
+                .find(|object| object.id == obj_id)
+                .and_then(|object| {
+                    let entries = match dir {
+                        Direction::Request => &object.requests,
+                        Direction::Result => &object.results,
+                    };
+                    entries.iter().find(|entry| entry.name == name)
+                });
+            if rect.intersects(clip_rect) {
+                if let Some(entry) = entry {
+                    crate::paint::row::paint_metric_row(
+                        painter, rect, entry, dynamic, zoom, false, dir,
+                    );
+                }
             }
         }
 
-        // Визуальная копия контейнера показателей (ЗАПРОС/РЕЗУЛЬТАТ) со всеми показателями внутри.
-        if let Some((obj_id, dir, entries, width, height, copy_pos)) = drag_visual_container {
-            let container_header_h = crate::paint::constants::CONTAINER_HEADER_H_PX * zoom;
-            let row_h = crate::paint::constants::ROW_H_PX * zoom;
-            let gap = crate::paint::constants::GAP_PX * zoom;
-            let container_padding = crate::paint::constants::CONTAINER_PADDING_PX * zoom;
-            let icon_size = crate::paint::constants::ICON_SIZE_PX * zoom;
-            let row_pad = crate::paint::constants::ROW_PADDING_X_PX * zoom;
-            let container_radius = crate::paint::constants::CONTAINER_BORDER_RADIUS_PX * zoom;
-            let row_radius = crate::paint::constants::ROW_BORDER_RADIUS_PX * zoom;
-
-            let container_rect = Rect::from_min_size(copy_pos, Vec2::new(width, height));
-            if container_rect.intersects(clip_rect) {
-                // Фон контейнера #222222.
-                painter.rect_filled(
-                    container_rect,
-                    container_radius,
-                    Color32::from_rgb(34, 34, 34),
+        // Визуальная копия группы использует те же подпись и строки, что карточка.
+        if let Some((_obj_id, dir, entries, width, height, copy_pos)) = drag_visual_container {
+            let group_rect = Rect::from_min_size(copy_pos, Vec2::new(width, height));
+            if group_rect.intersects(clip_rect) {
+                painter.rect_filled(group_rect, 6.0 * zoom, crate::paint::style::PROCESS_BG);
+                let label_rect = Rect::from_min_size(
+                    copy_pos,
+                    Vec2::new(width, crate::paint::constants::GROUP_LABEL_H_PX * zoom),
                 );
-                // Граница контейнера #373839.
-                painter.rect_stroke(
-                    container_rect,
-                    container_radius,
-                    Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
-                    StrokeKind::Middle,
+                crate::paint::container::paint_container_header(
+                    painter,
+                    label_rect,
+                    dir,
+                    entries.len(),
+                    zoom,
                 );
-
-                // === Шапка контейнера ===
-                let header_rect = Rect::from_min_size(
-                    Pos2::new(container_rect.min.x, container_rect.min.y),
-                    Vec2::new(width, container_header_h),
-                );
-                let header_cy = container_rect.min.y + container_header_h / 2.0;
-                let label = match dir {
-                    Direction::Request => "ЗАПРОС",
-                    Direction::Result => "РЕЗУЛЬТАТ",
-                };
-                let header_text = format!("{} ({})", label, entries.len());
-                // Иконка типа контейнера.
-                let container_icon = match dir {
-                    Direction::Request => egui_lucide::Lucide::ClipboardList,
-                    Direction::Result => egui_lucide::Lucide::PackageCheck,
-                };
-                crate::icons::paint_lucide(
-                    ui,
-                    Rect::from_center_size(
-                        Pos2::new(copy_pos.x + container_padding + icon_size / 2.0, header_cy),
-                        Vec2::splat(icon_size),
-                    ),
-                    container_icon,
-                    self.theme.text,
-                );
-                painter.text(
-                    Pos2::new(
-                        copy_pos.x + container_padding + icon_size + 8.0 * zoom,
-                        header_cy,
-                    ),
-                    Align2::LEFT_CENTER,
-                    &header_text,
-                    FontId::new(18.0 * zoom, FontFamily::Proportional),
-                    self.theme.text,
-                );
-
-                // === Показатели (строки) ===
-                let mut row_y = container_rect.min.y + container_padding + container_header_h;
-                for entry in entries.iter() {
-                    let row_left = copy_pos.x + container_padding;
-                    let row_right = copy_pos.x + width - container_padding;
+                let mut row_y = label_rect.max.y + crate::paint::constants::ROW_GAP_PX * zoom;
+                for entry in &entries {
                     let row_rect = Rect::from_min_size(
-                        Pos2::new(row_left, row_y),
-                        Vec2::new(width - 2.0 * container_padding, row_h),
+                        Pos2::new(copy_pos.x, row_y),
+                        Vec2::new(width, crate::paint::constants::ROW_H_PX * zoom),
                     );
                     if row_rect.intersects(clip_rect) {
-                        painter.rect_filled(row_rect, row_radius, Color32::from_rgb(37, 37, 37));
-                        painter.rect_stroke(
-                            row_rect,
-                            row_radius,
-                            Stroke::new(1.0 * zoom, Color32::from_rgb(55, 56, 57)),
-                            StrokeKind::Middle,
-                        );
-                        let cy_row = row_rect.center().y;
-                        crate::icons::paint_lucide(
-                            ui,
-                            Rect::from_center_size(
-                                Pos2::new(row_left + row_pad + icon_size / 2.0, cy_row),
-                                Vec2::splat(icon_size),
-                            ),
-                            egui_lucide::Lucide::List,
-                            self.theme.text,
-                        );
-                        painter.text(
-                            Pos2::new(row_left + row_pad + icon_size + 8.0 * zoom, cy_row),
-                            Align2::LEFT_CENTER,
-                            &entry.title,
-                            FontId::new(16.0 * zoom, FontFamily::Proportional),
-                            self.theme.text,
+                        crate::paint::row::paint_metric_row(
+                            painter, row_rect, entry, dynamic, zoom, false, dir,
                         );
                     }
-                    row_y += row_h + gap;
+                    row_y += (crate::paint::constants::ROW_H_PX
+                        + crate::paint::constants::ROW_GAP_PX)
+                        * zoom;
                 }
             }
         }
@@ -899,6 +845,7 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{FontFamily, FontId};
     use polygram_core::layout::Rect;
     use polygram_core::types::NodeKind;
 
@@ -931,7 +878,13 @@ mod tests {
             });
 
             ctx.fonts_mut(|fonts| {
-                for font_name in ["inter_medium", "inter_semibold", "inter_bold"] {
+                for font_name in [
+                    "inter_medium",
+                    "inter_semibold",
+                    "inter_bold",
+                    "jetbrains_mono_regular",
+                    "jetbrains_mono_medium",
+                ] {
                     let font_id = FontId::new(13.0, FontFamily::Name(font_name.into()));
                     assert!(
                         fonts.glyph_width(&font_id, 'A') > 0.0,
@@ -941,6 +894,88 @@ mod tests {
             });
         });
         output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn reference_statuses_render_expanded_without_panics() {
+        let mut canvas = Canvas::new();
+        canvas
+            .objects
+            .push(dept("department", Rect::new(0, 0, 150, 100), None));
+        let statuses = [
+            StatusCode::Ok,
+            StatusCode::Expected,
+            StatusCode::Surplus,
+            StatusCode::Expected,
+            StatusCode::Surplus,
+        ];
+        let mut next_ix = 0;
+        for (index, entry_count) in [1, 1, 1, 2].into_iter().enumerate() {
+            let mut process = proc(
+                &format!("process-{index}"),
+                Rect::new(2 + index as i32 * 34, 8, 32, 11),
+            );
+            process.parent = Some("department".into());
+            process.requests = (0..entry_count)
+                .map(|_| {
+                    let ix = next_ix;
+                    next_ix += 1;
+                    EntryGeom {
+                        ix,
+                        name: format!("metric-{ix}"),
+                        title: format!("Показатель {ix}"),
+                        value: polygram_core::MetricValue::Number(12.5),
+                        supplied: polygram_core::MetricValue::Null,
+                        unit: "шт".into(),
+                    }
+                })
+                .collect();
+            canvas.objects.push(process);
+        }
+        canvas.objects[3].results = vec![EntryGeom {
+            ix: next_ix - 1,
+            name: "surplus-result".into(),
+            title: "Результат".into(),
+            value: polygram_core::MetricValue::Number(15.0),
+            supplied: polygram_core::MetricValue::Null,
+            unit: "шт".into(),
+        }];
+        let dynamic = DynamicState {
+            status: statuses.into(),
+            required: vec![polygram_core::MetricValue::Null; next_ix as usize],
+            ..Default::default()
+        };
+        let selected: Vec<String> = canvas
+            .objects
+            .iter()
+            .map(|object| object.id.clone())
+            .collect();
+        let context = Context::default();
+        let mut raw = egui::RawInput::default();
+        raw.screen_rect = Some(egui::Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(1800.0, 1000.0),
+        ));
+        let output = context.run_ui(raw, |ctx| {
+            register_inter_fonts(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                canvas.paint(
+                    ui,
+                    &dynamic,
+                    None,
+                    &selected,
+                    None,
+                    true,
+                    &[],
+                    None,
+                    None,
+                    None,
+                );
+            });
+        });
+        output.drop_without_applying_deltas();
+        assert_eq!(canvas.drag_metric_hotspots.len(), 6);
+        assert_eq!(canvas.container_header_hotspots.len(), 8);
     }
 
     fn dept(id: &str, rect: Rect, parent: Option<&str>) -> ObjectGeom {

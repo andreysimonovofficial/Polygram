@@ -8,7 +8,7 @@ use polygram_core::{
 };
 use polygram_core::runtime::Published;
 use polygram_canvas::paint::constants::{
-    PROCESS_CARD_W_PX, PROCESS_PADDING_PX, ROW_PADDING_X_PX,
+    PROCESS_BODY_LEFT_PX, PROCESS_BODY_RIGHT_PX, PROCESS_CARD_W_PX,
 };
 use crate::app::{DragVisualCopy, PolygramApp};
 use crate::app::log::LogCategory;
@@ -26,7 +26,7 @@ impl PolygramApp {
             // Визуальная копия строки показателя под курсором.
             // Ширина строки совпадает с оригинальной: card_w - 2*process_padding - 2*row_padding_x.
             let zoom = self.canvas.camera.zoom;
-            let row_w = (PROCESS_CARD_W_PX - 2.0 * PROCESS_PADDING_PX - 2.0 * ROW_PADDING_X_PX) * zoom;
+            let row_w = (PROCESS_CARD_W_PX - PROCESS_BODY_LEFT_PX - PROCESS_BODY_RIGHT_PX) * zoom;
             self.drag_visual_copy = Some(DragVisualCopy::MetricRow {
                 obj_id: obj_id.clone(),
                 dir,

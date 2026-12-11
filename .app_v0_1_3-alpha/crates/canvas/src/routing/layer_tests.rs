@@ -81,13 +81,32 @@ fn card_height_matches_painter() {
 
 #[test]
 fn ports_sit_on_row_edges_at_row_centers() {
-    // Запрос 0: контейнер начинается на 80, строка — на 80+8+48 = 136, центр 152.
-    assert_eq!(ports::row_port_px(2, Direction::Request, 0, Side::Left), (16.0, 152.0));
-    assert_eq!(ports::row_port_px(2, Direction::Request, 1, Side::Right), (496.0, 192.0));
-    // Результат при двух запросах: 80 + (56+80) + 8 = 224; центр строки 0 = 224+8+48+16 = 296.
-    assert_eq!(ports::row_port_px(2, Direction::Result, 0, Side::Left), (16.0, 296.0));
-}
+    fn assert_port(actual: (f32, f32), expected: (f32, f32)) {
+        assert!(
+            (actual.0 - expected.0).abs() < 0.001,
+            "{actual:?} vs {expected:?}"
+        );
+        assert!(
+            (actual.1 - expected.1).abs() < 0.001,
+            "{actual:?} vs {expected:?}"
+        );
+    }
 
+    // Подпись и первый ряд начинаются после шапки 45.25 и верхнего отступа 10.
+    assert_port(
+        ports::row_port_px(2, Direction::Request, 0, Side::Left),
+        (16.0, 88.05),
+    );
+    assert_port(
+        ports::row_port_px(2, Direction::Request, 1, Side::Right),
+        (498.0, 123.25),
+    );
+    // Контейнер результата начинается после группы из двух запросов и зазора 10.
+    assert_port(
+        ports::row_port_px(2, Direction::Result, 0, Side::Left),
+        (16.0, 181.65),
+    );
+}
 #[test]
 fn route_is_cached_until_geometry_changes() {
     let (objs, edges) = scene(40, 6);

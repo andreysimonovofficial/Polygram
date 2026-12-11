@@ -102,13 +102,13 @@ pub(super) fn focused_target_offset(
     }
 
     use polygram_canvas::paint::constants::{
-        CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, PROCESS_CARD_W_PX,
-        PROCESS_HEADER_H_PX, PROCESS_PADDING_PX, ROW_H_PX,
+        GROUP_GAP_PX, GROUP_LABEL_H_PX, PROCESS_BODY_TOP_PX, PROCESS_CARD_W_PX,
+        PROCESS_HEADER_H_PX, ROW_GAP_PX, ROW_H_PX,
     };
 
-    let request_y = PROCESS_PADDING_PX + PROCESS_HEADER_H_PX + GAP_PX;
+    let request_y = PROCESS_HEADER_H_PX + PROCESS_BODY_TOP_PX;
     let request_height = polygram_canvas::paint::object::container_height(object.requests.len(), 1.0);
-    let result_y = request_y + request_height + GAP_PX;
+    let result_y = request_y + request_height + GROUP_GAP_PX;
     let (container_y, entries) = match direction {
         Direction::Request => (request_y, &object.requests),
         Direction::Result => (result_y, &object.results),
@@ -116,9 +116,9 @@ pub(super) fn focused_target_offset(
     let relative_y = if let Some(entry_id) = entry_id {
         let row_index = entries.iter().position(|entry| entry.name == entry_id)? as f32;
         container_y
-            + CONTAINER_PADDING_PX
-            + CONTAINER_HEADER_H_PX
-            + row_index * (ROW_H_PX + GAP_PX)
+            + GROUP_LABEL_H_PX
+            + ROW_GAP_PX
+            + row_index * (ROW_H_PX + ROW_GAP_PX)
             + ROW_H_PX * 0.5
     } else {
         let height = polygram_canvas::paint::object::container_height(entries.len(), 1.0);
@@ -392,8 +392,8 @@ mod tests {
     #[test]
     fn metric_focus_centers_the_selected_row_at_current_zoom() {
         use polygram_canvas::paint::constants::{
-            CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, PROCESS_HEADER_H_PX,
-            PROCESS_PADDING_PX, ROW_H_PX,
+            GROUP_GAP_PX, GROUP_LABEL_H_PX, PROCESS_BODY_TOP_PX, PROCESS_HEADER_H_PX,
+            ROW_GAP_PX, ROW_H_PX,
         };
 
         let mut canvas = Canvas::new();
@@ -438,17 +438,17 @@ mod tests {
         )
         .expect("metric focus");
         let world_min = object_world_min(&canvas, process);
-        let result_y = PROCESS_PADDING_PX + PROCESS_HEADER_H_PX + GAP_PX
+        let result_y = PROCESS_HEADER_H_PX + PROCESS_BODY_TOP_PX
             + polygram_canvas::paint::object::container_height(0, 1.0)
-            + GAP_PX;
+            + GROUP_GAP_PX;
         let target_center = Pos2::new(
             world_min.x + polygram_canvas::paint::constants::PROCESS_CARD_W_PX * 0.5,
             world_min.y
                 + result_y
-                + CONTAINER_PADDING_PX
-                + CONTAINER_HEADER_H_PX
+                + GROUP_LABEL_H_PX
+                + ROW_GAP_PX
                 + ROW_H_PX
-                + GAP_PX
+                + ROW_GAP_PX
                 + ROW_H_PX * 0.5,
         );
         let screen_center = (target_center + offset) * canvas.camera.zoom;

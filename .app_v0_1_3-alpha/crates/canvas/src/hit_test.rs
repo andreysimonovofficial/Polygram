@@ -121,7 +121,7 @@ impl Canvas {
                 continue;
             }
             let r = &object.rect;
-            let header_h = cell_px * 1.0;
+            let header_h = crate::paint::constants::DEPARTMENT_HEADER_H_PX * (cell_px / 16.0);
             let header_rect = Rect::from_min_size(
                 egui::pos2(r.x as f32 * cell_px, r.y as f32 * cell_px),
                 egui::Vec2::new(r.w as f32 * cell_px, header_h),

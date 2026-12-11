@@ -6,7 +6,7 @@
 //! - process_under — процесс под позицией (динамическая CSS-геометрия).
 
 use egui::Pos2;
-use polygram_canvas::paint::constants::PROCESS_HEADER_H_PX;
+use polygram_canvas::paint::constants::{DEPARTMENT_HEADER_H_PX, PROCESS_HEADER_H_PX};
 use polygram_core::types::{ContainerDirection, Direction, NodeKind};
 use crate::app::PolygramApp;
 
@@ -51,7 +51,7 @@ impl PolygramApp {
                 self.canvas.cell_to_screen(r.x, r.y),
                 egui::Vec2::new(r.w as f32 * cell_px, r.h as f32 * cell_px),
             );
-            let header_h = 80.0 * zoom;
+            let header_h = DEPARTMENT_HEADER_H_PX * zoom;
             let header_rect =
                 egui::Rect::from_min_size(rect_px.min, egui::Vec2::new(rect_px.width(), header_h));
             if header_rect.contains(screen_pos) {

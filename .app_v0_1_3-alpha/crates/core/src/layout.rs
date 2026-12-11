@@ -43,11 +43,19 @@ impl Rect {
 }
 
 pub fn footprint_for(kind: NodeKind, n_req: usize, n_out: usize) -> (u16, u16) {
+    fn group_height(n: usize) -> f32 {
+        let rows = n.max(1) as f32;
+        13.2 + 4.0 + rows * 31.2 + (rows - 1.0) * 4.0
+    }
+
     match kind {
-        NodeKind::Process => (32, 18), // 512×288 px при cell_size=16px (process_total_height)
+        NodeKind::Process => {
+            let height = 45.25 + 10.0 + 12.0 + 10.0 + group_height(n_req) + group_height(n_out);
+            (32, (height / 16.0).ceil() as u16)
+        }
         NodeKind::Department => (NODE_W, (1 + n_req.max(n_out).max(29)) as u16),
-        NodeKind::Container => (31, 6), // 496×96 px при cell_size=16px
-        NodeKind::Metric => (30, 2),    // 480×32 px при cell_size=16px
+        NodeKind::Container => (31, 4), // 496×64 px при cell_size=16px
+        NodeKind::Metric => (31, 2),    // 496×32 px при cell_size=16px
     }
 }
 
@@ -325,5 +333,14 @@ mod tests {
         let (x, y) = result.unwrap();
         let dist_sq = (x - 10) * (x - 10) + (y - 10) * (y - 10);
         assert_eq!(dist_sq, 4, "ожидалась ближайшая клетка на расстоянии 2, получен ({x},{y})");
+    }
+
+    #[test]
+    fn process_footprint_tracks_css_rows() {
+        assert_eq!(footprint_for(NodeKind::Process, 0, 0), (32, 11));
+        assert_eq!(footprint_for(NodeKind::Process, 1, 1), (32, 11));
+        assert_eq!(footprint_for(NodeKind::Process, 4, 4), (32, 25));
+        assert_eq!(footprint_for(NodeKind::Container, 1, 0), (31, 4));
+        assert_eq!(footprint_for(NodeKind::Metric, 0, 0), (31, 2));
     }
 }

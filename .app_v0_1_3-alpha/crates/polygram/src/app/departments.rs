@@ -18,8 +18,8 @@ pub fn geometry_with_predictions(
     geometry
 }
 
-/// Высота шапки отдела в клетках (80px / 16px на клетку = 5).
-const DEPT_HEADER_CELLS: i32 = 5;
+/// Четыре клетки покрывают шапку 55px и верхний отступ тела 14px.
+const DEPT_HEADER_CELLS: i32 = 4;
 
 /// Вычислить rect каждого отдела как обтягивающую рамку его прямых детей.
 /// Отдел не имеет фиксированного размера: рамка следует за содержимым.
@@ -62,8 +62,18 @@ pub fn fit_departments_to_children(geometry: &mut Geometry, exclude_id: Option<&
                 let c = &geometry.objects[ci];
                 min_x = min_x.min(c.rect.x);
                 min_y = min_y.min(c.rect.y);
-                max_x = max_x.max(c.rect.x + c.rect.w);
-                max_y = max_y.max(c.rect.y + c.rect.h);
+                let (footprint_w, footprint_h) = if c.kind == NodeKind::Process {
+                    let (w, h) = polygram_core::layout::footprint_for(
+                        NodeKind::Process,
+                        c.requests.len(),
+                        c.results.len(),
+                    );
+                    (w as i32, h as i32)
+                } else {
+                    (c.rect.w, c.rect.h)
+                };
+                max_x = max_x.max(c.rect.x + c.rect.w.max(footprint_w));
+                max_y = max_y.max(c.rect.y + c.rect.h.max(footprint_h));
             }
             let new_x = min_x - 1;
             let new_y = min_y - DEPT_HEADER_CELLS;
@@ -186,9 +196,9 @@ mod tests {
         };
         fit_departments_to_children(&mut geometry, None);
         let d = geometry.objects.iter().find(|o| o.id == "d1").unwrap();
-        // min_x=5-1=4, min_y=5-5=0, max_x=30+16+1=47, max_y=20+16+1=37
-        // w = 47-4=43, h = 37-0=37
-        assert_eq!(d.rect, Rect::new(4, 0, 43, 37));
+        // min_x=5-1=4, min_y=5-4=1, max_x=30+32+1=63, max_y=20+16+1=37
+        // w = 63-4=59, h = 37-1=36
+        assert_eq!(d.rect, Rect::new(4, 1, 59, 36));
     }
 
     #[test]
@@ -207,12 +217,12 @@ mod tests {
         geometry.objects[2].parent = Some("child".to_owned());
         fit_departments_to_children(&mut geometry, None);
         let child = geometry.objects.iter().find(|o| o.id == "child").unwrap();
-        // p1 at (5,5,16,16): min_x=5-1=4, min_y=5-5=0, max_x=21+1=22, max_y=21+1=22
-        assert_eq!(child.rect, Rect::new(4, 0, 18, 22));
+        // p1 at (5,5,16,16): min_x=5-1=4, min_y=5-4=1, max_x=5+32+1=38, max_y=21+1=22
+        assert_eq!(child.rect, Rect::new(4, 1, 34, 21));
         let root = geometry.objects.iter().find(|o| o.id == "root").unwrap();
-        // child rect now 4,0,18,22 -> root bounds: min_x=4, min_y=0, max_x=22, max_y=22
-        // new_x=4-1=3, new_y=0-5=-5, new_w=(22+1)-3=20, new_h=(22+1)-(-5)=28
-        assert_eq!(root.rect, Rect::new(3, -5, 20, 28));
+        // child rect now 4,1,34,21 -> root bounds: min_x=4, min_y=0, max_x=22, max_y=22
+        // new_x=4-1=3, new_y=1-4=-3, new_w=(38+1)-3=36, new_h=(22+1)-(-3)=26
+        assert_eq!(root.rect, Rect::new(3, -3, 36, 26));
     }
 
     #[test]
@@ -228,8 +238,8 @@ mod tests {
         };
         fit_departments_to_children(&mut geometry, Some("dragged"));
         let d = geometry.objects.iter().find(|o| o.id == "d1").unwrap();
-        // dragged excluded -> only p1 counts: min_x=5-1=4, min_y=5-5=0, max_x=21+1=22, max_y=21+1=22
-        assert_eq!(d.rect, Rect::new(4, 0, 18, 22));
+        // dragged excluded -> only p1 counts: min_x=5-1=4, min_y=5-4=1, max_x=5+32+1=38, max_y=21+1=22
+        assert_eq!(d.rect, Rect::new(4, 1, 34, 21));
     }
 }
 

@@ -7,7 +7,7 @@
 
 use egui::{Pos2};
 use polygram_canvas::paint::constants::{
-    CONTAINER_HEADER_H_PX, CONTAINER_PADDING_PX, GAP_PX, ROW_H_PX,
+    PROCESS_BODY_LEFT_PX, PROCESS_BODY_RIGHT_PX, PROCESS_CARD_W_PX,
 };
 use polygram_core::{
     Command,
@@ -42,8 +42,8 @@ impl PolygramApp {
                 ContainerDirection::Result => Direction::Result,
                 _ => Direction::Request,
             };
-            let width = (512.0 - 2.0 * CONTAINER_PADDING_PX) * zoom;
-            let height = Self::container_total_height(entries.len(), zoom);
+            let width = (PROCESS_CARD_W_PX - PROCESS_BODY_LEFT_PX - PROCESS_BODY_RIGHT_PX) * zoom;
+            let height = polygram_canvas::paint::object::container_height(entries.len(), zoom);
             self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
                 obj_id: id.clone(),
                 dir,
@@ -88,8 +88,8 @@ impl PolygramApp {
                 ContainerDirection::Result => Direction::Result,
                 _ => Direction::Request,
             };
-            let width = (512.0 - 2.0 * CONTAINER_PADDING_PX) * zoom;
-            let height = Self::container_total_height(entries.len(), zoom);
+            let width = (PROCESS_CARD_W_PX - PROCESS_BODY_LEFT_PX - PROCESS_BODY_RIGHT_PX) * zoom;
+            let height = polygram_canvas::paint::object::container_height(entries.len(), zoom);
             self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
                 obj_id: id,
                 dir,
@@ -98,19 +98,6 @@ impl PolygramApp {
                 height,
                 pos: screen_pos,
             });
-        }
-    }
-
-    /// Вычислить высоту контейнера при заданном количестве показателей.
-    fn container_total_height(n_entries: usize, zoom: f32) -> f32 {
-        let container_header_h = CONTAINER_HEADER_H_PX * zoom;
-        let row_h = ROW_H_PX * zoom;
-        let gap = GAP_PX * zoom;
-        let container_padding = CONTAINER_PADDING_PX * zoom;
-        if n_entries == 0 {
-            container_padding + container_header_h + row_h + container_padding
-        } else {
-            container_padding + container_header_h + n_entries as f32 * row_h + (n_entries - 1) as f32 * gap + container_padding
         }
     }
 

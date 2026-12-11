@@ -183,9 +183,9 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
 
     if reset_icon {
         let default_icon = match object_kind {
-            NodeKind::Process => Lucide::BookUp2,
-            NodeKind::Department => Lucide::GraphHub,
-            _ => Lucide::BookUp2,
+            NodeKind::Process => Lucide::FileCheck,
+            NodeKind::Department => Lucide::TrendingUp,
+            _ => Lucide::FileCheck,
         };
         app.dialogs.cover_modal_icon = default_icon.name().to_owned();
     }

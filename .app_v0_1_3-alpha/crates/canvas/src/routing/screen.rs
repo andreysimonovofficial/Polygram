@@ -1,4 +1,4 @@
-//! Перевод маршрута в экранные координаты и подгонка концов под реальные порты.
+﻿//! Перевод маршрута в экранные координаты и подгонка концов под реальные порты.
 
 use egui::Pos2;
 
@@ -34,7 +34,20 @@ pub fn route_to_screen(
     pts[0] = src_port;
     pts[n - 1] = dst_port;
     if n == 2 {
-        pts[1].y = pts[0].y;
+        if (pts[0].y - pts[1].y).abs() > f32::EPSILON {
+            let destination = pts[1];
+            let middle_x = if (pts[0].x - destination.x).abs() > f32::EPSILON {
+                (pts[0].x + destination.x) * 0.5
+            } else {
+                pts[0].x + cell_size * zoom
+            };
+            pts = vec![
+                pts[0],
+                Pos2::new(middle_x, pts[0].y),
+                Pos2::new(middle_x, destination.y),
+                destination,
+            ];
+        }
     } else {
         pts[1].y = src_port.y;
         pts[n - 2].y = dst_port.y;

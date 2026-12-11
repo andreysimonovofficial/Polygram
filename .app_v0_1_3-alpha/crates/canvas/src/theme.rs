@@ -121,7 +121,7 @@ impl Theme {
     /// Создаёт тёмную тему по умолчанию.
     pub fn dark() -> Self {
         Self {
-            bg: Color32::from_rgb(18, 18, 22),
+            bg: Color32::from_rgb(0x1E, 0x1E, 0x1E),
             grid_color: Color32::from_rgb(49, 49, 58),
             cell_size: 16.0,
             dot_radius_world: 0.04,
@@ -147,10 +147,10 @@ impl Theme {
             accent_hover: Color32::from_rgb(0xE5, 0xE5, 0xE5),
             on_accent: Color32::from_rgb(0x1E, 0x1E, 0x1E),
 
-            object_bg: Color32::from_rgb(28, 28, 34),
-            object_border: Color32::from_rgb(60, 60, 72),
-            card_bg: Color32::from_rgb(28, 28, 34),
-            card_border: Color32::from_rgb(60, 60, 72),
+            object_bg: Color32::from_rgb(0x1E, 0x1E, 0x1E),
+            object_border: Color32::from_rgb(0x37, 0x38, 0x39),
+            card_bg: Color32::from_rgb(0x22, 0x22, 0x22),
+            card_border: Color32::from_rgb(0x37, 0x38, 0x39),
             accent: Color32::from_rgb(255, 255, 255),
             accent_secondary: Color32::from_rgb(240, 240, 240),
             object_corner_radius: 2.0,
@@ -158,15 +158,15 @@ impl Theme {
             object_border_hover_width: 2.0,
             object_header_height_cells: 1.0,
             text_size: 14.0,
-            text: Color32::from_rgb(230, 230, 235),
-            text_muted: Color32::from_rgb(150, 150, 160),
+            text: Color32::WHITE,
+            text_muted: Color32::from_rgb(0xA1, 0xA1, 0xAA),
             port_radius: 3.0,
             edge_width: 1.5,
             line_corner_radius: 6.0,
 
             status_ok: Color32::from_rgb(76, 175, 80),
-            status_warning: Color32::from_rgb(255, 152, 0),
-            status_deficit: Color32::from_rgb(244, 67, 54),
+            status_warning: Color32::from_rgb(0xFB, 0xBF, 0x24),
+            status_deficit: Color32::from_rgb(0xF8, 0x71, 0x71),
 
             status_fill_ok: Color32::from_rgb(15, 80, 25),
             status_fill_surplus: Color32::from_rgb(90, 70, 0),
