@@ -2,8 +2,9 @@
 
 use polygram_core::MetricKind;
 
+use super::binding_targets::LocalTarget;
 use super::model::{ExternalMetric, SourceConfig};
-use super::window::{Action, LocalTarget};
+use super::window::Action;
 use crate::app::{design, PolygramApp};
 
 /// Отображает редактируемые свойства и привязки выбранного показателя.

@@ -1,5 +1,6 @@
 //! Универсальные источники значений: реестр, фоновая синхронизация и окна настройки.
 
+pub mod binding_targets;
 pub mod editor;
 pub mod editor_window;
 pub mod metric_detail;
@@ -42,6 +43,10 @@ pub struct SourcesUiState {
     pub confirm_delete: Option<String>,
     pub pending_binding: Option<MetricBinding>,
     pub binding_selection: Option<MetricBinding>,
+    /// Скрыта ли сводная очередь непривязанных показателей (не сохраняется).
+    pub awaiting_bindings_collapsed: bool,
+    /// Отдельный поиск внешних значений для текущей привязки.
+    pub binding_search: String,
 }
 
 /// Подсистема источников объединяет сохраняемые данные, worker-ы и состояние окон.
@@ -110,6 +115,8 @@ impl SourcesState {
     /// Открывает окно для привязки значения к существующему показателю карты.
     pub fn open_for_binding(&mut self, binding: MetricBinding) {
         self.open();
+        self.ui.awaiting_bindings_collapsed = false;
+        self.ui.binding_search.clear();
         self.ui.pending_binding = Some(binding);
     }
 

@@ -1,10 +1,11 @@
 //! Главное окно источников в визуальной системе референса Stitch.
 
 use egui::{CornerRadius, Margin, Rect, Sense, Stroke, StrokeKind, Vec2};
-use polygram_core::{runtime::Published, Direction};
+use polygram_core::runtime::Published;
 
+use super::binding_targets::{awaiting_targets, local_targets, LocalTarget};
 use super::editor_window;
-use super::model::{MetricBinding, SourceConfig};
+use super::model::{ExternalMetric, MetricBinding, SourceConfig};
 use crate::app::{design, PolygramApp};
 
 const SCREEN_MARGIN: f32 = 24.0;
@@ -21,6 +22,8 @@ pub(crate) enum Action {
     Refresh(String, bool),
     Delete(String),
     Restore(String),
+    BeginBinding(MetricBinding),
+    CancelPendingBinding,
     AddPendingBinding {
         source_id: String,
         metric_id: String,
@@ -37,12 +40,6 @@ pub(crate) enum Action {
     },
 }
 
-#[derive(Clone)]
-pub(crate) struct LocalTarget {
-    pub binding: MetricBinding,
-    pub label: String,
-}
-
 /// Отображает окно источников и связанные модальные сценарии.
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
     let mut actions = Vec::new();
@@ -57,7 +54,8 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
             .as_ref()
             .and_then(|id| sources.iter().find(|source| source.id == *id))
             .cloned();
-        let local_targets = local_targets(published);
+        let targets = local_targets(&app.engine, &published.geometry);
+        let awaiting = awaiting_targets(&app.engine, &published.geometry, app.sources.registry());
         let window_id = egui::Id::new("sources_window");
         let screen_rect = ctx.viewport_rect();
         let available_width = (screen_rect.width() - 2.0 * SCREEN_MARGIN).max(1.0);
@@ -100,11 +98,19 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                 .show(ui, |ui| {
                     render_search(ui, app);
                     ui.add_space(12.0);
-                    render_pending_binding(ui, app);
                     egui::ScrollArea::vertical()
                         .id_salt("sources_content_scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            render_awaiting_bindings(
+                                ui,
+                                app,
+                                &sources,
+                                &targets,
+                                &awaiting,
+                                &mut actions,
+                            );
+                            ui.add_space(12.0);
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.set_width(250.0);
@@ -117,7 +123,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                                             ui,
                                             app,
                                             &source,
-                                            &local_targets,
+                                            &targets,
                                             &mut actions,
                                         );
                                     } else {
@@ -155,15 +161,15 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
             Action::Refresh(id, discover) => app.sources.refresh_source(&id, discover),
             Action::Delete(id) => app.sources.ui.confirm_delete = Some(id),
             Action::Restore(id) => app.sources.registry_mut().set_deleted(&id, false),
+            Action::BeginBinding(binding) => app.sources.open_for_binding(binding),
+            Action::CancelPendingBinding => {
+                app.sources.ui.pending_binding = None;
+                app.sources.ui.binding_search.clear();
+            }
             Action::AddPendingBinding {
                 source_id,
                 metric_id,
-            } => {
-                if let Some(binding) = app.sources.ui.pending_binding.take() {
-                    app.sources.add_binding(&source_id, &metric_id, binding);
-                    app.sources.refresh_source(&source_id, false);
-                }
-            }
+            } => complete_pending_binding(app, &source_id, &metric_id),
             Action::AddBinding {
                 source_id,
                 metric_id,
@@ -185,6 +191,26 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     }
     render_delete_confirmation(app, ctx);
     editor_window::render(app, ctx);
+}
+
+fn complete_pending_binding(app: &mut PolygramApp, source_id: &str, metric_id: &str) {
+    let source_is_active = app.sources.registry().get(source_id).is_some_and(|source| {
+        source.enabled
+            && !source.deleted
+            && source.metrics.iter().any(|metric| metric.id == metric_id)
+    });
+    if let Some(binding) = app.sources.ui.pending_binding.take() {
+        if source_is_active
+            && app
+                .engine
+                .find_entry(&binding.object, &binding.entry)
+                .is_ok()
+        {
+            app.sources.add_binding(source_id, metric_id, binding);
+            app.sources.refresh_source(source_id, false);
+        }
+    }
+    app.sources.ui.binding_search.clear();
 }
 
 fn render_header(
@@ -251,24 +277,254 @@ fn render_search(ui: &mut egui::Ui, app: &mut PolygramApp) {
     });
 }
 
-fn render_pending_binding(ui: &mut egui::Ui, app: &mut PolygramApp) {
-    let Some(binding) = app.sources.ui.pending_binding.clone() else {
-        return;
-    };
-    let theme = &app.canvas.theme;
-    design::panel_frame(theme, false).show(ui, |ui| {
+fn render_awaiting_bindings(
+    ui: &mut egui::Ui,
+    app: &mut PolygramApp,
+    sources: &[SourceConfig],
+    targets: &[LocalTarget],
+    awaiting: &[LocalTarget],
+    actions: &mut Vec<Action>,
+) {
+    let theme = app.canvas.theme.clone();
+    design::panel_frame(&theme, false).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let collapsed = app.sources.ui.awaiting_bindings_collapsed;
         ui.horizontal(|ui| {
-            design::label(
+            design::section_title(
                 ui,
-                theme,
-                format!("Привязка к «{}» / «{}»", binding.object, binding.entry),
+                &theme,
+                format!("Ожидающие привязки · {}", awaiting.len()),
             );
-            if design::secondary_button(ui, theme, "Отмена").clicked() {
-                app.sources.ui.pending_binding = None;
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if design::secondary_button(
+                    ui,
+                    &theme,
+                    if collapsed {
+                        "Показать"
+                    } else {
+                        "Скрыть"
+                    },
+                )
+                .clicked()
+                {
+                    app.sources.ui.awaiting_bindings_collapsed = !collapsed;
+                }
+            });
+        });
+        if collapsed {
+            return;
+        }
+        ui.add_space(8.0);
+
+        if let Some(binding) = app.sources.ui.pending_binding.clone() {
+            render_binding_picker(ui, app, sources, targets, binding, actions);
+            return;
+        }
+
+        if targets.is_empty() {
+            design::muted(ui, &theme, "На холсте пока нет показателей");
+            return;
+        }
+        if awaiting.is_empty() {
+            design::muted(ui, &theme, "Все показатели привязаны");
+            return;
+        }
+
+        let search = app.sources.ui.view.search.trim().to_lowercase();
+        let visible: Vec<&LocalTarget> = awaiting
+            .iter()
+            .filter(|target| {
+                search.is_empty()
+                    || target.title.to_lowercase().contains(&search)
+                    || target.location.to_lowercase().contains(&search)
+                    || target.binding.entry.to_lowercase().contains(&search)
+            })
+            .collect();
+        if visible.is_empty() {
+            design::muted(ui, &theme, "По текущему запросу ничего не найдено");
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("awaiting_bindings_scroll")
+            .max_height(220.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for target in visible {
+                    render_awaiting_target(ui, &theme, target, actions);
+                }
+            });
+    });
+}
+
+fn render_awaiting_target(
+    ui: &mut egui::Ui,
+    theme: &polygram_canvas::Theme,
+    target: &LocalTarget,
+    actions: &mut Vec<Action>,
+) {
+    let frame = design::input_frame(theme, false, false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            design::paint_icon(
+                ui,
+                Rect::from_center_size(ui.cursor().min + Vec2::splat(7.0), Vec2::splat(14.0)),
+                design::metric_icon(&target.icon),
+                theme.text_muted,
+            );
+            ui.add_space(18.0);
+            ui.vertical(|ui| {
+                design::label(ui, theme, &target.title);
+                design::muted(ui, theme, &target.location);
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if design::secondary_button(ui, theme, "Привязать").clicked() {
+                    actions.push(Action::BeginBinding(target.binding.clone()));
+                }
+            });
         });
     });
-    ui.add_space(10.0);
+    frame.response.on_hover_text(format!(
+        "Процесс #{} · показатель #{}",
+        target.binding.object, target.binding.entry
+    ));
+    ui.add_space(5.0);
+}
+
+fn render_binding_picker(
+    ui: &mut egui::Ui,
+    app: &mut PolygramApp,
+    sources: &[SourceConfig],
+    targets: &[LocalTarget],
+    binding: MetricBinding,
+    actions: &mut Vec<Action>,
+) {
+    let theme = app.canvas.theme.clone();
+    let target = targets.iter().find(|target| target.binding == binding);
+    design::input_frame(&theme, true, false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                if let Some(target) = target {
+                    design::label(ui, &theme, format!("Привязка: {}", target.title));
+                    design::muted(ui, &theme, &target.location);
+                } else {
+                    design::label(ui, &theme, "Привязка показателя");
+                    design::muted(
+                        ui,
+                        &theme,
+                        format!("#{} / #{}", binding.object, binding.entry),
+                    );
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if design::secondary_button(ui, &theme, "Отмена").clicked() {
+                    actions.push(Action::CancelPendingBinding);
+                }
+            });
+        });
+    });
+    ui.add_space(8.0);
+
+    design::input_frame(&theme, false, false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            design::paint_icon(
+                ui,
+                Rect::from_center_size(ui.cursor().min + Vec2::splat(7.0), Vec2::splat(14.0)),
+                egui_lucide::Lucide::Search,
+                theme.text_dim,
+            );
+            ui.add_space(18.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut app.sources.ui.binding_search)
+                    .frame(egui::Frame::NONE)
+                    .hint_text("Поиск по всем источникам и внешним показателям")
+                    .desired_width(f32::INFINITY),
+            );
+        });
+    });
+    ui.add_space(8.0);
+
+    let has_active_metrics = sources
+        .iter()
+        .any(|source| source.enabled && !source.deleted && !source.metrics.is_empty());
+    let candidates = binding_candidates(sources, &app.sources.ui.binding_search);
+
+    if candidates.is_empty() {
+        design::muted(
+            ui,
+            &theme,
+            if has_active_metrics {
+                "По запросу внешние показатели не найдены"
+            } else {
+                "Сначала получите список показателей у существующего источника"
+            },
+        );
+        return;
+    }
+
+    egui::ScrollArea::vertical()
+        .id_salt("external_binding_candidates_scroll")
+        .max_height(260.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for (source, metric) in candidates {
+                render_external_target(ui, &theme, source, metric, actions);
+            }
+        });
+}
+
+fn binding_candidates<'a>(
+    sources: &'a [SourceConfig],
+    search: &str,
+) -> Vec<(&'a SourceConfig, &'a ExternalMetric)> {
+    let query = search.trim().to_lowercase();
+    sources
+        .iter()
+        .filter(|source| source.enabled && !source.deleted)
+        .flat_map(|source| source.metrics.iter().map(move |metric| (source, metric)))
+        .filter(|(source, metric)| {
+            query.is_empty()
+                || source.name.to_lowercase().contains(&query)
+                || metric.name.to_lowercase().contains(&query)
+                || metric.path.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
+fn render_external_target(
+    ui: &mut egui::Ui,
+    theme: &polygram_canvas::Theme,
+    source: &SourceConfig,
+    metric: &ExternalMetric,
+    actions: &mut Vec<Action>,
+) {
+    design::input_frame(theme, false, false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            design::paint_icon(
+                ui,
+                Rect::from_center_size(ui.cursor().min + Vec2::splat(7.0), Vec2::splat(14.0)),
+                design::metric_icon(&metric.icon),
+                theme.text_muted,
+            );
+            ui.add_space(18.0);
+            ui.vertical(|ui| {
+                design::label(ui, theme, &metric.name);
+                design::muted(
+                    ui,
+                    theme,
+                    format!("{} · {}", source_name(source), metric.path),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if design::secondary_button(ui, theme, "Привязать").clicked() {
+                    actions.push(Action::AddPendingBinding {
+                        source_id: source.id.clone(),
+                        metric_id: metric.id.clone(),
+                    });
+                }
+                design::mono(ui, theme, format!("{} {}", metric.value, metric.unit));
+            });
+        });
+    });
+    ui.add_space(5.0);
 }
 
 fn ensure_selection(app: &mut PolygramApp) {
@@ -442,6 +698,8 @@ fn render_selected_source(
                 design::label(ui, theme, &metric.name);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if app.sources.ui.pending_binding.is_some()
+                        && source.enabled
+                        && !source.deleted
                         && design::secondary_button(ui, theme, "Привязать").clicked()
                     {
                         actions.push(Action::AddPendingBinding {
@@ -454,7 +712,7 @@ fn render_selected_source(
             });
         });
         let mut selection_rect = frame.response.rect;
-        if app.sources.ui.pending_binding.is_some() {
+        if app.sources.ui.pending_binding.is_some() && source.enabled && !source.deleted {
             selection_rect.max.x -= 100.0;
         }
         let response = ui.interact(
@@ -523,35 +781,6 @@ fn render_delete_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
         });
 }
 
-fn local_targets(published: &Published) -> Vec<LocalTarget> {
-    let mut targets = Vec::new();
-    for object in &published.geometry.objects {
-        for (direction, entries) in [
-            (Direction::Request, &object.requests),
-            (Direction::Result, &object.results),
-        ] {
-            for entry in entries {
-                targets.push(LocalTarget {
-                    binding: MetricBinding {
-                        object: object.id.clone(),
-                        entry: entry.name.clone(),
-                    },
-                    label: format!(
-                        "{} / {} / {}",
-                        object.name,
-                        match direction {
-                            Direction::Request => "Запрос",
-                            Direction::Result => "Результат",
-                        },
-                        entry.title
-                    ),
-                });
-            }
-        }
-    }
-    targets
-}
-
 pub(crate) fn source_name(source: &SourceConfig) -> String {
     if source.name.trim().is_empty() {
         "Без названия".to_owned()
@@ -592,11 +821,48 @@ fn source_status_color(app: &PolygramApp, source: &SourceConfig) -> egui::Color3
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::persistence::set_path_for_tests;
-    use crate::app::sources::model::FetchedMetric;
+    use crate::app::persistence::{self, set_path_for_tests};
+    use crate::app::sources::model::{unique_id, FetchedMetric};
     use crate::app::sources::SourcesState;
     use polygram_canvas::register_inter_fonts;
-    use polygram_core::Engine;
+    use polygram_core::{Command, Direction, Engine, MetricKind, MetricValue, NodeKind, Scope};
+
+    fn add_process_with_views(app: &mut PolygramApp) {
+        app.engine
+            .apply_batch(
+                Scope::Root,
+                vec![
+                    Command::AddObject {
+                        id: Some("process".into()),
+                        name: "Процесс".into(),
+                        kind: NodeKind::Process,
+                        author: None,
+                        at: None,
+                        parent: None,
+                        direction: None,
+                    },
+                    Command::AddMetricDef {
+                        id: Some("views_def".into()),
+                        name: "Просмотры".into(),
+                        kind: MetricKind::Number,
+                        unit: String::new(),
+                        api: None,
+                    },
+                    Command::AddMetricEntry {
+                        object: "process".into(),
+                        dir: Direction::Result,
+                        id: Some("views".into()),
+                        metric_def: "views_def".into(),
+                        name: "Просмотры".into(),
+                        value: MetricValue::Null,
+                        required: MetricValue::Null,
+                        max: None,
+                        fact: MetricValue::Null,
+                    },
+                ],
+            )
+            .expect("create binding target");
+    }
 
     #[test]
     fn reference_windows_render_together_without_panics() {
@@ -608,6 +874,7 @@ mod tests {
         set_path_for_tests(&mut app, directory.join("workspace.json"));
         app.engine = Engine::new();
         app.sources = SourcesState::new();
+        add_process_with_views(&mut app);
         let mut source = SourceConfig::new();
         source.name = "Проверка API".to_owned();
         source.apply_fetch(
@@ -655,7 +922,135 @@ mod tests {
         assert!(app.sources.ui.view.open);
         assert!(app.sources.ui.editor.is_some());
         assert!(app.sources.ui.confirm_delete.is_some());
+
+        app.sources.open_for_binding(MetricBinding {
+            object: "process".into(),
+            entry: "views".into(),
+        });
+        let published = app.published();
+        let mut output = context.run_pass(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            },
+            |context| {
+                render(&mut app, context, &published);
+            },
+        );
+        output.textures_delta.clear();
+        assert!(app.sources.ui.pending_binding.is_some());
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove UI test directory");
+    }
+
+    #[test]
+    fn binding_candidates_cover_all_active_sources_and_filter_search() {
+        let make_source = |name: &str, metric_name: &str| {
+            let mut source = SourceConfig::new();
+            source.name = name.into();
+            source.apply_fetch(
+                &[FetchedMetric {
+                    path: format!("$.{metric_name}"),
+                    name: metric_name.into(),
+                    value: serde_json::json!(1),
+                }],
+                true,
+                chrono::Utc::now(),
+            );
+            source
+        };
+        let youtube = make_source("YouTube", "views");
+        let youtube_id = youtube.id.clone();
+        let bank = make_source("Monobank", "balance");
+        let bank_id = bank.id.clone();
+        let mut deleted = make_source("Old API", "hidden");
+        deleted.deleted = true;
+        deleted.enabled = false;
+        let sources = vec![youtube, bank, deleted];
+
+        let all = binding_candidates(&sources, "");
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|(source, _)| source.id == youtube_id));
+        assert!(all.iter().any(|(source, _)| source.id == bank_id));
+        assert_eq!(binding_candidates(&sources, "balance").len(), 1);
+        assert_eq!(binding_candidates(&sources, "youtube").len(), 1);
+        assert_eq!(binding_candidates(&sources, "$.views").len(), 1);
+        assert!(binding_candidates(&sources, "hidden").is_empty());
+    }
+
+    #[test]
+    fn pending_binding_applies_cached_value_and_survives_restore() {
+        let directory = std::env::temp_dir().join(unique_id("polygram_pending_binding"));
+        std::fs::create_dir_all(&directory).expect("create binding test directory");
+        let workspace_path = directory.join("workspace.json");
+        let mut app = PolygramApp::new();
+        set_path_for_tests(&mut app, workspace_path.clone());
+        app.engine = Engine::new();
+        app.sources = SourcesState::new();
+        add_process_with_views(&mut app);
+        let mut source = SourceConfig::new();
+        source.apply_fetch(
+            &[FetchedMetric {
+                path: "$.views".into(),
+                name: "views".into(),
+                value: serde_json::json!(42),
+            }],
+            true,
+            chrono::Utc::now(),
+        );
+        let source_id = source.id.clone();
+        let metric_id = source.metrics[0].id.clone();
+        app.sources.registry_mut().add_source(source);
+        app.sources.open_for_binding(MetricBinding {
+            object: "process".into(),
+            entry: "views".into(),
+        });
+        app.sources.ui.binding_search = "views".into();
+
+        complete_pending_binding(&mut app, &source_id, &metric_id);
+        app.tick_sources();
+
+        assert!(app.sources.ui.pending_binding.is_none());
+        assert!(app.sources.ui.binding_search.is_empty());
+        let (_, entry_ix) = app.engine.find_entry("process", "views").expect("entry");
+        assert_eq!(
+            app.engine.values().value[entry_ix.idx()],
+            MetricValue::Number(42.0)
+        );
+        assert!(
+            awaiting_targets(&app.engine, &app.engine.geometry(), app.sources.registry())
+                .is_empty()
+        );
+        persistence::save_now_result(&mut app).expect("save bound workspace");
+        let snapshot: persistence::WorkspaceSnapshot =
+            serde_json::from_slice(&std::fs::read(&workspace_path).expect("read bound workspace"))
+                .expect("decode bound workspace");
+
+        let mut restored = PolygramApp::new();
+        set_path_for_tests(&mut restored, workspace_path);
+        restored.engine = Engine::new();
+        restored.sources = SourcesState::new();
+        persistence::restore(&mut restored, snapshot).expect("restore bound workspace");
+        let (_, restored_ix) = restored
+            .engine
+            .find_entry("process", "views")
+            .expect("restored entry");
+        assert_eq!(
+            restored.engine.values().value[restored_ix.idx()],
+            MetricValue::Number(42.0)
+        );
+        assert!(awaiting_targets(
+            &restored.engine,
+            &restored.engine.geometry(),
+            restored.sources.registry()
+        )
+        .is_empty());
+
+        drop(app);
+        drop(restored);
+        std::fs::remove_dir_all(directory).expect("remove binding test directory");
     }
 }
