@@ -1,2 +1,2 @@
-cd /d "%~dp0.app_v0_1_3-alpha"
+cd /d "%~dp0.app"
 cargo run -p polygram

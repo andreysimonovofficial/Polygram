@@ -15,9 +15,9 @@ docs/.obsidian/
 .kilo/
 
 # Polygram app logs and local voice runtime
-.app_v0_1_3-alpha/logs/
-.app_v0_1_3-alpha/voice/.venv/
-.app_v0_1_3-alpha/voice/models/
+.app/logs/
+.app/voice/.venv/
+.app/voice/models/
 __pycache__/
 
 # Windows
@@ -43,4 +43,3 @@ Desktop.ini
 .env
 .env.local
 .env.*.local
-.app_v0_1_3-alpha/crates/polygram/src/app/ui_event/click_handling.rs
