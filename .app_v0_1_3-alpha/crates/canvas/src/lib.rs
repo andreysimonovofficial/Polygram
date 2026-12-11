@@ -583,6 +583,8 @@ impl Canvas {
             }
         }
 
+        let mut process_cover_indices = Vec::new();
+
         for (ix, object) in self.objects.iter().enumerate() {
             if object.kind != NodeKind::Process {
                 continue;
@@ -641,6 +643,11 @@ impl Canvas {
             }
             let is_selected = selected_objects.iter().any(|id| id == &object.id);
             let mouse_pos = pointer_pos;
+            let is_hovered = mouse_pos.is_some_and(|position| rect_px.contains(position));
+            if paint::cover_geometry::should_show_cover(is_hovered, is_selected) {
+                process_cover_indices.push(ix);
+                continue;
+            }
             let result = paint_process(
                 ui,
                 painter,
@@ -673,7 +680,66 @@ impl Canvas {
             }
         }
 
-        // Department covers for non-hovered departments — рисуются поверх дочерних процессов.
+        // Связи рисуются после тел карточек и показателей, но до обложек.
+        paint::edge::paint_edges(
+            painter,
+            clip_rect,
+            &self.objects,
+            &self.edges,
+            &mut self.edge_layer,
+            dynamic,
+            &self.theme,
+            &self.camera,
+            self.cell_size,
+            drag_visual,
+            &highlighted_entries,
+        );
+
+        // Обложки процессов — отдельный слой поверх связей.
+        for ix in process_cover_indices {
+            let object = &self.objects[ix];
+            let r = &object.rect;
+            let mut screen_pos = self.cell_to_screen(r.x, r.y);
+            if let Some((shift, ids)) = &drag_visual {
+                if ids.contains(&object.id) {
+                    screen_pos = screen_pos + *shift;
+                }
+            }
+            let card_w = 512.0 * zoom;
+            let card_h = crate::paint::object::process_total_height(object, dynamic, zoom, card_w);
+            let rect_px = Rect::from_min_size(screen_pos, Vec2::new(card_w, card_h));
+            if !rect_px.intersects(clip_rect) {
+                continue;
+            }
+            let is_selected = selected_objects.iter().any(|id| id == &object.id);
+            let result = paint_process(
+                ui,
+                painter,
+                object,
+                dynamic,
+                &self.theme,
+                rect_px.min.x,
+                rect_px.min.y,
+                card_w,
+                parent_department_screen_width(object, &self.objects, cell_px),
+                zoom,
+                pointer_pos,
+                is_selected,
+                is_overlap[ix],
+                overlap_targets.get(&ix).copied(),
+                &highlighted_entries,
+                self.selected_container
+                    .as_ref()
+                    .and_then(|(id, direction)| (id == &object.id).then_some(*direction)),
+            );
+            if result.overlap_confirm {
+                if let Some((tx, ty)) = overlap_targets.get(&ix) {
+                    self.overlap_confirms.push((object.id.clone(), [*tx, *ty]));
+                }
+            }
+        }
+
+        // Обложки отделов — верхний слой поверх дочерних процессов и связей.
         for object in &self.objects {
             if object.kind != NodeKind::Department {
                 continue;
@@ -727,21 +793,6 @@ impl Canvas {
                 dynamic,
             );
         }
-
-        // Линии связи рисуются поверх карточек и обложек.
-        paint::edge::paint_edges(
-            painter,
-            clip_rect,
-            &self.objects,
-            &self.edges,
-            &mut self.edge_layer,
-            dynamic,
-            &self.theme,
-            &self.camera,
-            self.cell_size,
-            drag_visual,
-            &highlighted_entries,
-        );
 
         // Визуальная копия перетаскиваемого объекта под курсором — отрисовывается последней,
         // поверх всего остального. Выглядит идентично оригиналу (без изменений внешнего вида).
@@ -976,6 +1027,85 @@ mod tests {
         output.drop_without_applying_deltas();
         assert_eq!(canvas.drag_metric_hotspots.len(), 6);
         assert_eq!(canvas.container_header_hotspots.len(), 8);
+    }
+
+    #[test]
+    fn covers_are_above_edges_and_ports_have_no_round_caps() {
+        let mut canvas = Canvas::new();
+        let mut source = proc("source", Rect::new(0, 0, 32, 11));
+        source.results = vec![EntryGeom {
+            ix: 0,
+            name: "source-result".into(),
+            title: "Результат".into(),
+            value: polygram_core::MetricValue::Number(1.0),
+            supplied: polygram_core::MetricValue::Null,
+            unit: "шт".into(),
+        }];
+        let mut target = proc("target", Rect::new(40, 0, 32, 11));
+        target.requests = vec![EntryGeom {
+            ix: 1,
+            name: "target-request".into(),
+            title: "Запрос".into(),
+            value: polygram_core::MetricValue::Null,
+            supplied: polygram_core::MetricValue::Null,
+            unit: "шт".into(),
+        }];
+        canvas.objects = vec![source, target];
+        canvas.edges = vec![polygram_core::geometry::EdgeGeom {
+            ix: 0,
+            from: 0,
+            to: 1,
+        }];
+        let port_radius = canvas.theme.port_radius * canvas.camera.zoom;
+        let context = Context::default();
+        let mut raw = egui::RawInput::default();
+        raw.screen_rect = Some(egui::Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(1800.0, 1000.0),
+        ));
+        let mut output = context.run_ui(raw, |ctx| {
+            register_inter_fonts(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                canvas.paint(
+                    ui,
+                    &DynamicState::default(),
+                    None,
+                    &[],
+                    None,
+                    true,
+                    &[],
+                    None,
+                    None,
+                    None,
+                );
+            });
+        });
+
+        let edge_paths: Vec<usize> = output
+            .shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, clipped)| match &clipped.shape {
+                egui::Shape::Path(path) if !path.closed && path.stroke.width > 0.0 => Some(index),
+                _ => None,
+            })
+            .collect();
+        let last_cover_mesh = output
+            .shapes
+            .iter()
+            .rposition(|clipped| matches!(&clipped.shape, egui::Shape::Mesh(_)))
+            .expect("covers must paint gradient meshes");
+        assert!(!edge_paths.is_empty(), "edge path was not painted");
+        assert!(
+            edge_paths.iter().all(|index| *index < last_cover_mesh),
+            "edges must be painted before covers: {edge_paths:?} vs {last_cover_mesh}"
+        );
+        assert!(
+            !output.shapes.iter().any(|clipped| matches!(&clipped.shape,
+                egui::Shape::Circle(circle) if (circle.radius - port_radius).abs() < 0.001)),
+            "round port caps are not allowed"
+        );
+        output.drop_without_applying_deltas();
     }
 
     fn dept(id: &str, rect: Rect, parent: Option<&str>) -> ObjectGeom {

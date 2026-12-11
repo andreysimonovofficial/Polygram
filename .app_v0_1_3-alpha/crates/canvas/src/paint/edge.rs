@@ -74,7 +74,7 @@ pub fn rounded_points(pts: &[Pos2], radius: f32) -> Vec<Pos2> {
     out
 }
 
-/// Нарисовать все видимые линии связи поверх карточек.
+/// Нарисовать все видимые линии связи поверх тела карточек и ниже обложек.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_edges(
     painter: &Painter,
@@ -133,11 +133,6 @@ pub fn paint_edges(
     let status = |ix: u32| dynamic.status.get(ix as usize).copied().unwrap_or(StatusCode::Ok);
     let draw = |painter: &Painter, pts: &[Pos2], color: Color32| {
         paint_polyline(painter, pts, color, theme.edge_width * zoom, theme.line_corner_radius * zoom);
-        let dot = theme.port_radius * zoom;
-        if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
-            painter.circle_filled(*a, dot, color);
-            painter.circle_filled(*b, dot, color);
-        }
     };
 
     // Сначала не подсвеченные линии, затем подсвеченные — поверх остальных,

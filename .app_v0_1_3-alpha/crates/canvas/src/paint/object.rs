@@ -58,8 +58,8 @@ pub fn container_height(entries: usize, zoom: f32) -> f32 {
     group_total_height(entries, zoom)
 }
 
-/// Белый акцент показателя не дублируется на его родительском процессе.
-fn process_accent_is_selected(
+/// Выделение процесса не дублирует белый акцент и рамку его показателя.
+fn process_selection_is_visible(
     object: &ObjectGeom,
     highlighted_entries: &HashSet<u32>,
     is_selected: bool,
@@ -101,6 +101,7 @@ pub fn paint_process(
     let card_rect = Rect::from_min_size(Pos2::new(ox, oy), Vec2::new(card_w, total_height));
     let process_radius = PROCESS_BORDER_RADIUS_PX * zoom;
     let flags = StatusFlags::from_object(object, dynamic);
+    let selection_visible = process_selection_is_visible(object, highlighted_entries, is_selected);
 
     let is_hovered = mouse_pos.is_some_and(|position| card_rect.contains(position));
     if should_show_cover(is_hovered, is_selected) {
@@ -132,14 +133,6 @@ pub fn paint_process(
     }
 
     style::paint_card_background(painter, card_rect, process_radius, style::PROCESS_BG, flags);
-    if is_selected {
-        painter.rect_stroke(
-            card_rect,
-            process_radius,
-            Stroke::new(zoom, Color32::WHITE),
-            StrokeKind::Inside,
-        );
-    }
 
     let header_rect =
         Rect::from_min_size(card_rect.min, Vec2::new(card_w, PROCESS_HEADER_H_PX * zoom));
@@ -190,8 +183,18 @@ pub fn paint_process(
         process_radius,
         OBJECT_ACCENT_WIDTH_PX * zoom,
         flags,
-        process_accent_is_selected(object, highlighted_entries, is_selected),
+        selection_visible,
     );
+    // Рамка выделения находится выше фона и градиента шапки. При подсвеченном
+    // показателе selection_visible = false, поэтому рамка процесса скрыта.
+    if selection_visible {
+        painter.rect_stroke(
+            card_rect,
+            process_radius,
+            Stroke::new(zoom, Color32::WHITE),
+            StrokeKind::Inside,
+        );
+    }
 
     let mut overlap_confirm = false;
     if is_overlap && overlap_target_cell.is_some() {
@@ -322,9 +325,13 @@ mod layout_tests {
     fn highlighted_metric_does_not_turn_parent_process_accent_white() {
         let process = process(1, 1);
         let highlighted = HashSet::from([0]);
-        assert!(!process_accent_is_selected(&process, &highlighted, true));
-        assert!(process_accent_is_selected(&process, &HashSet::new(), true));
-        assert!(!process_accent_is_selected(
+        assert!(!process_selection_is_visible(&process, &highlighted, true));
+        assert!(process_selection_is_visible(
+            &process,
+            &HashSet::new(),
+            true
+        ));
+        assert!(!process_selection_is_visible(
             &process,
             &HashSet::new(),
             false
