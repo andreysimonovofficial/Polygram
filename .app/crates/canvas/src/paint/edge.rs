@@ -24,7 +24,7 @@ pub fn edge_color(theme: &Theme, src: StatusCode, dst: StatusCode) -> Color32 {
     } else if dst == StatusCode::Expected {
         status_dot_color(dst, Direction::Request, theme)
     } else {
-        theme.status_ok
+        theme.text_dim
     }
 }
 
