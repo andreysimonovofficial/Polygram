@@ -1,3 +1,11 @@
+mod background;
+mod canvas;
+mod department_layers;
+mod drag_preview;
+mod highlight;
+mod overlap;
+mod process_layers;
+
 pub mod constants;
 pub mod container;
 pub mod cover;
