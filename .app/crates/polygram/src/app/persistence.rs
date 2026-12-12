@@ -31,6 +31,47 @@ impl Default for CameraSnapshot {
     }
 }
 
+/// Последняя обычная (не полноэкранная) геометрия нативного окна.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NativeWindowSnapshot {
+    /// Левый верхний угол внешней рамки окна в логических точках.
+    pub position: Option<[f32; 2]>,
+    /// Внутренний размер окна в логических точках.
+    pub size: [f32; 2],
+    /// Было ли оконное представление развёрнуто на весь экран.
+    pub maximized: bool,
+}
+
+impl Default for NativeWindowSnapshot {
+    fn default() -> Self {
+        Self {
+            position: None,
+            size: [1200.0, 800.0],
+            maximized: false,
+        }
+    }
+}
+
+impl NativeWindowSnapshot {
+    /// Отбрасывает повреждённые значения из файла рабочего пространства.
+    pub fn sanitized(mut self) -> Self {
+        let defaults = Self::default();
+        for (index, value) in self.size.iter_mut().enumerate() {
+            if !value.is_finite() || *value <= 0.0 {
+                *value = defaults.size[index];
+            }
+        }
+        if self
+            .position
+            .is_some_and(|position| position.iter().any(|value| !value.is_finite()))
+        {
+            self.position = None;
+        }
+        self
+    }
+}
+
 /// Видимое состояние рабочего пространства, восстанавливаемое после запуска.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ViewSnapshot {
@@ -40,6 +81,9 @@ pub struct ViewSnapshot {
     pub selected_container: Option<(String, Direction)>,
     #[serde(default)]
     pub voice_mode: VoiceMode,
+    /// Геометрия, к которой возвращается окно после полноэкранного режима.
+    #[serde(default)]
+    pub native_window: NativeWindowSnapshot,
     pub log_panel_open: bool,
     pub show_metrics_screen: bool,
     pub metrics_target_object: Option<String>,
@@ -74,6 +118,7 @@ impl WorkspaceSnapshot {
                 highlighted_metric: app.highlighted_metric.clone(),
                 selected_container: app.selected_container.clone(),
                 voice_mode: app.voice.mode(),
+                native_window: app.window,
                 log_panel_open: app.log_panel_open,
                 show_metrics_screen: app.dialogs.show_metrics_screen,
                 metrics_target_object: app.dialogs.metrics_target_object.clone(),
@@ -121,6 +166,7 @@ impl WorkspaceSnapshot {
         app.sync_canvas_from_engine();
         let view = self.view;
         app.voice.set_mode(view.voice_mode);
+        app.window = view.native_window.sanitized();
         app.selected_objects = view
             .selected_objects
             .into_iter()
@@ -389,6 +435,11 @@ mod tests {
         original.sources.ui.view.window_position = Some([30.0, 50.0]);
         original.sources.ui.view.window_size = Some([900.0, 550.0]);
         original.voice.set_mode(VoiceMode::Local);
+        original.window = NativeWindowSnapshot {
+            position: Some([-180.0, 64.0]),
+            size: [1510.0, 920.0],
+            maximized: true,
+        };
         let snapshot = WorkspaceSnapshot::capture(&original);
         drop(original);
 
@@ -412,6 +463,14 @@ mod tests {
         assert!(restored.sources.ui.view.open);
         assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
         assert_eq!(restored.voice.mode(), VoiceMode::Local);
+        assert_eq!(
+            restored.window,
+            NativeWindowSnapshot {
+                position: Some([-180.0, 64.0]),
+                size: [1510.0, 920.0],
+                maximized: true,
+            }
+        );
         drop(restored);
         std::fs::remove_dir_all(directory).expect("remove test directory");
     }
@@ -435,6 +494,31 @@ mod tests {
         let restored: ViewSnapshot = serde_json::from_str(&json).expect("restore local mode");
         assert_eq!(restored.voice_mode, VoiceMode::Local);
         assert!(!json.contains("GEMINI_API_KEY"));
+    }
+
+    #[test]
+    fn missing_native_window_uses_default_and_invalid_geometry_is_sanitized() {
+        let mut old_json = serde_json::to_value(ViewSnapshot::default()).expect("view json");
+        old_json
+            .as_object_mut()
+            .expect("view object")
+            .remove("native_window");
+        let old_view: ViewSnapshot = serde_json::from_value(old_json).expect("old view");
+        assert_eq!(old_view.native_window, NativeWindowSnapshot::default());
+
+        let restored = NativeWindowSnapshot {
+            position: Some([f32::NAN, 40.0]),
+            size: [0.0, f32::INFINITY],
+            maximized: true,
+        }
+        .sanitized();
+        assert_eq!(
+            restored,
+            NativeWindowSnapshot {
+                maximized: true,
+                ..NativeWindowSnapshot::default()
+            }
+        );
     }
 
     #[test]

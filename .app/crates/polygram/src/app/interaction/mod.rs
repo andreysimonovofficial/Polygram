@@ -19,6 +19,7 @@ pub enum ContextSubmenu {
     #[default]
     None,
     Create,
+    View,
     Settings,
 }
 
@@ -63,6 +64,7 @@ pub fn context_menu(
     } else {
         items.push(("Создать", egui_lucide::Lucide::SquarePlus));
         items.push(("Поиск", egui_lucide::Lucide::Search));
+        items.push(("Вид", egui_lucide::Lucide::Monitor));
         items.push(("Настройки", egui_lucide::Lucide::Settings));
     }
     let mut close = false;
@@ -79,6 +81,7 @@ pub fn context_menu(
     let mut submenu_settings_log = false;
     let mut submenu_settings_sources = false;
     let mut submenu_settings_voice = false;
+    let mut change_fullscreen = None;
 
     // Логируем открытие контекстного меню один раз (только при первом кадре).
     if app.menu_just_opened {
@@ -225,7 +228,7 @@ pub fn context_menu(
                 ui.painter().galley(text_pos, galley, text_color);
 
                 // Стрелка «>» по правому краю для пунктов с вложенным подменю.
-                let has_submenu = *item == "Создать" || *item == "Настройки";
+                let has_submenu = *item == "Создать" || *item == "Вид" || *item == "Настройки";
                 if has_submenu {
                     let arrow_galley = ui.fonts_mut(|f| {
                         f.layout_no_wrap(">".to_string(), font_id.clone(), text_color)
@@ -248,6 +251,8 @@ pub fn context_menu(
                     );
                     if *item == "Создать" {
                         app.context_submenu = ContextSubmenu::Create;
+                    } else if *item == "Вид" {
+                        app.context_submenu = ContextSubmenu::View;
                     } else if *item == "Настройки" {
                         app.context_submenu = ContextSubmenu::Settings;
                     } else {
@@ -281,6 +286,8 @@ pub fn context_menu(
                 if is_hovered && !app.menu_just_opened {
                     if *item == "Создать" {
                         app.context_submenu = ContextSubmenu::Create;
+                    } else if *item == "Вид" {
+                        app.context_submenu = ContextSubmenu::View;
                     } else if *item == "Настройки" {
                         app.context_submenu = ContextSubmenu::Settings;
                     }
@@ -296,6 +303,7 @@ pub fn context_menu(
     // Верх подменю align'ится с верхним краем пункта меню, который его вызывает.
     let submenu_trigger_y = match app.context_submenu {
         ContextSubmenu::Create => items.iter().position(|(item, _)| *item == "Создать"),
+        ContextSubmenu::View => items.iter().position(|(item, _)| *item == "Вид"),
         ContextSubmenu::Settings => items.iter().position(|(item, _)| *item == "Настройки"),
         ContextSubmenu::None => None,
     }
@@ -329,6 +337,19 @@ pub fn context_menu(
             .zip(items.iter())
             .any(|(rect, (item, _))| {
                 if *item != "Настройки" {
+                    return false;
+                }
+                let extended =
+                    egui::Rect::from_min_max(rect.min, egui::pos2(submenu_pos.x, rect.max.y));
+                extended.contains(p)
+            })
+    });
+    let hovering_view_trigger = hover_pos.map_or(false, |p| {
+        item_rects
+            .iter()
+            .zip(items.iter())
+            .any(|(rect, (item, _))| {
+                if *item != "Вид" {
                     return false;
                 }
                 let extended =
@@ -466,16 +487,33 @@ pub fn context_menu(
             // Не скрываем подменю на пустом месте — только переключаем на другое.
             if hovering_settings_trigger {
                 app.context_submenu = ContextSubmenu::Settings;
+            } else if hovering_view_trigger {
+                app.context_submenu = ContextSubmenu::View;
             }
         }
-        ContextSubmenu::Settings => {
-            let sub_items: Vec<(&str, egui_lucide::Lucide)> = vec![
-                ("Источники", egui_lucide::Lucide::Database),
-                ("Поли", egui_lucide::Lucide::Mic),
-                ("Лог", egui_lucide::Lucide::FileText),
-            ];
+        ContextSubmenu::View | ContextSubmenu::Settings => {
+            let is_view_submenu = app.context_submenu == ContextSubmenu::View;
+            let (submenu_id, sub_items): (&str, Vec<(&str, egui_lucide::Lucide)>) =
+                if is_view_submenu {
+                    (
+                        "context_submenu_view",
+                        vec![
+                            ("Полноэкранный", egui_lucide::Lucide::Fullscreen),
+                            ("Оконный", egui_lucide::Lucide::AppWindow),
+                        ],
+                    )
+                } else {
+                    (
+                        "context_submenu_settings",
+                        vec![
+                            ("Источники", egui_lucide::Lucide::Database),
+                            ("Поли", egui_lucide::Lucide::Mic),
+                            ("Лог", egui_lucide::Lucide::FileText),
+                        ],
+                    )
+                };
 
-            egui::Window::new("context_submenu_settings")
+            egui::Window::new(submenu_id)
                 .title_bar(false)
                 .fixed_pos(submenu_pos)
                 .movable(false)
@@ -578,7 +616,9 @@ pub fn context_menu(
                         if response.clicked() {
                             close = true;
                             app.context_submenu = ContextSubmenu::None;
-                            if *item == "Лог" {
+                            if is_view_submenu {
+                                change_fullscreen = Some(*item == "Полноэкранный");
+                            } else if *item == "Лог" {
                                 submenu_settings_log = true;
                             } else if *item == "Источники" {
                                 submenu_settings_sources = true;
@@ -589,7 +629,11 @@ pub fn context_menu(
 
                         if is_hovered {
                             hovering_submenu = true;
-                            app.context_submenu = ContextSubmenu::Settings;
+                            app.context_submenu = if is_view_submenu {
+                                ContextSubmenu::View
+                            } else {
+                                ContextSubmenu::Settings
+                            };
                         }
 
                         ui.allocate_space(item_rect.size());
@@ -599,9 +643,19 @@ pub fn context_menu(
             // Не скрываем подменю на пустом месте — только переключаем на другое.
             if hovering_create_trigger {
                 app.context_submenu = ContextSubmenu::Create;
+            } else if is_view_submenu && hovering_settings_trigger {
+                app.context_submenu = ContextSubmenu::Settings;
+            } else if !is_view_submenu && hovering_view_trigger {
+                app.context_submenu = ContextSubmenu::View;
             }
         }
         ContextSubmenu::None => {}
+    }
+
+    if let Some(fullscreen) = change_fullscreen {
+        app.set_fullscreen(ctx, fullscreen);
+        app.right_click = None;
+        app.context_submenu = ContextSubmenu::None;
     }
 
     // Обработка действий из подменю «Создать».

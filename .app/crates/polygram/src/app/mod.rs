@@ -160,6 +160,10 @@ pub struct PolygramApp {
     cached_geometry: Option<Geometry>,
     /// Универсальные внешние источники и их фоновая синхронизация.
     sources: sources::SourcesState,
+    /// Последняя геометрия обычного окна для восстановления после Full Screen.
+    window: persistence::NativeWindowSnapshot,
+    /// До подтверждения стартового Full Screen не сохраняем промежуточную геометрию.
+    startup_fullscreen_pending: bool,
     /// Автосохранение рабочего пространства.
     persistence: persistence::PersistenceState,
     /// Локальный канал управления запущенным экземпляром через MCP.
@@ -219,6 +223,8 @@ impl PolygramApp {
             prev_metrics_screen: false,
             cached_geometry: None,
             sources: sources::SourcesState::new(),
+            window: persistence::NativeWindowSnapshot::default(),
+            startup_fullscreen_pending: true,
             persistence: persistence::PersistenceState::new(),
             mcp: None,
             voice: voice::VoiceState::default(),
@@ -334,6 +340,96 @@ impl PolygramApp {
         self.log_state
             .log(cat, action, target, message, meta, trace_id, auto_scroll);
     }
+
+    /// Сбрасывает рассинхронизированный нативный флаг и заново применяет размер монитора.
+    /// eframe может присвоить inner_size уже после создания fullscreen-окна; повторный
+    /// `Fullscreen(true)` в таком состоянии winit считает неизменным и игнорирует.
+    fn force_fullscreen(ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+    }
+
+    /// Принудительно применяет Full Screen после создания нативного окна.
+    /// До его подтверждения промежуточный размер запуска не сохраняется.
+    fn update_native_window(&mut self, ctx: &egui::Context) {
+        if self.startup_fullscreen_pending {
+            Self::force_fullscreen(ctx);
+            if ctx.input(|input| input.viewport().fullscreen) == Some(true) {
+                self.startup_fullscreen_pending = false;
+            }
+            return;
+        }
+        self.track_native_window(ctx);
+    }
+
+    /// Запоминает геометрию только оконного представления. В Full Screen и при
+    /// свёрнутом окне последние обычные размер и позиция сохраняются без изменений.
+    fn track_native_window(&mut self, ctx: &egui::Context) {
+        let (fullscreen, maximized, minimized, outer_rect, inner_rect) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (
+                viewport.fullscreen,
+                viewport.maximized,
+                viewport.minimized,
+                viewport.outer_rect,
+                viewport.inner_rect,
+            )
+        });
+        if fullscreen != Some(false) || minimized == Some(true) {
+            return;
+        }
+
+        self.window.maximized = maximized.unwrap_or(false);
+        // У развёрнутого окна native geometry занимает рабочую область экрана.
+        // Сохраняем прежнюю обычную геометрию, а признак maximized — отдельно.
+        if self.window.maximized {
+            return;
+        }
+        let (Some(outer_rect), Some(inner_rect)) = (outer_rect, inner_rect) else {
+            return;
+        };
+        let position = [outer_rect.left(), outer_rect.top()];
+        let size = [inner_rect.width(), inner_rect.height()];
+        if position.iter().all(|value| value.is_finite())
+            && size.iter().all(|value| value.is_finite() && *value > 0.0)
+        {
+            self.window.position = Some(position);
+            self.window.size = size;
+        }
+    }
+
+    /// Переключает borderless Full Screen и восстанавливает сохранённую оконную геометрию.
+    pub fn set_fullscreen(&mut self, ctx: &egui::Context, fullscreen: bool) {
+        let startup_was_pending = self.startup_fullscreen_pending;
+        self.startup_fullscreen_pending = false;
+        let current = ctx.input(|input| input.viewport().fullscreen);
+        if fullscreen {
+            // Всегда повторяем явный пользовательский выбор: нативный fullscreen-флаг
+            // может уже быть true, хотя фактический размер окна ещё не равен монитору.
+            self.track_native_window(ctx);
+            Self::force_fullscreen(ctx);
+            return;
+        }
+        if current == Some(false) && !startup_was_pending {
+            return;
+        }
+
+        self.window = self.window.sanitized();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        // Сначала восстанавливаем обычную рамку, затем при необходимости разворачиваем её.
+        // Это сохраняет и размер/позицию, и прежнее состояние «на весь экран».
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        if let Some([x, y]) = self.window.position {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, y)));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+            self.window.size[0],
+            self.window.size[1],
+        )));
+        if self.window.maximized {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
+    }
 }
 
 impl Default for PolygramApp {
@@ -350,6 +446,10 @@ impl Drop for PolygramApp {
 }
 
 impl eframe::App for PolygramApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.update_native_window(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Устанавливаем загрузчики изображений egui_extras (включая SVG) при первом кадре.
         if !self.image_loaders_installed {
@@ -488,5 +588,198 @@ impl eframe::App for PolygramApp {
         // - драг объекта (в update_drag_objects)
         // - открытие/закрытие диалогов (в interaction модулях)
         // Это устраняет фризы от непрерывного максимального FPS.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app(name: &str) -> (PolygramApp, std::path::PathBuf) {
+        let directory = std::env::temp_dir().join(format!(
+            "polygram_native_window_{name}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create native window test directory");
+        let mut app = PolygramApp::new();
+        persistence::set_path_for_tests(&mut app, directory.join("workspace.json"));
+        app.engine = Engine::new();
+        app.sources = sources::SourcesState::new();
+        app.sync_canvas_from_engine();
+        (app, directory)
+    }
+
+    fn viewport_input(
+        fullscreen: bool,
+        maximized: bool,
+        position: [f32; 2],
+        size: [f32; 2],
+    ) -> egui::RawInput {
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1920.0, 1080.0),
+        ));
+        let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        viewport.fullscreen = Some(fullscreen);
+        viewport.maximized = Some(maximized);
+        viewport.minimized = Some(false);
+        viewport.outer_rect = Some(egui::Rect::from_min_size(
+            egui::pos2(position[0], position[1]),
+            egui::vec2(size[0], size[1]),
+        ));
+        viewport.inner_rect = Some(egui::Rect::from_min_size(
+            egui::pos2(position[0], position[1]),
+            egui::vec2(size[0], size[1]),
+        ));
+        input
+    }
+
+    fn run_ui(
+        context: &egui::Context,
+        input: egui::RawInput,
+        contents: impl FnMut(&egui::Context),
+    ) -> egui::FullOutput {
+        let mut output = context.run_pass(input, contents);
+        output.textures_delta.clear();
+        output
+    }
+
+    #[test]
+    fn fullscreen_restores_normal_window_size_and_position() {
+        let (mut app, directory) = test_app("normal_geometry");
+        let context = egui::Context::default();
+        let expected = persistence::NativeWindowSnapshot {
+            position: Some([130.0, 90.0]),
+            size: [1440.0, 900.0],
+            maximized: false,
+        };
+        let normal = viewport_input(false, false, [130.0, 90.0], [1440.0, 900.0]);
+        let _ = run_ui(&context, normal.clone(), |ctx| app.track_native_window(ctx));
+        assert_eq!(app.window, expected);
+
+        let output = run_ui(&context, normal, |ctx| app.set_fullscreen(ctx, true));
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Fullscreen(true),
+            ]));
+
+        let fullscreen = viewport_input(true, false, [0.0, 0.0], [1920.0, 1080.0]);
+        let _ = run_ui(&context, fullscreen.clone(), |ctx| {
+            app.track_native_window(ctx)
+        });
+        assert_eq!(
+            app.window, expected,
+            "Full Screen не должен перезаписывать оконную геометрию"
+        );
+
+        let output = run_ui(&context, fullscreen, |ctx| app.set_fullscreen(ctx, false));
+        assert_eq!(
+            output.viewport_output[&egui::ViewportId::ROOT].commands,
+            vec![
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Maximized(false),
+                egui::ViewportCommand::OuterPosition(egui::pos2(130.0, 90.0)),
+                egui::ViewportCommand::InnerSize(egui::vec2(1440.0, 900.0)),
+            ]
+        );
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove native window test directory");
+    }
+
+    #[test]
+    fn startup_forces_fullscreen_without_overwriting_saved_window_geometry() {
+        let (mut app, directory) = test_app("startup_fullscreen");
+        let context = egui::Context::default();
+        let expected = persistence::NativeWindowSnapshot {
+            position: Some([170.0, 110.0]),
+            size: [1360.0, 820.0],
+            maximized: false,
+        };
+        app.window = expected;
+
+        let transient = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
+        let output = run_ui(&context, transient, |ctx| app.update_native_window(ctx));
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Fullscreen(true),
+            ]));
+        assert!(app.startup_fullscreen_pending);
+        assert_eq!(app.window, expected);
+
+        let fullscreen = viewport_input(true, false, [0.0, 0.0], [2048.0, 864.0]);
+        let output = run_ui(&context, fullscreen.clone(), |ctx| {
+            app.update_native_window(ctx)
+        });
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Fullscreen(true),
+            ]));
+        assert!(!app.startup_fullscreen_pending);
+        assert_eq!(app.window, expected);
+
+        // Даже при сообщённом fullscreen=true явный выбор повторно применяет размер монитора.
+        let output = run_ui(&context, fullscreen.clone(), |ctx| {
+            app.set_fullscreen(ctx, true)
+        });
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Fullscreen(true),
+            ]));
+
+        let output = run_ui(&context, fullscreen, |ctx| app.set_fullscreen(ctx, false));
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::OuterPosition(egui::pos2(
+                170.0, 110.0
+            ))));
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::InnerSize(egui::vec2(1360.0, 820.0))));
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove native window test directory");
+    }
+
+    #[test]
+    fn maximized_window_restores_flag_without_losing_normal_geometry() {
+        let (mut app, directory) = test_app("maximized_geometry");
+        let context = egui::Context::default();
+        let normal = viewport_input(false, false, [-240.0, 70.0], [1280.0, 760.0]);
+        let _ = run_ui(&context, normal, |ctx| app.track_native_window(ctx));
+
+        let maximized = viewport_input(false, true, [0.0, 0.0], [1920.0, 1040.0]);
+        let _ = run_ui(&context, maximized, |ctx| app.track_native_window(ctx));
+        assert_eq!(
+            app.window,
+            persistence::NativeWindowSnapshot {
+                position: Some([-240.0, 70.0]),
+                size: [1280.0, 760.0],
+                maximized: true,
+            }
+        );
+
+        let fullscreen = viewport_input(true, true, [0.0, 0.0], [1920.0, 1080.0]);
+        let output = run_ui(&context, fullscreen, |ctx| app.set_fullscreen(ctx, false));
+        assert_eq!(
+            output.viewport_output[&egui::ViewportId::ROOT].commands,
+            vec![
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Maximized(false),
+                egui::ViewportCommand::OuterPosition(egui::pos2(-240.0, 70.0)),
+                egui::ViewportCommand::InnerSize(egui::vec2(1280.0, 760.0)),
+                egui::ViewportCommand::Maximized(true),
+            ]
+        );
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove native window test directory");
     }
 }
