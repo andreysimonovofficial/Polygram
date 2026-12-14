@@ -29,6 +29,7 @@ mod persistence;
 mod screen_bounds;
 mod search;
 mod selection;
+mod sidebar;
 mod sources;
 mod ui_event;
 mod voice;
@@ -122,6 +123,7 @@ pub struct PolygramApp {
     persistence: persistence::PersistenceState,
     mcp: Option<mcp::McpState>,
     voice: voice::VoiceState,
+    sidebar: sidebar::SidebarState,
 }
 
 impl PolygramApp {
@@ -180,6 +182,7 @@ impl PolygramApp {
             persistence: persistence::PersistenceState::new(),
             mcp: None,
             voice: voice::VoiceState::default(),
+            sidebar: sidebar::SidebarState::default(),
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {

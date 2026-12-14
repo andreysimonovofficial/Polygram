@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use polygram_core::{Command, Direction, Engine};
 use serde::{Deserialize, Serialize};
 
+use super::sidebar::SidebarSnapshot;
 use super::sources::{SourcesSnapshot, SourcesState};
 use super::voice::VoiceMode;
 use super::PolygramApp;
@@ -80,6 +81,8 @@ pub struct ViewSnapshot {
     #[serde(default)]
     pub selected_container: Option<(String, Direction)>,
     #[serde(default)]
+    pub sidebar: SidebarSnapshot,
+    #[serde(default)]
     pub voice_mode: VoiceMode,
     /// Геометрия, к которой возвращается окно после полноэкранного режима.
     #[serde(default)]
@@ -117,6 +120,7 @@ impl WorkspaceSnapshot {
                 selected_objects: app.selected_objects.clone(),
                 highlighted_metric: app.highlighted_metric.clone(),
                 selected_container: app.selected_container.clone(),
+                sidebar: app.sidebar.snapshot(),
                 voice_mode: app.voice.mode(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
@@ -179,6 +183,7 @@ impl WorkspaceSnapshot {
                 .iter()
                 .any(|object| &object.id == object_id)
         });
+        app.sidebar.restore(view.sidebar);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
         app.dialogs.show_metrics_screen = view.show_metrics_screen;

@@ -1,7 +1,7 @@
 use polygram_canvas::register_inter_fonts;
 
 use crate::app::{
-    actions, interaction, log_panel, persistence, screen_bounds, search, sources, voice,
+    actions, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources, voice,
     PolygramApp,
 };
 
@@ -41,6 +41,7 @@ impl eframe::App for PolygramApp {
             return;
         }
 
+        sidebar::render(self, ui, &published);
         egui::CentralPanel::default().show(ui, |ui| {
             self.handle_canvas_panel(ui, &published);
         });

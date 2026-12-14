@@ -1,0 +1,247 @@
+//! Проекция реальной иерархии карты в древо Sidebar и его поиск.
+
+use std::collections::{BTreeSet, HashSet};
+
+use polygram_core::{NodeKind, ObjectGeom};
+
+pub const AGENT_ROOT_ID: &str = "agent-poly";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SidebarNodeKind {
+    Agent,
+    Enterprise,
+    Department,
+    Process,
+}
+
+#[derive(Clone, Debug)]
+pub struct SidebarNode {
+    pub id: String,
+    pub name: String,
+    pub code: String,
+    pub kind: SidebarNodeKind,
+    pub children: Vec<SidebarNode>,
+}
+
+impl SidebarNode {
+    pub fn icon_name(&self) -> &'static str {
+        match self.kind {
+            SidebarNodeKind::Agent => "bot",
+            SidebarNodeKind::Enterprise => "building",
+            SidebarNodeKind::Department => "network",
+            SidebarNodeKind::Process => "book-up",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FlatSidebarNode<'a> {
+    pub node: &'a SidebarNode,
+    pub depth: usize,
+    pub has_children: bool,
+    pub expanded: bool,
+}
+
+/// Построить корень «Поли» из текущих объектов без отдельной демонстрационной модели.
+pub fn build_tree(objects: &[ObjectGeom]) -> Vec<SidebarNode> {
+    let ids: HashSet<&str> = objects
+        .iter()
+        .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
+        .map(|object| object.id.as_str())
+        .collect();
+    let mut visited = HashSet::new();
+    let mut children = Vec::new();
+    for object in objects
+        .iter()
+        .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
+    {
+        let is_root = object
+            .parent
+            .as_deref()
+            .is_none_or(|parent| !ids.contains(parent));
+        if is_root {
+            children.push(build_node(object, objects, true, &mut visited));
+        }
+    }
+    vec![SidebarNode {
+        id: AGENT_ROOT_ID.to_owned(),
+        name: "Поли".to_owned(),
+        code: String::new(),
+        kind: SidebarNodeKind::Agent,
+        children,
+    }]
+}
+
+fn build_node(
+    object: &ObjectGeom,
+    objects: &[ObjectGeom],
+    root: bool,
+    visited: &mut HashSet<String>,
+) -> SidebarNode {
+    visited.insert(object.id.clone());
+    let kind = match object.kind {
+        NodeKind::Process => SidebarNodeKind::Process,
+        NodeKind::Department if root => SidebarNodeKind::Enterprise,
+        _ => SidebarNodeKind::Department,
+    };
+    let code = match kind {
+        SidebarNodeKind::Enterprise => format!("#E{}", object.id),
+        _ => format!("#{}", object.id),
+    };
+    let mut children = Vec::new();
+    for child in objects
+        .iter()
+        .filter(|child| matches!(child.kind, NodeKind::Department | NodeKind::Process))
+        .filter(|child| child.parent.as_deref() == Some(object.id.as_str()))
+    {
+        if !visited.contains(&child.id) {
+            children.push(build_node(child, objects, false, visited));
+        }
+    }
+    SidebarNode {
+        id: object.id.clone(),
+        name: object.name.clone(),
+        code,
+        kind,
+        children,
+    }
+}
+
+/// Развернуть только видимые строки; поиск временно раскрывает всех предков совпадений.
+pub fn flatten_visible<'a>(
+    nodes: &'a [SidebarNode],
+    query: &str,
+    expanded: &BTreeSet<String>,
+) -> Vec<FlatSidebarNode<'a>> {
+    let query = query.trim().to_lowercase();
+    let mut rows = Vec::new();
+    for node in nodes {
+        flatten_node(node, 0, &query, expanded, &mut rows);
+    }
+    rows
+}
+
+fn flatten_node<'a>(
+    node: &'a SidebarNode,
+    depth: usize,
+    query: &str,
+    expanded: &BTreeSet<String>,
+    rows: &mut Vec<FlatSidebarNode<'a>>,
+) {
+    if !matches_tree(node, query) {
+        return;
+    }
+    let has_children = !node.children.is_empty();
+    let is_expanded = if query.is_empty() {
+        expanded.contains(&node.id)
+    } else {
+        has_children
+    };
+    rows.push(FlatSidebarNode {
+        node,
+        depth,
+        has_children,
+        expanded: is_expanded,
+    });
+    if has_children && is_expanded {
+        for child in &node.children {
+            flatten_node(child, depth + 1, query, expanded, rows);
+        }
+    }
+}
+
+fn matches_tree(node: &SidebarNode, query: &str) -> bool {
+    if query.is_empty()
+        || node.name.to_lowercase().contains(query)
+        || node.code.to_lowercase().contains(query)
+        || node.id.to_lowercase().contains(query)
+    {
+        return true;
+    }
+    node.children.iter().any(|child| matches_tree(child, query))
+}
+
+/// Собрать идентификаторы предков Процесса для его раскрытия в древе.
+pub fn ancestor_ids(objects: &[ObjectGeom], object_id: &str) -> BTreeSet<String> {
+    let mut ancestors = BTreeSet::new();
+    ancestors.insert(AGENT_ROOT_ID.to_owned());
+    let mut current = objects
+        .iter()
+        .find(|object| object.id == object_id)
+        .and_then(|object| object.parent.clone());
+    let mut visited = HashSet::new();
+    while let Some(id) = current {
+        if !visited.insert(id.clone()) {
+            break;
+        }
+        ancestors.insert(id.clone());
+        current = objects
+            .iter()
+            .find(|object| object.id == id)
+            .and_then(|object| object.parent.clone());
+    }
+    ancestors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polygram_core::layout::Rect;
+
+    fn object(id: &str, name: &str, kind: NodeKind, parent: Option<&str>) -> ObjectGeom {
+        ObjectGeom {
+            ix: 0,
+            id: id.to_owned(),
+            name: name.to_owned(),
+            kind,
+            parent: parent.map(str::to_owned),
+            rect: Rect::new(0, 0, 10, 10),
+            direction: None,
+            icon: String::new(),
+            requests: Vec::new(),
+            results: Vec::new(),
+        }
+    }
+
+    fn tree() -> Vec<SidebarNode> {
+        build_tree(&[
+            object("1", "Альфа", NodeKind::Department, None),
+            object("2", "Операции", NodeKind::Department, Some("1")),
+            object("205", "Рубка леса", NodeKind::Process, Some("2")),
+        ])
+    }
+
+    #[test]
+    fn tree_uses_real_hierarchy_and_enterprise_codes() {
+        let tree = tree();
+        let enterprise = &tree[0].children[0];
+        assert_eq!(enterprise.kind, SidebarNodeKind::Enterprise);
+        assert_eq!(enterprise.code, "#E1");
+        assert_eq!(enterprise.children[0].kind, SidebarNodeKind::Department);
+        assert_eq!(enterprise.children[0].children[0].id, "205");
+    }
+
+    #[test]
+    fn search_keeps_matching_descendants_and_expands_ancestors() {
+        let tree = tree();
+        let rows = flatten_visible(&tree, "рубка", &BTreeSet::new());
+        let ids: Vec<&str> = rows.iter().map(|row| row.node.id.as_str()).collect();
+        assert_eq!(ids, [AGENT_ROOT_ID, "1", "2", "205"]);
+        assert!(rows.iter().all(|row| row.expanded || !row.has_children));
+        assert!(flatten_visible(&tree, "отсутствует", &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn ancestors_include_agent_and_stop_at_root() {
+        let objects = [
+            object("1", "Альфа", NodeKind::Department, None),
+            object("2", "Операции", NodeKind::Department, Some("1")),
+            object("205", "Рубка леса", NodeKind::Process, Some("2")),
+        ];
+        let ancestors = ancestor_ids(&objects, "205");
+        assert!(ancestors.contains(AGENT_ROOT_ID));
+        assert!(ancestors.contains("1"));
+        assert!(ancestors.contains("2"));
+        assert!(!ancestors.contains("205"));
+    }
+}
