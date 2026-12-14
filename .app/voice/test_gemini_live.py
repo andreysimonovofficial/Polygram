@@ -108,6 +108,31 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.audio.cleared, 1)
         self.assertEqual(self.status.state, "listening")
 
+    async def test_turn_completion_emits_one_deduplicated_chat_event(self):
+        self.live.input_text = "Создай процесс"
+        self.live.output_text = "Процесс создан"
+        completed = SimpleNamespace(
+            session_resumption_update=None,
+            go_away=None,
+            server_content=SimpleNamespace(
+                model_turn=None,
+                input_transcription=None,
+                output_transcription=None,
+                interrupted=False,
+                turn_complete=True,
+            ),
+            tool_call=None,
+        )
+        with patch("gemini_live.write_voice_event") as write_event:
+            await self.live.handle_response(self.session, self.audio, completed)
+            await self.live.handle_response(self.session, self.audio, completed)
+        write_event.assert_called_once_with(
+            f"{self.live.session_id}:1",
+            "Создай процесс",
+            "Процесс создан",
+            interrupted=False,
+        )
+
     def test_tour_is_a_separate_opt_in_live_interaction(self):
         config = self.live.connection_config()
         instruction = config["system_instruction"]

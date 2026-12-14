@@ -4,13 +4,14 @@ import argparse
 import asyncio
 import json
 import queue
+import uuid
 from pathlib import Path
 
 from agent import VoiceAgent, command_after_wake_word
 from audio import pcm16_level
 from bridge import PolygramBridge
 from speech import speak
-from status import VoiceStatus
+from status import VoiceStatus, write_voice_event
 
 
 def main():
@@ -22,7 +23,9 @@ def main():
         default="local",
         help="Автономная Поли или облачный Gemini Live",
     )
-    parser.add_argument("--text", help="Выполнить одну локальную команду текстом без микрофона")
+    parser.add_argument("--text", help="Выполнить одну команду текстом без микрофона")
+    parser.add_argument("--request-file", help="JSON текстового поручения Polygram")
+    parser.add_argument("--result-file", help="Путь для terminal JSON текстового поручения")
     parser.add_argument("--no-speech", action="store_true", help="Не произносить ответы")
     parser.add_argument("--devices", action="store_true", help="Показать звуковые устройства")
     parser.add_argument("--once", action="store_true", help="Завершиться после одной голосовой команды")
@@ -38,10 +41,22 @@ def main():
     try:
         if args.text is None:
             status.update(state="starting")
+        if args.request_file is not None:
+            if args.mode != "gemini":
+                raise RuntimeError("Файловые текстовые поручения выполняются в режиме Gemini.")
+            from gemini_text import run_text_request
+
+            request_path = Path(args.request_file)
+            result_path = Path(args.result_file) if args.result_file else request_path.with_suffix(".result.json")
+            raise SystemExit(run_text_request(request_path, result_path))
         bridge = PolygramBridge()
         if args.mode == "gemini":
             if args.text is not None:
-                raise RuntimeError("Параметр --text доступен только в локальном режиме.")
+                from gemini_text import run_gemini_text
+
+                response = asyncio.run(run_gemini_text(bridge, status, args.text))
+                print(response, flush=True)
+                return
             from gemini_live import run_gemini_live
 
             asyncio.run(
@@ -55,7 +70,8 @@ def main():
         agent = VoiceAgent(bridge)
         if args.text is not None:
             reply = agent.execute(args.text)
-            speak_agent_reply(agent, reply, status, not args.no_speech)
+            responses = speak_agent_reply(agent, reply, status, not args.no_speech)
+            write_voice_event(uuid.uuid4().hex, args.text, "\n".join(responses))
             return
         listen(agent, status, once=args.once, speech_enabled=not args.no_speech)
     except KeyboardInterrupt:
@@ -69,6 +85,7 @@ def main():
 def speak_agent_reply(agent, reply, status, speech_enabled):
     """Произносит ответ, синхронизируя каждый шаг экскурсии с фокусом и TTS."""
     steps = reply.tour if reply.tour is not None else [None]
+    responses = []
     for step in steps:
         if step is not None:
             agent.present_tour_step(step)
@@ -76,6 +93,8 @@ def speak_agent_reply(agent, reply, status, speech_enabled):
         print(text, flush=True)
         status.update(state="speaking", response=text)
         speak(text, speech_enabled)
+        responses.append(text)
+    return responses
 
 
 def listen(agent, status, once=False, speech_enabled=True):
@@ -106,7 +125,8 @@ def listen(agent, status, once=False, speech_enabled=True):
         reply = agent.execute(text)
         muted = True
         try:
-            speak_agent_reply(agent, reply, status, speech_enabled)
+            responses = speak_agent_reply(agent, reply, status, speech_enabled)
+            write_voice_event(uuid.uuid4().hex, text, "\n".join(responses))
         finally:
             while not audio.empty():
                 audio.get_nowait()

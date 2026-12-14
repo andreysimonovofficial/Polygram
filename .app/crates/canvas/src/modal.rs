@@ -5,12 +5,12 @@
 //! интерактивные состояния кнопок и полей) в общий модуль, отделяя её от
 //! специфического тела окна.
 
+use crate::icons::paint_lucide;
 use egui::{
-    Align, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, PointerButton,
-    Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
+    Align, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Layout, Margin,
+    PointerButton, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 use egui_lucide::Lucide;
-use crate::icons::paint_lucide;
 
 // ========== Универсальные параметры модального окна (раздел 1) ==========
 
@@ -134,8 +134,7 @@ pub fn header(ui: &mut Ui, title: &str, subtitle: &str, subtitle_icon: Option<Lu
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
                         if let Some(icon) = subtitle_icon {
-                            let icon_rect =
-                                Rect::from_center_size(ui.cursor().min, Vec2::splat(13.0));
+                            let icon_rect = Rect::from_min_size(ui.cursor().min, Vec2::splat(13.0));
                             paint_lucide(ui, icon_rect, icon, MODAL_TEXT_MUTED);
                             ui.advance_cursor_after_rect(icon_rect);
                         }
@@ -169,7 +168,10 @@ pub fn close_button(ui: &mut Ui) -> bool {
     let size = Vec2::splat(MODAL_CLOSE_SIZE);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hovered = response.hovered();
-    let pressed = hovered && ui.ctx().input(|i| i.pointer.button_down(PointerButton::Primary));
+    let pressed = hovered
+        && ui
+            .ctx()
+            .input(|i| i.pointer.button_down(PointerButton::Primary));
 
     let icon_color = if hovered || pressed {
         MODAL_TEXT
@@ -186,8 +188,7 @@ pub fn close_button(ui: &mut Ui) -> bool {
 
     ui.painter()
         .rect_filled(rect, CornerRadius::same(MODAL_CLOSE_RADIUS), fill);
-    let icon_rect =
-        Rect::from_center_size(rect.center(), Vec2::splat(MODAL_CLOSE_ICON));
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(MODAL_CLOSE_ICON));
     paint_lucide(ui, icon_rect, Lucide::X, icon_color);
 
     response.clicked()
@@ -234,7 +235,10 @@ pub fn confirm_button(ui: &mut Ui) -> bool {
     let size = Vec2::new(MODAL_CONFIRM_W, MODAL_CONFIRM_H);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hovered = response.hovered();
-    let pressed = hovered && ui.ctx().input(|i| i.pointer.button_down(PointerButton::Primary));
+    let pressed = hovered
+        && ui
+            .ctx()
+            .input(|i| i.pointer.button_down(PointerButton::Primary));
 
     let fill = if pressed {
         MODAL_CONFIRM_ACTIVE
@@ -254,8 +258,8 @@ pub fn confirm_button(ui: &mut Ui) -> bool {
     );
 
     let font_id = FontId::new(14.0, FontFamily::Name("inter_semibold".into()));
-    let galley = ui
-        .fonts_mut(|f| f.layout_no_wrap("Готово".to_owned(), font_id, MODAL_CONFIRM_TEXT));
+    let galley =
+        ui.fonts_mut(|f| f.layout_no_wrap("Готово".to_owned(), font_id, MODAL_CONFIRM_TEXT));
     let text_pos = rect.center() - galley.size() / 2.0;
     ui.painter().galley(text_pos, galley, MODAL_CONFIRM_TEXT);
 
@@ -291,8 +295,7 @@ pub fn input_field(
         MODAL_BORDER
     };
 
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(2), fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(2), fill);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(2),
@@ -306,7 +309,12 @@ pub fn input_field(
             egui::pos2(rect.min.x + 10.0, rect.min.y + 9.0),
             egui::pos2(rect.min.x + 24.0, rect.min.y + 23.0),
         );
-        paint_lucide(ui, icon_rect, Lucide::Search, Color32::from_rgb(0x71, 0x71, 0x7A));
+        paint_lucide(
+            ui,
+            icon_rect,
+            Lucide::Search,
+            Color32::from_rgb(0x71, 0x71, 0x7A),
+        );
     }
 
     let layout = if right_align {
@@ -324,11 +332,7 @@ pub fn input_field(
             rect.max.y - padding.bottom as f32,
         ),
     );
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner_rect)
-            .layout(layout),
-    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner_rect).layout(layout));
     child.add(
         egui::TextEdit::singleline(text)
             .font(FontId::new(13.0, FontFamily::Name("inter_medium".into())))

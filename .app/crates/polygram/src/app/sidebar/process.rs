@@ -15,29 +15,31 @@ use crate::app::voice;
 
 pub const COMPOSER_HEIGHT: f32 = 115.0;
 
-/// Возвращает `true`, если пользователь нажал «Разговор».
+/// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
     ui: &mut Ui,
     state: &mut SidebarState,
     target: &SidebarTarget,
     log_lines: &[execution::ExecutionLine],
     voice_data: &voice::VoicePanelData,
-) -> bool {
+) -> chat::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
         || (target.kind == SidebarTargetKind::Poly && voice_data.working);
     let current_evidence = state.current_evidence(&target.id).cloned();
-    let mut talk = false;
-    Panel::left("workspace_process_sidebar")
-        .exact_size(style::PROCESS_WIDTH)
-        .resizable(false)
-        .show_separator_line(false)
+    let mut action = chat::ComposerAction::default();
+    let mut visible = state.process_visible || state.process_preview;
+    let was_visible = visible;
+    let response = Panel::left("workspace_process_sidebar")
+        .default_size(state.process_width)
+        .size_range(320.0..=720.0)
+        .resizable(true)
         .frame(
             Frame::new()
                 .fill(style::BG)
                 .inner_margin(Margin::same(0))
                 .outer_margin(Margin::same(0)),
         )
-        .show(ui, |ui| {
+        .show_collapsible(ui, &mut visible, |ui| {
             render_header(ui, state, target);
             if target.kind != SidebarTargetKind::Poly {
                 render_description(ui, state, target);
@@ -59,9 +61,6 @@ pub fn show(
                             })
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 10.0;
-                                if target.kind == SidebarTargetKind::Poly {
-                                    voice::render_panel(ui, voice_data);
-                                }
                                 if agent_active {
                                     execution::render(
                                         ui,
@@ -74,10 +73,24 @@ pub fn show(
                             });
                     });
             });
-            talk = chat::render_composer(ui, state, target, voice_data.active);
-            style::right_border(ui, ui.max_rect());
+            action = chat::render_composer(ui, state, target, voice_data);
         });
-    talk
+    if !visible {
+        state.process_visible = false;
+        state.process_preview = false;
+    } else if !was_visible {
+        state.process_visible = true;
+        state.process_preview = false;
+    }
+    if visible {
+        if let Some(response) = response {
+            let width = response.response.rect.width();
+            if width >= 320.0 {
+                state.process_width = width.clamp(320.0, 720.0);
+            }
+        }
+    }
+    action
 }
 
 fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {

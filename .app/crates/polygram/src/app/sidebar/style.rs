@@ -21,7 +21,6 @@ pub const BORDER_HOVER: Color32 = Color32::from_rgb(0x4A, 0x4B, 0x4D);
 pub const BORDER_FOCUS: Color32 = Color32::from_rgb(0x5A, 0x5B, 0x5E);
 pub const TEXT: Color32 = Color32::WHITE;
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xD4, 0xD4, 0xD8);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(0x71, 0x71, 0x7A);
 pub const AGENT_TEXT: Color32 = Color32::from_rgb(0xF4, 0xF4, 0xF5);
@@ -29,8 +28,6 @@ pub const GREEN: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
 pub const LIVE_RED: Color32 = Color32::from_rgba_unmultiplied_const(0xDC, 0x26, 0x26, 224);
 pub const DARK_BADGE: Color32 = Color32::from_rgba_unmultiplied_const(20, 20, 22, 204);
 
-pub const TREE_WIDTH: f32 = 280.0;
-pub const PROCESS_WIDTH: f32 = 400.0;
 pub const ROW_HEIGHT: f32 = 30.0;
 
 pub fn regular(size: f32) -> FontId {
@@ -68,13 +65,6 @@ pub fn bottom_border(ui: &Ui, rect: Rect) {
     );
 }
 
-pub fn right_border(ui: &Ui, rect: Rect) {
-    ui.painter().line_segment(
-        [rect.right_top(), rect.right_bottom()],
-        Stroke::new(1.0, BORDER),
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +86,11 @@ mod tests {
             "volume-2",
             "maximize",
             "pause",
+            "mic",
+            "send-horizontal",
+            "link",
+            "file-text",
+            "paperclip",
         ] {
             assert!(
                 Lucide::from_name(name).is_some(),

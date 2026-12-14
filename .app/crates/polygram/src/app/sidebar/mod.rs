@@ -3,10 +3,10 @@
 mod chat;
 mod evidence;
 mod execution;
-mod model;
+pub(crate) mod model;
 mod process;
 mod settings;
-mod state;
+pub(crate) mod state;
 pub(crate) mod style;
 pub(crate) mod text;
 mod tree;
@@ -31,6 +31,8 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if app.sidebar.has_pending_replies() {
         ctx.request_repaint_after(Duration::from_millis(30));
     }
+    app.sidebar
+        .update_hover_previews(ctx.input(|input| input.pointer.hover_pos()));
 
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
@@ -54,7 +56,15 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     );
     let voice_data = app.voice.panel_data();
     let log_lines = selected_log_lines(app, &target, &voice_data);
-    if process::show(ui, &mut app.sidebar, &target, &log_lines, &voice_data) {
+    let action = process::show(ui, &mut app.sidebar, &target, &log_lines, &voice_data);
+    if action.send {
+        if target.kind == model::SidebarTargetKind::Poly {
+            app.submit_poly_text();
+        } else {
+            app.sidebar.send_message(&target.id, &target.name);
+        }
+    }
+    if action.talk {
         app.sidebar.select_poly();
         app.selected_objects.clear();
         app.toggle_gemini_live();
@@ -71,7 +81,6 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .map(|object| object.id.as_str())
         .collect();
 
-    app.sidebar.tree_visible = true;
     app.sidebar
         .expanded
         .retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
@@ -216,7 +225,7 @@ mod tests {
         context.set_pixels_per_point(1.0);
         let mut output = run_frame(&mut app, &context, input());
         let text = rendered_text(&output);
-        for expected in ["ЧАТ С ПОЛИ", "МИКРОФОН", "Ответ Поли", "Разговор"]
+        for expected in ["ЧАТ С ПОЛИ", "Разговор", "Выключена", "Отправить"]
         {
             assert!(text.contains(expected), "missing rendered text: {expected}");
         }

@@ -167,10 +167,7 @@ fn build_node(
         NodeKind::Department if root => SidebarNodeKind::Enterprise,
         _ => SidebarNodeKind::Department,
     };
-    let code = match kind {
-        SidebarNodeKind::Enterprise => format!("#E{}", object.id),
-        _ => format!("#{}", object.id),
-    };
+    let code = format!("#{}", object.id);
     let mut children = Vec::new();
     for child in objects
         .iter()
@@ -299,7 +296,7 @@ mod tests {
         let tree = tree();
         let enterprise = &tree[0].children[0];
         assert_eq!(enterprise.kind, SidebarNodeKind::Enterprise);
-        assert_eq!(enterprise.code, "#E1");
+        assert_eq!(enterprise.code, "#1");
         assert_eq!(enterprise.children[0].kind, SidebarNodeKind::Department);
         assert_eq!(enterprise.children[0].children[0].id, "205");
     }

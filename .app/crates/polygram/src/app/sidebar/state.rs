@@ -21,6 +21,14 @@ fn default_selected_tree() -> Option<String> {
     Some(AGENT_ROOT_ID.to_owned())
 }
 
+fn default_tree_width() -> f32 {
+    280.0
+}
+
+fn default_process_width() -> f32 {
+    400.0
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageRole {
@@ -33,6 +41,8 @@ pub struct SidebarMessage {
     pub role: MessageRole,
     pub text: String,
     pub time: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +58,12 @@ struct PendingReply {
 pub struct SidebarSnapshot {
     #[serde(default = "default_true")]
     pub tree_visible: bool,
+    #[serde(default = "default_true")]
+    pub process_visible: bool,
+    #[serde(default = "default_tree_width")]
+    pub tree_width: f32,
+    #[serde(default = "default_process_width")]
+    pub process_width: f32,
     #[serde(default = "default_selected_tree")]
     pub selected_tree: Option<String>,
     /// Прежнее поле сохраняется для чтения workspace первой версии Sidebar.
@@ -58,6 +74,7 @@ pub struct SidebarSnapshot {
     pub execution_open: bool,
     #[serde(default = "default_true")]
     pub proof_open: bool,
+    /// Краткие описания по внешнему `ObjectGeom.id`; JSON в `view.sidebar`, не Engine/MCP.
     pub descriptions: BTreeMap<String, String>,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
 }
@@ -66,6 +83,9 @@ impl Default for SidebarSnapshot {
     fn default() -> Self {
         Self {
             tree_visible: true,
+            process_visible: true,
+            tree_width: default_tree_width(),
+            process_width: default_process_width(),
             selected_tree: default_selected_tree(),
             selected_process: None,
             expanded: default_expanded(),
@@ -80,6 +100,11 @@ impl Default for SidebarSnapshot {
 /// Полное состояние Sidebar, включая временные поля редактирования и ввода.
 pub struct SidebarState {
     pub tree_visible: bool,
+    pub process_visible: bool,
+    pub tree_width: f32,
+    pub process_width: f32,
+    pub tree_preview: bool,
+    pub process_preview: bool,
     pub selected_tree: Option<String>,
     pub expanded: BTreeSet<String>,
     pub query: String,
@@ -99,6 +124,11 @@ impl Default for SidebarState {
     fn default() -> Self {
         Self {
             tree_visible: true,
+            process_visible: true,
+            tree_width: default_tree_width(),
+            process_width: default_process_width(),
+            tree_preview: false,
+            process_preview: false,
             selected_tree: default_selected_tree(),
             expanded: default_expanded(),
             query: String::new(),
@@ -159,6 +189,61 @@ impl SidebarState {
         self.description_input.clear();
     }
 
+    /// Добавляет финальное сообщение один раз по стабильному ID события.
+    pub fn append_message_once(
+        &mut self,
+        target_id: &str,
+        role: MessageRole,
+        text: String,
+        event_id: String,
+    ) -> bool {
+        if text.trim().is_empty() {
+            return false;
+        }
+        let messages = self.chats.entry(target_id.to_owned()).or_default();
+        if messages
+            .iter()
+            .any(|message| message.event_id.as_deref() == Some(event_id.as_str()))
+        {
+            return false;
+        }
+        messages.push(SidebarMessage {
+            role,
+            text: text.trim().to_owned(),
+            time: "сейчас".to_owned(),
+            event_id: Some(event_id),
+        });
+        true
+    }
+
+    /// Превращает финальный голосовой turn в обычные сообщения user/agent.
+    pub fn append_voice_turn(
+        &mut self,
+        event_id: &str,
+        heard: &str,
+        response: &str,
+        error: &str,
+    ) -> bool {
+        let mut changed = self.append_message_once(
+            AGENT_ROOT_ID,
+            MessageRole::User,
+            heard.to_owned(),
+            format!("{event_id}:user"),
+        );
+        let agent_text = if error.trim().is_empty() {
+            response.to_owned()
+        } else {
+            format!("Не удалось выполнить поручение: {error}")
+        };
+        changed |= self.append_message_once(
+            AGENT_ROOT_ID,
+            MessageRole::Agent,
+            agent_text,
+            format!("{event_id}:agent"),
+        );
+        changed
+    }
+
     /// Добавить сообщение и краткую локальную активность агента на 250 мс.
     pub fn send_message(&mut self, target_id: &str, target_name: &str) -> bool {
         let text = self.composer.trim().to_owned();
@@ -172,6 +257,7 @@ impl SidebarState {
                 role: MessageRole::User,
                 text,
                 time: "сейчас".to_owned(),
+                event_id: None,
             });
         self.composer.clear();
         self.evidence.remove(target_id);
@@ -202,6 +288,7 @@ impl SidebarState {
                     role: MessageRole::Agent,
                     text: format!("Запрос для «{}» сохранён в чате.", pending.target_name),
                     time: "сейчас".to_owned(),
+                    event_id: None,
                 });
             changed = true;
         }
@@ -227,9 +314,44 @@ impl SidebarState {
         self.evidence.get(target_id).and_then(|items| items.last())
     }
 
+    /// Временно раскрыть свёрнутые панели с левого края, пока курсор находится на Sidebar.
+    pub fn update_hover_previews(&mut self, pointer: Option<egui::Pos2>) {
+        let Some(pointer) = pointer else {
+            self.tree_preview = false;
+            self.process_preview = false;
+            return;
+        };
+        let tree_present = self.tree_visible || self.tree_preview;
+        let tree_right = if tree_present { self.tree_width } else { 0.0 };
+        if !self.tree_visible && (0.0..=12.0).contains(&pointer.x) {
+            self.tree_preview = true;
+        }
+        if !self.process_visible && tree_present && (pointer.x - tree_right).abs() <= 10.0 {
+            self.process_preview = true;
+        }
+
+        let expanded_right = (if self.tree_visible || self.tree_preview {
+            self.tree_width
+        } else {
+            0.0
+        }) + (if self.process_visible || self.process_preview {
+            self.process_width
+        } else {
+            0.0
+        });
+        let on_sidebar = (0.0..=expanded_right + 8.0).contains(&pointer.x);
+        if !on_sidebar {
+            self.tree_preview = false;
+            self.process_preview = false;
+        }
+    }
+
     pub fn snapshot(&self) -> SidebarSnapshot {
         SidebarSnapshot {
-            tree_visible: true,
+            tree_visible: self.tree_visible,
+            process_visible: self.process_visible,
+            tree_width: self.tree_width,
+            process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
             selected_process: self.selected_tree.clone().filter(|id| id != AGENT_ROOT_ID),
             expanded: self.expanded.clone(),
@@ -241,7 +363,12 @@ impl SidebarState {
     }
 
     pub fn restore(&mut self, snapshot: SidebarSnapshot) {
-        self.tree_visible = true;
+        self.tree_visible = snapshot.tree_visible;
+        self.process_visible = snapshot.process_visible;
+        self.tree_width = snapshot.tree_width.clamp(160.0, 640.0);
+        self.process_width = snapshot.process_width.clamp(320.0, 720.0);
+        self.tree_preview = false;
+        self.process_preview = false;
         self.selected_tree = snapshot
             .selected_tree
             .or(snapshot.selected_process)
@@ -332,6 +459,63 @@ mod tests {
             state.current_evidence("205").map(Evidence::kind_name),
             Some("link")
         );
+    }
+
+    #[test]
+    fn voice_event_ids_prevent_duplicates_and_survive_snapshot() {
+        let mut state = SidebarState::default();
+        assert!(state.append_voice_turn("turn-1", "Привет", "Ответ", ""));
+        assert!(!state.append_voice_turn("turn-1", "Привет", "Ответ", ""));
+        assert!(state.append_voice_turn("turn-2", "Привет", "Ответ", ""));
+        let messages = &state.chats[AGENT_ROOT_ID];
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[0].event_id.as_deref(), Some("turn-1:user"));
+        assert_eq!(messages[1].event_id.as_deref(), Some("turn-1:agent"));
+        let snapshot: SidebarSnapshot =
+            serde_json::from_str(&serde_json::to_string(&state.snapshot()).expect("snapshot JSON"))
+                .expect("snapshot roundtrip");
+        assert_eq!(snapshot.chats[AGENT_ROOT_ID].len(), 4);
+        assert_eq!(
+            snapshot.chats[AGENT_ROOT_ID][3].event_id.as_deref(),
+            Some("turn-2:agent")
+        );
+    }
+
+    #[test]
+    fn collapsed_panels_preview_while_pointer_is_on_sidebar() {
+        let mut state = SidebarState::default();
+        state.tree_visible = false;
+        state.process_visible = false;
+        state.update_hover_previews(Some(egui::pos2(5.0, 100.0)));
+        assert!(state.tree_preview);
+        assert!(!state.process_preview);
+
+        state.update_hover_previews(Some(egui::pos2(state.tree_width - 2.0, 100.0)));
+        assert!(state.tree_preview);
+        assert!(state.process_preview);
+        state.update_hover_previews(Some(egui::pos2(
+            state.tree_width + state.process_width - 10.0,
+            100.0,
+        )));
+        assert!(state.tree_preview && state.process_preview);
+
+        state.update_hover_previews(Some(egui::pos2(1200.0, 100.0)));
+        assert!(!state.tree_preview && !state.process_preview);
+        assert!(!state.tree_visible && !state.process_visible);
+    }
+
+    #[test]
+    fn snapshot_preserves_panel_sizes_and_collapsed_state() {
+        let mut state = SidebarState::default();
+        state.tree_visible = false;
+        state.process_visible = false;
+        state.tree_width = 320.0;
+        state.process_width = 480.0;
+        let mut restored = SidebarState::default();
+        restored.restore(state.snapshot());
+        assert!(!restored.tree_visible && !restored.process_visible);
+        assert_eq!(restored.tree_width, 320.0);
+        assert_eq!(restored.process_width, 480.0);
     }
 
     #[test]

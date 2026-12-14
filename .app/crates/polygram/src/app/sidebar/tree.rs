@@ -7,7 +7,7 @@ use egui::{
 use polygram_core::ObjectGeom;
 
 use super::{
-    model::{build_tree, flatten_visible, SidebarNodeKind},
+    model::{build_tree, flatten_visible, SidebarNode, SidebarNodeKind},
     state::SidebarState,
     style, text,
 };
@@ -19,21 +19,20 @@ pub struct TreeAction {
 }
 
 pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Option<TreeAction> {
-    if !state.tree_visible {
-        return None;
-    }
     let mut action = None;
-    Panel::left("workspace_tree_sidebar")
-        .exact_size(style::TREE_WIDTH)
-        .resizable(false)
-        .show_separator_line(false)
+    let mut visible = state.tree_visible || state.tree_preview;
+    let was_visible = visible;
+    let response = Panel::left("workspace_tree_sidebar")
+        .default_size(state.tree_width)
+        .size_range(160.0..=640.0)
+        .resizable(true)
         .frame(
             Frame::new()
                 .fill(style::BG)
                 .inner_margin(Margin::same(0))
                 .outer_margin(Margin::same(0)),
         )
-        .show(ui, |ui| {
+        .show_collapsible(ui, &mut visible, |ui| {
             let top = Frame::new()
                 .inner_margin(Margin {
                     left: 12,
@@ -60,24 +59,37 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                             let tree = build_tree(objects);
                             let rows = flatten_visible(&tree, &state.query, &state.expanded);
                             for row in rows {
-                                if render_row(ui, state, row) {
-                                    let id = row.node.id.clone();
-                                    state.selected_tree = Some(id.clone());
-                                    if row.has_children && state.query.trim().is_empty() {
-                                        if !state.expanded.insert(id.clone()) {
-                                            state.expanded.remove(&id);
-                                        }
+                                let row_action = render_row(ui, state, row);
+                                if let Some(row_action) = row_action {
+                                    if let Some(selected) = apply_row_action(
+                                        state,
+                                        row.node,
+                                        row.has_children,
+                                        &state.query.clone(),
+                                        row_action,
+                                    ) {
+                                        action = Some(selected);
                                     }
-                                    action = Some(TreeAction {
-                                        object_id: id,
-                                        kind: row.node.kind,
-                                    });
                                 }
                             }
                         });
                 });
-            style::right_border(ui, ui.max_rect());
         });
+    if !visible {
+        state.tree_visible = false;
+        state.tree_preview = false;
+    } else if !was_visible {
+        state.tree_visible = true;
+        state.tree_preview = false;
+    }
+    if visible {
+        if let Some(response) = response {
+            let width = response.response.rect.width();
+            if width >= 160.0 {
+                state.tree_width = width.clamp(160.0, 640.0);
+            }
+        }
+    }
     action
 }
 
@@ -123,7 +135,43 @@ fn render_search(ui: &mut Ui, state: &mut SidebarState) {
     style::paint_icon(ui, icon_rect, "search", style::TEXT_DIM);
 }
 
-fn render_row(ui: &mut Ui, state: &SidebarState, row: super::model::FlatSidebarNode<'_>) -> bool {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RowAction {
+    Select,
+    Toggle,
+}
+
+fn apply_row_action(
+    state: &mut SidebarState,
+    node: &SidebarNode,
+    has_children: bool,
+    query: &str,
+    action: RowAction,
+) -> Option<TreeAction> {
+    match action {
+        RowAction::Toggle => {
+            if has_children && query.trim().is_empty() {
+                if !state.expanded.insert(node.id.clone()) {
+                    state.expanded.remove(&node.id);
+                }
+            }
+            None
+        }
+        RowAction::Select => {
+            state.selected_tree = Some(node.id.clone());
+            Some(TreeAction {
+                object_id: node.id.clone(),
+                kind: node.kind,
+            })
+        }
+    }
+}
+
+fn render_row(
+    ui: &mut Ui,
+    state: &SidebarState,
+    row: super::model::FlatSidebarNode<'_>,
+) -> Option<RowAction> {
     let width = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, style::ROW_HEIGHT), Sense::click());
@@ -155,10 +203,20 @@ fn render_row(ui: &mut Ui, state: &SidebarState, row: super::model::FlatSidebarN
     let padding_left = 8.0 + row.depth as f32 * 16.0;
     let mut x = rect.left() + padding_left;
     let center_y = rect.center().y;
+    let mut chevron_clicked = false;
     if row.has_children {
+        let chevron_rect = Rect::from_center_size(egui::pos2(x + 7.0, center_y), Vec2::splat(14.0));
+        let chevron = ui.interact(
+            chevron_rect,
+            ui.scope_id().with(("tree_chevron", &row.node.id)),
+            Sense::click(),
+        );
+        if chevron.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
         style::paint_icon(
             ui,
-            Rect::from_center_size(egui::pos2(x + 7.0, center_y), Vec2::splat(14.0)),
+            chevron_rect,
             if row.expanded {
                 "chevron-down"
             } else {
@@ -166,6 +224,7 @@ fn render_row(ui: &mut Ui, state: &SidebarState, row: super::model::FlatSidebarN
             },
             style::TEXT_DIM,
         );
+        chevron_clicked = chevron.clicked();
     }
     x += 14.0 + 6.0;
     style::paint_icon(
@@ -220,5 +279,43 @@ fn render_row(ui: &mut Ui, state: &SidebarState, row: super::model::FlatSidebarN
             style::TEXT_DIM,
         );
     }
-    response.clicked()
+    if chevron_clicked {
+        Some(RowAction::Toggle)
+    } else if response.clicked() {
+        Some(RowAction::Select)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::sidebar::model::AGENT_ROOT_ID;
+
+    fn poly_node() -> SidebarNode {
+        SidebarNode {
+            id: AGENT_ROOT_ID.to_owned(),
+            name: "Поли".to_owned(),
+            code: String::new(),
+            kind: SidebarNodeKind::Agent,
+            children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn selection_never_toggles_nested_list() {
+        let mut state = SidebarState::default();
+        let node = poly_node();
+        assert!(state.expanded.contains(AGENT_ROOT_ID));
+        let selected = apply_row_action(&mut state, &node, true, "", RowAction::Select);
+        assert!(selected.is_some());
+        assert!(state.expanded.contains(AGENT_ROOT_ID));
+
+        let toggled = apply_row_action(&mut state, &node, true, "", RowAction::Toggle);
+        assert!(toggled.is_none());
+        assert!(!state.expanded.contains(AGENT_ROOT_ID));
+        let _ = apply_row_action(&mut state, &node, true, "", RowAction::Select);
+        assert!(!state.expanded.contains(AGENT_ROOT_ID));
+    }
 }

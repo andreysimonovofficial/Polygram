@@ -2,9 +2,11 @@
 
 import asyncio
 import os
+import uuid
 
 from gemini_tools import GeminiToolExecutor, declarations
 from live_audio import LiveAudio
+from status import write_voice_event
 
 
 MODEL = "gemini-4-live"
@@ -93,6 +95,9 @@ class GeminiLiveSession:
         self.output_text = ""
         self.input_open = False
         self.output_open = False
+        self.session_id = uuid.uuid4().hex
+        self.turn_sequence = 0
+        self.turn_emitted = False
 
     async def run_once(self, client):
         """Передаёт звук в обе стороны до закрытия текущего WebSocket."""
@@ -163,6 +168,25 @@ class GeminiLiveSession:
             async for response in session.receive():
                 await self.handle_response(session, audio, response)
 
+    def emit_turn(self, interrupted=False):
+        """Записывает финальный turn один раз, сохраняя границы сообщений."""
+        if self.turn_emitted:
+            return
+        heard = self.input_text.strip()
+        response = self.output_text.strip()
+        if heard or response:
+            self.turn_sequence += 1
+            try:
+                write_voice_event(
+                    f"{self.session_id}:{self.turn_sequence}",
+                    heard,
+                    response,
+                    interrupted=interrupted,
+                )
+            except OSError as exc:
+                print(f"Не удалось сохранить сообщение Поли: {exc}", flush=True)
+        self.turn_emitted = True
+
     async def handle_response(self, session, audio, response):
         """Обрабатывает все независимые части события Gemini 4 Live."""
         update = getattr(response, "session_resumption_update", None)
@@ -190,6 +214,7 @@ class GeminiLiveSession:
                 if not self.input_open:
                     self.input_text = ""
                     self.input_open = True
+                    self.turn_emitted = False
                 self.input_text += input_fragment
                 self.status.update(heard=self.input_text)
 
@@ -199,16 +224,19 @@ class GeminiLiveSession:
                 if not self.output_open:
                     self.output_text = ""
                     self.output_open = True
+                    self.turn_emitted = False
                 self.output_text += output_fragment
                 self.status.update(state="speaking", response=self.output_text)
 
             if getattr(content, "interrupted", False):
+                self.emit_turn(interrupted=True)
                 audio.clear_playback()
                 self.input_open = False
                 self.output_open = False
                 self.status.update(state="listening")
 
             if getattr(content, "turn_complete", False):
+                self.emit_turn()
                 self.input_open = False
                 self.output_open = False
                 self.status.update(state="listening")

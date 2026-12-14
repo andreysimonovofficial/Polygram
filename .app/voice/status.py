@@ -3,8 +3,45 @@
 import json
 import os
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+
+def write_json_atomic(path, payload):
+    """Пишет один JSON через уникальный временный файл и атомарную замену."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(3):
+        temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(path)
+            return
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            if attempt == 2:
+                raise
+            time.sleep(0.02)
+
+
+def write_voice_event(event_id, last_heard, response, interrupted=False):
+    """Сохраняет финальный turn для дедуплицированного чата в Rust."""
+    default = Path(__file__).resolve().parents[1] / "logs" / "poly-events"
+    directory = Path(os.environ.get("POLYGRAM_VOICE_EVENTS", default))
+    safe_name = "".join(
+        character if character.isalnum() or character in "-_." else "_"
+        for character in event_id
+    )
+    payload = {
+        "schema_version": 1,
+        "event_id": event_id,
+        "last_heard": last_heard,
+        "response": response,
+        "interrupted": interrupted,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    write_json_atomic(directory / f"{safe_name}.json", payload)
 
 
 class VoiceStatus:

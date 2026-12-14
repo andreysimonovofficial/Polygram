@@ -10,6 +10,13 @@ use super::{
     state::{MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
+use crate::app::voice::VoicePanelData;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ComposerAction {
+    pub send: bool,
+    pub talk: bool,
+}
 
 pub fn render_messages(ui: &mut Ui, state: &SidebarState, target_id: &str) {
     let Some(messages) = state.chats.get(target_id) else {
@@ -74,13 +81,13 @@ fn render_message(ui: &mut Ui, message: &SidebarMessage) {
     });
 }
 
-/// Отправить сообщение; вернуть `true` при нажатии «Разговор».
+/// Возвращает действия composer наружу, где Поли получает реальный текстовый запрос.
 pub fn render_composer(
     ui: &mut Ui,
     state: &mut SidebarState,
     target: &SidebarTarget,
-    voice_active: bool,
-) -> bool {
+    voice_data: &VoicePanelData,
+) -> ComposerAction {
     let wrap = Frame::new()
         .fill(style::BG)
         .inner_margin(Margin {
@@ -121,7 +128,7 @@ pub fn render_composer(
                             .input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
                     let (footer, _) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
-                    let actions = render_footer(ui, footer, voice_active);
+                    let actions = render_footer(ui, footer, voice_data);
                     send |= actions.send;
                     (input, actions.talk)
                 });
@@ -142,21 +149,20 @@ pub fn render_composer(
         ],
         Stroke::new(1.0, style::SECTION_BORDER),
     );
-    if wrap.inner.0 {
-        state.send_message(&target.id, &target.name);
+    ComposerAction {
+        send: wrap.inner.0,
+        talk: wrap.inner.1,
     }
-    wrap.inner.1
 }
 
-#[derive(Clone, Copy, Default)]
-struct FooterActions {
-    send: bool,
-    talk: bool,
-}
-
-fn render_footer(ui: &mut Ui, rect: Rect, voice_active: bool) -> FooterActions {
-    let send_width = text_width(ui, "Отправить", style::semibold(12.0)) + 24.0;
-    let talk_width = text_width(ui, "Разговор", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
+fn render_footer(ui: &mut Ui, rect: Rect, voice_data: &VoicePanelData) -> ComposerAction {
+    let talk_label = if rect.width() >= 340.0 {
+        format!("Разговор · {}", voice_data.button_status)
+    } else {
+        voice_data.button_status.clone()
+    };
+    let send_width = text_width(ui, "Отправить", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
+    let talk_width = text_width(ui, &talk_label, style::medium(12.0)) + 12.0 + 5.0 + 20.0;
     let pause_width = text_width(ui, "Пауза", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
     let send_rect = Rect::from_min_size(
         egui::pos2(rect.right() - send_width, rect.top()),
@@ -171,46 +177,33 @@ fn render_footer(ui: &mut Ui, rect: Rect, voice_active: bool) -> FooterActions {
         Vec2::new(pause_width, 28.0),
     );
 
-    secondary_button(ui, pause_rect, "Пауза", "pause", false);
-    let talk = secondary_button(ui, talk_rect, "Разговор", "mic", voice_active);
-    talk.clone().on_hover_text(if voice_active {
-        "Остановить разговор с Поли"
-    } else {
-        "Начать разговор Gemini Live с Поли"
-    });
-
-    let send = ui.interact(
-        send_rect,
-        ui.scope_id().with("sidebar_send"),
-        Sense::click(),
-    );
-    if send.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    ui.painter().rect_filled(
-        send_rect,
-        CornerRadius::same(4),
-        if send.hovered() {
-            style::ACCENT_HOVER
+    secondary_button(ui, pause_rect, "pause", "Пауза", "pause", false);
+    let talk = secondary_button(ui, talk_rect, "talk", &talk_label, "mic", voice_data.active);
+    talk.clone().on_hover_text(format!(
+        "{} — {}",
+        voice_data.status_title,
+        if voice_data.active {
+            "остановить разговор"
         } else {
-            style::TEXT
-        },
-    );
-    ui.painter().rect_stroke(
-        send_rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0, style::TEXT),
-        StrokeKind::Inside,
-    );
-    text::paint_single_line(ui, send_rect, "Отправить", style::semibold(12.0), style::BG);
-    FooterActions {
+            "начать разговор"
+        }
+    ));
+    let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal", false);
+    ComposerAction {
         send: send.clicked(),
         talk: talk.clicked(),
     }
 }
 
-fn secondary_button(ui: &mut Ui, rect: Rect, label: &str, icon: &str, active: bool) -> Response {
-    let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
+fn secondary_button(
+    ui: &mut Ui,
+    rect: Rect,
+    id: &str,
+    label: &str,
+    icon: &str,
+    active: bool,
+) -> Response {
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     let hovered = response.hovered();
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

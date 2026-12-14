@@ -1,0 +1,206 @@
+//! Одноразовый текстовый запрос Поли и его неблокирующий файловый протокол.
+
+use std::{
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+use serde::{Deserialize, Serialize};
+
+use super::VoiceMessageEvent;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct TextHistoryMessage {
+    pub role: String,
+    pub text: String,
+}
+
+#[derive(Serialize)]
+struct TextRequestPayload<'a> {
+    schema_version: u8,
+    request_id: &'a str,
+    target_id: &'a str,
+    text: &'a str,
+    history: &'a [TextHistoryMessage],
+}
+
+#[derive(Debug, Deserialize)]
+struct TextResult {
+    request_id: String,
+    state: String,
+    #[serde(default)]
+    response: String,
+    #[serde(default)]
+    error: String,
+}
+
+pub(crate) struct TextRequest {
+    request_id: String,
+    child: Option<Child>,
+    result_path: PathBuf,
+    started: Instant,
+}
+
+impl TextRequest {
+    pub(crate) fn spawn(
+        request_id: String,
+        text: &str,
+        history: &[TextHistoryMessage],
+        gemini_key: &str,
+        directory: PathBuf,
+    ) -> Result<Self, String> {
+        if gemini_key.trim().is_empty() {
+            return Err("Введите GEMINI_API_KEY в настройках Поли.".to_owned());
+        }
+        let python = PathBuf::from("voice/.venv/Scripts/python.exe");
+        let script = PathBuf::from("voice/polygram_voice.py");
+        if !python.exists() || !script.exists() {
+            return Err("Сначала выполните voice\\setup.ps1".to_owned());
+        }
+        std::fs::create_dir_all(&directory)
+            .map_err(|error| format!("Не удалось создать папку запросов Поли: {error}"))?;
+        let request_path = directory.join(format!("{request_id}.request.json"));
+        let result_path = directory.join(format!("{request_id}.result.json"));
+        let payload = TextRequestPayload {
+            schema_version: 1,
+            request_id: &request_id,
+            target_id: super::super::sidebar::model::AGENT_ROOT_ID,
+            text,
+            history,
+        };
+        let data = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;
+        let temporary = directory.join(format!("{request_id}.request.tmp"));
+        std::fs::write(&temporary, data)
+            .and_then(|_| std::fs::rename(&temporary, &request_path))
+            .map_err(|error| format!("Не удалось записать текстовый запрос Поли: {error}"))?;
+
+        let log_path = directory.join(format!("{request_id}.log"));
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+            .map_err(|error| format!("Не удалось открыть журнал запроса Поли: {error}"))?;
+        let stderr = log.try_clone().map_err(|error| error.to_string())?;
+        let mut command = Command::new(python);
+        command
+            .arg(script)
+            .arg("--mode")
+            .arg("gemini")
+            .arg("--request-file")
+            .arg(&request_path)
+            .arg("--result-file")
+            .arg(&result_path)
+            .env("PYTHONIOENCODING", "utf-8")
+            .env("GEMINI_API_KEY", gemini_key)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(stderr));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let child = command
+            .spawn()
+            .map_err(|error| format!("Не удалось запустить текстовую Поли: {error}"))?;
+        Ok(Self {
+            request_id,
+            child: Some(child),
+            result_path,
+            started: Instant::now(),
+        })
+    }
+
+    /// Проверяет terminal JSON и завершение процесса без блокирующего `wait`.
+    pub(crate) fn poll(&mut self) -> Option<VoiceMessageEvent> {
+        if self.result_path.exists() {
+            let event = match std::fs::read_to_string(&self.result_path) {
+                Ok(text) => match serde_json::from_str::<TextResult>(&text) {
+                    Ok(result) if result.request_id == self.request_id => {
+                        let error = if result.state == "completed" {
+                            String::new()
+                        } else if result.error.is_empty() {
+                            "Текстовый запрос Поли завершился с ошибкой.".to_owned()
+                        } else {
+                            result.error
+                        };
+                        self.event(result.response, error)
+                    }
+                    Ok(_) => self.event(
+                        String::new(),
+                        "Поли вернула результат с несовпадающим request_id.".to_owned(),
+                    ),
+                    Err(error) => self.event(
+                        String::new(),
+                        format!("Не удалось прочитать ответ Поли: {error}"),
+                    ),
+                },
+                Err(error) => self.event(
+                    String::new(),
+                    format!("Не удалось открыть ответ Поли: {error}"),
+                ),
+            };
+            self.terminate();
+            return Some(event);
+        }
+
+        let exited = self
+            .child
+            .as_mut()
+            .and_then(|child| child.try_wait().ok().flatten());
+        if let Some(status) = exited {
+            return Some(self.event(
+                String::new(),
+                format!("Текстовая Поли завершилась без результата: {status}."),
+            ));
+        }
+        if self.started.elapsed() >= REQUEST_TIMEOUT {
+            self.terminate();
+            return Some(
+                self.event(
+                    String::new(),
+                    "Время ожидания ответа Поли истекло. Поручение не повторялось автоматически."
+                        .to_owned(),
+                ),
+            );
+        }
+        None
+    }
+
+    pub(crate) fn stop(&mut self) {
+        self.terminate();
+    }
+
+    fn event(&self, response: String, error: String) -> VoiceMessageEvent {
+        VoiceMessageEvent {
+            event_id: self.request_id.clone(),
+            last_heard: String::new(),
+            response,
+            error,
+            path: self.result_path.clone(),
+        }
+    }
+
+    fn terminate(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            terminate_child(&mut child);
+        }
+    }
+}
+
+fn terminate_child(child: &mut Child) {
+    if child.try_wait().ok().flatten().is_some() {
+        return;
+    }
+    let pid = child.id().to_string();
+    let result = Command::new("taskkill")
+        .args(["/PID", &pid, "/T", "/F"])
+        .status();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
