@@ -1,33 +1,32 @@
-//! Правая часть Sidebar: шапка, описание и рабочая область выбранного Процесса.
+//! Правая часть Sidebar для выбранной Поли, Отдела или Процесса.
 
 use egui::{
     containers::Panel, CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, RichText, Sense,
     Stroke, TextEdit, Ui, Vec2,
 };
-use polygram_core::{runtime::Published, ObjectGeom};
 
-use super::{chat, execution, state::SidebarState, style, text};
+use super::{
+    chat, execution,
+    model::{SidebarTarget, SidebarTargetKind},
+    state::SidebarState,
+    style, text,
+};
+use crate::app::voice;
 
 pub const COMPOSER_HEIGHT: f32 = 115.0;
 
+/// Возвращает `true`, если пользователь нажал «Разговор».
 pub fn show(
     ui: &mut Ui,
     state: &mut SidebarState,
-    published: &Published,
+    target: &SidebarTarget,
     log_lines: &[execution::ExecutionLine],
-    request_satisfied: bool,
-) {
-    let Some(process_id) = state.selected_process.as_deref() else {
-        return;
-    };
-    let Some(object) =
-        published.geometry.objects.iter().find(|object| {
-            object.id == process_id && object.kind == polygram_core::NodeKind::Process
-        })
-    else {
-        return;
-    };
-
+    voice_data: &voice::VoicePanelData,
+) -> bool {
+    let agent_active = state.agent_is_active(&target.id)
+        || (target.kind == SidebarTargetKind::Poly && voice_data.working);
+    let current_evidence = state.current_evidence(&target.id).cloned();
+    let mut talk = false;
     Panel::left("workspace_process_sidebar")
         .exact_size(style::PROCESS_WIDTH)
         .resizable(false)
@@ -39,13 +38,15 @@ pub fn show(
                 .outer_margin(Margin::same(0)),
         )
         .show(ui, |ui| {
-            render_header(ui, state, object);
-            render_description(ui, state, object);
-            render_chat_header(ui, object);
+            render_header(ui, state, target);
+            if target.kind != SidebarTargetKind::Poly {
+                render_description(ui, state, target);
+            }
+            render_chat_header(ui, target);
             let messages_height = (ui.available_height() - COMPOSER_HEIGHT).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
-                    .id_salt(("workspace_process_chat_scroll", &object.id))
+                    .id_salt(("workspace_process_chat_scroll", &target.id))
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
@@ -58,17 +59,28 @@ pub fn show(
                             })
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 10.0;
-                                execution::render(ui, state, object, log_lines, request_satisfied);
-                                chat::render_messages(ui, state, &object.id);
+                                if target.kind == SidebarTargetKind::Poly {
+                                    voice::render_panel(ui, voice_data);
+                                }
+                                if agent_active {
+                                    execution::render(
+                                        ui,
+                                        state,
+                                        log_lines,
+                                        current_evidence.as_ref(),
+                                    );
+                                }
+                                chat::render_messages(ui, state, &target.id);
                             });
                     });
             });
-            chat::render_composer(ui, state, object);
+            talk = chat::render_composer(ui, state, target, voice_data.active);
             style::right_border(ui, ui.max_rect());
         });
+    talk
 }
 
-fn render_header(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom) {
+fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
     let header = Frame::new()
         .inner_margin(Margin {
             left: 16,
@@ -104,10 +116,10 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom) {
                 },
             );
             if settings.clicked() {
-                state.tree_visible = !state.tree_visible;
+                state.open_settings(target.id.clone());
             }
             settings
-                .on_hover_text("Настройки процесса")
+                .on_hover_text(target.settings_title())
                 .on_hover_cursor(CursorIcon::PointingHand);
 
             style::paint_icon(
@@ -116,45 +128,50 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom) {
                     egui::pos2(rect.left() + 8.0, rect.center().y),
                     Vec2::splat(16.0),
                 ),
-                "book-up",
+                target.icon_name,
                 style::TEXT_SECONDARY,
             );
-            let code = format!("#{}", object.id);
-            let code_width = ui.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap(code.clone(), style::mono(11.0), style::TEXT_DIM)
-                    .size()
-                    .x
+            let code = target.code();
+            let code_width = code.as_ref().map_or(0.0, |code| {
+                ui.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(code.clone(), style::mono(11.0), style::TEXT_DIM)
+                        .size()
+                        .x
+                })
             });
+            let code_gap = if code.is_some() { 8.0 } else { 0.0 };
             let name_rect = Rect::from_min_max(
                 egui::pos2(rect.left() + 24.0, rect.top()),
                 egui::pos2(
-                    (settings_rect.left() - 10.0 - code_width - 8.0).max(rect.left() + 24.0),
+                    (settings_rect.left() - 10.0 - code_width - code_gap).max(rect.left() + 24.0),
                     rect.bottom(),
                 ),
             );
             text::paint_single_line(
                 ui,
                 name_rect,
-                &object.name,
+                &target.name,
                 style::semibold(14.0),
                 style::TEXT,
             );
-            text::paint_single_line_right(
-                ui,
-                Rect::from_min_max(
-                    egui::pos2(settings_rect.left() - 10.0 - code_width, rect.top()),
-                    egui::pos2(settings_rect.left() - 10.0, rect.bottom()),
-                ),
-                code,
-                style::mono(11.0),
-                style::TEXT_DIM,
-            );
+            if let Some(code) = code {
+                text::paint_single_line_right(
+                    ui,
+                    Rect::from_min_max(
+                        egui::pos2(settings_rect.left() - 10.0 - code_width, rect.top()),
+                        egui::pos2(settings_rect.left() - 10.0, rect.bottom()),
+                    ),
+                    code,
+                    style::mono(11.0),
+                    style::TEXT_DIM,
+                );
+            }
         });
     style::bottom_border(ui, header.response.rect);
 }
 
-fn render_description(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom) {
+fn render_description(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
     let section = Frame::new()
         .inner_margin(Margin {
             left: 16,
@@ -214,7 +231,7 @@ fn render_description(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom
 
             let mut save = edit.clicked() && state.editing_description;
             if edit.clicked() && !state.editing_description {
-                state.begin_description_edit(&object.id);
+                state.begin_description_edit(&target.id);
             }
 
             if state.editing_description {
@@ -242,10 +259,14 @@ fn render_description(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom
                 save |= response.has_focus()
                     && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.command);
             } else {
-                let description = state.descriptions.get(&object.id);
+                let description = state.descriptions.get(&target.id);
+                let placeholder = match target.kind {
+                    SidebarTargetKind::Department => "Добавьте краткое описание Отдела.",
+                    _ => "Добавьте краткое описание Процесса.",
+                };
                 let (value, color) = match description {
                     Some(value) => (value.as_str(), style::TEXT_SECONDARY),
-                    None => ("Добавьте краткое описание Процесса.", style::TEXT_DIM),
+                    None => (placeholder, style::TEXT_DIM),
                 };
                 ui.add(
                     Label::new(
@@ -258,13 +279,13 @@ fn render_description(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom
                 );
             }
             if save {
-                state.save_description(&object.id);
+                state.save_description(&target.id);
             }
         });
     style::bottom_border(ui, section.response.rect);
 }
 
-fn render_chat_header(ui: &mut Ui, object: &ObjectGeom) {
+fn render_chat_header(ui: &mut Ui, target: &SidebarTarget) {
     Frame::new()
         .inner_margin(Margin {
             left: 16,
@@ -278,15 +299,8 @@ fn render_chat_header(ui: &mut Ui, object: &ObjectGeom) {
             text::paint_single_line(
                 ui,
                 rect,
-                "ЧАТ С АГЕНТОМ",
+                target.chat_title(),
                 style::semibold(11.0),
-                style::TEXT_DIM,
-            );
-            text::paint_single_line_right(
-                ui,
-                rect,
-                format!("Агент #{}", object.id),
-                style::mono(11.0),
                 style::TEXT_DIM,
             );
         });

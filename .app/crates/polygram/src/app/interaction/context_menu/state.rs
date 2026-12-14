@@ -13,7 +13,6 @@ pub(super) struct MenuActions {
     pub submenu_create_department: bool,
     pub submenu_settings_log: bool,
     pub submenu_settings_sources: bool,
-    pub submenu_settings_voice: bool,
     pub change_fullscreen: Option<bool>,
     pub exit_application: bool,
     pub restart_application: bool,

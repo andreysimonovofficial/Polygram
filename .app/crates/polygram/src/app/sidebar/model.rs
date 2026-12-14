@@ -7,6 +7,89 @@ use polygram_core::{NodeKind, ObjectGeom};
 pub const AGENT_ROOT_ID: &str = "agent-poly";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SidebarTargetKind {
+    Poly,
+    Department,
+    Process,
+}
+
+/// Единая цель панели, чата, композера и настроек.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SidebarTarget {
+    pub id: String,
+    pub name: String,
+    pub kind: SidebarTargetKind,
+    pub icon_name: &'static str,
+}
+
+impl SidebarTarget {
+    pub fn poly() -> Self {
+        Self {
+            id: AGENT_ROOT_ID.to_owned(),
+            name: "Поли".to_owned(),
+            kind: SidebarTargetKind::Poly,
+            icon_name: "bot",
+        }
+    }
+
+    pub fn resolve(objects: &[ObjectGeom], selected_id: Option<&str>) -> Self {
+        let Some(id) = selected_id else {
+            return Self::poly();
+        };
+        let Some(object) = objects.iter().find(|object| object.id == id) else {
+            return Self::poly();
+        };
+        match object.kind {
+            NodeKind::Process => Self {
+                id: object.id.clone(),
+                name: object.name.clone(),
+                kind: SidebarTargetKind::Process,
+                icon_name: "book-up",
+            },
+            NodeKind::Department => Self {
+                id: object.id.clone(),
+                name: object.name.clone(),
+                kind: SidebarTargetKind::Department,
+                icon_name: if object.parent.is_none() {
+                    "building"
+                } else {
+                    "network"
+                },
+            },
+            _ => Self::poly(),
+        }
+    }
+
+    pub fn settings_title(&self) -> &'static str {
+        match self.kind {
+            SidebarTargetKind::Poly => "Настройки Поли",
+            SidebarTargetKind::Department => "Настройки Отдела",
+            SidebarTargetKind::Process => "Настройки Процесса",
+        }
+    }
+
+    pub fn chat_title(&self) -> &'static str {
+        match self.kind {
+            SidebarTargetKind::Poly => "ЧАТ С ПОЛИ",
+            SidebarTargetKind::Department => "ЧАТ С ОТДЕЛОМ",
+            SidebarTargetKind::Process => "ЧАТ С АГЕНТОМ",
+        }
+    }
+
+    pub fn composer_hint(&self) -> String {
+        match self.kind {
+            SidebarTargetKind::Poly => "Написать Поли...".to_owned(),
+            SidebarTargetKind::Department => "Написать агенту отдела...".to_owned(),
+            SidebarTargetKind::Process => "Написать агенту процесса...".to_owned(),
+        }
+    }
+
+    pub fn code(&self) -> Option<String> {
+        (self.kind != SidebarTargetKind::Poly).then(|| format!("#{}", self.id))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SidebarNodeKind {
     Agent,
     Enterprise,

@@ -37,7 +37,6 @@ pub(super) fn render_command_submenu(
             "context_submenu_settings",
             vec![
                 ("Источники", egui_lucide::Lucide::Database),
-                ("Поли", egui_lucide::Lucide::Mic),
                 ("Лог", egui_lucide::Lucide::FileText),
             ],
         )
@@ -135,8 +134,6 @@ pub(super) fn render_command_submenu(
                         actions.submenu_settings_log = true;
                     } else if *item == "Источники" {
                         actions.submenu_settings_sources = true;
-                    } else if *item == "Поли" {
-                        actions.submenu_settings_voice = true;
                     }
                 }
                 if is_hovered {

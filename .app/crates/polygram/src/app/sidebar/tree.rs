@@ -15,7 +15,7 @@ use super::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TreeAction {
     pub object_id: String,
-    pub process_selected: bool,
+    pub kind: SidebarNodeKind,
 }
 
 pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Option<TreeAction> {
@@ -68,13 +68,10 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                                             state.expanded.remove(&id);
                                         }
                                     }
-                                    if row.node.kind != SidebarNodeKind::Agent {
-                                        action = Some(TreeAction {
-                                            object_id: id,
-                                            process_selected: row.node.kind
-                                                == SidebarNodeKind::Process,
-                                        });
-                                    }
+                                    action = Some(TreeAction {
+                                        object_id: id,
+                                        kind: row.node.kind,
+                                    });
                                 }
                             }
                         });

@@ -17,85 +17,61 @@ fn reads_python_diagnostic_status() {
 fn changing_stopped_voice_mode_clears_previous_error() {
     let mut state = VoiceState::default();
     assert_eq!(state.mode, VoiceMode::GeminiLive);
-    assert!(!state.settings_open);
     state.status.error = "old error".to_owned();
     state.set_mode(VoiceMode::Local);
     assert_eq!(state.mode, VoiceMode::Local);
     assert_eq!(state.status.mode, "local");
     assert!(state.status.error.is_empty());
+    assert!(!state.active());
 }
 
 #[test]
-fn voice_control_window_is_visible_when_opened() {
+fn talk_action_always_selects_gemini_live() {
+    let (mut app, directory) = crate::app::test_support::test_app("voice_talk_gemini_live");
+    app.voice.set_mode(VoiceMode::Local);
+    app.toggle_gemini_live();
+    assert_eq!(app.voice.mode(), VoiceMode::GeminiLive);
+    assert!(!app.voice.active());
+    assert!(!app.voice.status.error.is_empty());
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove Gemini Live toggle test directory");
+}
+
+#[test]
+fn voice_diagnostics_render_inside_sidebar_without_legacy_window() {
+    let (app, directory) = crate::app::test_support::test_app("voice_sidebar_panel");
+    let data = app.voice.panel_data();
+    assert!(!data.active);
+    assert!(!data.working);
+    assert!(data.status_title.contains("Gemini Live"));
+
     let context = egui::Context::default();
     context.set_pixels_per_point(1.0);
-    let mut app = PolygramApp::new();
-    app.engine = polygram_core::Engine::new();
-    app.sources = crate::app::sources::SourcesState::new();
-    app.sync_canvas_from_engine();
-    app.open_voice();
+    polygram_canvas::register_inter_fonts(&context);
     let mut raw_input = egui::RawInput::default();
     raw_input.screen_rect = Some(egui::Rect::from_min_size(
         egui::Pos2::ZERO,
-        egui::vec2(1280.0, 800.0),
+        egui::vec2(400.0, 600.0),
     ));
-    let mut output = context.run_ui(raw_input.clone(), |ctx| {
-        render(&mut app, ctx);
-    });
-    output.textures_delta.clear();
-    let panel_rect = context
-        .memory(|memory| memory.area_rect(egui::Id::new("voice_control_window")))
-        .expect("voice panel rect");
-    assert!(!app.voice.active());
-    assert!(!app.voice.settings_open);
-
-    let gear_position = egui::pos2(panel_rect.right() - 70.0, panel_rect.top() + 34.0);
-    raw_input.events = vec![
-        egui::Event::PointerMoved(gear_position),
-        egui::Event::PointerButton {
-            pos: gear_position,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::default(),
-        },
-    ];
-    let mut output = context.run_ui(raw_input.clone(), |ctx| {
-        render(&mut app, ctx);
-    });
-    output.textures_delta.clear();
-    raw_input.events = vec![egui::Event::PointerButton {
-        pos: gear_position,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    }];
-    let mut output = context.run_ui(raw_input.clone(), |ctx| {
-        render(&mut app, ctx);
-    });
-    output.textures_delta.clear();
-    raw_input.events = vec![egui::Event::PointerButton {
-        pos: gear_position,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    }];
-    let mut output = context.run_ui(raw_input.clone(), |ctx| {
-        render(&mut app, ctx);
-    });
-    output.textures_delta.clear();
-    raw_input.events = vec![egui::Event::PointerButton {
-        pos: gear_position,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    }];
     let mut output = context.run_ui(raw_input, |ctx| {
-        render(&mut app, ctx);
+        egui::CentralPanel::default().show(ctx, |ui| render_panel(ui, &data));
     });
+    let text = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("МИКРОФОН"));
+    assert!(text.contains("Слышу"));
+    assert!(text.contains("Ответ Поли"));
+    assert!(context
+        .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
+        .is_none());
     output.textures_delta.clear();
-    assert!(
-        app.voice.settings_open,
-        "panel={panel_rect:?}, click={gear_position:?}, open={}",
-        app.voice.open
-    );
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove voice panel test directory");
 }

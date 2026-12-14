@@ -1,19 +1,22 @@
-//! Единый Sidebar рабочего пространства: древо карты и панель выбранного Процесса.
+//! Единый Sidebar: древо карты, чат выбранной цели и голосовая Поли.
 
 mod chat;
+mod evidence;
 mod execution;
 mod model;
 mod process;
+mod settings;
 mod state;
-mod style;
-mod text;
+pub(crate) mod style;
+pub(crate) mod text;
 mod tree;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use polygram_core::{runtime::Published, NodeKind, StatusCode};
+use polygram_core::{runtime::Published, NodeKind};
 
+pub use settings::render as render_settings;
 pub use state::{SidebarSnapshot, SidebarState};
 
 use crate::app::PolygramApp;
@@ -30,11 +33,14 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     }
 
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
-        app.selected_objects = vec![action.object_id.clone()];
         app.highlighted_metric = None;
         app.selected_container = None;
-        if action.process_selected {
-            app.sidebar.select_process(action.object_id.clone());
+        if action.kind == model::SidebarNodeKind::Agent {
+            app.selected_objects.clear();
+            app.sidebar.select_poly();
+        } else {
+            app.selected_objects = vec![action.object_id.clone()];
+            app.sidebar.select_target(action.object_id.clone());
             app.sidebar.expanded.extend(model::ancestor_ids(
                 &published.geometry.objects,
                 &action.object_id,
@@ -42,26 +48,17 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         }
     }
 
-    let log_lines = selected_log_lines(app);
-    let request_satisfied = app
-        .sidebar
-        .selected_process
-        .as_deref()
-        .and_then(|id| {
-            published
-                .geometry
-                .objects
-                .iter()
-                .find(|object| object.id == id)
-        })
-        .is_some_and(|object| request_is_satisfied(object, published));
-    process::show(
-        ui,
-        &mut app.sidebar,
-        published,
-        &log_lines,
-        request_satisfied,
+    let target = model::SidebarTarget::resolve(
+        &published.geometry.objects,
+        app.sidebar.selected_tree.as_deref(),
     );
+    let voice_data = app.voice.panel_data();
+    let log_lines = selected_log_lines(app, &target, &voice_data);
+    if process::show(ui, &mut app.sidebar, &target, &log_lines, &voice_data) {
+        app.sidebar.select_poly();
+        app.selected_objects.clear();
+        app.toggle_gemini_live();
+    }
 }
 
 /// Синхронизировать выбор и удалить ссылки на исчезнувшие объекты после restore/удаления.
@@ -73,80 +70,70 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
         .map(|object| object.id.as_str())
         .collect();
-    let live_processes: BTreeSet<&str> = published
-        .geometry
-        .objects
-        .iter()
-        .filter(|object| object.kind == NodeKind::Process)
-        .map(|object| object.id.as_str())
-        .collect();
 
+    app.sidebar.tree_visible = true;
     app.sidebar
         .expanded
         .retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
     app.sidebar
         .descriptions
-        .retain(|id, _| live_processes.contains(id.as_str()));
+        .retain(|id, _| live_objects.contains(id.as_str()));
     app.sidebar
         .chats
-        .retain(|id, _| live_processes.contains(id.as_str()));
+        .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
+    if app
+        .sidebar
+        .settings_target
+        .as_deref()
+        .is_some_and(|id| id != model::AGENT_ROOT_ID && !live_objects.contains(id))
+    {
+        app.sidebar.close_settings();
+    }
     if app
         .sidebar
         .selected_tree
         .as_deref()
         .is_some_and(|id| id != model::AGENT_ROOT_ID && !live_objects.contains(id))
     {
-        app.sidebar.selected_tree = None;
+        app.sidebar.select_poly();
     }
-    if app
-        .sidebar
-        .selected_process
-        .as_deref()
-        .is_some_and(|id| !live_processes.contains(id))
-    {
-        app.sidebar.selected_process = None;
-        app.sidebar.editing_description = false;
-        app.sidebar.description_input.clear();
+    if app.sidebar.selected_tree.is_none() {
+        app.sidebar.select_poly();
     }
 
-    if let Some(process_id) = app
+    if let Some(object_id) = app
         .selected_objects
         .iter()
-        .find(|id| live_processes.contains(id.as_str()))
+        .find(|id| live_objects.contains(id.as_str()))
         .cloned()
     {
-        if app.sidebar.selected_process.as_deref() != Some(process_id.as_str()) {
-            app.sidebar.select_process(process_id.clone());
-        }
-        app.sidebar.expanded.extend(model::ancestor_ids(
-            &published.geometry.objects,
-            &process_id,
-        ));
-    } else if app.sidebar.selected_process.is_none() {
-        if let Some(first) = published
-            .geometry
-            .objects
-            .iter()
-            .find(|object| object.kind == NodeKind::Process)
-        {
-            app.sidebar.select_process(first.id.clone());
-            app.sidebar.selected_tree = Some(first.id.clone());
-            app.sidebar
-                .expanded
-                .extend(model::ancestor_ids(&published.geometry.objects, &first.id));
-        }
+        app.sidebar.select_target(object_id.clone());
+        app.sidebar
+            .expanded
+            .extend(model::ancestor_ids(&published.geometry.objects, &object_id));
     }
 }
 
-fn selected_log_lines(app: &PolygramApp) -> Vec<execution::ExecutionLine> {
-    let Some(process_id) = app.sidebar.selected_process.as_deref() else {
-        return Vec::new();
-    };
+fn selected_log_lines(
+    app: &PolygramApp,
+    target: &model::SidebarTarget,
+    voice_data: &crate::app::voice::VoicePanelData,
+) -> Vec<execution::ExecutionLine> {
+    if target.kind == model::SidebarTargetKind::Poly {
+        return voice_data
+            .working
+            .then(|| execution::ExecutionLine {
+                time: "сейчас".to_owned(),
+                message: voice_data.status_title.clone(),
+            })
+            .into_iter()
+            .collect();
+    }
     let mut lines: Vec<_> = app
         .log_state
         .entries
         .iter()
-        .filter(|entry| entry.target.as_deref() == Some(process_id))
+        .filter(|entry| entry.target.as_deref() == Some(target.id.as_str()))
         .rev()
         .take(4)
         .map(|entry| execution::ExecutionLine {
@@ -158,44 +145,11 @@ fn selected_log_lines(app: &PolygramApp) -> Vec<execution::ExecutionLine> {
     lines
 }
 
-/// Запрос считается удовлетворённым только по реальным статусам его записей.
-fn request_is_satisfied(object: &polygram_core::ObjectGeom, published: &Published) -> bool {
-    object.requests.iter().all(|entry| {
-        matches!(
-            published.dynamic.status.get(entry.ix as usize),
-            Some(StatusCode::Ok | StatusCode::Surplus)
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polygram_core::layout::Rect;
 
-    fn process(id: &str, entry_ix: u32) -> polygram_core::ObjectGeom {
-        polygram_core::ObjectGeom {
-            ix: 0,
-            id: id.to_owned(),
-            name: "Процесс".to_owned(),
-            kind: NodeKind::Process,
-            rect: Rect::new(0, 0, 1, 1),
-            direction: None,
-            requests: vec![polygram_core::geometry::EntryGeom {
-                ix: entry_ix,
-                name: "condition".to_owned(),
-                title: "Условие".to_owned(),
-                value: polygram_core::MetricValue::Binary(true),
-                supplied: polygram_core::MetricValue::Binary(true),
-                unit: String::new(),
-            }],
-            results: Vec::new(),
-            parent: None,
-            icon: String::new(),
-        }
-    }
-
-    fn add_test_process(app: &mut PolygramApp) {
+    fn add_test_objects(app: &mut PolygramApp) {
         for command in [
             polygram_core::Command::AddObject {
                 id: Some("1".to_owned()),
@@ -220,24 +174,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn renders_live_tree_and_process_panel_without_panicking() {
-        let (mut app, directory) = crate::app::test_support::test_app("sidebar_render");
-        add_test_process(&mut app);
-        let published = app.published();
-        let context = egui::Context::default();
-        context.set_pixels_per_point(1.0);
+    fn run_frame(
+        app: &mut PolygramApp,
+        context: &egui::Context,
+        input: egui::RawInput,
+    ) -> egui::FullOutput {
+        context.run_ui(input, |ctx| {
+            polygram_canvas::register_inter_fonts(ctx);
+            egui_extras::loaders::install_image_loaders(ctx);
+            let published = app.published();
+            egui::CentralPanel::default().show(ctx, |ui| render(app, ui, &published));
+            settings::render(app, ctx, &published);
+        })
+    }
+
+    fn input() -> egui::RawInput {
         let mut input = egui::RawInput::default();
         input.screen_rect = Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
             egui::vec2(1280.0, 800.0),
         ));
-        let mut output = context.run_ui(input, |ctx| {
-            polygram_canvas::register_inter_fonts(ctx);
-            egui_extras::loaders::install_image_loaders(ctx);
-            egui::CentralPanel::default().show(ctx, |ui| render(&mut app, ui, &published));
-        });
-        let rendered_text = output
+        input
+    }
+
+    fn rendered_text(output: &egui::FullOutput) -> String {
+        output
             .shapes
             .iter()
             .filter_map(|clipped| match &clipped.shape {
@@ -245,69 +206,204 @@ mod tests {
                 _ => None,
             })
             .collect::<Vec<_>>()
-            .join("\n");
-        for expected in [
-            "Поли",
-            "Рубка леса",
-            "ОПИСАНИЕ",
-            "Выполнение",
-            "Доказательство выполнения",
-            "ЧАТ С АГЕНТОМ",
-            "Отправить",
-            "Пауза",
-        ] {
-            assert!(
-                rendered_text.contains(expected),
-                "missing rendered text: {expected}"
-            );
-        }
-        output.textures_delta.clear();
-        assert_eq!(app.sidebar.selected_process.as_deref(), Some("205"));
-        assert!(app.sidebar.expanded.contains("1"));
-        assert!(app.sidebar.tree_visible);
-        drop(app);
-        std::fs::remove_dir_all(directory).expect("remove sidebar render test directory");
+            .join("\n")
     }
 
     #[test]
-    fn live_selection_and_deletion_update_sidebar_state() {
-        let (mut app, directory) = crate::app::test_support::test_app("sidebar_selection");
-        add_test_process(&mut app);
+    fn poly_is_default_chat_and_legacy_window_is_absent() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_poly_default");
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut output = run_frame(&mut app, &context, input());
+        let text = rendered_text(&output);
+        for expected in ["ЧАТ С ПОЛИ", "МИКРОФОН", "Ответ Поли", "Разговор"]
+        {
+            assert!(text.contains(expected), "missing rendered text: {expected}");
+        }
+        assert!(!text.contains("Агент #"));
+        assert!(context
+            .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
+            .is_none());
+        output.textures_delta.clear();
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove Poly Sidebar test directory");
+    }
+
+    #[test]
+    fn renders_selected_process_without_permanent_execution_sections() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_process_target");
+        add_test_objects(&mut app);
+        app.selected_objects = vec!["205".to_owned()];
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut output = run_frame(&mut app, &context, input());
+        let text = rendered_text(&output);
+        for expected in ["Рубка леса", "ОПИСАНИЕ", "ЧАТ С АГЕНТОМ", "Разговор"]
+        {
+            assert!(text.contains(expected), "missing rendered text: {expected}");
+        }
+        assert!(!text.contains("Доказательство выполнения"));
+        assert!(!text.contains("Агент #205"));
+        output.textures_delta.clear();
+        assert_eq!(app.sidebar.selected_tree.as_deref(), Some("205"));
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove Process Sidebar test directory");
+    }
+
+    #[test]
+    fn execution_and_evidence_appear_only_during_agent_activity() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_agent_activity");
+        add_test_objects(&mut app);
+        app.selected_objects = vec!["205".to_owned()];
+        app.sidebar.composer = "Выполни шаг".to_owned();
+        assert!(app.sidebar.send_message("205", "Рубка леса"));
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut output = run_frame(&mut app, &context, input());
+        let active_text = rendered_text(&output);
+        assert!(active_text.contains("Выполнение"));
+        assert!(active_text.contains("Доказательство выполнения"));
+        assert!(active_text.contains("Доказательство появится"));
+        output.textures_delta.clear();
+
+        std::thread::sleep(Duration::from_millis(260));
+        let mut output = run_frame(&mut app, &context, input());
+        let idle_text = rendered_text(&output);
+        assert!(!idle_text.contains("Доказательство выполнения"));
+        assert!(!app.sidebar.agent_is_active("205"));
+        output.textures_delta.clear();
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove activity Sidebar test directory");
+    }
+
+    #[test]
+    fn department_and_poly_have_distinct_settings_titles() {
+        let objects = [polygram_core::ObjectGeom {
+            ix: 0,
+            id: "1".to_owned(),
+            name: "Альфа".to_owned(),
+            kind: NodeKind::Department,
+            rect: polygram_core::layout::Rect::new(0, 0, 1, 1),
+            direction: None,
+            requests: Vec::new(),
+            results: Vec::new(),
+            parent: None,
+            icon: String::new(),
+        }];
+        let department = model::SidebarTarget::resolve(&objects, Some("1"));
+        assert_eq!(department.chat_title(), "ЧАТ С ОТДЕЛОМ");
+        assert_eq!(department.settings_title(), "Настройки Отдела");
+        assert_eq!(
+            model::SidebarTarget::poly().settings_title(),
+            "Настройки Поли"
+        );
+    }
+
+    #[test]
+    fn deleted_target_returns_to_poly_chat() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_deleted_target");
+        add_test_objects(&mut app);
         app.selected_objects = vec!["205".to_owned()];
         app.sidebar
             .descriptions
             .insert("205".to_owned(), "Заготовка древесины".to_owned());
         let published = app.published();
         sync_with_live_map(&mut app, &published);
-        assert_eq!(app.sidebar.selected_process.as_deref(), Some("205"));
+        assert_eq!(app.sidebar.selected_tree.as_deref(), Some("205"));
 
         app.apply_cmd(polygram_core::Command::RemoveObject {
             object: "205".to_owned(),
         });
         let published = app.published();
         sync_with_live_map(&mut app, &published);
-        assert_eq!(app.sidebar.selected_process, None);
+        assert_eq!(
+            app.sidebar.selected_tree.as_deref(),
+            Some(model::AGENT_ROOT_ID)
+        );
         assert!(!app.sidebar.descriptions.contains_key("205"));
         drop(app);
-        std::fs::remove_dir_all(directory).expect("remove sidebar selection test directory");
+        std::fs::remove_dir_all(directory).expect("remove deleted target test directory");
     }
 
     #[test]
-    fn request_status_uses_entry_index_after_deletions() {
-        let object = process("205", 7);
-        let mut published = Published {
-            rev: 1,
-            dynamic: Default::default(),
-            geometry: Default::default(),
-            metric_defs: Vec::new(),
-            camera_fit_requested: false,
-            auto_screenshot: false,
-        };
-        published.dynamic.status = (0..8).map(|_| StatusCode::Expected).collect();
-        assert!(!request_is_satisfied(&object, &published));
-        published.dynamic.status[7] = StatusCode::Ok;
-        assert!(request_is_satisfied(&object, &published));
-        published.dynamic.status[7] = StatusCode::Surplus;
-        assert!(request_is_satisfied(&object, &published));
+    fn process_settings_are_empty_and_escape_closes_modal() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_process_settings");
+        add_test_objects(&mut app);
+        app.selected_objects = vec!["205".to_owned()];
+        app.sidebar.open_settings("205".to_owned());
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut first_output = run_frame(&mut app, &context, input());
+        first_output.textures_delta.clear();
+        let mut output = run_frame(&mut app, &context, input());
+        let text = rendered_text(&output);
+        assert!(text.contains("Настройки Процесса"), "text={text}");
+        assert!(!text.contains("GEMINI_API_KEY"), "text={text}");
+        assert!(text.contains("Готово"), "text={text}");
+        output.textures_delta.clear();
+
+        let mut escape = input();
+        escape.events = vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::default(),
+        }];
+        let mut output = run_frame(&mut app, &context, escape);
+        output.textures_delta.clear();
+        assert_eq!(app.sidebar.settings_target, None);
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove Process settings test directory");
+    }
+
+    #[test]
+    fn poly_settings_use_branded_modal_and_contain_gemini_key() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_poly_settings");
+        app.sidebar.open_settings(model::AGENT_ROOT_ID.to_owned());
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut first_output = run_frame(&mut app, &context, input());
+        first_output.textures_delta.clear();
+        let mut settled_input = input();
+        settled_input.time = Some(10.0);
+        let mut output = run_frame(&mut app, &context, settled_input);
+        let text = rendered_text(&output);
+        assert!(
+            text.contains("Настройки Поли"),
+            "target={:?}, text={text}",
+            app.sidebar.settings_target
+        );
+        assert!(text.contains("GEMINI_API_KEY"), "text={text}");
+        assert!(text.contains("Готово"), "text={text}");
+        let has_fullscreen_backdrop = output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => {
+                rect.fill
+                    == egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA)
+                    && rect.rect.contains(egui::pos2(20.0, 780.0))
+                    && rect.rect.contains(egui::pos2(1260.0, 20.0))
+            }
+            _ => false,
+        });
+        let backdrop_rects: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) if rect.rect.width() * rect.rect.height() > 100_000.0 => {
+                    Some(format!(
+                        "{:?} fill={:?} clip={:?}",
+                        rect.rect, rect.fill, clipped.clip_rect
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            has_fullscreen_backdrop,
+            "missing fullscreen modal backdrop: {backdrop_rects:?}"
+        );
+        output.textures_delta.clear();
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
     }
 }

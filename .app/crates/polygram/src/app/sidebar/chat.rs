@@ -1,18 +1,18 @@
-//! Сообщения чата Процесса и нижнее поле ввода из референса.
+//! Сообщения выбранного чата и нижнее поле ввода из референса.
 
 use egui::{
-    Align, CornerRadius, CursorIcon, FontId, Frame, Key, Label, Layout, Margin, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    Align, CornerRadius, CursorIcon, FontId, Frame, Key, Label, Layout, Margin, Rect, Response,
+    RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
 };
-use polygram_core::ObjectGeom;
 
 use super::{
+    model::SidebarTarget,
     state::{MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
 
-pub fn render_messages(ui: &mut Ui, state: &SidebarState, process_id: &str) {
-    let Some(messages) = state.chats.get(process_id) else {
+pub fn render_messages(ui: &mut Ui, state: &SidebarState, target_id: &str) {
+    let Some(messages) = state.chats.get(target_id) else {
         return;
     };
     for message in messages {
@@ -74,7 +74,13 @@ fn render_message(ui: &mut Ui, message: &SidebarMessage) {
     });
 }
 
-pub fn render_composer(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeom) {
+/// Отправить сообщение; вернуть `true` при нажатии «Разговор».
+pub fn render_composer(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target: &SidebarTarget,
+    voice_active: bool,
+) -> bool {
     let wrap = Frame::new()
         .fill(style::BG)
         .inner_margin(Margin {
@@ -105,7 +111,7 @@ pub fn render_composer(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeo
                             .text_color(style::TEXT)
                             .desired_width(f32::INFINITY)
                             .hint_text(
-                                RichText::new("Написать агенту процесса...")
+                                RichText::new(target.composer_hint())
                                     .font(style::regular(12.5))
                                     .color(style::TEXT_DIM),
                             ),
@@ -115,10 +121,11 @@ pub fn render_composer(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeo
                             .input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
                     let (footer, _) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
-                    send |= render_footer(ui, state, footer);
-                    input
+                    let actions = render_footer(ui, footer, voice_active);
+                    send |= actions.send;
+                    (input, actions.talk)
                 });
-            if composer.inner.has_focus() {
+            if composer.inner.0.has_focus() {
                 ui.painter().rect_stroke(
                     composer.response.rect,
                     CornerRadius::same(6),
@@ -126,7 +133,7 @@ pub fn render_composer(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeo
                     StrokeKind::Inside,
                 );
             }
-            send
+            (send, composer.inner.1)
         });
     ui.painter().line_segment(
         [
@@ -135,80 +142,42 @@ pub fn render_composer(ui: &mut Ui, state: &mut SidebarState, object: &ObjectGeo
         ],
         Stroke::new(1.0, style::SECTION_BORDER),
     );
-    if wrap.inner {
-        state.send_message(&object.id, &object.name);
+    if wrap.inner.0 {
+        state.send_message(&target.id, &target.name);
     }
+    wrap.inner.1
 }
 
-/// Нарисовать «Пауза» и «Отправить» справа; вернуть клик по отправке.
-fn render_footer(ui: &mut Ui, _state: &mut SidebarState, rect: Rect) -> bool {
+#[derive(Clone, Copy, Default)]
+struct FooterActions {
+    send: bool,
+    talk: bool,
+}
+
+fn render_footer(ui: &mut Ui, rect: Rect, voice_active: bool) -> FooterActions {
     let send_width = text_width(ui, "Отправить", style::semibold(12.0)) + 24.0;
+    let talk_width = text_width(ui, "Разговор", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
     let pause_width = text_width(ui, "Пауза", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
     let send_rect = Rect::from_min_size(
         egui::pos2(rect.right() - send_width, rect.top()),
         Vec2::new(send_width, 28.0),
     );
+    let talk_rect = Rect::from_min_size(
+        egui::pos2(send_rect.left() - 8.0 - talk_width, rect.top()),
+        Vec2::new(talk_width, 28.0),
+    );
     let pause_rect = Rect::from_min_size(
-        egui::pos2(send_rect.left() - 8.0 - pause_width, rect.top()),
+        egui::pos2(talk_rect.left() - 8.0 - pause_width, rect.top()),
         Vec2::new(pause_width, 28.0),
     );
 
-    let pause = ui.interact(
-        pause_rect,
-        ui.scope_id().with("sidebar_pause"),
-        Sense::click(),
-    );
-    if pause.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    ui.painter().rect_filled(
-        pause_rect,
-        CornerRadius::same(4),
-        if pause.hovered() {
-            style::PAUSE_HOVER_BG
-        } else {
-            style::PAUSE_BG
-        },
-    );
-    ui.painter().rect_stroke(
-        pause_rect,
-        CornerRadius::same(4),
-        Stroke::new(
-            1.0,
-            if pause.hovered() {
-                style::BORDER_HOVER
-            } else {
-                style::BORDER
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    let pause_icon = Rect::from_center_size(
-        egui::pos2(pause_rect.left() + 10.0 + 6.0, pause_rect.center().y),
-        Vec2::splat(12.0),
-    );
-    let pause_color = if pause.hovered() {
-        style::TEXT
+    secondary_button(ui, pause_rect, "Пауза", "pause", false);
+    let talk = secondary_button(ui, talk_rect, "Разговор", "mic", voice_active);
+    talk.clone().on_hover_text(if voice_active {
+        "Остановить разговор с Поли"
     } else {
-        style::TEXT_SECONDARY
-    };
-    for x in [pause_icon.left() + 2.0, pause_icon.right() - 4.0] {
-        ui.painter().rect_filled(
-            Rect::from_min_size(egui::pos2(x, pause_icon.top() + 1.0), Vec2::new(2.5, 10.0)),
-            CornerRadius::same(1),
-            pause_color,
-        );
-    }
-    text::paint_single_line(
-        ui,
-        Rect::from_min_max(
-            egui::pos2(pause_icon.right() + 5.0, pause_rect.top()),
-            pause_rect.max - Vec2::new(10.0, 0.0),
-        ),
-        "Пауза",
-        style::medium(12.0),
-        pause_color,
-    );
+        "Начать разговор Gemini Live с Поли"
+    });
 
     let send = ui.interact(
         send_rect,
@@ -234,7 +203,75 @@ fn render_footer(ui: &mut Ui, _state: &mut SidebarState, rect: Rect) -> bool {
         StrokeKind::Inside,
     );
     text::paint_single_line(ui, send_rect, "Отправить", style::semibold(12.0), style::BG);
-    send.clicked()
+    FooterActions {
+        send: send.clicked(),
+        talk: talk.clicked(),
+    }
+}
+
+fn secondary_button(ui: &mut Ui, rect: Rect, label: &str, icon: &str, active: bool) -> Response {
+    let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
+    let hovered = response.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let content_color = if active {
+        style::GREEN
+    } else if hovered {
+        style::TEXT
+    } else {
+        style::TEXT_SECONDARY
+    };
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(4),
+        if hovered {
+            style::PAUSE_HOVER_BG
+        } else {
+            style::PAUSE_BG
+        },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(
+            1.0,
+            if active {
+                style::GREEN
+            } else if hovered {
+                style::BORDER_HOVER
+            } else {
+                style::BORDER
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.left() + 16.0, rect.center().y),
+        Vec2::splat(12.0),
+    );
+    if icon == "pause" {
+        for x in [icon_rect.left() + 2.0, icon_rect.right() - 4.0] {
+            ui.painter().rect_filled(
+                Rect::from_min_size(egui::pos2(x, icon_rect.top() + 1.0), Vec2::new(2.5, 10.0)),
+                CornerRadius::same(1),
+                content_color,
+            );
+        }
+    } else {
+        style::paint_icon(ui, icon_rect, icon, content_color);
+    }
+    text::paint_single_line(
+        ui,
+        Rect::from_min_max(
+            egui::pos2(icon_rect.right() + 5.0, rect.top()),
+            rect.max - Vec2::new(10.0, 0.0),
+        ),
+        label,
+        style::medium(12.0),
+        content_color,
+    );
+    response
 }
 
 fn text_width(ui: &mut Ui, value: &str, font: FontId) -> f32 {
