@@ -34,6 +34,7 @@ fn reference_statuses_render_expanded_without_panics() {
                     value: polygram_core::MetricValue::Number(12.5),
                     supplied: polygram_core::MetricValue::Null,
                     unit: "шт".into(),
+                    description: String::new(),
                 }
             })
             .collect();
@@ -46,6 +47,7 @@ fn reference_statuses_render_expanded_without_panics() {
         value: polygram_core::MetricValue::Number(15.0),
         supplied: polygram_core::MetricValue::Null,
         unit: "шт".into(),
+        description: String::new(),
     }];
     let dynamic = DynamicState {
         status: statuses.into(),
@@ -96,6 +98,7 @@ fn covers_are_above_edges_and_ports_have_no_round_caps() {
         value: polygram_core::MetricValue::Number(1.0),
         supplied: polygram_core::MetricValue::Null,
         unit: "шт".into(),
+        description: String::new(),
     }];
     let mut target = proc("target", Rect::new(40, 0, 32, 11));
     target.requests = vec![EntryGeom {
@@ -105,6 +108,7 @@ fn covers_are_above_edges_and_ports_have_no_round_caps() {
         value: polygram_core::MetricValue::Null,
         supplied: polygram_core::MetricValue::Null,
         unit: "шт".into(),
+        description: String::new(),
     }];
     canvas.objects = vec![source, target];
     canvas.edges = vec![polygram_core::geometry::EdgeGeom {
@@ -176,6 +180,7 @@ fn dept(id: &str, rect: Rect, parent: Option<&str>) -> ObjectGeom {
         results: Vec::new(),
         parent: parent.map(|parent| parent.to_owned()),
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -191,6 +196,7 @@ fn proc(id: &str, rect: Rect) -> ObjectGeom {
         results: Vec::new(),
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 

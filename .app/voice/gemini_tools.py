@@ -71,6 +71,17 @@ _DECLARATIONS = [
     ),
     _tool("set_object_icon", "Установить или очистить иконку обложки объекта.", {**_OBJECT_ID, "icon": {"type": "STRING"}}, ["object_id", "icon"]),
     _tool(
+        "set_description",
+        "Прочитать через get_workspace и установить описание Отдела, Процесса или конкретного Показателя. Для Показателя обязательны entry_id и direction.",
+        {
+            **_OBJECT_ID,
+            "entry_id": {"type": "STRING", "nullable": True},
+            "direction": {"type": "STRING", "enum": ["request", "result"], "nullable": True},
+            "description": {"type": "STRING", "description": "Пустая строка очищает описание."},
+        },
+        ["object_id", "description"],
+    ),
+    _tool(
         "focus_object",
         "Выделить и плавно центрировать объект. Для контейнера добавь direction, для показателя — direction и entry_id из карты или шага экскурсии.",
         {

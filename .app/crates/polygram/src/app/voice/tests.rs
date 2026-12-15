@@ -42,6 +42,9 @@ fn talk_action_always_selects_gemini_live() {
 fn panel_data_exposes_live_button_status() {
     let (mut app, directory) = crate::app::test_support::test_app("voice_button_status");
     assert_eq!(app.voice.panel_data().button_status, "Выключена");
+    assert_eq!(app.voice.text_model(), DEFAULT_TEXT_MODEL);
+    app.voice.set_text_model(" custom-text-model ".to_owned());
+    assert_eq!(app.voice.text_model(), "custom-text-model");
     app.voice.fail("Нет соединения".to_owned());
     assert_eq!(app.voice.panel_data().button_status, "Ошибка");
     assert!(app.voice.panel_data().status_title.contains("Gemini Live"));

@@ -22,6 +22,7 @@ fn entry(ix: u32) -> EntryGeom {
         value: MetricValue::Null,
         supplied: MetricValue::Null,
         unit: String::new(),
+        description: String::new(),
     }
 }
 
@@ -38,6 +39,7 @@ fn process(ix: u32, x: i32, y: i32, n_req: u32, n_res: u32, base: u32) -> Object
         results: (0..n_res).map(|i| entry(base + n_req + i)).collect(),
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -53,6 +55,7 @@ fn department(ix: u32, rect: Rect) -> ObjectGeom {
         results: vec![],
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 

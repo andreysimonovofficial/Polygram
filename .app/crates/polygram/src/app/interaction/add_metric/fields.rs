@@ -28,6 +28,7 @@ const BG_SYNC_ACTIVE: Color32 = Color32::from_rgb(0x38, 0x38, 0x38);
 pub struct MetricForm<'a> {
     pub kind: &'a mut MetricKind,
     pub name: &'a mut String,
+    pub description: &'a mut String,
     pub value: &'a mut String,
     pub unit: &'a mut String,
     pub date: &'a mut Option<NaiveDate>,
@@ -282,6 +283,27 @@ pub fn render_metric_form(
                 10.0,
                 8.0,
                 8.0,
+            );
+
+            let description_rect = Rect::from_min_size(
+                pos2(frame_rect.min.x, frame_rect.max.y + 8.0),
+                Vec2::new(frame_rect.width(), 64.0),
+            );
+            ui.painter()
+                .rect_filled(description_rect, CornerRadius::same(4), MODAL_INPUT_BG);
+            ui.painter().rect_stroke(
+                description_rect,
+                CornerRadius::same(4),
+                Stroke::new(1.0, MODAL_BORDER),
+                StrokeKind::Middle,
+            );
+            ui.put(
+                description_rect.shrink2(Vec2::splat(8.0)),
+                egui::TextEdit::multiline(&mut *form.description)
+                    .frame(Frame::NONE)
+                    .font(FontId::new(13.0, FontFamily::Name("inter_medium".into())))
+                    .text_color(MODAL_TEXT)
+                    .hint_text("Описание показателя"),
             );
         });
 }

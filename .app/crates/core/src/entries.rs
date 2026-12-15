@@ -12,4 +12,6 @@ pub struct ObjectMetricData {
     pub alive: bool,
     /// Флаг «В процессе» для записи Результата.
     pub in_process: bool,
+    /// Описание конкретной записи Показателя, общее для UI и MCP.
+    pub description: String,
 }

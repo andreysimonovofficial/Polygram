@@ -149,6 +149,38 @@ impl Engine {
         Ok((oix, eix))
     }
 
+    /// Найти запись строго по внешнему объекту, стабильному ID и направлению.
+    pub fn find_entry_in_direction(
+        &self,
+        object: &str,
+        entry: &str,
+        direction: Direction,
+    ) -> Result<(ObjectIx, EntryIx)> {
+        let object_ix = self.find_object(object)?;
+        if self.hier.object(object_ix).kind != NodeKind::Process {
+            return Err(EngineError::InvalidConnection(
+                "описание показателя можно изменить только в Процессе".to_owned(),
+            ));
+        }
+        let mut matches = self.hier.live_object_metrics().filter(|&entry_ix| {
+            let metadata = self.hier.object_metric(entry_ix);
+            if metadata.ext_id != entry || metadata.direction != direction {
+                return false;
+            }
+            metadata.object == object_ix
+                || self.hier.object(metadata.object).parent == Some(object_ix)
+        });
+        let entry_ix = matches
+            .next()
+            .ok_or_else(|| EngineError::EntryNotFound(entry.to_owned()))?;
+        if matches.next().is_some() {
+            return Err(EngineError::InvalidConnection(format!(
+                "несколько записей «{entry}» найдены в направлении {direction:?}"
+            )));
+        }
+        Ok((object_ix, entry_ix))
+    }
+
     pub fn sync_sizes(&mut self) {
         // Индексы назначаются по слотам, а не по текущему числу живых сущностей.
         // После удалений live_count меньше следующего индекса, поэтому таблицы
@@ -280,6 +312,7 @@ impl Engine {
                                             value: self.vals.value[e.idx()].clone(),
                                             supplied: self.vals.supplied[e.idx()].clone(),
                                             unit: md.unit.clone(),
+                                            description: meta.description.clone(),
                                         };
                                         match meta.direction {
                                             Direction::Request => requests.push(geom),
@@ -302,6 +335,7 @@ impl Engine {
                                     value: self.vals.value[e.idx()].clone(),
                                     supplied: self.vals.supplied[e.idx()].clone(),
                                     unit: md.unit.clone(),
+                                    description: meta.description.clone(),
                                 };
                                 match meta.direction {
                                     Direction::Request => requests.push(geom),
@@ -323,6 +357,7 @@ impl Engine {
                             value: self.vals.value[e.idx()].clone(),
                             supplied: self.vals.supplied[e.idx()].clone(),
                             unit: md.unit.clone(),
+                            description: meta.description.clone(),
                         });
                     }
                 }
@@ -337,6 +372,7 @@ impl Engine {
                             value: self.vals.value[e.idx()].clone(),
                             supplied: self.vals.supplied[e.idx()].clone(),
                             unit: md.unit.clone(),
+                            description: meta.description.clone(),
                         });
                     }
                 }
@@ -352,6 +388,7 @@ impl Engine {
                     results,
                     parent: o.parent.map(|p| self.hier.object(p).id.clone()),
                     icon: o.icon.clone(),
+                    description: o.description.clone(),
                 }
             })
             .collect();

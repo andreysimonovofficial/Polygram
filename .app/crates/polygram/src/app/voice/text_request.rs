@@ -24,6 +24,7 @@ struct TextRequestPayload<'a> {
     request_id: &'a str,
     target_id: &'a str,
     text: &'a str,
+    text_model: &'a str,
     history: &'a [TextHistoryMessage],
 }
 
@@ -50,6 +51,7 @@ impl TextRequest {
         text: &str,
         history: &[TextHistoryMessage],
         gemini_key: &str,
+        text_model: &str,
         directory: PathBuf,
     ) -> Result<Self, String> {
         if gemini_key.trim().is_empty() {
@@ -69,6 +71,7 @@ impl TextRequest {
             request_id: &request_id,
             target_id: super::super::sidebar::model::AGENT_ROOT_ID,
             text,
+            text_model,
             history,
         };
         let data = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;

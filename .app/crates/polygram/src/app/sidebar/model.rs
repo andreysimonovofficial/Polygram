@@ -18,6 +18,7 @@ pub enum SidebarTargetKind {
 pub struct SidebarTarget {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub kind: SidebarTargetKind,
     pub icon_name: &'static str,
 }
@@ -27,6 +28,7 @@ impl SidebarTarget {
         Self {
             id: AGENT_ROOT_ID.to_owned(),
             name: "Поли".to_owned(),
+            description: String::new(),
             kind: SidebarTargetKind::Poly,
             icon_name: "bot",
         }
@@ -43,12 +45,14 @@ impl SidebarTarget {
             NodeKind::Process => Self {
                 id: object.id.clone(),
                 name: object.name.clone(),
+                description: object.description.clone(),
                 kind: SidebarTargetKind::Process,
                 icon_name: "book-up",
             },
             NodeKind::Department => Self {
                 id: object.id.clone(),
                 name: object.name.clone(),
+                description: object.description.clone(),
                 kind: SidebarTargetKind::Department,
                 icon_name: if object.parent.is_none() {
                     "building"
@@ -278,6 +282,7 @@ mod tests {
             rect: Rect::new(0, 0, 10, 10),
             direction: None,
             icon: String::new(),
+            description: String::new(),
             requests: Vec::new(),
             results: Vec::new(),
         }

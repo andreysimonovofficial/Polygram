@@ -13,7 +13,7 @@ use super::{
 };
 use crate::app::voice;
 
-pub const COMPOSER_HEIGHT: f32 = 115.0;
+pub const COMPOSER_HEIGHT: f32 = 133.0;
 
 /// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
@@ -25,10 +25,11 @@ pub fn show(
 ) -> chat::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
         || (target.kind == SidebarTargetKind::Poly && voice_data.working);
+    if !state.pinned && !state.process_preview {
+        return chat::ComposerAction::default();
+    }
     let current_evidence = state.current_evidence(&target.id).cloned();
     let mut action = chat::ComposerAction::default();
-    let mut visible = state.process_visible || state.process_preview;
-    let was_visible = visible;
     let response = Panel::left("workspace_process_sidebar")
         .default_size(state.process_width)
         .size_range(320.0..=720.0)
@@ -39,10 +40,10 @@ pub fn show(
                 .inner_margin(Margin::same(0))
                 .outer_margin(Margin::same(0)),
         )
-        .show_collapsible(ui, &mut visible, |ui| {
+        .show(ui, |ui| {
             render_header(ui, state, target);
             if target.kind != SidebarTargetKind::Poly {
-                render_description(ui, state, target);
+                action.description_save = render_description(ui, state, target);
             }
             render_chat_header(ui, target);
             let messages_height = (ui.available_height() - COMPOSER_HEIGHT).max(0.0);
@@ -73,22 +74,13 @@ pub fn show(
                             });
                     });
             });
-            action = chat::render_composer(ui, state, target, voice_data);
+            let composer_action = chat::render_composer(ui, state, target, voice_data);
+            action.send = composer_action.send;
+            action.talk = composer_action.talk;
         });
-    if !visible {
-        state.process_visible = false;
-        state.process_preview = false;
-    } else if !was_visible {
-        state.process_visible = true;
-        state.process_preview = false;
-    }
-    if visible {
-        if let Some(response) = response {
-            let width = response.response.rect.width();
-            if width >= 320.0 {
-                state.process_width = width.clamp(320.0, 720.0);
-            }
-        }
+    let width = response.response.rect.width();
+    if width >= 320.0 {
+        state.process_width = width.clamp(320.0, 720.0);
     }
     action
 }
@@ -184,7 +176,12 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
     style::bottom_border(ui, header.response.rect);
 }
 
-fn render_description(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
+fn render_description(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target: &SidebarTarget,
+) -> Option<(String, String)> {
+    let mut saved = None;
     let section = Frame::new()
         .inner_margin(Margin {
             left: 16,
@@ -244,7 +241,7 @@ fn render_description(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTar
 
             let mut save = edit.clicked() && state.editing_description;
             if edit.clicked() && !state.editing_description {
-                state.begin_description_edit(&target.id);
+                state.begin_description_edit(&target.description);
             }
 
             if state.editing_description {
@@ -272,14 +269,14 @@ fn render_description(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTar
                 save |= response.has_focus()
                     && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.command);
             } else {
-                let description = state.descriptions.get(&target.id);
                 let placeholder = match target.kind {
                     SidebarTargetKind::Department => "Добавьте краткое описание Отдела.",
                     _ => "Добавьте краткое описание Процесса.",
                 };
-                let (value, color) = match description {
-                    Some(value) => (value.as_str(), style::TEXT_SECONDARY),
-                    None => (placeholder, style::TEXT_DIM),
+                let (value, color) = if target.description.is_empty() {
+                    (placeholder, style::TEXT_DIM)
+                } else {
+                    (target.description.as_str(), style::TEXT_SECONDARY)
                 };
                 ui.add(
                     Label::new(
@@ -292,10 +289,11 @@ fn render_description(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTar
                 );
             }
             if save {
-                state.save_description(&target.id);
+                saved = Some((target.id.clone(), state.save_description()));
             }
         });
     style::bottom_border(ui, section.response.rect);
+    saved
 }
 
 fn render_chat_header(ui: &mut Ui, target: &SidebarTarget) {

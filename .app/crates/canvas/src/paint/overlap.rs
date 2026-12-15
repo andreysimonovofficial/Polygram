@@ -145,6 +145,7 @@ mod tests {
             results: Vec::new(),
             parent: None,
             icon: String::new(),
+            description: String::new(),
         }
     }
 

@@ -37,10 +37,11 @@ pub fn handle_add_metric_dialog(app: &mut PolygramApp, ctx: &Context, published:
         .cloned();
 
     paint_overlay(ctx);
+    let window_height = 269.0;
     let screen_rect = ctx.viewport_rect();
     let center_pos = egui::pos2(
         screen_rect.center().x - 270.0,
-        screen_rect.center().y - 98.5,
+        screen_rect.center().y - window_height / 2.0,
     );
 
     Window::new("add_metric_dialog")
@@ -48,7 +49,7 @@ pub fn handle_add_metric_dialog(app: &mut PolygramApp, ctx: &Context, published:
         .title_bar(false)
         .resizable(false)
         .collapsible(false)
-        .fixed_size([540.0, 197.0])
+        .fixed_size([540.0, window_height])
         .fixed_pos(center_pos)
         .frame(modal_frame())
         .show(ctx, |ui| {
@@ -64,6 +65,7 @@ pub fn handle_add_metric_dialog(app: &mut PolygramApp, ctx: &Context, published:
                 fields::MetricForm {
                     kind: &mut dialogs.add_metric_kind,
                     name: &mut dialogs.add_metric_name,
+                    description: &mut dialogs.add_metric_description,
                     value: &mut dialogs.add_metric_value,
                     unit: &mut dialogs.add_metric_unit,
                     date: &mut dialogs.add_metric_date,
@@ -119,40 +121,38 @@ pub fn handle_add_metric_dialog(app: &mut PolygramApp, ctx: &Context, published:
             .map(|definition| kind == definition.kind)
             .unwrap_or(false);
 
-        if reuse_existing {
-            app.apply_cmd(polygram_core::Command::AddMetricEntry {
-                object: object_id_for_cmd.clone(),
-                dir,
+        let mut commands = Vec::new();
+        if !reuse_existing {
+            commands.push(polygram_core::Command::AddMetricDef {
                 id: Some(name_for_cmd.clone()),
-                metric_def: existing_md.as_ref().unwrap().name.clone(),
                 name: name_for_cmd.clone(),
-                value: entry_value,
-                required: entry_required,
-                max: None,
-                fact: MetricValue::Null,
+                kind,
+                unit,
+                api: None,
             });
-        } else {
-            app.apply_batch(vec![
-                polygram_core::Command::AddMetricDef {
-                    id: Some(name_for_cmd.clone()),
-                    name: name_for_cmd.clone(),
-                    kind,
-                    unit,
-                    api: None,
-                },
-                polygram_core::Command::AddMetricEntry {
-                    object: object_id_for_cmd.clone(),
-                    dir,
-                    id: Some(name_for_cmd.clone()),
-                    metric_def: name_for_cmd.clone(),
-                    name: name_for_cmd.clone(),
-                    value: entry_value,
-                    required: entry_required,
-                    max: None,
-                    fact: MetricValue::Null,
-                },
-            ]);
         }
+        commands.push(polygram_core::Command::AddMetricEntry {
+            object: object_id_for_cmd.clone(),
+            dir,
+            id: Some(name_for_cmd.clone()),
+            metric_def: if reuse_existing {
+                existing_md.as_ref().unwrap().name.clone()
+            } else {
+                name_for_cmd.clone()
+            },
+            name: name_for_cmd.clone(),
+            value: entry_value,
+            required: entry_required,
+            max: None,
+            fact: MetricValue::Null,
+        });
+        commands.push(polygram_core::Command::SetEntryDescription {
+            object: object_id_for_cmd,
+            entry: name_for_cmd,
+            direction: dir,
+            description: app.dialogs.add_metric_description.trim().to_owned(),
+        });
+        app.apply_batch(commands);
 
         app.log_event(
             LogCategory::State,

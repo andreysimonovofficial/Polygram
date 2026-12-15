@@ -24,6 +24,7 @@ impl Canvas {
             results: Vec::new(),
             parent: None,
             icon: String::new(),
+            description: String::new(),
         });
         id
     }
@@ -49,6 +50,7 @@ impl Canvas {
             results: Vec::new(),
             parent: None,
             icon: String::new(),
+            description: String::new(),
         });
         id
     }

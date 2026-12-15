@@ -19,9 +19,10 @@ pub struct TreeAction {
 }
 
 pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Option<TreeAction> {
+    if !state.pinned && !state.tree_preview {
+        return None;
+    }
     let mut action = None;
-    let mut visible = state.tree_visible || state.tree_preview;
-    let was_visible = visible;
     let response = Panel::left("workspace_tree_sidebar")
         .default_size(state.tree_width)
         .size_range(160.0..=640.0)
@@ -32,7 +33,7 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                 .inner_margin(Margin::same(0))
                 .outer_margin(Margin::same(0)),
         )
-        .show_collapsible(ui, &mut visible, |ui| {
+        .show(ui, |ui| {
             let top = Frame::new()
                 .inner_margin(Margin {
                     left: 12,
@@ -40,7 +41,13 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                     right: 12,
                     bottom: 10,
                 })
-                .show(ui, |ui| render_search(ui, state));
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        render_pin(ui, state);
+                        render_search(ui, state);
+                    });
+                });
             style::bottom_border(ui, top.response.rect);
 
             egui::ScrollArea::vertical()
@@ -75,22 +82,53 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         });
                 });
         });
-    if !visible {
-        state.tree_visible = false;
-        state.tree_preview = false;
-    } else if !was_visible {
-        state.tree_visible = true;
-        state.tree_preview = false;
-    }
-    if visible {
-        if let Some(response) = response {
-            let width = response.response.rect.width();
-            if width >= 160.0 {
-                state.tree_width = width.clamp(160.0, 640.0);
-            }
-        }
+    let width = response.response.rect.width();
+    if width >= 160.0 {
+        state.tree_width = width.clamp(160.0, 640.0);
     }
     action
+}
+
+fn render_pin(ui: &mut Ui, state: &mut SidebarState) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(26.0, 30.0), Sense::click());
+    if response.hovered() || state.pinned {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(
+            1.0,
+            if state.pinned {
+                style::BORDER_FOCUS
+            } else {
+                style::BORDER
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    style::paint_icon(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+        "pin",
+        if state.pinned {
+            style::TEXT
+        } else {
+            style::TEXT_DIM
+        },
+    );
+    if response.clicked() {
+        state.pinned = !state.pinned;
+    }
+    response.clone().on_hover_text(if state.pinned {
+        "Открепить сайдбар"
+    } else {
+        "Закрепить сайдбар"
+    });
 }
 
 fn render_search(ui: &mut Ui, state: &mut SidebarState) {

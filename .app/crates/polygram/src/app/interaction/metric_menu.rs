@@ -122,11 +122,11 @@ pub fn render_editor(app: &mut PolygramApp, ctx: &egui::Context) {
     let label = format!("Изменить Показатель в {container_type}");
     let mut save = false;
     let mut cancel = false;
-    let window_height = if snapshot.error.is_some() {
+    let window_height = (if snapshot.error.is_some() {
         225.0
     } else {
         197.0
-    };
+    }) + 72.0;
 
     paint_overlay(ctx);
     let screen_rect = ctx.viewport_rect();
@@ -157,6 +157,7 @@ pub fn render_editor(app: &mut PolygramApp, ctx: &egui::Context) {
                     fields::MetricForm {
                         kind: &mut dialog.kind,
                         name: &mut dialog.name,
+                        description: &mut dialog.description,
                         value: &mut dialog.value,
                         unit: &mut dialog.unit,
                         date: &mut dialog.date,
@@ -215,9 +216,7 @@ fn open_editor(app: &mut PolygramApp, published: &Published, target: &MetricTarg
     let Some(entry) = entries.iter().find(|entry| entry.name == target.entry_id) else {
         return;
     };
-    let Ok((_, entry_ix)) = app.engine.find_entry(&target.object_id, &target.entry_id) else {
-        return;
-    };
+    let entry_ix = polygram_core::EntryIx(entry.ix);
     let definition_ix = app.engine.hierarchy().object_metric(entry_ix).metric_def;
     let definition = app.engine.hierarchy().metric_def(definition_ix);
     let value = match target.direction {
@@ -232,6 +231,7 @@ fn open_editor(app: &mut PolygramApp, published: &Published, target: &MetricTarg
     app.dialogs.metric_edit = Some(MetricEditDialog {
         target: target.clone(),
         name: entry.title.clone(),
+        description: entry.description.clone(),
         value: display_value(&value),
         original_value: value,
         unit: definition.unit.clone(),
@@ -258,7 +258,11 @@ fn apply_editor(app: &mut PolygramApp, dialog: &MetricEditDialog) -> Result<(), 
     }
     let (_, entry_ix) = app
         .engine
-        .find_entry(&dialog.target.object_id, &dialog.target.entry_id)
+        .find_entry_in_direction(
+            &dialog.target.object_id,
+            &dialog.target.entry_id,
+            dialog.target.direction,
+        )
         .map_err(|error| error.to_string())?;
     let definition_ix = app.engine.hierarchy().object_metric(entry_ix).metric_def;
     let definition_id = app
@@ -294,6 +298,12 @@ fn apply_editor(app: &mut PolygramApp, dialog: &MetricEditDialog) -> Result<(), 
             entry: dialog.target.entry_id.clone(),
             value,
         },
+    });
+    commands.push(Command::SetEntryDescription {
+        object: dialog.target.object_id.clone(),
+        entry: dialog.target.entry_id.clone(),
+        direction: dialog.target.direction,
+        description: dialog.description.trim().to_owned(),
     });
     if let Err((index, error)) = app.engine.apply_batch(Scope::Root, commands) {
         app.sync_canvas_from_engine();
@@ -414,6 +424,7 @@ mod tests {
         assert_eq!(binding.object, "001");
         assert_eq!(binding.entry, "views");
         dialog.name = "Просмотры видео".to_owned();
+        dialog.description = "Количество просмотров опубликованного видео".to_owned();
         dialog.unit = "просмотров".to_owned();
         apply_editor(&mut app, &dialog).unwrap();
         let object = app
@@ -434,6 +445,10 @@ mod tests {
         assert_eq!(object.results[0].name, "views");
         assert_eq!(object.results[0].title, "Просмотры видео");
         assert_eq!(object.results[0].value, MetricValue::Number(42.0));
+        assert_eq!(
+            object.results[0].description,
+            "Количество просмотров опубликованного видео"
+        );
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

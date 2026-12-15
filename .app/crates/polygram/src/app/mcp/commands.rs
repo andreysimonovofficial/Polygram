@@ -2,12 +2,10 @@
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{metrics, objects, state};
-use crate::app::{actions, persistence};
-use crate::app::sources::model::{
-    AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig,
-};
+use super::{descriptions, metrics, objects, state};
+use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::PolygramApp;
+use crate::app::{actions, persistence};
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
 pub fn execute(
@@ -33,6 +31,7 @@ pub fn execute(
         "rename_object" => objects::rename(app, &params),
         "move_object" => objects::move_object(app, &params),
         "set_object_icon" => objects::set_icon(app, &params),
+        "set_description" => descriptions::set(app, &params),
         "focus_object" => objects::focus(app, &params),
         "delete_objects" => objects::delete(app, &params),
         "add_metric" => metrics::add(app, &params),

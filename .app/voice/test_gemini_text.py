@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from gemini_text import (
     connection_config,
-    consume_text_session,
+    consume_text_model,
     run_text_request,
 )
 
@@ -36,80 +36,59 @@ class FakeTools:
         return {"result": {"saved": True}}
 
 
-class FakeSession:
+class FakeModels:
     def __init__(self, responses):
-        self.responses = responses
-        self.turns = None
-        self.tool_responses = []
+        self.responses = list(responses)
+        self.calls = []
 
-    async def send_client_content(self, turns, turn_complete):
-        self.turns = turns
-        self.completed = turn_complete
-
-    def receive(self):
-        async def iterator():
-            for response in self.responses:
-                yield response
-
-        return iterator()
-
-    async def send_tool_response(self, function_responses):
-        self.tool_responses.extend(function_responses)
+    async def generate_content(self, model, contents, config):
+        self.calls.append({"model": model, "contents": contents, "config": config})
+        return self.responses.pop(0)
 
 
 class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
-    async def test_history_roles_fragments_and_single_current_request(self):
-        session = FakeSession([
-            SimpleNamespace(
-                server_content=SimpleNamespace(
-                    model_turn=SimpleNamespace(parts=[SimpleNamespace(text="Готово", thought=False)]),
-                    turn_complete=True,
-                ),
-                tool_call=None,
-            )
+    async def test_history_roles_and_single_current_request(self):
+        models = FakeModels([
+            SimpleNamespace(function_calls=None, text="Готово", candidates=[])
         ])
-        result = await consume_text_session(
-            session,
+        result = await consume_text_model(
+            models,
             FakeTools(),
             FakeStatus(),
             "Создай процесс Публикации",
             [{"role": "agent", "text": "Ранее отвечено"}],
         )
         self.assertEqual(result, "Готово")
-        self.assertEqual(session.turns[0].role, "model")
-        self.assertEqual(session.turns[-1].role, "user")
-        self.assertEqual(session.turns[-1].parts[0].text, "Создай процесс Публикации")
-        self.assertEqual(len(session.turns), 2)
-        self.assertEqual(connection_config()["response_modalities"], ["TEXT"])
+        contents = models.calls[0]["contents"]
+        self.assertEqual(contents[0].role, "model")
+        self.assertEqual(contents[-1].role, "user")
+        self.assertEqual(contents[-1].parts[0].text, "Создай процесс Публикации")
+        self.assertEqual(len(contents), 2)
+        self.assertEqual(models.calls[0]["model"], "gemini-3.5-flash-lite")
+        self.assertNotIn("response_modalities", models.calls[0]["config"])
+        for tool in models.calls[0]["config"]["tools"]:
+            for declaration in tool.get("function_declarations", []):
+                self.assertNotIn("behavior", declaration)
 
     async def test_tool_round_trip_returns_function_response(self):
-        session = FakeSession([
+        call = SimpleNamespace(id="call-1", name="create_object", args={"name": "Публикации"})
+        model_content = SimpleNamespace(role="model", parts=[])
+        models = FakeModels([
             SimpleNamespace(
-                server_content=None,
-                tool_call=SimpleNamespace(
-                    function_calls=[
-                        SimpleNamespace(
-                            id="call-1",
-                            name="create_object",
-                            args={"name": "Публикации", "kind": "process"},
-                        )
-                    ]
-                ),
+                function_calls=[call],
+                text=None,
+                candidates=[SimpleNamespace(content=model_content)],
             ),
-            SimpleNamespace(
-                server_content=SimpleNamespace(
-                    model_turn=SimpleNamespace(parts=[SimpleNamespace(text="Создано", thought=False)]),
-                    turn_complete=True,
-                ),
-                tool_call=None,
-            ),
+            SimpleNamespace(function_calls=None, text="Создано", candidates=[]),
         ])
         tools = FakeTools()
-        result = await consume_text_session(session, tools, FakeStatus(), "Создай")
+        result = await consume_text_model(models, tools, FakeStatus(), "Создай")
         self.assertEqual(result, "Создано")
         self.assertEqual(tools.calls[0][0], "create_object")
-        self.assertEqual(session.tool_responses[0].id, "call-1")
-        self.assertTrue(session.tool_responses[0].response["result"]["saved"])
+        self.assertIs(models.calls[1]["contents"][-2], model_content)
+        function_response = models.calls[1]["contents"][-1].parts[0].function_response
+        self.assertEqual(function_response.id, "call-1")
+        self.assertTrue(function_response.response["result"]["saved"])
 
     def test_terminal_request_and_sanitized_error(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -117,12 +96,13 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             request = root / "request-1.request.json"
             result = root / "request-1.result.json"
             request.write_text(
-                json.dumps({"request_id": "request-1", "text": "Создай", "history": []}),
+                json.dumps({"request_id": "request-1", "text": "Создай", "history": [], "text_model": "custom-text"}),
                 encoding="utf-8",
             )
 
-            async def runner(bridge, status, text, history):
+            async def runner(bridge, status, text, history, text_model=None):
                 self.assertEqual(text, "Создай")
+                self.assertEqual(text_model, "custom-text")
                 return "Выполнено"
 
             with patch("gemini_text.PolygramBridge", return_value=object()):
@@ -133,7 +113,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["request_id"], "request-1")
             self.assertEqual(payload["response"], "Выполнено")
 
-            async def failing_runner(bridge, status, text, history):
+            async def failing_runner(bridge, status, text, history, text_model=None):
                 raise RuntimeError("bad secret-key")
 
             with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):

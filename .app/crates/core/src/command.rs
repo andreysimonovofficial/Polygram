@@ -52,6 +52,10 @@ pub enum Command {
         object: String,
         icon: String,
     },
+    SetObjectDescription {
+        object: String,
+        description: String,
+    },
 
     AddMetricDef {
         #[serde(default)]
@@ -133,6 +137,12 @@ pub enum Command {
         entry: String,
         #[serde(default)]
         in_process: bool,
+    },
+    SetEntryDescription {
+        object: String,
+        entry: String,
+        direction: Direction,
+        description: String,
     },
 
     Connect {

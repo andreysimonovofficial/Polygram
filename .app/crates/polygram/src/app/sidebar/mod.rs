@@ -14,12 +14,12 @@ mod tree;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use polygram_core::{runtime::Published, NodeKind};
+use polygram_core::{runtime::Published, Command, NodeKind, Scope};
 
 pub use settings::render as render_settings;
 pub use state::{SidebarSnapshot, SidebarState};
 
-use crate::app::PolygramApp;
+use crate::app::{persistence, PolygramApp};
 
 /// Нарисовать панели до CentralPanel, сохранив холст рабочим центром справа.
 pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
@@ -64,6 +64,21 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
             app.sidebar.send_message(&target.id, &target.name);
         }
     }
+    if let Some((object_id, description)) = action.description_save {
+        match app.engine.apply(
+            Scope::Root,
+            Command::SetObjectDescription {
+                object: object_id,
+                description,
+            },
+        ) {
+            Ok(_) => {
+                app.sync_canvas_from_engine();
+                persistence::save_now(app);
+            }
+            Err(error) => eprintln!("Не удалось сохранить описание объекта: {error}"),
+        }
+    }
     if action.talk {
         app.sidebar.select_poly();
         app.selected_objects.clear();
@@ -84,9 +99,6 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .expanded
         .retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
-    app.sidebar
-        .descriptions
-        .retain(|id, _| live_objects.contains(id.as_str()));
     app.sidebar
         .chats
         .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
@@ -188,6 +200,7 @@ mod tests {
         context: &egui::Context,
         input: egui::RawInput,
     ) -> egui::FullOutput {
+        app.sidebar.pinned = true;
         context.run_ui(input, |ctx| {
             polygram_canvas::register_inter_fonts(ctx);
             egui_extras::loaders::install_image_loaders(ctx);
@@ -225,10 +238,10 @@ mod tests {
         context.set_pixels_per_point(1.0);
         let mut output = run_frame(&mut app, &context, input());
         let text = rendered_text(&output);
-        for expected in ["ЧАТ С ПОЛИ", "Разговор", "Выключена", "Отправить"]
-        {
+        for expected in ["ЧАТ С ПОЛИ", "Разговор", "Отправить"] {
             assert!(text.contains(expected), "missing rendered text: {expected}");
         }
+        assert!(!text.contains("Выключена"));
         assert!(!text.contains("Агент #"));
         assert!(context
             .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
@@ -298,6 +311,7 @@ mod tests {
             results: Vec::new(),
             parent: None,
             icon: String::new(),
+            description: String::new(),
         }];
         let department = model::SidebarTarget::resolve(&objects, Some("1"));
         assert_eq!(department.chat_title(), "ЧАТ С ОТДЕЛОМ");
@@ -309,13 +323,37 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_reads_canonical_description_from_engine() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_engine_description");
+        add_test_objects(&mut app);
+        app.engine
+            .apply(
+                Scope::Root,
+                Command::SetObjectDescription {
+                    object: "205".to_owned(),
+                    description: "Каноническое описание Процесса".to_owned(),
+                },
+            )
+            .expect("set canonical description");
+        app.selected_objects = vec!["205".to_owned()];
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut output = run_frame(&mut app, &context, input());
+        let text = rendered_text(&output);
+        assert!(
+            text.contains("Каноническое описание Процесса"),
+            "text={text}"
+        );
+        output.textures_delta.clear();
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove canonical description test directory");
+    }
+
+    #[test]
     fn deleted_target_returns_to_poly_chat() {
         let (mut app, directory) = crate::app::test_support::test_app("sidebar_deleted_target");
         add_test_objects(&mut app);
         app.selected_objects = vec!["205".to_owned()];
-        app.sidebar
-            .descriptions
-            .insert("205".to_owned(), "Заготовка древесины".to_owned());
         let published = app.published();
         sync_with_live_map(&mut app, &published);
         assert_eq!(app.sidebar.selected_tree.as_deref(), Some("205"));
@@ -329,7 +367,6 @@ mod tests {
             app.sidebar.selected_tree.as_deref(),
             Some(model::AGENT_ROOT_ID)
         );
-        assert!(!app.sidebar.descriptions.contains_key("205"));
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove deleted target test directory");
     }
@@ -384,6 +421,7 @@ mod tests {
             app.sidebar.settings_target
         );
         assert!(text.contains("GEMINI_API_KEY"), "text={text}");
+        assert!(text.contains("Текстовая модель"), "text={text}");
         assert!(text.contains("Готово"), "text={text}");
         let has_fullscreen_backdrop = output.shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Rect(rect) => {

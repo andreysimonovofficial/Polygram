@@ -412,6 +412,7 @@ mod tests {
                 value: polygram_core::MetricValue::Null,
                 supplied: polygram_core::MetricValue::Null,
                 unit: String::new(),
+                description: String::new(),
             },
             polygram_core::EntryGeom {
                 ix: 1,
@@ -420,6 +421,7 @@ mod tests {
                 value: polygram_core::MetricValue::Null,
                 supplied: polygram_core::MetricValue::Null,
                 unit: String::new(),
+                description: String::new(),
             },
         ];
         let process = canvas

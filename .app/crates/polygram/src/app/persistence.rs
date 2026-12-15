@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use polygram_core::{Command, Direction, Engine};
+use polygram_core::{Command, Direction, Engine, Scope};
 use serde::{Deserialize, Serialize};
 
 use super::sidebar::SidebarSnapshot;
@@ -84,6 +84,10 @@ pub struct ViewSnapshot {
     pub sidebar: SidebarSnapshot,
     #[serde(default)]
     pub voice_mode: VoiceMode,
+    #[serde(default)]
+    pub voice_text_model: String,
+    #[serde(default)]
+    pub voice_live_model: String,
     /// Геометрия, к которой возвращается окно после полноэкранного режима.
     #[serde(default)]
     pub native_window: NativeWindowSnapshot,
@@ -122,6 +126,8 @@ impl WorkspaceSnapshot {
                 selected_container: app.selected_container.clone(),
                 sidebar: app.sidebar.snapshot(),
                 voice_mode: app.voice.mode(),
+                voice_text_model: app.voice.text_model().to_owned(),
+                voice_live_model: app.voice.live_model().to_owned(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
                 show_metrics_screen: app.dialogs.show_metrics_screen,
@@ -168,7 +174,9 @@ impl WorkspaceSnapshot {
             app.canvas.cell_size = self.camera.cell_size;
         }
         app.sync_canvas_from_engine();
-        let view = self.view;
+        let mut view = self.view;
+        app.voice.set_text_model(view.voice_text_model);
+        app.voice.set_live_model(view.voice_live_model);
         app.voice.set_mode(view.voice_mode);
         app.window = view.native_window.sanitized();
         app.selected_objects = view
@@ -183,6 +191,39 @@ impl WorkspaceSnapshot {
                 .iter()
                 .any(|object| &object.id == object_id)
         });
+        let legacy_descriptions = std::mem::take(&mut view.sidebar.descriptions);
+        let had_legacy_descriptions = !legacy_descriptions.is_empty();
+        let migration_commands: Vec<Command> = legacy_descriptions
+            .into_iter()
+            .filter_map(|(object_id, description)| {
+                let object = app
+                    .canvas
+                    .objects
+                    .iter()
+                    .find(|object| object.id == object_id)?;
+                let description = description.trim().to_owned();
+                if description.is_empty()
+                    || !object.description.trim().is_empty()
+                    || !matches!(
+                        object.kind,
+                        polygram_core::NodeKind::Department | polygram_core::NodeKind::Process
+                    )
+                {
+                    return None;
+                }
+                Some(Command::SetObjectDescription {
+                    object: object_id,
+                    description,
+                })
+            })
+            .collect();
+        if !migration_commands.is_empty() {
+            let result = app.engine.apply_batch(Scope::Root, migration_commands);
+            app.sync_canvas_from_engine();
+            result.map_err(|(index, error)| {
+                format!("команда миграции описания №{}: {error}", index + 1)
+            })?;
+        }
         app.sidebar.restore(view.sidebar);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
@@ -206,6 +247,9 @@ impl WorkspaceSnapshot {
             .insert(Direction::Result, view.result_section_open);
         app.prev_camera_zoom = app.canvas.camera.zoom;
         app.prev_camera_offset = app.canvas.camera.offset;
+        if had_legacy_descriptions {
+            save_now_result(app)?;
+        }
         Ok(())
     }
 }
@@ -478,6 +522,76 @@ mod tests {
         );
         drop(restored);
         std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn legacy_sidebar_descriptions_migrate_into_engine_once() {
+        let directory = std::env::temp_dir().join(format!(
+            "polygram_description_migration_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create migration directory");
+        let path = directory.join(WORKSPACE_FILE);
+        let mut original = PolygramApp::new();
+        original.persistence.path = path.clone();
+        original.engine = Engine::new();
+        original.sources = SourcesState::new();
+        original.apply_cmd(Command::AddObject {
+            id: Some("process".to_owned()),
+            name: "Процесс".to_owned(),
+            kind: polygram_core::NodeKind::Process,
+            author: None,
+            at: Some([0, 0]),
+            parent: None,
+            direction: None,
+        });
+        let mut snapshot = WorkspaceSnapshot::capture(&original);
+        snapshot
+            .view
+            .sidebar
+            .descriptions
+            .insert("process".to_owned(), "  Каноническое описание  ".to_owned());
+        snapshot
+            .view
+            .sidebar
+            .descriptions
+            .insert("missing".to_owned(), "Не мигрировать".to_owned());
+        drop(original);
+
+        let mut restored = PolygramApp::new();
+        restored.persistence.path = path.clone();
+        restored.engine = Engine::new();
+        restored.sources = SourcesState::new();
+        restore(&mut restored, snapshot).expect("restore legacy descriptions");
+        let geometry = restored.engine.geometry();
+        let process = geometry
+            .objects
+            .iter()
+            .find(|object| object.id == "process")
+            .unwrap();
+        assert_eq!(process.description, "Каноническое описание");
+        assert!(WorkspaceSnapshot::capture(&restored)
+            .view
+            .sidebar
+            .descriptions
+            .is_empty());
+        let journal_len = restored.engine.command_journal().len();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("read migrated workspace"))
+                .expect("decode migrated workspace");
+        assert!(saved["view"]["sidebar"].get("descriptions").is_none());
+
+        let snapshot = WorkspaceSnapshot::capture(&restored);
+        let mut second = PolygramApp::new();
+        second.persistence.path = path.clone();
+        second.engine = Engine::new();
+        second.sources = SourcesState::new();
+        restore(&mut second, snapshot).expect("restore migrated descriptions again");
+        assert_eq!(second.engine.command_journal().len(), journal_len);
+        drop(restored);
+        drop(second);
+        std::fs::remove_dir_all(directory).expect("remove migration directory");
     }
 
     #[test]

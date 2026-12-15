@@ -106,7 +106,8 @@ class GeminiLiveSession:
         send_task = None
         receive_task = None
         try:
-            async with client.aio.live.connect(model=MODEL, config=config) as session:
+            model = os.environ.get("POLYGRAM_GEMINI_LIVE_MODEL", MODEL)
+            async with client.aio.live.connect(model=model, config=config) as session:
                 audio.start()
                 self.status.update(state="listening", error="")
                 print("Gemini Live подключён. Поли слушает.", flush=True)

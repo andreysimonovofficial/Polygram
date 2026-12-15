@@ -36,6 +36,7 @@ pub struct MetricTarget {
 pub struct MetricEditDialog {
     pub target: MetricTarget,
     pub name: String,
+    pub description: String,
     pub value: String,
     pub original_value: polygram_core::MetricValue,
     pub unit: String,
@@ -61,6 +62,7 @@ pub struct DialogState {
     pub metric_edit: Option<MetricEditDialog>,
     pub add_metric_process_name: String,
     pub add_metric_name: String,
+    pub add_metric_description: String,
     pub add_metric_kind: MetricKind,
     pub add_metric_value: String,
     pub add_metric_date: Option<NaiveDate>,
@@ -100,6 +102,7 @@ impl DialogState {
             metric_edit: None,
             add_metric_process_name: String::new(),
             add_metric_name: String::new(),
+            add_metric_description: String::new(),
             add_metric_kind: MetricKind::Number,
             add_metric_value: String::new(),
             add_metric_date: None,
@@ -140,6 +143,7 @@ impl DialogState {
         self.add_metric_target = None;
         self.add_metric_process_name.clear();
         self.add_metric_name.clear();
+        self.add_metric_description.clear();
         self.add_metric_value.clear();
         self.add_metric_date = None;
         self.add_metric_date_popup_open = false;
@@ -199,6 +203,7 @@ impl DialogState {
             Direction::Request => format!("request{}", n + 1),
             Direction::Result => format!("result{}", n + 1),
         };
+        self.add_metric_description.clear();
         self.add_metric_kind = MetricKind::Number;
         self.add_metric_value = "0".to_owned();
         self.add_metric_date = None;

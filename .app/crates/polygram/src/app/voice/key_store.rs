@@ -93,6 +93,7 @@ impl super::VoiceState {
                 self.key_input.clear();
                 self.key_notice = "Ключ сохранён в Диспетчере учётных данных Windows.".to_owned();
                 self.status.error.clear();
+                self.models.reset();
             }
             Err(error) => self.key_notice = error,
         }
@@ -106,6 +107,7 @@ impl super::VoiceState {
                 self.key_origin = GeminiKeyOrigin::None;
                 self.key_input.clear();
                 self.key_notice = "Сохранённый ключ удалён.".to_owned();
+                self.models.reset();
             }
             Err(error) => self.key_notice = error,
         }

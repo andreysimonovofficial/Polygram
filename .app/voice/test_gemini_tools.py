@@ -70,6 +70,17 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
             [("create_object", {"name": "Публикации", "kind": "process"})],
         )
 
+    async def test_set_description_is_forwarded_with_direction(self):
+        args = {
+            "object_id": "process-1",
+            "entry_id": "views",
+            "direction": "result",
+            "description": "Доказательство результата",
+        }
+        result = await self.executor.execute("set_description", args)
+        self.assertEqual(result["result"]["description"], args["description"])
+        self.assertEqual(self.bridge.calls, [("set_description", args)])
+
     async def test_unknown_tool_and_bridge_error_are_returned_to_model(self):
         rejected = await self.executor.execute("delete_everything", {})
         failed = await self.executor.execute("add_metric", {"object_id": "missing"})
@@ -112,6 +123,15 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("direction", focus_properties)
         self.assertIn("entry_id", focus_properties)
         self.assertIn("bind_source_metric", by_name)
+        self.assertIn("set_description", by_name)
+        self.assertEqual(
+            by_name["set_description"]["parameters"]["required"],
+            ["object_id", "description"],
+        )
+        self.assertEqual(
+            by_name["set_description"]["parameters"]["properties"]["direction"]["enum"],
+            ["request", "result"],
+        )
         names[0]["name"] = "changed"
         self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "get_workspace")
 

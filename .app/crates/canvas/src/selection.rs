@@ -57,6 +57,7 @@ mod tests {
             results: Vec::new(),
             parent: parent.map(str::to_owned),
             icon: String::new(),
+            description: String::new(),
         }
     }
 

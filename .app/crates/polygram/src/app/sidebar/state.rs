@@ -60,6 +60,9 @@ pub struct SidebarSnapshot {
     pub tree_visible: bool,
     #[serde(default = "default_true")]
     pub process_visible: bool,
+    /// Закрепление отключает автоскрытие; прежние visible-поля оставлены для downgrade.
+    #[serde(default)]
+    pub pinned: bool,
     #[serde(default = "default_tree_width")]
     pub tree_width: f32,
     #[serde(default = "default_process_width")]
@@ -74,7 +77,8 @@ pub struct SidebarSnapshot {
     pub execution_open: bool,
     #[serde(default = "default_true")]
     pub proof_open: bool,
-    /// Краткие описания по внешнему `ObjectGeom.id`; JSON в `view.sidebar`, не Engine/MCP.
+    /// Legacy-копия только для миграции в Engine; новые снимки её не содержат.
+    #[serde(default, skip_serializing)]
     pub descriptions: BTreeMap<String, String>,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
 }
@@ -84,6 +88,7 @@ impl Default for SidebarSnapshot {
         Self {
             tree_visible: true,
             process_visible: true,
+            pinned: false,
             tree_width: default_tree_width(),
             process_width: default_process_width(),
             selected_tree: default_selected_tree(),
@@ -99,8 +104,7 @@ impl Default for SidebarSnapshot {
 
 /// Полное состояние Sidebar, включая временные поля редактирования и ввода.
 pub struct SidebarState {
-    pub tree_visible: bool,
-    pub process_visible: bool,
+    pub pinned: bool,
     pub tree_width: f32,
     pub process_width: f32,
     pub tree_preview: bool,
@@ -110,7 +114,6 @@ pub struct SidebarState {
     pub query: String,
     pub execution_open: bool,
     pub proof_open: bool,
-    pub descriptions: BTreeMap<String, String>,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
     pub editing_description: bool,
     pub description_input: String,
@@ -123,8 +126,7 @@ pub struct SidebarState {
 impl Default for SidebarState {
     fn default() -> Self {
         Self {
-            tree_visible: true,
-            process_visible: true,
+            pinned: false,
             tree_width: default_tree_width(),
             process_width: default_process_width(),
             tree_preview: false,
@@ -134,7 +136,6 @@ impl Default for SidebarState {
             query: String::new(),
             execution_open: true,
             proof_open: true,
-            descriptions: BTreeMap::new(),
             chats: BTreeMap::new(),
             editing_description: false,
             description_input: String::new(),
@@ -169,24 +170,17 @@ impl SidebarState {
         self.settings_target = None;
     }
 
-    pub fn begin_description_edit(&mut self, target_id: &str) {
-        self.description_input = self
-            .descriptions
-            .get(target_id)
-            .cloned()
-            .unwrap_or_default();
+    pub fn begin_description_edit(&mut self, current_text: &str) {
+        self.description_input = current_text.to_owned();
         self.editing_description = true;
     }
 
-    pub fn save_description(&mut self, target_id: &str) {
+    /// Завершает черновик и возвращает текст для durable-команды Engine.
+    pub fn save_description(&mut self) -> String {
         let description = self.description_input.trim().to_owned();
-        if description.is_empty() {
-            self.descriptions.remove(target_id);
-        } else {
-            self.descriptions.insert(target_id.to_owned(), description);
-        }
         self.editing_description = false;
         self.description_input.clear();
+        description
     }
 
     /// Добавляет финальное сообщение один раз по стабильному ID события.
@@ -314,27 +308,33 @@ impl SidebarState {
         self.evidence.get(target_id).and_then(|items| items.last())
     }
 
-    /// Временно раскрыть свёрнутые панели с левого края, пока курсор находится на Sidebar.
+    /// При неактивном Pin показывает панели только при наведении на левый край или сам Sidebar.
     pub fn update_hover_previews(&mut self, pointer: Option<egui::Pos2>) {
+        if self.pinned {
+            self.tree_preview = false;
+            self.process_preview = false;
+            return;
+        }
         let Some(pointer) = pointer else {
             self.tree_preview = false;
             self.process_preview = false;
             return;
         };
-        let tree_present = self.tree_visible || self.tree_preview;
+        let tree_present = self.tree_preview;
         let tree_right = if tree_present { self.tree_width } else { 0.0 };
-        if !self.tree_visible && (0.0..=12.0).contains(&pointer.x) {
+        if !self.tree_preview && (0.0..=12.0).contains(&pointer.x) {
             self.tree_preview = true;
+            self.process_preview = true;
         }
-        if !self.process_visible && tree_present && (pointer.x - tree_right).abs() <= 10.0 {
+        if !self.process_preview && tree_present && (pointer.x - tree_right).abs() <= 10.0 {
             self.process_preview = true;
         }
 
-        let expanded_right = (if self.tree_visible || self.tree_preview {
+        let expanded_right = (if self.tree_preview {
             self.tree_width
         } else {
             0.0
-        }) + (if self.process_visible || self.process_preview {
+        }) + (if self.process_preview {
             self.process_width
         } else {
             0.0
@@ -348,8 +348,9 @@ impl SidebarState {
 
     pub fn snapshot(&self) -> SidebarSnapshot {
         SidebarSnapshot {
-            tree_visible: self.tree_visible,
-            process_visible: self.process_visible,
+            tree_visible: true,
+            process_visible: true,
+            pinned: self.pinned,
             tree_width: self.tree_width,
             process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
@@ -357,14 +358,13 @@ impl SidebarState {
             expanded: self.expanded.clone(),
             execution_open: self.execution_open,
             proof_open: self.proof_open,
-            descriptions: self.descriptions.clone(),
+            descriptions: BTreeMap::new(),
             chats: self.chats.clone(),
         }
     }
 
     pub fn restore(&mut self, snapshot: SidebarSnapshot) {
-        self.tree_visible = snapshot.tree_visible;
-        self.process_visible = snapshot.process_visible;
+        self.pinned = snapshot.pinned;
         self.tree_width = snapshot.tree_width.clamp(160.0, 640.0);
         self.process_width = snapshot.process_width.clamp(320.0, 720.0);
         self.tree_preview = false;
@@ -376,7 +376,6 @@ impl SidebarState {
         self.expanded = snapshot.expanded;
         self.execution_open = snapshot.execution_open;
         self.proof_open = snapshot.proof_open;
-        self.descriptions = snapshot.descriptions;
         self.chats = snapshot.chats;
         self.query.clear();
         self.editing_description = false;
@@ -427,16 +426,15 @@ mod tests {
     }
 
     #[test]
-    fn description_edit_saves_trimmed_text_and_removes_empty_value() {
+    fn description_edit_returns_trimmed_text_for_engine_command() {
         let mut state = SidebarState::default();
-        state.begin_description_edit("205");
+        state.begin_description_edit("");
         state.description_input = "  Заготовка древесины  ".to_owned();
-        state.save_description("205");
-        assert_eq!(state.descriptions["205"], "Заготовка древесины");
-        state.begin_description_edit("205");
+        assert_eq!(state.save_description(), "Заготовка древесины");
+        state.begin_description_edit("Заготовка древесины");
         state.description_input = "   ".to_owned();
-        state.save_description("205");
-        assert!(!state.descriptions.contains_key("205"));
+        assert_eq!(state.save_description(), "");
+        assert!(!state.editing_description);
     }
 
     #[test]
@@ -484,11 +482,9 @@ mod tests {
     #[test]
     fn collapsed_panels_preview_while_pointer_is_on_sidebar() {
         let mut state = SidebarState::default();
-        state.tree_visible = false;
-        state.process_visible = false;
         state.update_hover_previews(Some(egui::pos2(5.0, 100.0)));
         assert!(state.tree_preview);
-        assert!(!state.process_preview);
+        assert!(state.process_preview);
 
         state.update_hover_previews(Some(egui::pos2(state.tree_width - 2.0, 100.0)));
         assert!(state.tree_preview);
@@ -501,19 +497,29 @@ mod tests {
 
         state.update_hover_previews(Some(egui::pos2(1200.0, 100.0)));
         assert!(!state.tree_preview && !state.process_preview);
-        assert!(!state.tree_visible && !state.process_visible);
+        assert!(!state.pinned);
     }
 
     #[test]
-    fn snapshot_preserves_panel_sizes_and_collapsed_state() {
+    fn active_pin_disables_auto_hide_previews() {
         let mut state = SidebarState::default();
-        state.tree_visible = false;
-        state.process_visible = false;
+        state.pinned = true;
+        state.tree_preview = true;
+        state.process_preview = true;
+        state.update_hover_previews(Some(egui::pos2(1200.0, 100.0)));
+        assert!(state.pinned);
+        assert!(!state.tree_preview && !state.process_preview);
+    }
+
+    #[test]
+    fn snapshot_preserves_panel_sizes_and_pinned_state() {
+        let mut state = SidebarState::default();
+        state.pinned = true;
         state.tree_width = 320.0;
         state.process_width = 480.0;
         let mut restored = SidebarState::default();
         restored.restore(state.snapshot());
-        assert!(!restored.tree_visible && !restored.process_visible);
+        assert!(restored.pinned);
         assert_eq!(restored.tree_width, 320.0);
         assert_eq!(restored.process_width, 480.0);
     }

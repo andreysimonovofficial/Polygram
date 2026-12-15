@@ -15,6 +15,8 @@ pub struct EntryGeom {
     pub value: MetricValue,
     pub supplied: MetricValue,
     pub unit: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -30,6 +32,8 @@ pub struct ObjectGeom {
     pub parent: Option<String>,
     /// Имя иконки Lucide для обложки (пусто = иконка по умолчанию для типа объекта).
     pub icon: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

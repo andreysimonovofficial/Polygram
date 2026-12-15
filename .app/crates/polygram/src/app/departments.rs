@@ -165,6 +165,7 @@ mod tests {
             results: Vec::new(),
             parent: None,
             icon: String::new(),
+            description: String::new(),
         }
     }
 
@@ -180,6 +181,7 @@ mod tests {
             results: Vec::new(),
             parent: Some(parent.to_owned()),
             icon: String::new(),
+            description: String::new(),
         }
     }
 

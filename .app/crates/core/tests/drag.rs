@@ -20,6 +20,7 @@ fn obj(id: &str, x: i32, y: i32, w: i32, h: i32, kind: NodeKind) -> ObjectGeom {
         results: vec![],
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -350,10 +351,12 @@ fn metric_drop_target_already_has_entry_only_connects() {
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
+                description: String::new(),
             }],
             results: vec![],
             parent: None,
             icon: String::new(),
+        description: String::new(),
         },
     ]);
 
@@ -387,6 +390,7 @@ fn dept_obj(id: &str, x: i32, y: i32, w: i32, h: i32) -> ObjectGeom {
         results: vec![],
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -402,6 +406,7 @@ fn proc_obj(id: &str, x: i32, y: i32, w: i32, h: i32) -> ObjectGeom {
         results: vec![],
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -431,6 +436,7 @@ fn container_obj(
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
+                description: String::new(),
             })
             .collect(),
         results: entries
@@ -443,10 +449,12 @@ fn container_obj(
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
+                description: String::new(),
             })
             .collect(),
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -462,6 +470,7 @@ fn metric_obj(id: &str, x: i32, y: i32, w: i32, h: i32, dir: ContainerDirection)
         results: vec![],
         parent: None,
         icon: String::new(),
+        description: String::new(),
     }
 }
 
@@ -857,6 +866,7 @@ fn object_drop_container_reuses_matching_target_entry_without_overwriting_it() {
         value: MetricValue::Number(12.0),
         supplied: MetricValue::Number(7.0),
         unit: "кг".to_owned(),
+        description: String::new(),
     });
     let ctx = ObjectDropContext {
         geometry: geometry_with(vec![source, target]),
@@ -904,6 +914,7 @@ fn object_drop_result_container_connects_to_target_request() {
         value: MetricValue::Null,
         supplied: MetricValue::Null,
         unit: String::new(),
+                description: String::new(),
     });
     let ctx = ObjectDropContext {
         geometry: geometry_with(vec![source, target]),
@@ -953,6 +964,7 @@ fn object_drop_skips_a_connection_that_already_exists() {
                 value: MetricValue::Null,
                 supplied: MetricValue::Null,
                 unit: String::new(),
+                description: String::new(),
             });
             target
         },

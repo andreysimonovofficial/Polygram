@@ -2,6 +2,7 @@
 //! Интерфейс встроен в Sidebar; отдельного окна Поли больше нет.
 
 mod key_store;
+mod models;
 mod panel;
 mod settings;
 mod text_request;
@@ -17,6 +18,9 @@ use super::{persistence, PolygramApp};
 pub(crate) use panel::VoicePanelData;
 pub(crate) use settings::render_settings;
 pub(crate) use text_request::TextHistoryMessage;
+
+pub(crate) const DEFAULT_TEXT_MODEL: &str = "gemini-3.5-flash-lite";
+pub(crate) const DEFAULT_LIVE_MODEL: &str = "gemini-4-live";
 
 /// Выбранный голосовой контур; для новой конфигурации по умолчанию Gemini.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +98,11 @@ struct TextResultFile {
 /// Процесс прослушивания и его диагностика; голосовой режим по умолчанию выключен.
 pub struct VoiceState {
     mode: VoiceMode,
+    text_model: String,
+    live_model: String,
+    text_model_manual: bool,
+    live_model_manual: bool,
+    models: models::ModelCatalog,
     child: Option<Child>,
     status: VoiceStatus,
     last_read: Option<Instant>,
@@ -112,6 +121,13 @@ impl Default for VoiceState {
         let loaded_key = key_store::load();
         Self {
             mode: VoiceMode::default(),
+            text_model: std::env::var("POLYGRAM_GEMINI_TEXT_MODEL")
+                .unwrap_or_else(|_| DEFAULT_TEXT_MODEL.to_owned()),
+            live_model: std::env::var("POLYGRAM_GEMINI_LIVE_MODEL")
+                .unwrap_or_else(|_| DEFAULT_LIVE_MODEL.to_owned()),
+            text_model_manual: true,
+            live_model_manual: true,
+            models: models::ModelCatalog::default(),
             child: None,
             status: VoiceStatus {
                 state: "stopped".to_owned(),
@@ -194,7 +210,9 @@ impl VoiceState {
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr));
         if self.mode == VoiceMode::GeminiLive {
-            command.env("GEMINI_API_KEY", &self.gemini_key);
+            command
+                .env("GEMINI_API_KEY", &self.gemini_key)
+                .env("POLYGRAM_GEMINI_LIVE_MODEL", self.live_model());
         }
         #[cfg(windows)]
         {
@@ -217,6 +235,7 @@ impl VoiceState {
 
     fn shutdown(&mut self) {
         self.stop();
+        self.models.stop();
         if let Some(mut request) = self.text_request.take() {
             request.stop();
         }
@@ -243,6 +262,34 @@ impl VoiceState {
     /// Последний выбранный режим для сохранения без ключа и состояния процесса.
     pub(crate) fn mode(&self) -> VoiceMode {
         self.mode
+    }
+
+    pub(crate) fn text_model(&self) -> &str {
+        let model = self.text_model.trim();
+        if model.is_empty() {
+            DEFAULT_TEXT_MODEL
+        } else {
+            model
+        }
+    }
+
+    pub(crate) fn set_text_model(&mut self, model: String) {
+        self.text_model = model.trim().to_owned();
+        self.text_model_manual = true;
+    }
+
+    pub(crate) fn live_model(&self) -> &str {
+        let model = self.live_model.trim();
+        if model.is_empty() {
+            DEFAULT_LIVE_MODEL
+        } else {
+            model
+        }
+    }
+
+    pub(crate) fn set_live_model(&mut self, model: String) {
+        self.live_model = model.trim().to_owned();
+        self.live_model_manual = true;
     }
 
     /// Переключает контур только в остановленном состоянии и очищает старую ошибку.
@@ -274,6 +321,7 @@ impl VoiceState {
             text,
             history,
             &self.gemini_key,
+            self.text_model(),
             self.requests_path.clone(),
         )?;
         self.text_request = Some(request);
@@ -355,6 +403,7 @@ impl VoiceState {
         }
         self.scan_voice_events();
         self.scan_text_results();
+        self.models.tick();
         self.pending_events.clone()
     }
 

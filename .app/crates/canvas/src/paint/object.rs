@@ -291,6 +291,7 @@ mod layout_tests {
             value: polygram_core::MetricValue::Null,
             supplied: polygram_core::MetricValue::Null,
             unit: String::new(),
+            description: String::new(),
         };
         ObjectGeom {
             ix: 0,
@@ -305,6 +306,7 @@ mod layout_tests {
                 .collect(),
             parent: None,
             icon: String::new(),
+            description: String::new(),
         }
     }
 

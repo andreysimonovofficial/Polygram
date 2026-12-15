@@ -1,23 +1,29 @@
-"""Одноразовые текстовые поручения Поли через Gemini Live TEXT без микрофона."""
+"""Одноразовые текстовые поручения Поли через текстовую Gemini-модель без микрофона."""
 
 import asyncio
+import copy
 import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 from bridge import PolygramBridge
-from gemini_live import MODEL, SYSTEM_INSTRUCTION, safe_error
+from gemini_live import SYSTEM_INSTRUCTION, safe_error
 from gemini_tools import GeminiToolExecutor, declarations
 from status import VoiceStatus, write_json_atomic
 
+DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
+
 
 def connection_config():
-    """Текстовая сессия использует те же инструкции и инструменты, но не аудио."""
+    """GenerateContent не использует Live response_modalities и Live-only behavior."""
+    tools = copy.deepcopy(declarations())
+    for tool in tools:
+        for declaration in tool.get("function_declarations", []):
+            declaration.pop("behavior", None)
     return {
-        "response_modalities": ["TEXT"],
         "system_instruction": SYSTEM_INSTRUCTION,
-        "tools": declarations(),
+        "tools": tools,
     }
 
 
@@ -36,47 +42,46 @@ def _turns(history, text):
     return turns
 
 
-async def consume_text_session(session, tools, status, text, history=None):
-    """Принимает текст и function calls до завершения одного turn."""
-    await session.send_client_content(
-        turns=_turns(history, text),
-        turn_complete=True,
-    )
-    fragments = []
-    completed = False
-    async for response in session.receive():
-        content = getattr(response, "server_content", None)
-        if content is not None:
-            model_turn = getattr(content, "model_turn", None)
-            for part in getattr(model_turn, "parts", None) or []:
-                fragment = getattr(part, "text", None)
-                if fragment and not getattr(part, "thought", False):
-                    fragments.append(fragment)
-                    status.update(state="speaking", response="".join(fragments))
-            completed = completed or bool(getattr(content, "turn_complete", False))
-
-        tool_call = getattr(response, "tool_call", None)
-        if tool_call is not None:
+async def consume_text_model(models, tools, status, text, history=None, text_model=None):
+    """Выполняет generate_content и function calls до финального текстового ответа."""
+    contents = _turns(history, text)
+    model = text_model or os.environ.get("POLYGRAM_GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
+    for _ in range(16):
+        response = await models.generate_content(
+            model=model,
+            contents=contents,
+            config=connection_config(),
+        )
+        function_calls = getattr(response, "function_calls", None) or []
+        if function_calls:
             from google.genai import types
 
-            function_responses = []
-            for call in getattr(tool_call, "function_calls", None) or []:
+            candidate = response.candidates[0]
+            contents.append(candidate.content)
+            response_parts = []
+            for call in function_calls:
                 result = await tools.execute(call.name, getattr(call, "args", None) or {})
-                function_responses.append(
-                    types.FunctionResponse(id=call.id, name=call.name, response=result)
+                response_parts.append(
+                    types.Part(
+                        function_response=types.FunctionResponse(
+                            id=call.id,
+                            name=call.name,
+                            response=result,
+                        )
+                    )
                 )
-            if function_responses:
-                await session.send_tool_response(function_responses=function_responses)
-        if completed:
-            break
+            contents.append(types.Content(role="user", parts=response_parts))
+            continue
 
-    response_text = "".join(fragments).strip()
-    if not response_text:
-        raise RuntimeError("Gemini завершила текстовый ответ без содержимого.")
-    return response_text
+        response_text = (getattr(response, "text", None) or "").strip()
+        if not response_text:
+            raise RuntimeError("Gemini завершила текстовый ответ без содержимого.")
+        status.update(state="speaking", response=response_text)
+        return response_text
+    raise RuntimeError("Превышено число шагов текстового поручения; команды не повторялись.")
 
 
-async def run_gemini_text(bridge, status, text, history=None):
+async def run_gemini_text(bridge, status, text, history=None, text_model=None):
     """Выполняет одно поручение без автоматического повтора после сбоя."""
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         raise RuntimeError("Введите GEMINI_API_KEY в настройках Поли.")
@@ -87,8 +92,14 @@ async def run_gemini_text(bridge, status, text, history=None):
 
     client = genai.Client(http_options={"api_version": "v1beta"})
     tools = GeminiToolExecutor(bridge, status)
-    async with client.aio.live.connect(model=MODEL, config=connection_config()) as session:
-        return await consume_text_session(session, tools, status, text.strip(), history)
+    return await consume_text_model(
+        client.aio.models,
+        tools,
+        status,
+        text.strip(),
+        history,
+        text_model=text_model,
+    )
 
 
 def run_text_request(request_path, result_path, runner=run_gemini_text):
@@ -105,12 +116,16 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
         status = VoiceStatus(path=status_path, mode="gemini")
         status.update(state="starting")
         bridge = PolygramBridge()
+        options = {}
+        if request.get("text_model"):
+            options["text_model"] = request["text_model"]
         response = asyncio.run(
             runner(
                 bridge,
                 status,
                 str(request.get("text", "")),
                 request.get("history") or [],
+                **options,
             )
         )
         payload = {

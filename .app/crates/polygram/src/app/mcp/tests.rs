@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use polygram_core::{Direction, Engine};
+use polygram_core::{Command, Direction, Engine, MetricValue, Scope};
 use serde_json::{Value as JsonValue, json};
 
 use super::commands;
@@ -245,6 +245,58 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
 
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove action test directory");
+}
+
+#[test]
+fn descriptions_are_readable_writable_and_direction_safe_through_mcp() {
+    let directory = std::env::temp_dir().join(unique_id("polygram_mcp_descriptions_test"));
+    std::fs::create_dir_all(&directory).expect("create descriptions test directory");
+    let workspace_path = directory.join("polygram.workspace.json");
+    let mut app = PolygramApp::new();
+    set_path_for_tests(&mut app, workspace_path.clone());
+    app.engine = Engine::new();
+    app.sources = SourcesState::new();
+    app.sync_canvas_from_engine();
+
+    call(&mut app, "create_object", json!({ "id": "department", "name": "Отдел", "kind": "department" }));
+    call(&mut app, "create_object", json!({ "id": "process", "name": "Процесс", "kind": "process", "parent_id": "department" }));
+    call(&mut app, "add_metric", json!({ "object_id": "process", "id": "shared", "name": "Показатель", "direction": "result", "unit": "шт." }));
+    let (_, result_entry_ix) = app.engine.find_entry("process", "shared").expect("result entry");
+    let metric_def = app.engine.hierarchy().object_metric(result_entry_ix).metric_def;
+    let metric_def = app.engine.hierarchy().metric_def(metric_def).ext_id.clone();
+    app.engine.apply(Scope::Root, Command::AddMetricEntry {
+        object: "process".to_owned(),
+        dir: Direction::Request,
+        id: Some("shared".to_owned()),
+        metric_def,
+        name: "Показатель запроса".to_owned(),
+        value: MetricValue::Null,
+        required: MetricValue::Number(1.0),
+        max: None,
+        fact: MetricValue::Null,
+    }).expect("add same-id request metric");
+    app.sync_canvas_from_engine();
+
+    call(&mut app, "set_description", json!({ "object_id": "department", "description": "Контекст отдела" }));
+    call(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "direction": "result", "description": "Доказательство" }));
+    call(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "direction": "request", "description": "Условие" }));
+    let workspace = call(&mut app, "get_workspace", json!({}));
+    let department = workspace["objects"].as_array().unwrap().iter().find(|object| object["id"] == "department").unwrap();
+    assert_eq!(department["description"], "Контекст отдела");
+    let process = workspace["objects"].as_array().unwrap().iter().find(|object| object["id"] == "process").unwrap();
+    assert_eq!(process["results"][0]["description"], "Доказательство");
+    assert_eq!(process["requests"][0]["description"], "Условие");
+    assert_eq!(process["requests"][0]["id"], process["results"][0]["id"]);
+    assert_ne!(process["requests"][0]["direction"], process["results"][0]["direction"]);
+
+    assert!(commands::execute(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "description": "Нет направления" })).is_err());
+    assert!(commands::execute(&mut app, "set_description", json!({ "object_id": "process", "direction": "result", "description": "Лишнее направление" })).is_err());
+    save_now_result(&mut app).expect("save descriptions");
+    let saved = std::fs::read_to_string(&workspace_path).expect("read descriptions workspace");
+    assert!(saved.contains("set_object_description"));
+    assert!(saved.contains("set_entry_description"));
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove descriptions test directory");
 }
 
 fn call(app: &mut PolygramApp, method: &str, params: JsonValue) -> JsonValue {

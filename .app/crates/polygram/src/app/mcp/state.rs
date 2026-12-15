@@ -2,10 +2,10 @@
 
 use polygram_core::geometry::EntryGeom;
 use polygram_core::{EntryIx, Hierarchy, NodeKind};
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
-use super::super::PolygramApp;
 use super::super::sources::model::SourceConfig;
+use super::super::PolygramApp;
 
 /// Возвращает иерархию и значения со стабильными внешними идентификаторами.
 pub fn workspace(app: &PolygramApp) -> JsonValue {
@@ -20,6 +20,7 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
                 "id": object.id,
                 "name": object.name,
                 "kind": object.kind,
+                "description": object.description,
                 "parent_id": object.parent,
                 "at": [object.rect.x, object.rect.y],
                 "requests": object.requests.iter().map(|entry| entry_json(app, &object.id, entry)).collect::<Vec<_>>(),
@@ -85,10 +86,8 @@ pub fn source_json(app: &PolygramApp, source: &SourceConfig) -> JsonValue {
     })
 }
 
-fn entry_json(app: &PolygramApp, object_id: &str, entry: &EntryGeom) -> JsonValue {
-    let Ok((_, entry_ix)) = app.engine.find_entry(object_id, &entry.name) else {
-        return json!({ "id": entry.name, "error": "entry metadata unavailable" });
-    };
+fn entry_json(app: &PolygramApp, _object_id: &str, entry: &EntryGeom) -> JsonValue {
+    let entry_ix = EntryIx(entry.ix);
     let hierarchy = app.engine.hierarchy();
     let metadata = hierarchy.object_metric(entry_ix);
     let definition = hierarchy.metric_def(metadata.metric_def);
@@ -97,6 +96,7 @@ fn entry_json(app: &PolygramApp, object_id: &str, entry: &EntryGeom) -> JsonValu
     json!({
         "id": metadata.ext_id,
         "name": entry.title,
+        "description": entry.description,
         "metric_def_id": definition.ext_id,
         "kind": definition.kind,
         "unit": definition.unit,

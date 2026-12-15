@@ -418,3 +418,107 @@ fn metric_rename_changes_only_title_and_survives_journal_restore() {
     assert_eq!(process.results[0].name, "views");
     assert_eq!(process.results[0].title, "Просмотры");
 }
+
+#[test]
+fn object_descriptions_roundtrip_through_command_journal() {
+    let mut engine = Engine::new();
+    apply(&mut engine, add_object("department", NodeKind::Department, [0, 0], None));
+    apply(&mut engine, add_object("process", NodeKind::Process, [10, 0], Some("department")));
+    apply(&mut engine, Command::SetObjectDescription {
+        object: "department".to_owned(),
+        description: "  Отдел публикаций\nКонтекст команды  ".to_owned(),
+    });
+    apply(&mut engine, Command::SetObjectDescription {
+        object: "process".to_owned(),
+        description: "Проверка текстового описания".to_owned(),
+    });
+
+    let restored = Engine::from_command_journal(engine.command_journal().to_vec()).unwrap();
+    let geometry = restored.geometry();
+    let department = geometry.objects.iter().find(|object| object.id == "department").unwrap();
+    let process = geometry.objects.iter().find(|object| object.id == "process").unwrap();
+    assert_eq!(department.description, "Отдел публикаций\nКонтекст команды");
+    assert_eq!(process.description, "Проверка текстового описания");
+
+    let mut restored = restored;
+    apply(&mut restored, Command::SetObjectDescription {
+        object: "process".to_owned(),
+        description: String::new(),
+    });
+    let restored = Engine::from_command_journal(restored.command_journal().to_vec()).unwrap();
+    let geometry = restored.geometry();
+    let process = geometry.objects.iter().find(|object| object.id == "process").unwrap();
+    assert!(process.description.is_empty());
+}
+
+#[test]
+fn entry_descriptions_are_independent_for_same_id_in_request_and_result() {
+    let mut engine = Engine::new();
+    engine.apply_batch(Scope::Root, vec![
+        Command::AddMetricDef {
+            id: Some("widgets".to_owned()),
+            name: "Детали".to_owned(),
+            kind: MetricKind::Number,
+            unit: "шт.".to_owned(),
+            api: None,
+        },
+        add_object("process", NodeKind::Process, [0, 0], None),
+        add_metric("process", Direction::Request, "shared", MetricValue::Null, MetricValue::Number(1.0)),
+        add_metric("process", Direction::Result, "shared", MetricValue::Number(1.0), MetricValue::Null),
+        Command::SetEntryDescription {
+            object: "process".to_owned(),
+            entry: "shared".to_owned(),
+            direction: Direction::Request,
+            description: "Условие запуска".to_owned(),
+        },
+        Command::SetEntryDescription {
+            object: "process".to_owned(),
+            entry: "shared".to_owned(),
+            direction: Direction::Result,
+            description: "Доказательство результата".to_owned(),
+        },
+    ]).unwrap();
+
+    let restored = Engine::from_command_journal(engine.command_journal().to_vec()).unwrap();
+    let geometry = restored.geometry();
+    let process = geometry.objects.iter().find(|object| object.id == "process").unwrap();
+    assert_eq!(process.requests[0].description, "Условие запуска");
+    assert_eq!(process.results[0].description, "Доказательство результата");
+    assert_ne!(process.requests[0].ix, process.results[0].ix);
+}
+
+#[test]
+fn description_commands_validate_target_without_journaling_errors() {
+    let mut engine = Engine::new();
+    engine.apply_batch(Scope::Root, vec![
+        Command::AddMetricDef {
+            id: Some("widgets".to_owned()),
+            name: "Детали".to_owned(),
+            kind: MetricKind::Number,
+            unit: "шт.".to_owned(),
+            api: None,
+        },
+        add_object("process", NodeKind::Process, [0, 0], None),
+        add_metric("process", Direction::Result, "shared", MetricValue::Number(1.0), MetricValue::Null),
+        Command::SetEntryDescription {
+            object: "process".to_owned(),
+            entry: "shared".to_owned(),
+            direction: Direction::Result,
+            description: "Описание".to_owned(),
+        },
+    ]).unwrap();
+    let journal_len = engine.command_journal().len();
+    assert!(engine.apply(Scope::Root, Command::SetEntryDescription {
+        object: "process".to_owned(),
+        entry: "shared".to_owned(),
+        direction: Direction::Request,
+        description: "Не та сторона".to_owned(),
+    }).is_err());
+    assert!(engine.apply(Scope::Root, Command::SetObjectDescription {
+        object: "shared".to_owned(),
+        description: "Не объектная запись".to_owned(),
+    }).is_err());
+    assert_eq!(engine.command_journal().len(), journal_len);
+    let (_, entry_ix) = engine.find_entry_in_direction("process", "shared", Direction::Result).unwrap();
+    assert_eq!(engine.hierarchy().object_metric(entry_ix).description, "Описание");
+}

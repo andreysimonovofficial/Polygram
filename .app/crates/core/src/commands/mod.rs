@@ -13,12 +13,12 @@ pub use metric_defs::{
 };
 pub use metric_entries::{
     handle_add_metric_entry, handle_remove_metric_entry, handle_rename_metric_entry,
-    handle_reorder_metric_entry, handle_set_fact, handle_set_in_process, handle_set_max,
-    handle_set_required, handle_set_value,
+    handle_reorder_metric_entry, handle_set_entry_description, handle_set_fact, handle_set_in_process,
+    handle_set_max, handle_set_required, handle_set_value,
 };
 pub use crate::objects::{
-    handle_add_object, handle_remove_object, handle_rename_object, handle_set_object_icon,
-    handle_set_object_parent,
+    handle_add_object, handle_remove_object, handle_rename_object, handle_set_object_description,
+    handle_set_object_icon, handle_set_object_parent,
 };
 
 pub fn exec(engine: &mut Engine, cmd: Command) -> Result<crate::command::Applied> {
@@ -36,6 +36,9 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<crate::command::Applied
         Command::RenameObject { object, name } => handle_rename_object(engine, &object, name),
         Command::SetObjectParent { object, parent } => handle_set_object_parent(engine, &object, parent),
         Command::SetObjectIcon { object, icon } => handle_set_object_icon(engine, &object, icon),
+        Command::SetObjectDescription { object, description } => {
+            handle_set_object_description(engine, &object, description)
+        }
         Command::MoveObject { object, at } => handle_move_object(engine, &object, at),
         Command::AddMetricDef { id, name, kind, unit, api } => {
             handle_add_metric_def(engine, id, name, kind, unit, api)
@@ -73,6 +76,9 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<crate::command::Applied
         }
         Command::SetInProcess { object, entry, in_process } => {
             handle_set_in_process(engine, &object, &entry, in_process)
+        }
+        Command::SetEntryDescription { object, entry, direction, description } => {
+            handle_set_entry_description(engine, &object, &entry, direction, description)
         }
         Command::Connect {
             from_object, from_entry, to_object, to_entry, throughput,

@@ -164,6 +164,22 @@ pub fn handle_rename_metric_entry(
     Ok(Applied::default())
 }
 
+/// Установить описание конкретной записи, не смешивая одинаковые ID по направлениям.
+pub fn handle_set_entry_description(
+    engine: &mut Engine,
+    object: &str,
+    entry: &str,
+    direction: Direction,
+    description: String,
+) -> Result<Applied> {
+    let (_, entry_ix) = engine.find_entry_in_direction(object, entry, direction)?;
+    engine.hier.object_metrics[entry_ix.idx()].description = description.trim().to_owned();
+    engine
+        .pending
+        .push(crate::event::EventKind::MetricChanged { metric: entry_ix.0 });
+    Ok(Applied::default())
+}
+
 pub fn handle_set_value(
     engine: &mut Engine,
     object: &str,

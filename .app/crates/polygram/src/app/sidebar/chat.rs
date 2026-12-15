@@ -12,10 +12,11 @@ use super::{
 };
 use crate::app::voice::VoicePanelData;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ComposerAction {
     pub send: bool,
     pub talk: bool,
+    pub description_save: Option<(String, String)>,
 }
 
 pub fn render_messages(ui: &mut Ui, state: &SidebarState, target_id: &str) {
@@ -94,7 +95,7 @@ pub fn render_composer(
             left: 14,
             top: 10,
             right: 14,
-            bottom: 14,
+            bottom: 24,
         })
         .show(ui, |ui| {
             let mut send = false;
@@ -111,7 +112,7 @@ pub fn render_composer(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     let input = ui.add_sized(
-                        Vec2::new(ui.available_width(), 36.0),
+                        Vec2::new(ui.available_width(), 44.0),
                         TextEdit::multiline(&mut state.composer)
                             .frame(Frame::NONE)
                             .font(style::regular(12.5))
@@ -152,65 +153,76 @@ pub fn render_composer(
     ComposerAction {
         send: wrap.inner.0,
         talk: wrap.inner.1,
+        description_save: None,
     }
 }
 
 fn render_footer(ui: &mut Ui, rect: Rect, voice_data: &VoicePanelData) -> ComposerAction {
-    let talk_label = if rect.width() >= 340.0 {
-        format!("Разговор · {}", voice_data.button_status)
+    let talk_label = if voice_data.button_status == "Выключена" {
+        "Разговор".to_owned()
     } else {
         voice_data.button_status.clone()
     };
     let send_width = text_width(ui, "Отправить", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
     let talk_width = text_width(ui, &talk_label, style::medium(12.0)) + 12.0 + 5.0 + 20.0;
     let pause_width = text_width(ui, "Пауза", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
-    let send_rect = Rect::from_min_size(
-        egui::pos2(rect.right() - send_width, rect.top()),
-        Vec2::new(send_width, 28.0),
-    );
-    let talk_rect = Rect::from_min_size(
-        egui::pos2(send_rect.left() - 8.0 - talk_width, rect.top()),
-        Vec2::new(talk_width, 28.0),
-    );
-    let pause_rect = Rect::from_min_size(
-        egui::pos2(talk_rect.left() - 8.0 - pause_width, rect.top()),
-        Vec2::new(pause_width, 28.0),
-    );
+    let [pause_rect, talk_rect, send_rect] =
+        footer_button_rects(rect, pause_width, talk_width, send_width);
 
-    secondary_button(ui, pause_rect, "pause", "Пауза", "pause", false);
-    let talk = secondary_button(ui, talk_rect, "talk", &talk_label, "mic", voice_data.active);
-    talk.clone().on_hover_text(format!(
-        "{} — {}",
-        voice_data.status_title,
-        if voice_data.active {
-            "остановить разговор"
-        } else {
-            "начать разговор"
-        }
-    ));
-    let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal", false);
+    secondary_button(ui, pause_rect, "pause", "Пауза", "pause");
+    let talk = secondary_button(ui, talk_rect, "talk", &talk_label, "mic");
+    let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
     ComposerAction {
         send: send.clicked(),
         talk: talk.clicked(),
+        description_save: None,
     }
 }
 
-fn secondary_button(
-    ui: &mut Ui,
-    rect: Rect,
-    id: &str,
-    label: &str,
-    icon: &str,
-    active: bool,
-) -> Response {
+/// Сохраняет промежутки 8 px, сжимая сами кнопки при недостатке ширины.
+fn footer_button_rects(rect: Rect, pause: f32, talk: f32, send: f32) -> [Rect; 3] {
+    const GAP: f32 = 8.0;
+    const OUTER: f32 = 4.0;
+    let total = pause + talk + send;
+    let available = (rect.width() - OUTER - GAP * 2.0).max(0.0);
+    let scale = if total > 0.0 {
+        (available / total).min(1.0)
+    } else {
+        1.0
+    };
+    let pause_width = (pause * scale).max(28.0);
+    let talk_width = (talk * scale).max(28.0);
+    let send_width = (send * scale).max(28.0);
+    let used = pause_width + talk_width + send_width + GAP * 2.0;
+    let mut x = if scale < 1.0 {
+        rect.left() + OUTER
+    } else {
+        rect.right() - used
+    };
+    let pause_rect = Rect::from_min_size(
+        egui::pos2(x, rect.top()),
+        Vec2::new(pause_width, 28.0),
+    );
+    x = pause_rect.right() + GAP;
+    let talk_rect = Rect::from_min_size(
+        egui::pos2(x, rect.top()),
+        Vec2::new(talk_width, 28.0),
+    );
+    x = talk_rect.right() + GAP;
+    let send_rect = Rect::from_min_size(
+        egui::pos2(x, rect.top()),
+        Vec2::new(send_width, 28.0),
+    );
+    [pause_rect, talk_rect, send_rect]
+}
+
+fn secondary_button(ui: &mut Ui, rect: Rect, id: &str, label: &str, icon: &str) -> Response {
     let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     let hovered = response.hovered();
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    let content_color = if active {
-        style::GREEN
-    } else if hovered {
+    let content_color = if hovered {
         style::TEXT
     } else {
         style::TEXT_SECONDARY
@@ -229,9 +241,7 @@ fn secondary_button(
         CornerRadius::same(4),
         Stroke::new(
             1.0,
-            if active {
-                style::GREEN
-            } else if hovered {
+            if hovered {
                 style::BORDER_HOVER
             } else {
                 style::BORDER
@@ -274,4 +284,28 @@ fn text_width(ui: &mut Ui, value: &str, font: FontId) -> f32 {
             .size()
             .x
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrow_footer_preserves_all_button_gaps() {
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(200.0, 28.0));
+        let [pause, talk, send] = footer_button_rects(rect, 90.0, 100.0, 95.0);
+        assert!(pause.left() >= rect.left() + 4.0);
+        assert_eq!(talk.left() - pause.right(), 8.0);
+        assert_eq!(send.left() - talk.right(), 8.0);
+        assert!(send.right() <= rect.right());
+    }
+
+    #[test]
+    fn wide_footer_keeps_buttons_right_aligned() {
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(500.0, 28.0));
+        let [pause, talk, send] = footer_button_rects(rect, 70.0, 90.0, 90.0);
+        assert_eq!(send.right(), rect.right());
+        assert_eq!(talk.left() - pause.right(), 8.0);
+        assert_eq!(send.left() - talk.right(), 8.0);
+    }
 }

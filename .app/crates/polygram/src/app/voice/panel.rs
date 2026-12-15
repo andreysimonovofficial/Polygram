@@ -2,7 +2,6 @@
 
 /// Непривязанная к `Child` проекция состояния для безопасной отрисовки панели.
 pub(crate) struct VoicePanelData {
-    pub active: bool,
     pub working: bool,
     pub status_title: String,
     pub button_status: String,
@@ -13,7 +12,6 @@ impl super::VoiceState {
         let text_active = self.text_request_active();
         let active = self.active();
         VoicePanelData {
-            active,
             working: text_active
                 || (active && matches!(self.status.state.as_str(), "executing" | "speaking")),
             status_title: self.status_title(),

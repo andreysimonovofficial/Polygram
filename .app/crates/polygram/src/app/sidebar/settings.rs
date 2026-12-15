@@ -27,7 +27,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
         target.name.clone()
     };
     let size = if is_poly {
-        Vec2::new(560.0, 440.0)
+        Vec2::new(560.0, 640.0)
     } else {
         Vec2::new(520.0, 260.0)
     };
@@ -54,7 +54,11 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                 })
                 .show(ui, |ui| {
                     if is_poly {
-                        voice::render_settings(ui, &mut app.voice, &app.canvas.theme);
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                voice::render_settings(ui, &mut app.voice, &app.canvas.theme);
+                            });
                     } else {
                         ui.allocate_exact_size(
                             Vec2::new(ui.available_width(), 120.0),

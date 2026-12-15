@@ -44,6 +44,7 @@ impl Hierarchy {
             entry_ix: None,
             alive: true,
             icon: String::new(),
+            description: String::new(),
             z_order,
         });
         self.children.push(Vec::new());
@@ -141,6 +142,7 @@ impl Hierarchy {
             direction: dir,
             alive: true,
             in_process: false,
+            description: String::new(),
         });
         self.by_ext_entry.insert((oix, entry_id.clone()), eix);
         // Создаём объект-метрику в общем массиве объектов.
@@ -166,6 +168,7 @@ impl Hierarchy {
             entry_ix: Some(eix),
             alive: true,
             icon: String::new(),
+            description: String::new(),
             z_order: metric_z_order,
         });
         self.children.push(Vec::new());

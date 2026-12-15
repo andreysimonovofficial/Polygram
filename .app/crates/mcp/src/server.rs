@@ -168,6 +168,17 @@ pub struct SetIconArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct SetDescriptionArgs {
+    pub object_id: String,
+    /// Для Показателя обязателен стабильный ID записи; для Отдела/Процесса отсутствует.
+    pub entry_id: Option<String>,
+    /// Обязателен вместе с entry_id: request или result.
+    pub direction: Option<String>,
+    /// Пустая строка очищает описание.
+    pub description: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct DeleteObjectsArgs {
     pub object_ids: Vec<String>,
 }
@@ -321,6 +332,11 @@ impl PolygramMcp {
     #[tool(description = "Установить или сбросить иконку обложки объекта.")]
     fn set_object_icon(&self, Parameters(args): Parameters<SetIconArgs>) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("set_object_icon", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Прочитать/изменить описание Отдела, Процесса или конкретного Показателя по ID и направлению.")]
+    fn set_description(&self, Parameters(args): Parameters<SetDescriptionArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("set_description", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(description = "Выделить и центрировать объект, Контейнер или Показатель.")]

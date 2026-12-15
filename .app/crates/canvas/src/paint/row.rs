@@ -175,6 +175,7 @@ mod tests {
             value: MetricValue::Number(12.5),
             supplied: MetricValue::Null,
             unit: "шт".into(),
+            description: String::new(),
         };
         let dynamic = DynamicState {
             required: vec![MetricValue::Number(20.25)],

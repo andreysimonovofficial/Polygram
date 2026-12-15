@@ -170,6 +170,7 @@ mod tests {
             results: vec![],
             parent: parent.map(str::to_owned),
             icon: String::new(),
+            description: String::new(),
         }
     }
 
@@ -190,11 +191,13 @@ mod tests {
                     value: MetricValue::Number(0.0),
                     supplied: MetricValue::Number(0.0),
                     unit: String::new(),
+                    description: String::new(),
                 })
                 .collect(),
             results: vec![],
             parent: Some(parent.into()),
             icon: String::new(),
+            description: String::new(),
         }
     }
 

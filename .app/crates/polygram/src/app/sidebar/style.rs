@@ -91,6 +91,7 @@ mod tests {
             "link",
             "file-text",
             "paperclip",
+            "pin",
         ] {
             assert!(
                 Lucide::from_name(name).is_some(),
