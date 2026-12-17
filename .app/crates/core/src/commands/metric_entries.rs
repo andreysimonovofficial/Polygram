@@ -42,12 +42,22 @@ pub fn handle_add_metric_entry(
                 Some(want),
             )?,
         }
-    } else if engine.hier.object(oix).kind != NodeKind::Container {
-        return Err(crate::error::EngineError::InvalidConnection(
-            "метрику можно добавить только в Контейнер или Процесс".to_owned(),
-        ));
-    } else {
+    } else if engine.hier.object(oix).kind == NodeKind::Container {
+        let belongs_to_process = engine
+            .hier
+            .object(oix)
+            .parent
+            .is_some_and(|parent| engine.hier.object(parent).kind == NodeKind::Process);
+        if !belongs_to_process {
+            return Err(crate::error::EngineError::InvalidConnection(
+                "Показатели существуют только внутри Процессов".to_owned(),
+            ));
+        }
         oix
+    } else {
+        return Err(crate::error::EngineError::InvalidConnection(
+            "Показатели можно добавлять только в Процесс".to_owned(),
+        ));
     };
     let mdix = engine.find_metric_def(metric_def)?;
     let (n_req, n_out) = {
@@ -81,10 +91,21 @@ pub fn handle_add_metric_entry(
         .add_object_metric(container_ix, dir, id, mdix, name.to_owned())?;
     engine.sync_sizes();
     engine.vals.reset_metric(e);
-    engine.vals.value[e.idx()] = value;
-    engine.vals.required[e.idx()] = required;
+    // `value` — единый Факт. Старое поле `fact` читается только как legacy-
+    // источник начального значения Результата. Факт и План Запроса вычисляются.
+    let initial_fact = if dir == Direction::Result {
+        if !value.is_null() { value } else { fact }
+    } else {
+        MetricValue::Null
+    };
+    engine.vals.value[e.idx()] = initial_fact.clone();
+    engine.vals.fact[e.idx()] = initial_fact;
+    engine.vals.required[e.idx()] = if dir == Direction::Request {
+        required
+    } else {
+        MetricValue::Null
+    };
     engine.vals.max[e.idx()] = max;
-    engine.vals.fact[e.idx()] = fact;
     engine.vals.mark_metric(&engine.hier, e);
     engine
         .pending
@@ -186,23 +207,16 @@ pub fn handle_set_value(
     entry: &str,
     value: MetricValue,
 ) -> Result<Applied> {
-    let (_, e) = engine.find_entry(object, entry)?;
+    let (_, e) = engine.find_entry_in_direction(object, entry, Direction::Result)?;
     if crate::engine::same_val(&engine.vals.value[e.idx()], &value) {
         return Ok(Applied::default());
     }
-    engine.vals.value[e.idx()] = value;
-    match engine.hier.object_metric(e).direction {
-        Direction::Result => {
-            engine.vals.mark_out(e);
-            for edge in engine.hier.out_entries(e) {
-                let to = engine.hier.edge(edge).to;
-                engine.vals.mark_in(to);
-            }
-        }
-        Direction::Request => {
-            engine.vals.mark_in(e);
-            engine.vals.mark_sources_of(&engine.hier, e);
-        }
+    engine.vals.value[e.idx()] = value.clone();
+    engine.vals.fact[e.idx()] = value;
+    engine.vals.mark_out(e);
+    for edge in engine.hier.out_entries(e) {
+        let to = engine.hier.edge(edge).to;
+        engine.vals.mark_in(to);
     }
     engine
         .pending
@@ -216,12 +230,7 @@ pub fn handle_set_required(
     entry: &str,
     required: MetricValue,
 ) -> Result<Applied> {
-    let (_, e) = engine.find_entry(object, entry)?;
-    if engine.hier.object_metric(e).direction != Direction::Request {
-        return Err(crate::error::EngineError::WrongDirection(
-            "требование задаётся только у записи Запроса".to_owned(),
-        ));
-    }
+    let (_, e) = engine.find_entry_in_direction(object, entry, Direction::Request)?;
     if crate::engine::same_val(&engine.vals.required[e.idx()], &required) {
         return Ok(Applied::default());
     }
@@ -259,15 +268,8 @@ pub fn handle_set_fact(
     entry: &str,
     fact: MetricValue,
 ) -> Result<Applied> {
-    let (_, e) = engine.find_entry(object, entry)?;
-    if crate::engine::same_val(&engine.vals.fact[e.idx()], &fact) {
-        return Ok(Applied::default());
-    }
-    engine.vals.fact[e.idx()] = fact;
-    engine
-        .pending
-        .push(crate::event::EventKind::MetricChanged { metric: e.0 });
-    Ok(Applied::default())
+    // Совместимость со старым журналом: независимого второго Факта больше нет.
+    handle_set_value(engine, object, entry, fact)
 }
 
 pub fn handle_reorder_metric_entry(
@@ -318,27 +320,15 @@ pub fn handle_set_in_process(
     entry: &str,
     in_process: bool,
 ) -> Result<Applied> {
-    let (_, e) = engine.find_entry(object, entry)?;
-    let om = &engine.hier.object_metric(e);
-    if om.in_process == in_process {
+    let (_, e) = engine.find_entry_in_direction(object, entry, Direction::Result)?;
+    if engine.hier.object_metric(e).in_process == in_process {
         return Ok(Applied::default());
     }
-    let dir = om.direction;
     engine.hier.object_metrics[e.idx()].in_process = in_process;
-    engine.vals.mark_metric(&engine.hier, e);
-    match dir {
-        Direction::Result => {
-            for edge in engine.hier.out_entries(e) {
-                let to = engine.hier.edge(edge).to;
-                engine.vals.mark_in(to);
-            }
-        }
-        Direction::Request => {
-            for edge in engine.hier.in_entries(e) {
-                let from = engine.hier.edge(edge).from;
-                engine.vals.mark_out(from);
-            }
-        }
+    engine.vals.mark_out(e);
+    for edge in engine.hier.out_entries(e) {
+        let to = engine.hier.edge(edge).to;
+        engine.vals.mark_in(to);
     }
     engine
         .pending

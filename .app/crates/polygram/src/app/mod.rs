@@ -8,7 +8,7 @@ use egui::Pos2;
 use polygram_canvas::Canvas;
 use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
 use polygram_core::types::{ContainerDirection, Direction};
-use polygram_core::{runtime::Published, types::Scope, Command, Engine};
+use polygram_core::{Command, Engine, runtime::Published, types::Scope};
 
 mod actions;
 mod application;
@@ -26,6 +26,7 @@ mod mcp;
 mod native_window;
 mod navigation;
 mod persistence;
+mod production;
 mod screen_bounds;
 mod search;
 mod selection;
@@ -124,6 +125,7 @@ pub struct PolygramApp {
     mcp: Option<mcp::McpState>,
     voice: voice::VoiceState,
     sidebar: sidebar::SidebarState,
+    production: production::ProductionState,
 }
 
 impl PolygramApp {
@@ -183,6 +185,7 @@ impl PolygramApp {
             mcp: None,
             voice: voice::VoiceState::default(),
             sidebar: sidebar::SidebarState::default(),
+            production: production::ProductionState::default(),
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {
@@ -199,19 +202,55 @@ impl PolygramApp {
         let updates = self.sources.tick();
         let mut commands = Vec::new();
         for update in updates {
-            let Ok((_, entry_ix)) = self.engine.find_entry(&update.object, &update.entry) else {
+            let result = self.engine.find_entry_in_direction(
+                &update.object,
+                &update.entry,
+                Direction::Result,
+            );
+            let request = self.engine.find_entry_in_direction(
+                &update.object,
+                &update.entry,
+                Direction::Request,
+            );
+            let resolved = match (result, request) {
+                (Ok(result), Err(_)) => Some((result.1, Direction::Result)),
+                (Err(_), Ok(request)) => Some((request.1, Direction::Request)),
+                _ => self
+                    .engine
+                    .find_entry(&update.object, &update.entry)
+                    .ok()
+                    .map(|(_, entry)| {
+                        let direction = self.engine.hierarchy().object_metric(entry).direction;
+                        (entry, direction)
+                    }),
+            };
+            let Some((entry_ix, direction)) = resolved else {
                 continue;
             };
             let entry = self.engine.hierarchy().object_metric(entry_ix);
             let definition = self.engine.hierarchy().metric_def(entry.metric_def);
             let value = sources::model::coerce_metric_value(&update.value, definition.kind);
-            if self.engine.values().value[entry_ix.idx()] == value {
+            let current = if entry.direction == Direction::Result {
+                &self.engine.values().value[entry_ix.idx()]
+            } else {
+                &self.engine.values().required[entry_ix.idx()]
+            };
+            if *current == value {
                 continue;
             }
-            commands.push(Command::SetValue {
-                object: update.object,
-                entry: update.entry,
-                value,
+            commands.push(if entry.direction == Direction::Result {
+                Command::SetValue {
+                    object: update.object,
+                    entry: update.entry,
+                    value,
+                }
+            } else {
+                // Внешний источник может задавать План Запроса, но не его Факт.
+                Command::SetRequired {
+                    object: update.object,
+                    entry: update.entry,
+                    required: value,
+                }
             });
         }
         if !commands.is_empty() {
@@ -301,7 +340,10 @@ impl Default for PolygramApp {
 
 impl Drop for PolygramApp {
     fn drop(&mut self) {
-        self.stop_voice();
+        // Активные работы сначала попадают в снимок; их вход уже списан.
+        // После перезапуска результат будет принят либо шаг явно помечен ошибкой.
         persistence::save_now(self);
+        self.production.stop_workers();
+        self.stop_voice();
     }
 }

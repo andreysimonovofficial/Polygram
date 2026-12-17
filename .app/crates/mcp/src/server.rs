@@ -75,8 +75,41 @@ pub struct ConnectMetricsArgs {
     pub from_entry: String,
     pub to_object: String,
     pub to_entry: String,
-    /// Процент передачи результата; по умолчанию 100.
-    pub throughput: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ApplyTemplateArgs {
+    /// Идентификатор переносимого шаблона, например crystal_production.
+    pub template_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ControlExecutionArgs {
+    pub object_id: String,
+    /// start, pause_toggle, single_cycle, retry или select_folder.
+    pub action: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct GetExecutionStatusArgs {
+    /// ID Предприятия, Отдела или Процесса; пусто — все производства.
+    pub object_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct EnterpriseFolderArgs {
+    pub enterprise_id: String,
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ConfigureModelArgs {
+    /// text, image, video или voice.
+    pub capability: String,
+    /// gemini или litellm.
+    pub provider: String,
+    pub model: String,
+    pub base_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -215,6 +248,71 @@ impl PolygramMcp {
         tool_result(self.call("get_workspace", json!({})))
     }
 
+    #[tool(
+        description = "Проверить фактический статус выполнения и файлы. Успех только при has_confirmed_result=true; запуск не является результатом."
+    )]
+    fn get_execution_status(
+        &self,
+        Parameters(args): Parameters<GetExecutionStatusArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "get_execution_status",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Применить шаблон Поли. Для производства кристаллов используйте crystal_production; запуск требует отдельного подтверждения."
+    )]
+    fn apply_template(
+        &self,
+        Parameters(args): Parameters<ApplyTemplateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "apply_template",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Управление выполнением: start после подтверждения, pause_toggle, single_cycle на паузе, retry с новым расходником или select_folder."
+    )]
+    fn control_execution(
+        &self,
+        Parameters(args): Parameters<ControlExecutionArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "control_execution",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Явно выбрать провайдера и модель для text, image, video или voice; не подбирать модель автоматически."
+    )]
+    fn configure_model(
+        &self,
+        Parameters(args): Parameters<ConfigureModelArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "configure_model",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Установить явно переданную пользователем локальную папку результатов Предприятия."
+    )]
+    fn set_enterprise_folder(
+        &self,
+        Parameters(args): Parameters<EnterpriseFolderArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "set_enterprise_folder",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
     #[tool(description = "Создать Отдел или Процесс через существующий журнал команд Polygram.")]
     fn create_object(
         &self,
@@ -235,7 +333,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Связать Результат одного Процесса с Запросом другого через существующее вычислительное ядро."
+        description = "Связать Результат и Запрос только с одинаковым ID (именем) Показателя; передача всегда полная."
     )]
     fn connect_metrics(
         &self,
@@ -320,58 +418,132 @@ impl PolygramMcp {
     }
 
     #[tool(description = "Переименовать существующий Отдел или Процесс.")]
-    fn rename_object(&self, Parameters(args): Parameters<RenameObjectArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("rename_object", serde_json::to_value(args).unwrap_or_default()))
+    fn rename_object(
+        &self,
+        Parameters(args): Parameters<RenameObjectArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "rename_object",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
-    #[tool(description = "Переместить объект в Отдел или на корневой уровень с сохранением его потомков.")]
-    fn move_object(&self, Parameters(args): Parameters<MoveObjectArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("move_object", serde_json::to_value(args).unwrap_or_default()))
+    #[tool(
+        description = "Переместить объект в Отдел или на корневой уровень с сохранением его потомков."
+    )]
+    fn move_object(
+        &self,
+        Parameters(args): Parameters<MoveObjectArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "move_object",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Установить или сбросить иконку обложки объекта.")]
-    fn set_object_icon(&self, Parameters(args): Parameters<SetIconArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("set_object_icon", serde_json::to_value(args).unwrap_or_default()))
+    fn set_object_icon(
+        &self,
+        Parameters(args): Parameters<SetIconArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "set_object_icon",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
-    #[tool(description = "Прочитать/изменить описание Отдела, Процесса или конкретного Показателя по ID и направлению.")]
-    fn set_description(&self, Parameters(args): Parameters<SetDescriptionArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("set_description", serde_json::to_value(args).unwrap_or_default()))
+    #[tool(
+        description = "Прочитать/изменить описание Отдела, Процесса или конкретного Показателя по ID и направлению."
+    )]
+    fn set_description(
+        &self,
+        Parameters(args): Parameters<SetDescriptionArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "set_description",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Выделить и центрировать объект, Контейнер или Показатель.")]
-    fn focus_object(&self, Parameters(args): Parameters<FocusObjectArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("focus_object", serde_json::to_value(args).unwrap_or_default()))
+    fn focus_object(
+        &self,
+        Parameters(args): Parameters<FocusObjectArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "focus_object",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Запросить модальное подтверждение удаления объектов и их потомков.")]
-    fn delete_objects(&self, Parameters(args): Parameters<DeleteObjectsArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("delete_objects", serde_json::to_value(args).unwrap_or_default()))
+    fn delete_objects(
+        &self,
+        Parameters(args): Parameters<DeleteObjectsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "delete_objects",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
-    #[tool(description = "Изменить название, единицу или значения конкретной записи без изменения её ID.")]
-    fn update_metric(&self, Parameters(args): Parameters<UpdateMetricArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("update_metric", serde_json::to_value(args).unwrap_or_default()))
+    #[tool(
+        description = "Изменить название, единицу или значения конкретной записи без изменения её ID."
+    )]
+    fn update_metric(
+        &self,
+        Parameters(args): Parameters<UpdateMetricArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "update_metric",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Запросить модальное подтверждение удаления показателя и его связей.")]
-    fn delete_metric(&self, Parameters(args): Parameters<ObjectEntryArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("delete_metric", serde_json::to_value(args).unwrap_or_default()))
+    fn delete_metric(
+        &self,
+        Parameters(args): Parameters<ObjectEntryArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "delete_metric",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Удалить вычислительную связь, сохранив оба показателя.")]
-    fn disconnect_metrics(&self, Parameters(args): Parameters<ConnectMetricsArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("disconnect_metrics", serde_json::to_value(args).unwrap_or_default()))
+    fn disconnect_metrics(
+        &self,
+        Parameters(args): Parameters<ConnectMetricsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "disconnect_metrics",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Запросить модальное подтверждение мягкого удаления источника.")]
-    fn delete_source(&self, Parameters(args): Parameters<SourceIdArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("delete_source", serde_json::to_value(args).unwrap_or_default()))
+    fn delete_source(
+        &self,
+        Parameters(args): Parameters<SourceIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "delete_source",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
-    #[tool(description = "Прочитать исход ожидающего модального подтверждения: pending, completed, cancelled или error.")]
-    fn get_action_result(&self, Parameters(args): Parameters<ActionIdArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("get_action_result", serde_json::to_value(args).unwrap_or_default()))
+    #[tool(
+        description = "Прочитать исход ожидающего модального подтверждения: pending, completed, cancelled или error."
+    )]
+    fn get_action_result(
+        &self,
+        Parameters(args): Parameters<ActionIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "get_action_result",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 }
 

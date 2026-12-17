@@ -4,9 +4,8 @@ use egui::{RichText, Ui};
 use polygram_canvas::Theme;
 
 use super::{
-    key_store,
-    models::GeminiModel,
-    VoiceMode, VoiceState, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
+    DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL, ModelCapability, ModelProvider,
+    VoiceMode, VoiceState, key_store, models::GeminiModel,
 };
 use crate::app::design;
 
@@ -15,9 +14,11 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
     let gemini_key = state.gemini_key.clone();
     let mut save_key = false;
     let mut delete_key = false;
+    let mut save_litellm_key = false;
+    let mut delete_litellm_key = false;
     let mut refresh_models = false;
 
-    design::muted(ui, theme, "Режим");
+    design::muted(ui, theme, "Режим голосового разговора");
     ui.add_enabled_ui(!state.active(), |ui| {
         egui::ComboBox::from_id_salt("voice_mode_selector")
             .selected_text(selected_mode.title())
@@ -34,50 +35,136 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
                 );
             });
     });
-    ui.add_space(16.0);
+    ui.add_space(14.0);
 
-    if selected_mode == VoiceMode::GeminiLive {
+    let any_gemini = [
+        ModelCapability::Text,
+        ModelCapability::Image,
+        ModelCapability::Video,
+        ModelCapability::Voice,
+    ]
+    .iter()
+    .any(|capability| state.provider(*capability) == ModelProvider::Gemini);
+    let any_litellm = [
+        ModelCapability::Text,
+        ModelCapability::Image,
+        ModelCapability::Video,
+        ModelCapability::Voice,
+    ]
+    .iter()
+    .any(|capability| state.provider(*capability) == ModelProvider::LiteLlm);
+    if any_gemini {
         state.models.ensure(&gemini_key);
-        let text_request_active = state.text_request_active();
-        let voice_active = state.active();
+    }
 
-        design::muted(ui, theme, "Текстовая модель");
-        let text_models = state.models.text_models().to_vec();
-        render_model_selector(
-            ui,
-            "gemini_text_model_select",
-            &text_models,
-            &mut state.text_model,
-            &mut state.text_model_manual,
-            DEFAULT_TEXT_MODEL,
-            !text_request_active,
+    design::muted(ui, theme, "Модели по способностям");
+    render_capability(
+        ui,
+        state,
+        theme,
+        ModelCapability::Text,
+        "Текст",
+        !state.text_request_active(),
+    );
+    ui.add_space(10.0);
+    render_capability(
+        ui,
+        state,
+        theme,
+        ModelCapability::Image,
+        "Изображения",
+        true,
+    );
+    ui.add_space(10.0);
+    render_capability(ui, state, theme, ModelCapability::Video, "Видео", true);
+    ui.add_space(10.0);
+    render_capability(
+        ui,
+        state,
+        theme,
+        ModelCapability::Voice,
+        "Голос",
+        !state.active(),
+    );
+    ui.add_space(14.0);
+
+    if any_litellm {
+        design::muted(ui, theme, "LITELLM_BASE_URL");
+        ui.add(
+            egui::TextEdit::singleline(&mut state.litellm_base_url)
+                .hint_text("http://127.0.0.1:4000")
+                .desired_width(f32::INFINITY),
         );
-        ui.add_space(12.0);
-
-        design::muted(ui, theme, "Голосовая модель");
-        let live_models = state.models.live_models().to_vec();
-        render_model_selector(
-            ui,
-            "gemini_live_model_select",
-            &live_models,
-            &mut state.live_model,
-            &mut state.live_model_manual,
-            DEFAULT_LIVE_MODEL,
-            !voice_active,
+        ui.add_space(8.0);
+        design::muted(ui, theme, "LITELLM_API_KEY");
+        ui.add(
+            egui::TextEdit::singleline(&mut state.litellm_key_input)
+                .password(true)
+                .hint_text(if state.litellm_key.is_empty() {
+                    "Ключ, если требуется сервером"
+                } else {
+                    "••••••••••••"
+                })
+                .desired_width(f32::INFINITY),
         );
-        ui.add_space(12.0);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if design::primary_button(
+                ui,
+                theme,
+                if state.litellm_key.is_empty() {
+                    "Сохранить ключ"
+                } else {
+                    "Заменить ключ"
+                },
+            )
+            .clicked()
+            {
+                save_litellm_key = true;
+            }
+            if !state.litellm_key.is_empty()
+                && design::secondary_button(ui, theme, "Удалить").clicked()
+            {
+                delete_litellm_key = true;
+            }
+        });
+        design::muted(
+            ui,
+            theme,
+            "Ключ LiteLLM хранится только в системном хранилище; для локального сервера он может быть пустым.",
+        );
+        if !state.litellm_key_notice.is_empty() {
+            design::muted(ui, theme, &state.litellm_key_notice);
+        }
+        ui.add_space(14.0);
+    }
 
+    if any_gemini {
         design::muted(ui, theme, "GEMINI_API_KEY");
         ui.add_enabled_ui(!state.active(), |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut state.key_input)
                     .password(true)
-                    .hint_text("Вставьте ключ Gemini API")
+                    .hint_text(if state.gemini_key.is_empty() {
+                        "Вставьте ключ Gemini API"
+                    } else {
+                        "••••••••••••"
+                    })
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if design::primary_button(ui, theme, "Сохранить ключ").clicked() {
+                if design::primary_button(
+                    ui,
+                    theme,
+                    if state.gemini_key.is_empty() {
+                        "Сохранить ключ"
+                    } else {
+                        "Заменить ключ"
+                    },
+                )
+                .clicked()
+                {
                     save_key = true;
                 }
                 if state.key_origin == key_store::GeminiKeyOrigin::CredentialManager
@@ -90,7 +177,7 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
         ui.add_space(8.0);
         let origin = match state.key_origin {
             key_store::GeminiKeyOrigin::CredentialManager => {
-                "Ключ сохранён в Диспетчере учётных данных Windows."
+                "Ключ сохранён в Диспетчере учётных данных Windows. Маска не содержит настоящее значение."
             }
             key_store::GeminiKeyOrigin::Environment => {
                 "Используется ключ из переменной среды; можно сохранить другой в интерфейсе."
@@ -108,14 +195,15 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
         }
         if !state.models.error().is_empty() {
             design::muted(ui, theme, state.models.error());
-            if design::secondary_button(ui, theme, "Повторить получение моделей").clicked() {
+            if design::secondary_button(ui, theme, "Повторить получение моделей").clicked()
+            {
                 refresh_models = true;
             }
         }
     } else {
         ui.add(
             egui::Label::new(
-                RichText::new("Локальный режим работает без Gemini API key.")
+                RichText::new("Gemini не назначен ни для одной способности. Локальный голосовой режим работает без API key.")
                     .color(theme.text_muted),
             )
             .wrap(),
@@ -129,9 +217,107 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
     if delete_key {
         state.delete_gemini_key();
     }
+    if save_litellm_key {
+        state.save_litellm_key();
+    }
+    if delete_litellm_key {
+        state.delete_litellm_key();
+    }
     if refresh_models {
         state.models.refresh(&gemini_key);
     }
+}
+
+fn render_capability(
+    ui: &mut Ui,
+    state: &mut VoiceState,
+    theme: &Theme,
+    capability: ModelCapability,
+    label: &str,
+    enabled: bool,
+) {
+    design::muted(ui, theme, label);
+    ui.add_enabled_ui(enabled, |ui| {
+        let mut provider = state.provider(capability);
+        egui::ComboBox::from_id_salt(format!("provider_{label}"))
+            .selected_text(provider.title())
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut provider,
+                    ModelProvider::Gemini,
+                    ModelProvider::Gemini.title(),
+                );
+                ui.selectable_value(
+                    &mut provider,
+                    ModelProvider::LiteLlm,
+                    ModelProvider::LiteLlm.title(),
+                );
+            });
+        state.set_provider(capability, provider);
+
+        let previous = state.selected_model(capability).to_owned();
+        let mut current = previous.clone();
+        let hint = match capability {
+            ModelCapability::Text => DEFAULT_TEXT_MODEL,
+            ModelCapability::Image => DEFAULT_IMAGE_MODEL,
+            ModelCapability::Video => "Введите видео-модель",
+            ModelCapability::Voice => DEFAULT_LIVE_MODEL,
+        };
+        match provider {
+            ModelProvider::Gemini => {
+                let options: Vec<GeminiModel> = match capability {
+                    ModelCapability::Text => state.models.text_models().to_vec(),
+                    ModelCapability::Voice => state.models.live_models().to_vec(),
+                    ModelCapability::Image => state
+                        .models
+                        .text_models()
+                        .iter()
+                        .filter(|model| model.id.to_lowercase().contains("image"))
+                        .cloned()
+                        .collect(),
+                    ModelCapability::Video => state
+                        .models
+                        .text_models()
+                        .iter()
+                        .filter(|model| {
+                            let id = model.id.to_lowercase();
+                            id.contains("veo") || id.contains("video")
+                        })
+                        .cloned()
+                        .collect(),
+                };
+                let mut manual = match capability {
+                    ModelCapability::Text => state.text_model_manual,
+                    ModelCapability::Voice => state.live_model_manual,
+                    _ => !options.iter().any(|model| model.id == current),
+                };
+                render_model_selector(
+                    ui,
+                    &format!("model_{label}"),
+                    &options,
+                    &mut current,
+                    &mut manual,
+                    hint,
+                    true,
+                );
+                match capability {
+                    ModelCapability::Text => state.text_model_manual = manual,
+                    ModelCapability::Voice => state.live_model_manual = manual,
+                    _ => {}
+                }
+            }
+            ModelProvider::LiteLlm => {
+                ui.add(
+                    egui::TextEdit::singleline(&mut current)
+                        .hint_text(hint)
+                        .desired_width(f32::INFINITY),
+                );
+            }
+        }
+        if current != previous {
+            state.select_model(capability, current);
+        }
+    });
 }
 
 fn render_model_selector(
@@ -156,10 +342,7 @@ fn render_model_selector(
                 ui.selectable_value(manual, true, "Ввести имя");
                 for model in options {
                     let label = model_label(&model.id, std::slice::from_ref(model));
-                    if ui
-                        .selectable_value(manual, false, label)
-                        .clicked()
-                    {
+                    if ui.selectable_value(manual, false, label).clicked() {
                         selected_model = model.id.clone();
                     }
                 }

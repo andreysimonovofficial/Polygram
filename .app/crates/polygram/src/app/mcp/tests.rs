@@ -11,6 +11,7 @@ use crate::app::PolygramApp;
 use crate::app::persistence::{save_now_result, set_path_for_tests};
 use crate::app::sources::SourcesState;
 use crate::app::sources::model::unique_id;
+use crate::app::test_support::test_app;
 
 #[test]
 fn agent_builds_structure_binds_source_and_saves_workspace() {
@@ -48,12 +49,12 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
     call(
         &mut app,
         "add_metric",
-        json!({ "object_id": "reporting", "id": "views_needed", "name": "Нужные просмотры", "direction": "request", "unit": "просмотров" }),
+        json!({ "object_id": "reporting", "id": "views", "name": "Просмотры", "direction": "request", "unit": "просмотров" }),
     );
     call(
         &mut app,
         "connect_metrics",
-        json!({ "from_object": "youtube", "from_entry": "views", "to_object": "reporting", "to_entry": "views_needed" }),
+        json!({ "from_object": "youtube", "from_entry": "views", "to_object": "reporting", "to_entry": "views" }),
     );
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind source server");
@@ -149,7 +150,12 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         json!({ "name": "YouTube", "kind": "process" }),
     );
     let object_id = created["id"].as_str().unwrap();
-    assert!(object_id.len() == 3 && object_id.chars().all(|character| character.is_ascii_digit()));
+    assert!(
+        object_id.len() == 3
+            && object_id
+                .chars()
+                .all(|character| character.is_ascii_digit())
+    );
     assert_eq!(app.selected_objects, vec![object_id.to_owned()]);
     call(
         &mut app,
@@ -163,7 +169,11 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     );
     assert_eq!(moved["parent_id"], "marketing");
     assert_eq!(app.camera_navigation.pending_focus_id(), Some(object_id));
-    call(&mut app, "focus_object", json!({ "object_id": "marketing" }));
+    call(
+        &mut app,
+        "focus_object",
+        json!({ "object_id": "marketing" }),
+    );
     assert_eq!(app.camera_navigation.pending_focus_id(), Some("marketing"));
     assert_eq!(app.selected_objects, vec!["marketing".to_owned()]);
 
@@ -180,7 +190,12 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         json!({ "object_id": object_id, "entry_id": "Просмотры", "name": "Просмотры видео", "unit": "просмотров", "value": 42 }),
     );
     let workspace = call(&mut app, "get_workspace", json!({}));
-    let process = workspace["objects"].as_array().unwrap().iter().find(|object| object["id"] == object_id).unwrap();
+    let process = workspace["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["id"] == object_id)
+        .unwrap();
     assert_eq!(process["parent_id"], "marketing");
     assert_eq!(process["results"][0]["id"], "Просмотры");
     assert_eq!(process["results"][0]["name"], "Просмотры видео");
@@ -203,15 +218,21 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     );
     assert_eq!(
         app.highlighted_metric,
-        Some((object_id.to_owned(), Direction::Result, "Просмотры".to_owned()))
+        Some((
+            object_id.to_owned(),
+            Direction::Result,
+            "Просмотры".to_owned()
+        ))
     );
     assert_eq!(app.selected_container, None);
-    assert!(commands::execute(
-        &mut app,
-        "focus_object",
-        json!({"object_id": object_id, "direction": "result", "entry_id": "missing"}),
-    )
-    .is_err());
+    assert!(
+        commands::execute(
+            &mut app,
+            "focus_object",
+            json!({"object_id": object_id, "direction": "result", "entry_id": "missing"}),
+        )
+        .is_err()
+    );
 
     let pending = call(
         &mut app,
@@ -222,7 +243,14 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     assert_eq!(pending["status"], "pending");
     assert!(app.engine.find_entry(object_id, "Просмотры").is_ok());
     crate::app::actions::resolve_for_tests(&mut app, false);
-    assert_eq!(call(&mut app, "get_action_result", json!({ "action_id": action_id }))["status"], "cancelled");
+    assert_eq!(
+        call(
+            &mut app,
+            "get_action_result",
+            json!({ "action_id": action_id })
+        )["status"],
+        "cancelled"
+    );
     assert!(app.engine.find_entry(object_id, "Просмотры").is_ok());
 
     let pending = call(
@@ -231,7 +259,14 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         json!({ "object_id": object_id, "entry_id": "Просмотры" }),
     );
     crate::app::actions::resolve_for_tests(&mut app, true);
-    assert_eq!(call(&mut app, "get_action_result", json!({ "action_id": pending["action_id"] }))["status"], "completed");
+    assert_eq!(
+        call(
+            &mut app,
+            "get_action_result",
+            json!({ "action_id": pending["action_id"] })
+        )["status"],
+        "completed"
+    );
     assert!(app.engine.find_entry(object_id, "Просмотры").is_err());
 
     call(
@@ -258,36 +293,85 @@ fn descriptions_are_readable_writable_and_direction_safe_through_mcp() {
     app.sources = SourcesState::new();
     app.sync_canvas_from_engine();
 
-    call(&mut app, "create_object", json!({ "id": "department", "name": "Отдел", "kind": "department" }));
-    call(&mut app, "create_object", json!({ "id": "process", "name": "Процесс", "kind": "process", "parent_id": "department" }));
-    call(&mut app, "add_metric", json!({ "object_id": "process", "id": "shared", "name": "Показатель", "direction": "result", "unit": "шт." }));
-    let (_, result_entry_ix) = app.engine.find_entry("process", "shared").expect("result entry");
-    let metric_def = app.engine.hierarchy().object_metric(result_entry_ix).metric_def;
+    call(
+        &mut app,
+        "create_object",
+        json!({ "id": "department", "name": "Отдел", "kind": "department" }),
+    );
+    call(
+        &mut app,
+        "create_object",
+        json!({ "id": "process", "name": "Процесс", "kind": "process", "parent_id": "department" }),
+    );
+    call(
+        &mut app,
+        "add_metric",
+        json!({ "object_id": "process", "id": "shared", "name": "Показатель", "direction": "result", "unit": "шт." }),
+    );
+    let (_, result_entry_ix) = app
+        .engine
+        .find_entry("process", "shared")
+        .expect("result entry");
+    let metric_def = app
+        .engine
+        .hierarchy()
+        .object_metric(result_entry_ix)
+        .metric_def;
     let metric_def = app.engine.hierarchy().metric_def(metric_def).ext_id.clone();
-    app.engine.apply(Scope::Root, Command::AddMetricEntry {
-        object: "process".to_owned(),
-        dir: Direction::Request,
-        id: Some("shared".to_owned()),
-        metric_def,
-        name: "Показатель запроса".to_owned(),
-        value: MetricValue::Null,
-        required: MetricValue::Number(1.0),
-        max: None,
-        fact: MetricValue::Null,
-    }).expect("add same-id request metric");
+    app.engine
+        .apply(
+            Scope::Root,
+            Command::AddMetricEntry {
+                object: "process".to_owned(),
+                dir: Direction::Request,
+                id: Some("shared".to_owned()),
+                metric_def,
+                name: "Показатель запроса".to_owned(),
+                value: MetricValue::Null,
+                required: MetricValue::Number(1.0),
+                max: None,
+                fact: MetricValue::Null,
+            },
+        )
+        .expect("add same-id request metric");
     app.sync_canvas_from_engine();
 
-    call(&mut app, "set_description", json!({ "object_id": "department", "description": "Контекст отдела" }));
-    call(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "direction": "result", "description": "Доказательство" }));
-    call(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "direction": "request", "description": "Условие" }));
+    call(
+        &mut app,
+        "set_description",
+        json!({ "object_id": "department", "description": "Контекст отдела" }),
+    );
+    call(
+        &mut app,
+        "set_description",
+        json!({ "object_id": "process", "entry_id": "shared", "direction": "result", "description": "Доказательство" }),
+    );
+    call(
+        &mut app,
+        "set_description",
+        json!({ "object_id": "process", "entry_id": "shared", "direction": "request", "description": "Условие" }),
+    );
     let workspace = call(&mut app, "get_workspace", json!({}));
-    let department = workspace["objects"].as_array().unwrap().iter().find(|object| object["id"] == "department").unwrap();
+    let department = workspace["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["id"] == "department")
+        .unwrap();
     assert_eq!(department["description"], "Контекст отдела");
-    let process = workspace["objects"].as_array().unwrap().iter().find(|object| object["id"] == "process").unwrap();
+    let process = workspace["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["id"] == "process")
+        .unwrap();
     assert_eq!(process["results"][0]["description"], "Доказательство");
     assert_eq!(process["requests"][0]["description"], "Условие");
     assert_eq!(process["requests"][0]["id"], process["results"][0]["id"]);
-    assert_ne!(process["requests"][0]["direction"], process["results"][0]["direction"]);
+    assert_ne!(
+        process["requests"][0]["direction"],
+        process["results"][0]["direction"]
+    );
 
     assert!(commands::execute(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "description": "Нет направления" })).is_err());
     assert!(commands::execute(&mut app, "set_description", json!({ "object_id": "process", "direction": "result", "description": "Лишнее направление" })).is_err());
@@ -297,6 +381,66 @@ fn descriptions_are_readable_writable_and_direction_safe_through_mcp() {
     assert!(saved.contains("set_entry_description"));
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove descriptions test directory");
+}
+
+#[test]
+fn model_provider_and_capability_are_configured_explicitly() {
+    let (mut app, directory) = test_app("mcp_model_provider_configuration");
+    let result = call(
+        &mut app,
+        "configure_model",
+        json!({"capability": "image", "provider": "gemini", "model": "gemini-3.1-flash-image"}),
+    );
+    assert_eq!(result["saved"], true);
+    assert_eq!(
+        app.voice
+            .selected_model(crate::app::voice::ModelCapability::Image),
+        "gemini-3.1-flash-image"
+    );
+    call(
+        &mut app,
+        "configure_model",
+        json!({"capability": "video", "provider": "litellm", "model": "local/video", "base_url": "http://127.0.0.1:4000"}),
+    );
+    assert_eq!(
+        app.voice
+            .provider(crate::app::voice::ModelCapability::Video),
+        crate::app::voice::ModelProvider::LiteLlm
+    );
+    assert_eq!(
+        app.voice
+            .selected_model(crate::app::voice::ModelCapability::Video),
+        "local/video"
+    );
+    call(
+        &mut app,
+        "configure_model",
+        json!({"capability": "image", "provider": "litellm", "model": "black-forest-labs/flux.2-klein-4b"}),
+    );
+    assert_eq!(
+        app.voice.litellm_base_url(),
+        crate::app::voice::DEFAULT_LITELLM_BASE_URL
+    );
+    call(
+        &mut app,
+        "send_message",
+        json!({"target_id": "agent-poly", "text": "Проверка чата", "event_id": "message-1"}),
+    );
+    assert!(
+        commands::execute(
+            &mut app,
+            "send_message",
+            json!({"target_id": "agent-poly", "text": "Дубликат", "event_id": "message-1"}),
+        )
+        .is_err()
+    );
+    assert!(
+        app.sidebar.chats["agent-poly"]
+            .iter()
+            .any(|message| message.text == "Проверка чата")
+    );
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 fn call(app: &mut PolygramApp, method: &str, params: JsonValue) -> JsonValue {

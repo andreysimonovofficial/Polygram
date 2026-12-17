@@ -8,7 +8,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::VoiceMessageEvent;
+use super::{MediaConfig, ModelProvider, VoiceMessageEvent};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 
@@ -25,6 +25,8 @@ struct TextRequestPayload<'a> {
     target_id: &'a str,
     text: &'a str,
     text_model: &'a str,
+    provider: &'a str,
+    base_url: &'a str,
     history: &'a [TextHistoryMessage],
 }
 
@@ -40,6 +42,7 @@ struct TextResult {
 
 pub(crate) struct TextRequest {
     request_id: String,
+    target_id: String,
     child: Option<Child>,
     result_path: PathBuf,
     started: Instant,
@@ -48,14 +51,20 @@ pub(crate) struct TextRequest {
 impl TextRequest {
     pub(crate) fn spawn(
         request_id: String,
+        target_id: String,
         text: &str,
         history: &[TextHistoryMessage],
-        gemini_key: &str,
-        text_model: &str,
+        config: MediaConfig,
         directory: PathBuf,
     ) -> Result<Self, String> {
-        if gemini_key.trim().is_empty() {
+        if config.model.trim().is_empty() {
+            return Err("Выберите текстовую модель в настройках Поли.".to_owned());
+        }
+        if config.provider == ModelProvider::Gemini && config.api_key.trim().is_empty() {
             return Err("Введите GEMINI_API_KEY в настройках Поли.".to_owned());
+        }
+        if config.provider == ModelProvider::LiteLlm && config.base_url.trim().is_empty() {
+            return Err("Укажите адрес LiteLLM в настройках Поли.".to_owned());
         }
         let python = PathBuf::from("voice/.venv/Scripts/python.exe");
         let script = PathBuf::from("voice/polygram_voice.py");
@@ -69,9 +78,14 @@ impl TextRequest {
         let payload = TextRequestPayload {
             schema_version: 1,
             request_id: &request_id,
-            target_id: super::super::sidebar::model::AGENT_ROOT_ID,
+            target_id: &target_id,
             text,
-            text_model,
+            text_model: &config.model,
+            provider: match config.provider {
+                ModelProvider::Gemini => "gemini",
+                ModelProvider::LiteLlm => "litellm",
+            },
+            base_url: &config.base_url,
             history,
         };
         let data = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;
@@ -97,7 +111,23 @@ impl TextRequest {
             .arg("--result-file")
             .arg(&result_path)
             .env("PYTHONIOENCODING", "utf-8")
-            .env("GEMINI_API_KEY", gemini_key)
+            .env(
+                "GEMINI_API_KEY",
+                if config.provider == ModelProvider::Gemini {
+                    &config.api_key
+                } else {
+                    ""
+                },
+            )
+            .env(
+                "LITELLM_API_KEY",
+                if config.provider == ModelProvider::LiteLlm {
+                    &config.api_key
+                } else {
+                    ""
+                },
+            )
+            .env("LITELLM_BASE_URL", &config.base_url)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr));
@@ -111,6 +141,7 @@ impl TextRequest {
             .map_err(|error| format!("Не удалось запустить текстовую Поли: {error}"))?;
         Ok(Self {
             request_id,
+            target_id,
             child: Some(child),
             result_path,
             started: Instant::now(),
@@ -180,6 +211,7 @@ impl TextRequest {
     fn event(&self, response: String, error: String) -> VoiceMessageEvent {
         VoiceMessageEvent {
             event_id: self.request_id.clone(),
+            target_id: self.target_id.clone(),
             last_heard: String::new(),
             response,
             error,

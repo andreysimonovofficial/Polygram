@@ -96,7 +96,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             request = root / "request-1.request.json"
             result = root / "request-1.result.json"
             request.write_text(
-                json.dumps({"request_id": "request-1", "text": "Создай", "history": [], "text_model": "custom-text"}),
+                json.dumps({"request_id": "request-1", "target_id": "process-1", "text": "Создай", "history": [], "text_model": "custom-text"}),
                 encoding="utf-8",
             )
 
@@ -111,6 +111,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(result.read_text(encoding="utf-8"))
             self.assertEqual(payload["state"], "completed")
             self.assertEqual(payload["request_id"], "request-1")
+            self.assertEqual(payload["target_id"], "process-1")
             self.assertEqual(payload["response"], "Выполнено")
 
             async def failing_runner(bridge, status, text, history, text_model=None):
@@ -123,6 +124,29 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(result.read_text(encoding="utf-8"))
             self.assertEqual(payload["state"], "error")
             self.assertNotIn("secret-key", payload["error"])
+
+    def test_litellm_request_preserves_provider_and_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = root / "request-2.request.json"
+            result = root / "request-2.result.json"
+            request.write_text(json.dumps({
+                "request_id": "request-2", "target_id": "process-2", "text": "Запусти",
+                "history": [], "text_model": "local/model", "provider": "litellm",
+                "base_url": "http://127.0.0.1:4000",
+            }), encoding="utf-8")
+
+            async def runner(bridge, status, text, history, text_model=None, base_url=None):
+                self.assertEqual(text_model, "local/model")
+                self.assertEqual(base_url, "http://127.0.0.1:4000")
+                return "Готово"
+
+            with patch("gemini_text.PolygramBridge", return_value=object()):
+                code = run_text_request(request, result, runner=runner)
+            self.assertEqual(code, 0)
+            payload = json.loads(result.read_text(encoding="utf-8"))
+            self.assertEqual(payload["target_id"], "process-2")
+            self.assertEqual(payload["response"], "Готово")
 
 
 if __name__ == "__main__":

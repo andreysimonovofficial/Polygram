@@ -124,6 +124,9 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("entry_id", focus_properties)
         self.assertIn("bind_source_metric", by_name)
         self.assertIn("set_description", by_name)
+        self.assertIn("apply_template", by_name)
+        self.assertIn("control_execution", by_name)
+        self.assertNotIn("throughput", by_name["connect_metrics"]["parameters"]["properties"])
         self.assertEqual(
             by_name["set_description"]["parameters"]["required"],
             ["object_id", "description"],
@@ -133,7 +136,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
             ["request", "result"],
         )
         names[0]["name"] = "changed"
-        self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "get_workspace")
+        self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "apply_template")
 
 
 if __name__ == "__main__":

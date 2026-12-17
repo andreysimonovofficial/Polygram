@@ -37,12 +37,63 @@ pub enum MessageRole {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatActionKind {
+    StartEnterprise { enterprise_id: String },
+    TourEnterprise { enterprise_id: String },
+    ChooseFolder { enterprise_id: String },
+    RetryProcess { process_id: String },
+    OpenPath { path: String },
+    SaveSecret { target_id: String, provider: String },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ChatAction {
+    pub id: String,
+    pub label: String,
+    pub kind: ChatActionKind,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatWidget {
+    Status {
+        text: String,
+    },
+    Image {
+        title: String,
+        path: String,
+        alt: String,
+    },
+    Comparison {
+        title: String,
+        before_path: String,
+        after_path: String,
+    },
+    File {
+        title: String,
+        path: String,
+        open_label: String,
+    },
+    Secret {
+        title: String,
+        provider: String,
+        configured: bool,
+    },
+    Actions {
+        actions: Vec<ChatAction>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SidebarMessage {
     pub role: MessageRole,
     pub text: String,
     pub time: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widgets: Vec<ChatWidget>,
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +169,9 @@ pub struct SidebarState {
     pub editing_description: bool,
     pub description_input: String,
     pub composer: String,
+    /// Временный ввод нового секрета; никогда не входит в снимок.
+    pub secret_inputs: BTreeMap<String, String>,
+    pub image_cache: super::chat_image::ImageCache,
     pub settings_target: Option<String>,
     evidence: BTreeMap<String, Vec<Evidence>>,
     pending_replies: VecDeque<PendingReply>,
@@ -140,6 +194,8 @@ impl Default for SidebarState {
             editing_description: false,
             description_input: String::new(),
             composer: String::new(),
+            secret_inputs: BTreeMap::new(),
+            image_cache: super::chat_image::ImageCache::default(),
             settings_target: None,
             evidence: BTreeMap::new(),
             pending_replies: VecDeque::new(),
@@ -206,7 +262,30 @@ impl SidebarState {
             text: text.trim().to_owned(),
             time: "сейчас".to_owned(),
             event_id: Some(event_id),
+            widgets: Vec::new(),
         });
+        true
+    }
+
+    /// Добавляет сохраняемое сообщение с универсальными виджетами ровно один раз.
+    pub fn append_widget_message_once(
+        &mut self,
+        target_id: &str,
+        role: MessageRole,
+        text: String,
+        event_id: String,
+        widgets: Vec<ChatWidget>,
+    ) -> bool {
+        if !self.append_message_once(target_id, role, text, event_id) {
+            return false;
+        }
+        if let Some(message) = self
+            .chats
+            .get_mut(target_id)
+            .and_then(|messages| messages.last_mut())
+        {
+            message.widgets = widgets;
+        }
         true
     }
 
@@ -252,6 +331,7 @@ impl SidebarState {
                 text,
                 time: "сейчас".to_owned(),
                 event_id: None,
+                widgets: Vec::new(),
             });
         self.composer.clear();
         self.evidence.remove(target_id);
@@ -283,6 +363,7 @@ impl SidebarState {
                     text: format!("Запрос для «{}» сохранён в чате.", pending.target_name),
                     time: "сейчас".to_owned(),
                     event_id: None,
+                    widgets: Vec::new(),
                 });
             changed = true;
         }

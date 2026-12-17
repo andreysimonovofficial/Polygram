@@ -102,15 +102,75 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None):
     )
 
 
+async def run_litellm_text(bridge, status, text, history=None, text_model=None, base_url=None):
+    """OpenAI-compatible tool calling через LiteLLM без повторов после ошибок."""
+    import urllib.request
+
+    model = text_model or os.environ.get("LITELLM_TEXT_MODEL")
+    if not model:
+        raise RuntimeError("Выберите текстовую LiteLLM-модель.")
+    base = (base_url or os.environ.get("LITELLM_BASE_URL", "http://127.0.0.1:4000")).rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    url = base + "/v1/chat/completions"
+    declarations_flat = []
+    for group in connection_config()["tools"]:
+        for declaration in group.get("function_declarations", []):
+            declarations_flat.append({"type": "function", "function": {
+                "name": declaration["name"], "description": declaration.get("description", ""),
+                "parameters": declaration.get("parameters", {}),
+            }})
+    messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
+    for message in (history or [])[-20:]:
+        content = str(message.get("text", "")).strip()
+        if content:
+            messages.append({"role": "assistant" if message.get("role") in ("model", "agent") else "user", "content": content})
+    messages.append({"role": "user", "content": text.strip()})
+    tools = GeminiToolExecutor(bridge, status)
+    headers = {"Content-Type": "application/json"}
+    key = os.environ.get("LITELLM_API_KEY", "")
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    for _ in range(16):
+        payload = json.dumps({"model": model, "messages": messages, "tools": declarations_flat}).encode("utf-8")
+        http_request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+        try:
+            raw = await asyncio.to_thread(lambda: urllib.request.urlopen(http_request, timeout=145).read())
+        except Exception as exc:
+            raise RuntimeError(f"LiteLLM недоступен или вернул ошибку: {safe_error(exc)}") from exc
+        response = json.loads(raw.decode("utf-8"))
+        message = response.get("choices", [{}])[0].get("message", {})
+        messages.append(message)
+        calls = message.get("tool_calls") or []
+        if calls:
+            for call in calls:
+                function = call.get("function", {})
+                try:
+                    args = json.loads(function.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                result = await tools.execute(function.get("name", ""), args)
+                messages.append({"role": "tool", "tool_call_id": call.get("id"), "content": json.dumps(result, ensure_ascii=False)})
+            continue
+        response_text = str(message.get("content") or "").strip()
+        if not response_text:
+            raise RuntimeError("LiteLLM завершил текстовый ответ без содержимого.")
+        status.update(state="speaking", response=response_text)
+        return response_text
+    raise RuntimeError("Превышено число шагов LiteLLM-поручения.")
+
+
 def run_text_request(request_path, result_path, runner=run_gemini_text):
     """Всегда оставляет один атомарный terminal JSON с совпадающим request_id."""
     request_path = Path(request_path)
     result_path = Path(result_path)
     request_id = request_path.stem
+    target_id = "agent-poly"
     status_path = result_path.with_suffix(".status.json")
     try:
         request = json.loads(request_path.read_text(encoding="utf-8"))
         request_id = str(request.get("request_id") or request_id)
+        target_id = str(request.get("target_id") or target_id)
         if not request_id:
             raise RuntimeError("В запросе отсутствует request_id.")
         status = VoiceStatus(path=status_path, mode="gemini")
@@ -119,8 +179,13 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
         options = {}
         if request.get("text_model"):
             options["text_model"] = request["text_model"]
+        if request.get("base_url"):
+            options["base_url"] = request["base_url"]
+        selected_runner = run_litellm_text if request.get("provider") == "litellm" and runner is run_gemini_text else runner
+        if selected_runner is run_gemini_text:
+            options.pop("base_url", None)
         response = asyncio.run(
-            runner(
+            selected_runner(
                 bridge,
                 status,
                 str(request.get("text", "")),
@@ -131,6 +196,7 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
         payload = {
             "schema_version": 1,
             "request_id": request_id,
+            "target_id": target_id,
             "state": "completed",
             "response": response,
             "error": "",
@@ -140,6 +206,7 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
         payload = {
             "schema_version": 1,
             "request_id": request_id,
+            "target_id": target_id,
             "state": "error",
             "response": "",
             "error": safe_error(exc),

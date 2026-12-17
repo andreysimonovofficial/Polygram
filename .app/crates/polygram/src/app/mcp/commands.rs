@@ -1,10 +1,10 @@
 //! Маршрутизация MCP-команд и операции над универсальными источниками.
 
-use serde_json::{json, Value as JsonValue};
+use serde_json::{Value as JsonValue, json};
 
 use super::{descriptions, metrics, objects, state};
-use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::PolygramApp;
+use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
@@ -15,6 +15,53 @@ pub fn execute(
 ) -> Result<JsonValue, String> {
     match method {
         "get_workspace" => Ok(state::workspace(app)),
+        "get_execution_status" => {
+            let object_id = params.get("object_id").and_then(JsonValue::as_str);
+            Ok(app.execution_status(object_id))
+        }
+        "send_message" => {
+            let target_id = params
+                .get("target_id")
+                .and_then(JsonValue::as_str)
+                .unwrap_or("agent-poly");
+            if target_id != "agent-poly"
+                && !app
+                    .canvas
+                    .objects
+                    .iter()
+                    .any(|object| object.id == target_id)
+            {
+                return Err(format!("Чат объекта не найден: {target_id}"));
+            }
+            let text = required_str(&params, "text")?.to_owned();
+            let event_id = params
+                .get("event_id")
+                .and_then(JsonValue::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    crate::app::sources::model::unique_id(&format!("mcp-message-{target_id}"))
+                });
+            let inserted = app.sidebar.append_message_once(
+                target_id,
+                crate::app::sidebar::state::MessageRole::Agent,
+                text,
+                event_id.clone(),
+            );
+            if !inserted {
+                return Err("Сообщение с таким event_id уже существует или пусто.".to_owned());
+            }
+            persistence::save_now_result(app)?;
+            Ok(json!({ "target_id": target_id, "event_id": event_id, "saved": true }))
+        }
+        "apply_template" => app.apply_template(required_str(&params, "template_id")?),
+        "control_execution" => control_execution(app, &params),
+        "configure_model" => configure_model(app, &params),
+        "set_enterprise_folder" => {
+            let enterprise_id = required_str(&params, "enterprise_id")?;
+            let path = std::path::PathBuf::from(required_str(&params, "path")?);
+            app.set_enterprise_folder(enterprise_id, path)?;
+            Ok(json!({ "saved": true, "enterprise_id": enterprise_id }))
+        }
         "list_sources" => Ok(json!({
             "sources": app.sources.registry().sources().iter().map(|source| state::source_json(app, source)).collect::<Vec<_>>()
         })),
@@ -54,6 +101,67 @@ pub fn execute(
         }
         _ => Err(format!("Unknown Polygram command: {method}")),
     }
+}
+
+fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    use crate::app::voice::{ModelCapability, ModelProvider};
+
+    let capability = match required_str(params, "capability")? {
+        "text" => ModelCapability::Text,
+        "image" => ModelCapability::Image,
+        "video" => ModelCapability::Video,
+        "voice" => ModelCapability::Voice,
+        other => return Err(format!("Неизвестная способность модели: {other}")),
+    };
+    let provider = match required_str(params, "provider")? {
+        "gemini" => ModelProvider::Gemini,
+        "litellm" => ModelProvider::LiteLlm,
+        other => return Err(format!("Неизвестный провайдер: {other}")),
+    };
+    let model = required_str(params, "model")?.to_owned();
+    app.voice.set_provider(capability, provider);
+    app.voice.select_model(capability, model.clone());
+    if let Some(base_url) = params.get("base_url").and_then(JsonValue::as_str) {
+        app.voice.set_litellm_base_url(base_url.to_owned());
+    }
+    persistence::save_now_result(app)?;
+    Ok(json!({
+        "capability": required_str(params, "capability")?,
+        "provider": required_str(params, "provider")?,
+        "model": model,
+        "saved": true,
+    }))
+}
+
+fn control_execution(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    use crate::app::production::ProductionControl;
+
+    let object_id = required_str(params, "object_id")?;
+    let action = required_str(params, "action")?;
+    if action == "select_folder" {
+        app.choose_enterprise_folder(object_id)?;
+        return Ok(json!({ "object_id": object_id, "action": action, "completed": true }));
+    }
+    let control = match action {
+        "start" => ProductionControl::Start,
+        "pause_toggle" => ProductionControl::PauseToggle,
+        "single_cycle" => ProductionControl::SingleCycle,
+        "retry" => ProductionControl::Retry,
+        _ => return Err(format!("Неизвестное действие выполнения: {action}")),
+    };
+    let message = app.control_production(object_id, control)?;
+    persistence::save_now_result(app)?;
+    let status = app.execution_status(Some(object_id));
+    Ok(json!({
+        "object_id": object_id,
+        "action": action,
+        "accepted": true,
+        "control_applied": true,
+        "production_completed": false,
+        "has_confirmed_result": status["has_confirmed_result"].clone(),
+        "message": format!("{message}. Это не подтверждение успешной генерации или сохранения. Проверьте get_execution_status."),
+        "status": status,
+    }))
 }
 
 fn add_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {

@@ -1,8 +1,8 @@
 //! Правая часть Sidebar для выбранной Поли, Отдела или Процесса.
 
 use egui::{
-    containers::Panel, CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, RichText, Sense,
-    Stroke, TextEdit, Ui, Vec2,
+    CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, RichText, Sense, Stroke, TextEdit,
+    Ui, Vec2, containers::Panel,
 };
 
 use super::{
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::app::voice;
 
-pub const COMPOSER_HEIGHT: f32 = 133.0;
+pub const COMPOSER_HEIGHT: f32 = 145.0;
 
 /// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
@@ -30,9 +30,15 @@ pub fn show(
     }
     let current_evidence = state.current_evidence(&target.id).cloned();
     let mut action = chat::ComposerAction::default();
+    let available_width = ui.available_width().max(0.0);
+    let panel_id = ui
+        .scope_id()
+        .with_salt(egui::IdSalt::new("workspace_process_sidebar"));
+    let minimum_width = available_width.min(320.0);
+    let maximum_width = available_width.min(720.0).max(minimum_width);
     let response = Panel::left("workspace_process_sidebar")
-        .default_size(state.process_width)
-        .size_range(320.0..=720.0)
+        .default_size(state.process_width.min(maximum_width))
+        .size_range(minimum_width..=maximum_width)
         .resizable(true)
         .frame(
             Frame::new()
@@ -46,7 +52,8 @@ pub fn show(
                 action.description_save = render_description(ui, state, target);
             }
             render_chat_header(ui, target);
-            let messages_height = (ui.available_height() - COMPOSER_HEIGHT).max(0.0);
+            let composer_height = chat::composer_height(ui, voice_data);
+            let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt(("workspace_process_chat_scroll", &target.id))
@@ -70,15 +77,20 @@ pub fn show(
                                         current_evidence.as_ref(),
                                     );
                                 }
-                                chat::render_messages(ui, state, &target.id);
+                                action.widget_actions =
+                                    chat::render_messages(ui, state, &target.id);
                             });
                     });
             });
             let composer_action = chat::render_composer(ui, state, target, voice_data);
             action.send = composer_action.send;
             action.talk = composer_action.talk;
+            action.pause = composer_action.pause;
+            action.single_cycle = composer_action.single_cycle;
         });
-    let width = response.response.rect.width();
+    let width = egui::containers::panel::PanelState::load(ui.ctx(), panel_id)
+        .map(|panel| panel.outer_rect.width())
+        .unwrap_or_else(|| available_width.min(state.process_width));
     if width >= 320.0 {
         state.process_width = width.clamp(320.0, 720.0);
     }
@@ -315,4 +327,41 @@ fn render_chat_header(ui: &mut Ui, target: &SidebarTarget) {
                 style::TEXT_DIM,
             );
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_panel_width_is_clamped_to_available_window() {
+        for available in [400.0, 640.0, 1000.0] {
+            let context = egui::Context::default();
+            let mut state = SidebarState::default();
+            state.pinned = true;
+            state.process_width = 720.0;
+            let target = SidebarTarget::poly();
+            let voice_data = crate::app::voice::VoicePanelData {
+                working: false,
+                status_title: String::new(),
+                button_status: "Начать разговор".to_owned(),
+            };
+            let mut measured_available = 0.0;
+            let mut output = context.run_ui(egui::RawInput::default(), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
+                        measured_available = ui.available_width();
+                        let _ = show(ui, &mut state, &target, &[], &voice_data);
+                    });
+                });
+            });
+            output.textures_delta.clear();
+            assert_eq!(measured_available, available);
+            assert!(
+                state.process_width <= available,
+                "panel exceeds available width {available}: {}",
+                state.process_width
+            );
+        }
+    }
 }

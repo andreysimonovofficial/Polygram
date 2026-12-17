@@ -7,7 +7,7 @@ use egui::{
 
 use super::{
     model::SidebarTarget,
-    state::{MessageRole, SidebarMessage, SidebarState},
+    state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
 use crate::app::voice::VoicePanelData;
@@ -16,20 +16,65 @@ use crate::app::voice::VoicePanelData;
 pub struct ComposerAction {
     pub send: bool,
     pub talk: bool,
+    pub pause: bool,
+    pub single_cycle: bool,
     pub description_save: Option<(String, String)>,
+    pub widget_actions: Vec<ChatAction>,
 }
 
-pub fn render_messages(ui: &mut Ui, state: &SidebarState, target_id: &str) {
-    let Some(messages) = state.chats.get(target_id) else {
-        return;
+pub fn render_messages(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Vec<ChatAction> {
+    let mut actions = Vec::new();
+    let Some(messages) = state.chats.get(target_id).cloned() else {
+        return actions;
     };
-    for message in messages {
-        render_message(ui, message);
+    for (message_index, message) in messages.iter().enumerate() {
+        render_message(ui, state, target_id, message, message_index, &mut actions);
     }
+    actions
 }
 
-fn render_message(ui: &mut Ui, message: &SidebarMessage) {
+fn wrap_text_to_width(ui: &mut Ui, text: &str, font: FontId, max_width: f32) -> String {
+    if text.is_empty() || max_width <= 0.0 {
+        return text.to_owned();
+    }
+    ui.fonts_mut(|fonts| {
+        let mut output = String::new();
+        let mut line = String::new();
+        for character in text.chars() {
+            if character == '\n' {
+                output.push_str(&line);
+                output.push('\n');
+                line.clear();
+                continue;
+            }
+            let mut candidate = line.clone();
+            candidate.push(character);
+            let width = fonts
+                .layout_no_wrap(candidate, font.clone(), style::TEXT)
+                .size()
+                .x;
+            if width > max_width && !line.is_empty() {
+                output.push_str(&line);
+                output.push('\n');
+                line.clear();
+            }
+            line.push(character);
+        }
+        output.push_str(&line);
+        output
+    })
+}
+
+fn render_message(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target_id: &str,
+    message: &SidebarMessage,
+    message_index: usize,
+    actions: &mut Vec<ChatAction>,
+) -> Rect {
     let user = message.role == MessageRole::User;
+    let mut bubble_rect = Rect::NOTHING;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         let layout = if user {
@@ -39,7 +84,7 @@ fn render_message(ui: &mut Ui, message: &SidebarMessage) {
         };
         ui.with_layout(layout, |ui| {
             ui.set_max_width(ui.available_width() * 0.86);
-            Frame::new()
+            let response = Frame::new()
                 .fill(if user {
                     style::HOVER_BG
                 } else {
@@ -61,16 +106,35 @@ fn render_message(ui: &mut Ui, message: &SidebarMessage) {
                     bottom: 8,
                 })
                 .show(ui, |ui| {
-                    ui.add(
-                        Label::new(
-                            RichText::new(&message.text)
-                                .font(style::regular(12.5))
-                                .line_height(Some(18.125))
-                                .color(if user { style::TEXT } else { style::AGENT_TEXT }),
-                        )
-                        .wrap(),
-                    );
+                    if !message.text.is_empty() {
+                        let font = style::regular(12.5);
+                        let wrapped = wrap_text_to_width(
+                            ui,
+                            &message.text,
+                            font.clone(),
+                            ui.available_width(),
+                        );
+                        ui.add(
+                            Label::new(
+                                RichText::new(wrapped)
+                                    .font(font)
+                                    .line_height(Some(18.125))
+                                    .color(if user { style::TEXT } else { style::AGENT_TEXT }),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    for (widget_index, widget) in message.widgets.iter().enumerate() {
+                        let instance_id = widget_instance_id(
+                            target_id,
+                            message.event_id.as_deref(),
+                            message_index,
+                            widget_index,
+                        );
+                        render_widget(ui, state, target_id, &instance_id, widget, actions);
+                    }
                 });
+            bubble_rect = response.response.rect;
         });
         ui.with_layout(layout, |ui| {
             ui.label(
@@ -80,6 +144,292 @@ fn render_message(ui: &mut Ui, message: &SidebarMessage) {
             );
         });
     });
+    bubble_rect
+}
+
+fn widget_instance_id(
+    target_id: &str,
+    event_id: Option<&str>,
+    message_index: usize,
+    widget_index: usize,
+) -> String {
+    format!(
+        "chat-widget:{target_id}:{}:{message_index}:{widget_index}",
+        event_id.unwrap_or("no-event")
+    )
+}
+
+fn render_widget(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target_id: &str,
+    instance_id: &str,
+    widget: &ChatWidget,
+    actions: &mut Vec<ChatAction>,
+) {
+    ui.push_id(instance_id, |ui| {
+        render_widget_content(ui, state, target_id, instance_id, widget, actions);
+    });
+}
+
+fn render_widget_content(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target_id: &str,
+    instance_id: &str,
+    widget: &ChatWidget,
+    actions: &mut Vec<ChatAction>,
+) {
+    match widget {
+        ChatWidget::Status { text } => {
+            ui.add_space(4.0);
+            let wrapped = wrap_text_to_width(ui, text, style::medium(11.5), ui.available_width());
+            ui.label(
+                RichText::new(wrapped)
+                    .font(style::medium(11.5))
+                    .color(style::TEXT_DIM),
+            );
+        }
+        ChatWidget::Image { title, path, alt } => {
+            ui.add_space(6.0);
+            if !title.is_empty() {
+                ui.label(
+                    RichText::new(title)
+                        .font(style::medium(11.5))
+                        .color(style::TEXT),
+                );
+            }
+            let response = render_cached_image(ui, state, path, instance_id, alt, 280.0);
+            if response.clicked() {
+                actions.push(ChatAction {
+                    id: format!("open:{path}"),
+                    label: "Открыть".to_owned(),
+                    kind: ChatActionKind::OpenPath { path: path.clone() },
+                });
+            }
+        }
+        ChatWidget::Comparison {
+            title,
+            before_path,
+            after_path,
+        } => {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(title)
+                    .font(style::medium(11.5))
+                    .color(style::TEXT),
+            );
+            for (label, path) in [("До", before_path), ("После", after_path)] {
+                ui.label(
+                    RichText::new(label)
+                        .font(style::regular(10.5))
+                        .color(style::TEXT_DIM),
+                );
+                let response = render_cached_image(
+                    ui,
+                    state,
+                    path,
+                    &format!("{instance_id}:{label}"),
+                    label,
+                    190.0,
+                );
+                if response.clicked() {
+                    actions.push(ChatAction {
+                        id: format!("open:{path}"),
+                        label: "Открыть".to_owned(),
+                        kind: ChatActionKind::OpenPath { path: path.clone() },
+                    });
+                }
+            }
+        }
+        ChatWidget::File {
+            title,
+            path,
+            open_label,
+        } => {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(title)
+                    .font(style::medium(11.5))
+                    .color(style::TEXT),
+            );
+            let wrapped_path =
+                wrap_text_to_width(ui, path, style::mono(10.0), ui.available_width());
+            ui.add(
+                Label::new(
+                    RichText::new(wrapped_path)
+                        .font(style::mono(10.0))
+                        .color(style::TEXT_DIM),
+                )
+                .wrap(),
+            );
+            if chat_action_button(ui, open_label).clicked() {
+                actions.push(ChatAction {
+                    id: format!("open:{path}"),
+                    label: open_label.clone(),
+                    kind: ChatActionKind::OpenPath { path: path.clone() },
+                });
+            }
+        }
+        ChatWidget::Secret {
+            title,
+            provider,
+            configured,
+        } => {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(title)
+                    .font(style::medium(11.5))
+                    .color(style::TEXT),
+            );
+            let input_id = format!("secret:{target_id}:{provider}");
+            let input = state.secret_inputs.entry(input_id.clone()).or_default();
+            ui.add(
+                egui::TextEdit::singleline(input)
+                    .password(true)
+                    .hint_text(if *configured {
+                        "••••••••••••"
+                    } else {
+                        "Введите новый секрет"
+                    })
+                    .desired_width(ui.available_width()),
+            );
+            let label = if *configured {
+                "Заменить ключ"
+            } else {
+                "Сохранить ключ"
+            };
+            if chat_action_button(ui, label).clicked() {
+                actions.push(ChatAction {
+                    id: input_id,
+                    label: label.to_owned(),
+                    kind: ChatActionKind::SaveSecret {
+                        target_id: target_id.to_owned(),
+                        provider: provider.clone(),
+                    },
+                });
+            }
+        }
+        ChatWidget::Actions {
+            actions: widget_actions,
+        } => {
+            ui.add_space(7.0);
+            egui::ScrollArea::horizontal()
+                .id_salt(instance_id)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+                        for action in widget_actions {
+                            if chat_action_button(ui, &action.label).clicked() {
+                                actions.push(action.clone());
+                            }
+                        }
+                    });
+                });
+        }
+    }
+}
+
+fn chat_action_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let text_width = ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(label.to_owned(), style::medium(12.0), style::TEXT)
+            .size()
+            .x
+    });
+    let width = (text_width + 30.0).clamp(96.0, 210.0);
+    ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .font(style::medium(12.0))
+                .color(style::TEXT),
+        )
+        .min_size(Vec2::new(width, 34.0))
+        .wrap_mode(egui::TextWrapMode::Extend),
+    )
+}
+
+fn render_cached_image(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    path: &str,
+    instance_id: &str,
+    alt: &str,
+    max_height: f32,
+) -> egui::Response {
+    match state.image_cache.load(ui.ctx(), path, instance_id) {
+        Ok((texture, size)) => ui
+            .add(
+                egui::Image::new((texture.id(), size))
+                    .max_width(ui.available_width())
+                    .max_height(max_height)
+                    .corner_radius(5.0),
+            )
+            .on_hover_text(alt),
+        Err(error) => {
+            let wrapped =
+                wrap_text_to_width(ui, &error, style::regular(11.0), ui.available_width());
+            ui.add(
+                Label::new(
+                    RichText::new(wrapped)
+                        .font(style::regular(11.0))
+                        .color(style::LIVE_RED),
+                )
+                .wrap(),
+            )
+            .on_hover_text(path)
+        }
+    }
+}
+
+/// Возвращает высоту composer с полными кнопками, перенесёнными по строкам.
+pub fn composer_height(ui: &mut Ui, voice_data: &VoicePanelData) -> f32 {
+    let available = (ui.available_width() - 48.0).max(0.0);
+    let [pause, talk, send] = footer_widths(ui, voice_data);
+    let rows = footer_row_count(available, pause, talk, send);
+    super::process::COMPOSER_HEIGHT + (rows.saturating_sub(1) as f32) * 36.0
+}
+
+fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData) -> [f32; 3] {
+    let talk_label = if voice_data.button_status == "Выключена" {
+        "Разговор"
+    } else {
+        &voice_data.button_status
+    };
+    [
+        text_width(ui, "Пауза", style::medium(12.0)) + 37.0,
+        text_width(ui, talk_label, style::medium(12.0)) + 37.0,
+        text_width(ui, "Отправить", style::medium(12.0)) + 37.0,
+    ]
+}
+
+fn footer_row_count(width: f32, pause: f32, talk: f32, send: f32) -> usize {
+    const GAP: f32 = 8.0;
+    const OUTER: f32 = 4.0;
+    let available = (width - OUTER).max(0.0);
+    let mut rows = 1;
+    let mut line_width = 0.0;
+    for button_width in [pause, talk, send] {
+        let needed = if line_width > 0.0 {
+            line_width + GAP + button_width
+        } else {
+            button_width
+        };
+        if line_width > 0.0 && needed > available {
+            rows += 1;
+            line_width = button_width;
+        } else {
+            line_width = needed;
+        }
+    }
+    rows
+}
+
+fn footer_height_for(ui: &mut Ui, voice_data: &VoicePanelData) -> f32 {
+    let [pause, talk, send] = footer_widths(ui, voice_data);
+    let rows = footer_row_count(ui.available_width(), pause, talk, send);
+    rows as f32 * 28.0 + rows.saturating_sub(1) as f32 * 8.0
 }
 
 /// Возвращает действия composer наружу, где Поли получает реальный текстовый запрос.
@@ -127,11 +477,14 @@ pub fn render_composer(
                     send |= input.has_focus()
                         && ui
                             .input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
-                    let (footer, _) = ui
-                        .allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+                    let footer_height = footer_height_for(ui, voice_data);
+                    let (footer, _) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), footer_height),
+                        Sense::hover(),
+                    );
                     let actions = render_footer(ui, footer, voice_data);
                     send |= actions.send;
-                    (input, actions.talk)
+                    (input, actions)
                 });
             if composer.inner.0.has_focus() {
                 ui.painter().rect_stroke(
@@ -150,11 +503,10 @@ pub fn render_composer(
         ],
         Stroke::new(1.0, style::SECTION_BORDER),
     );
-    ComposerAction {
-        send: wrap.inner.0,
-        talk: wrap.inner.1,
-        description_save: None,
-    }
+    let mut action = wrap.inner.1;
+    action.send = wrap.inner.0;
+    action.widget_actions = Vec::new();
+    action
 }
 
 fn render_footer(ui: &mut Ui, rect: Rect, voice_data: &VoicePanelData) -> ComposerAction {
@@ -163,19 +515,47 @@ fn render_footer(ui: &mut Ui, rect: Rect, voice_data: &VoicePanelData) -> Compos
     } else {
         voice_data.button_status.clone()
     };
-    let send_width = text_width(ui, "Отправить", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
-    let talk_width = text_width(ui, &talk_label, style::medium(12.0)) + 12.0 + 5.0 + 20.0;
-    let pause_width = text_width(ui, "Пауза", style::medium(12.0)) + 12.0 + 5.0 + 20.0;
+    let [pause_width, talk_width, send_width] = footer_widths(ui, voice_data);
+    let rows = footer_row_count(rect.width(), pause_width, talk_width, send_width);
+    if rows > 1 {
+        let mut action = ComposerAction::default();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            for (id, label, icon, width) in [
+                ("pause", "Пауза", "pause", pause_width),
+                ("talk", talk_label.as_str(), "mic", talk_width),
+                ("send", "Отправить", "send-horizontal", send_width),
+            ] {
+                let (button_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
+                let response = secondary_button(ui, button_rect, id, label, icon);
+                match id {
+                    "pause" => {
+                        action.pause |= response.clicked();
+                        action.single_cycle |= response.secondary_clicked();
+                    }
+                    "talk" => action.talk |= response.clicked(),
+                    "send" => action.send |= response.clicked(),
+                    _ => {}
+                }
+            }
+        });
+        return action;
+    }
     let [pause_rect, talk_rect, send_rect] =
         footer_button_rects(rect, pause_width, talk_width, send_width);
 
-    secondary_button(ui, pause_rect, "pause", "Пауза", "pause");
+    let pause = secondary_button(ui, pause_rect, "pause", "Пауза", "pause")
+        .on_hover_text("Пауза или продолжение. ПКМ на паузе — один цикл");
     let talk = secondary_button(ui, talk_rect, "talk", &talk_label, "mic");
     let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
     ComposerAction {
         send: send.clicked(),
         talk: talk.clicked(),
+        pause: pause.clicked(),
+        single_cycle: pause.secondary_clicked(),
         description_save: None,
+        widget_actions: Vec::new(),
     }
 }
 
@@ -185,39 +565,29 @@ fn footer_button_rects(rect: Rect, pause: f32, talk: f32, send: f32) -> [Rect; 3
     const OUTER: f32 = 4.0;
     let total = pause + talk + send;
     let available = (rect.width() - OUTER - GAP * 2.0).max(0.0);
-    let scale = if total > 0.0 {
-        (available / total).min(1.0)
-    } else {
-        1.0
-    };
-    let pause_width = (pause * scale).max(28.0);
-    let talk_width = (talk * scale).max(28.0);
-    let send_width = (send * scale).max(28.0);
+    let pause_width = pause.max(28.0);
+    let talk_width = talk.max(28.0);
+    let send_width = send.max(28.0);
     let used = pause_width + talk_width + send_width + GAP * 2.0;
-    let mut x = if scale < 1.0 {
-        rect.left() + OUTER
-    } else {
+    let mut x = if total <= available {
         rect.right() - used
+    } else {
+        rect.left() + OUTER
     };
-    let pause_rect = Rect::from_min_size(
-        egui::pos2(x, rect.top()),
-        Vec2::new(pause_width, 28.0),
-    );
+    let pause_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(pause_width, 28.0));
     x = pause_rect.right() + GAP;
-    let talk_rect = Rect::from_min_size(
-        egui::pos2(x, rect.top()),
-        Vec2::new(talk_width, 28.0),
-    );
+    let talk_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(talk_width, 28.0));
     x = talk_rect.right() + GAP;
-    let send_rect = Rect::from_min_size(
-        egui::pos2(x, rect.top()),
-        Vec2::new(send_width, 28.0),
-    );
+    let send_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(send_width, 28.0));
     [pause_rect, talk_rect, send_rect]
 }
 
 fn secondary_button(ui: &mut Ui, rect: Rect, id: &str, label: &str, icon: &str) -> Response {
-    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    let response = ui.interact(
+        rect,
+        egui::Id::new(("workspace_composer_button", id)),
+        Sense::click(),
+    );
     let hovered = response.hovered();
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -291,13 +661,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn narrow_footer_preserves_all_button_gaps() {
-        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(200.0, 28.0));
-        let [pause, talk, send] = footer_button_rects(rect, 90.0, 100.0, 95.0);
-        assert!(pause.left() >= rect.left() + 4.0);
-        assert_eq!(talk.left() - pause.right(), 8.0);
-        assert_eq!(send.left() - talk.right(), 8.0);
-        assert!(send.right() <= rect.right());
+    fn narrow_footer_wraps_whole_buttons_without_shrinking() {
+        let rows = footer_row_count(200.0, 90.0, 100.0, 95.0);
+        assert_eq!(rows, 3);
+        assert_eq!(footer_row_count(500.0, 70.0, 90.0, 90.0), 1);
     }
 
     #[test]
@@ -307,5 +674,129 @@ mod tests {
         assert_eq!(send.right(), rect.right());
         assert_eq!(talk.left() - pause.right(), 8.0);
         assert_eq!(send.left() - talk.right(), 8.0);
+    }
+
+    #[test]
+    fn chat_action_buttons_stay_horizontal_without_text_wrap() {
+        let context = egui::Context::default();
+        let mut rectangles = Vec::new();
+        let mut output = context.run_ui(egui::RawInput::default(), |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                ui.horizontal(|ui| {
+                    rectangles.push(chat_action_button(ui, "Провести экскурсию").rect);
+                    rectangles.push(chat_action_button(ui, "Запустить").rect);
+                });
+            });
+        });
+        output.textures_delta.clear();
+        assert_eq!(rectangles.len(), 2);
+        assert!(rectangles[0].right() <= rectangles[1].left());
+        assert_eq!(rectangles[0].height(), 34.0);
+        assert!(rectangles.iter().all(|rect| rect.width() >= 96.0));
+    }
+
+    #[test]
+    fn composer_buttons_keep_full_size_at_multiple_widths() {
+        for width in [280.0, 400.0, 640.0] {
+            let context = egui::Context::default();
+            let mut state = SidebarState::default();
+            let target = SidebarTarget::poly();
+            let voice_data = crate::app::voice::VoicePanelData {
+                working: false,
+                status_title: String::new(),
+                button_status: "Начать разговор".to_owned(),
+            };
+            let mut clip = Rect::NOTHING;
+            let mut output = context.run_ui(egui::RawInput::default(), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
+                        clip = ui.clip_rect();
+                        let _ = render_composer(ui, &mut state, &target, &voice_data);
+                    });
+                });
+            });
+            output.textures_delta.clear();
+            for id in ["pause", "talk", "send"] {
+                let response = context
+                    .read_response(egui::Id::new(("workspace_composer_button", id)))
+                    .unwrap_or_else(|| panic!("missing {id} at width {width}"));
+                assert!(
+                    response.rect.width() >= 60.0,
+                    "{id} too narrow at {width}: {:?}",
+                    response.rect
+                );
+                assert_eq!(response.rect.height(), 28.0);
+                assert!(
+                    response.rect.right() <= clip.right() + 0.1,
+                    "{id} escaped right at {width}: {:?} / {clip:?}",
+                    response.rect
+                );
+                assert!(
+                    response.rect.bottom() <= clip.bottom() + 0.1,
+                    "{id} escaped bottom at {width}: {:?} / {clip:?}",
+                    response.rect
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn user_bubbles_stay_inside_sidebar_at_multiple_widths() {
+        let message = SidebarMessage {
+            role: MessageRole::User,
+            text: "C:\\Users\\andre\\Desktop\\Фабрика кристаллов\\232\\916\\run-000018\\crystal.png — длинное сообщение пользователя".to_owned(),
+            time: "сейчас".to_owned(),
+            event_id: None,
+            widgets: Vec::new(),
+        };
+        for width in [260.0, 400.0, 640.0] {
+            let context = egui::Context::default();
+            let mut state = SidebarState::default();
+            let mut actions = Vec::new();
+            let mut bubble = Rect::NOTHING;
+            let mut clip = Rect::NOTHING;
+            let mut output = context.run_ui(egui::RawInput::default(), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
+                        clip = ui.clip_rect();
+                        bubble =
+                            render_message(ui, &mut state, "agent-poly", &message, 0, &mut actions);
+                    });
+                });
+            });
+            output.textures_delta.clear();
+            assert!(
+                bubble.left() >= clip.left(),
+                "bubble escaped left at {width}: {bubble:?} / {clip:?}"
+            );
+            assert!(
+                bubble.right() <= clip.right() + 0.1,
+                "bubble escaped right at {width}: {bubble:?} / {clip:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn long_path_wraps_without_losing_characters() {
+        let context = egui::Context::default();
+        let path =
+            "C:\\Users\\andre\\Desktop\\Фабрика кристаллов\\232\\916\\run-000018\\crystal.png";
+        let mut wrapped = String::new();
+        let mut output = context.run_ui(egui::RawInput::default(), |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                wrapped = wrap_text_to_width(ui, path, style::mono(10.0), 80.0);
+            });
+        });
+        output.textures_delta.clear();
+        assert!(wrapped.contains('\n'));
+        assert_eq!(wrapped.replace('\n', ""), path);
+    }
+
+    #[test]
+    fn identical_widgets_get_unique_instance_ids() {
+        let first = widget_instance_id("agent-poly", Some("event"), 0, 0);
+        let second = widget_instance_id("agent-poly", Some("event"), 1, 0);
+        assert_ne!(first, second);
+        assert_ne!(first, widget_instance_id("agent-poly", Some("event"), 0, 1));
     }
 }

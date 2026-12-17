@@ -1,14 +1,18 @@
-//! Хранилище значений и статусов записей контейнеров.
+//! Хранилище Фактов, Планов и статусов записей контейнеров.
 
 use crate::{hierarchy::Hierarchy, types::*};
 use chrono::Utc;
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Values {
+    /// Факт записи. У Запроса вычисляется по входящим Результатам.
     pub value: Vec<MetricValue>,
+    /// Совместимое представление Факта Запроса для существующих представлений.
     pub supplied: Vec<MetricValue>,
+    /// План записи. У Результата вычисляется по исходящим Запросам целей.
     pub required: Vec<MetricValue>,
     pub max: Vec<Option<MetricValue>>,
+    /// Legacy-зеркало `value`; независимого второго Факта больше нет.
     pub fact: Vec<MetricValue>,
     pub status: Vec<StatusCode>,
     pub dirty_out: Vec<bool>,
@@ -122,6 +126,20 @@ impl Values {
         h.metric_def(meta.metric_def).kind
     }
 
+    fn set_status(
+        &mut self,
+        e: EntryIx,
+        new_status: StatusCode,
+        changes: &mut Vec<(EntryIx, StatusCode, StatusCode)>,
+    ) {
+        let i = e.idx();
+        if new_status != self.status[i] {
+            let old = self.status[i];
+            self.status[i] = new_status;
+            changes.push((e, old, new_status));
+        }
+    }
+
     fn recompute_exit(
         &mut self,
         h: &Hierarchy,
@@ -132,73 +150,66 @@ impl Values {
         debug_assert_eq!(meta.direction, Direction::Result);
         let i = e.idx();
         let kind = self.metric_kind(h, e);
+        self.fact[i] = self.value[i].clone();
 
-        let new_status = match kind {
-            MetricKind::Number
-            | MetricKind::Time
-            | MetricKind::Percentage
-            | MetricKind::Money
-            | MetricKind::Duration => {
-                let result_value = match self.value[i] {
-                    MetricValue::Number(v) => v,
-                    MetricValue::Percentage(v) => v,
-                    MetricValue::Money(v) => v as f64,
-                    MetricValue::Duration(v) => v as f64,
-                    _ => 0.0,
-                };
-
-                let mut sum_requests: f64 = 0.0;
-                for edge in h.out_entries(e) {
-                    let to = h.edge(edge).to;
-                    let req_meta = h.object_metric(to);
-                    if req_meta.direction == Direction::Request {
-                        let t = h.edge(edge).throughput;
-                        let req_val = match self.required[to.idx()] {
-                            MetricValue::Number(v) => v,
-                            MetricValue::Percentage(v) => v,
-                            MetricValue::Money(v) => v as f64,
-                            MetricValue::Duration(v) => v as f64,
-                            _ => 0.0,
-                        };
-                        sum_requests += req_val * (t / 100.0);
-                    }
-                }
-
-                if !h.has_edges(e) {
-                    StatusCode::Surplus
-                } else if sum_requests > result_value + EPS {
-                    if h.object_metric(e).in_process {
-                        StatusCode::InProgress
-                    } else {
-                        StatusCode::Expected
-                    }
-                } else if (sum_requests - result_value).abs() <= EPS {
-                    StatusCode::Ok
-                } else {
-                    StatusCode::Surplus
-                }
-            }
-            MetricKind::Deadline => {
-                let now = Utc::now();
-                match self.value[i] {
-                    MetricValue::Deadline(dt) | MetricValue::Date(dt) => {
-                        if dt < now {
-                            StatusCode::Expected
-                        } else {
-                            StatusCode::Ok
-                        }
-                    }
-                    _ => StatusCode::Ok,
-                }
-            }
-            _ => StatusCode::Ok,
-        };
-
-        if new_status != self.status[i] {
-            let old = self.status[i];
-            self.status[i] = new_status;
-            changes.push((e, old, new_status));
+        // Отсутствие целей — безвыходное накопление, всегда «В избытке».
+        if !h.has_edges(e) {
+            self.required[i] = if is_numeric(kind) {
+                numeric_value(kind, 0.0)
+            } else {
+                MetricValue::Null
+            };
+            self.set_status(e, StatusCode::Surplus, changes);
+            return;
         }
+
+        if is_numeric(kind) {
+            let fact = self.value[i].as_f64().unwrap_or(0.0);
+            let plan: f64 = h
+                .out_entries(e)
+                .map(|edge| self.required[h.edge(edge).to.idx()].as_f64().unwrap_or(0.0))
+                .sum();
+            self.required[i] = numeric_value(kind, plan);
+            let new_status = if plan > fact + EPS {
+                if h.object_metric(e).in_process {
+                    StatusCode::InProgress
+                } else {
+                    StatusCode::Expected
+                }
+            } else if (plan - fact).abs() <= EPS {
+                StatusCode::Ok
+            } else {
+                StatusCode::Surplus
+            };
+            self.set_status(e, new_status, changes);
+            return;
+        }
+
+        self.required[i] = MetricValue::Null;
+        let satisfied = h.out_entries(e).all(|edge| {
+            let target = h.edge(edge).to;
+            let target_plan = &self.required[target.idx()];
+            if target_plan.is_null() {
+                return true;
+            }
+            same_val(&self.value[i], target_plan)
+        });
+        let new_status = if satisfied {
+            StatusCode::Ok
+        } else if kind == MetricKind::Deadline {
+            match self.value[i] {
+                MetricValue::Deadline(date) | MetricValue::Date(date) if date < Utc::now() => {
+                    StatusCode::Expected
+                }
+                _ if h.object_metric(e).in_process => StatusCode::InProgress,
+                _ => StatusCode::Expected,
+            }
+        } else if h.object_metric(e).in_process {
+            StatusCode::InProgress
+        } else {
+            StatusCode::Expected
+        };
+        self.set_status(e, new_status, changes);
     }
 
     fn recompute_request(
@@ -212,52 +223,75 @@ impl Values {
         let i = e.idx();
         let kind = self.metric_kind(h, e);
 
-        let new_status = match kind {
-            MetricKind::Number
-            | MetricKind::Time
-            | MetricKind::Percentage
-            | MetricKind::Money
-            | MetricKind::Duration => {
-                let required = match self.required[i] {
-                    MetricValue::Number(v) => v,
-                    MetricValue::Percentage(v) => v,
-                    MetricValue::Money(v) => v as f64,
-                    MetricValue::Duration(v) => v as f64,
-                    _ => 0.0,
-                };
-
-                let mut sum_supply = self.value[i].as_f64().unwrap_or(0.0);
-                for edge in h.in_entries(e) {
-                    let from = h.edge(edge).from;
-                    let src_meta = h.object_metric(from);
-                    if src_meta.direction == Direction::Result {
-                        let t = h.edge(edge).throughput;
-                        let val = match self.value[from.idx()] {
-                            MetricValue::Number(v) => v,
-                            MetricValue::Percentage(v) => v,
-                            MetricValue::Money(v) => v as f64,
-                            MetricValue::Duration(v) => v as f64,
-                            _ => 0.0,
-                        };
-                        sum_supply += val * (t / 100.0);
-                    }
-                }
-                self.supplied[i] = MetricValue::Number(sum_supply.min(required));
-
-                if sum_supply >= required - EPS {
-                    StatusCode::Ok
-                } else {
-                    StatusCode::Expected
-                }
-            }
-            _ => StatusCode::Ok,
-        };
-
-        if new_status != self.status[i] {
-            let old = self.status[i];
-            self.status[i] = new_status;
-            changes.push((e, old, new_status));
+        if is_numeric(kind) {
+            // Процент передачи намеренно не применяется: связь всегда полная.
+            let fact: f64 = h
+                .in_entries(e)
+                .map(|edge| self.value[h.edge(edge).from.idx()].as_f64().unwrap_or(0.0))
+                .sum();
+            let computed = numeric_value(kind, fact);
+            self.value[i] = computed.clone();
+            self.supplied[i] = computed.clone();
+            self.fact[i] = computed;
+            let plan = self.required[i].as_f64().unwrap_or(0.0);
+            let status = if fact >= plan - EPS {
+                StatusCode::Ok
+            } else {
+                StatusCode::Expected
+            };
+            // У Запроса избытка нет: Fact > Plan остаётся «Удовлетворён».
+            self.set_status(e, status, changes);
+            return;
         }
+
+        if kind == MetricKind::Binary {
+            let incoming: Vec<bool> = h
+                .in_entries(e)
+                .filter_map(|edge| match self.value[h.edge(edge).from.idx()] {
+                    MetricValue::Binary(value) => Some(value),
+                    _ => None,
+                })
+                .collect();
+            let computed = if incoming.is_empty() {
+                if self.required[i].is_null() {
+                    MetricValue::Null
+                } else {
+                    MetricValue::Binary(false)
+                }
+            } else {
+                // Несколько источников одного булева условия работают как «И».
+                MetricValue::Binary(incoming.iter().all(|value| *value))
+            };
+            self.value[i] = computed.clone();
+            self.supplied[i] = computed.clone();
+            self.fact[i] = computed.clone();
+            let status = if self.required[i].is_null() || same_val(&computed, &self.required[i]) {
+                StatusCode::Ok
+            } else {
+                StatusCode::Expected
+            };
+            self.set_status(e, status, changes);
+            return;
+        }
+
+        // Текстовые и прочие нечисловые условия принимают единственный источник
+        // либо совпадающее значение нескольких источников.
+        let incoming: Vec<MetricValue> = h
+            .in_entries(e)
+            .map(|edge| self.value[h.edge(edge).from.idx()].clone())
+            .collect();
+        let computed = incoming.first().cloned().unwrap_or(MetricValue::Null);
+        let agrees = incoming.iter().all(|value| same_val(value, &computed));
+        let computed = if agrees { computed } else { MetricValue::Null };
+        self.value[i] = computed.clone();
+        self.supplied[i] = computed.clone();
+        self.fact[i] = computed.clone();
+        let status = if self.required[i].is_null() || same_val(&computed, &self.required[i]) {
+            StatusCode::Ok
+        } else {
+            StatusCode::Expected
+        };
+        self.set_status(e, status, changes);
     }
 
     pub fn snapshot(&self, rev: u64) -> DynamicState {
@@ -269,6 +303,38 @@ impl Values {
             fact: self.fact.clone(),
             status: self.status.clone(),
         }
+    }
+}
+
+fn is_numeric(kind: MetricKind) -> bool {
+    matches!(
+        kind,
+        MetricKind::Number
+            | MetricKind::Time
+            | MetricKind::Percentage
+            | MetricKind::Money
+            | MetricKind::Duration
+            | MetricKind::Formula
+            | MetricKind::Timestamp
+    )
+}
+
+fn numeric_value(kind: MetricKind, value: f64) -> MetricValue {
+    match kind {
+        MetricKind::Percentage => MetricValue::Percentage(value),
+        MetricKind::Money => MetricValue::Money(value.round() as i64),
+        MetricKind::Duration => MetricValue::Duration(value.round() as i64),
+        _ => MetricValue::Number(value),
+    }
+}
+
+fn same_val(left: &MetricValue, right: &MetricValue) -> bool {
+    match (left, right) {
+        (MetricValue::Number(a), MetricValue::Number(b)) => (a - b).abs() <= EPS,
+        (MetricValue::Percentage(a), MetricValue::Percentage(b)) => (a - b).abs() <= EPS,
+        (MetricValue::Money(a), MetricValue::Money(b)) => a == b,
+        (MetricValue::Duration(a), MetricValue::Duration(b)) => a == b,
+        _ => left == right,
     }
 }
 
@@ -293,5 +359,3 @@ impl PartialEq for DynamicState {
             && self.status == other.status
     }
 }
-
-impl Eq for DynamicState {}

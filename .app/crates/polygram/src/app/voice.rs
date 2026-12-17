@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::{persistence, PolygramApp};
+use super::{PolygramApp, persistence};
 
 pub(crate) use panel::VoicePanelData;
 pub(crate) use settings::render_settings;
@@ -21,6 +21,73 @@ pub(crate) use text_request::TextHistoryMessage;
 
 pub(crate) const DEFAULT_TEXT_MODEL: &str = "gemini-3.5-flash-lite";
 pub(crate) const DEFAULT_LIVE_MODEL: &str = "gemini-4-live";
+pub(crate) const DEFAULT_IMAGE_MODEL: &str = "black-forest-labs/flux.2-klein-4b";
+pub(crate) const DEFAULT_LITELLM_BASE_URL: &str = "https://ai.api.nvidia.com";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ModelProvider {
+    #[default]
+    Gemini,
+    LiteLlm,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModelCapability {
+    Text,
+    Image,
+    Video,
+    Voice,
+}
+
+pub(crate) fn is_nim_visual_model(model: &str) -> bool {
+    matches!(
+        model,
+        "black-forest-labs/flux.2-klein-4b" | "black-forest-labs/flux-3-image-klein"
+    )
+}
+
+fn is_loopback_url(url: &str) -> bool {
+    let normalized = url.trim().to_lowercase();
+    normalized.contains("127.0.0.1") || normalized.contains("localhost")
+}
+
+impl ModelProvider {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Gemini => "Gemini",
+            Self::LiteLlm => "LiteLLM",
+        }
+    }
+}
+
+/// Несекретная конфигурация плюс секрет, полученный только для конкретного запуска.
+#[derive(Clone, Debug)]
+pub(crate) struct MediaConfig {
+    pub provider: ModelProvider,
+    pub model: String,
+    pub base_url: String,
+    pub api_key: String,
+}
+
+impl MediaConfig {
+    pub fn missing_requirements(&self) -> Vec<String> {
+        let mut missing = Vec::new();
+        if self.model.trim().is_empty() {
+            missing.push("модель изображений".to_owned());
+        }
+        match self.provider {
+            ModelProvider::Gemini if self.api_key.trim().is_empty() => {
+                missing.push("ключ Gemini".to_owned());
+            }
+            ModelProvider::LiteLlm if self.base_url.trim().is_empty() => {
+                missing.push("адрес LiteLLM".to_owned());
+            }
+            _ => {}
+        }
+        missing
+    }
+}
 
 /// Выбранный голосовой контур; для новой конфигурации по умолчанию Gemini.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,15 +137,22 @@ pub struct VoiceStatus {
 #[derive(Clone, Debug)]
 pub(crate) struct VoiceMessageEvent {
     pub event_id: String,
+    pub target_id: String,
     pub last_heard: String,
     pub response: String,
     pub error: String,
     pub path: PathBuf,
 }
 
+fn default_poly_target() -> String {
+    super::sidebar::model::AGENT_ROOT_ID.to_owned()
+}
+
 #[derive(Debug, Deserialize)]
 struct VoiceEventFile {
     event_id: String,
+    #[serde(default = "default_poly_target")]
+    target_id: String,
     #[serde(default)]
     last_heard: String,
     #[serde(default)]
@@ -88,6 +162,8 @@ struct VoiceEventFile {
 #[derive(Debug, Deserialize)]
 struct TextResultFile {
     request_id: String,
+    #[serde(default = "default_poly_target")]
+    target_id: String,
     state: String,
     #[serde(default)]
     response: String,
@@ -98,8 +174,18 @@ struct TextResultFile {
 /// Процесс прослушивания и его диагностика; голосовой режим по умолчанию выключен.
 pub struct VoiceState {
     mode: VoiceMode,
+    text_provider: ModelProvider,
+    image_provider: ModelProvider,
+    video_provider: ModelProvider,
+    voice_provider: ModelProvider,
     text_model: String,
+    image_model: String,
+    video_model: String,
     live_model: String,
+    litellm_base_url: String,
+    litellm_key: String,
+    litellm_key_input: String,
+    litellm_key_notice: String,
     text_model_manual: bool,
     live_model_manual: bool,
     models: models::ModelCatalog,
@@ -121,10 +207,23 @@ impl Default for VoiceState {
         let loaded_key = key_store::load();
         Self {
             mode: VoiceMode::default(),
+            text_provider: ModelProvider::Gemini,
+            image_provider: ModelProvider::LiteLlm,
+            video_provider: ModelProvider::Gemini,
+            voice_provider: ModelProvider::Gemini,
             text_model: std::env::var("POLYGRAM_GEMINI_TEXT_MODEL")
                 .unwrap_or_else(|_| DEFAULT_TEXT_MODEL.to_owned()),
+            image_model: std::env::var("POLYGRAM_IMAGE_MODEL")
+                .or_else(|_| std::env::var("POLYGRAM_GEMINI_IMAGE_MODEL"))
+                .unwrap_or_else(|_| DEFAULT_IMAGE_MODEL.to_owned()),
+            video_model: String::new(),
             live_model: std::env::var("POLYGRAM_GEMINI_LIVE_MODEL")
                 .unwrap_or_else(|_| DEFAULT_LIVE_MODEL.to_owned()),
+            litellm_base_url: std::env::var("LITELLM_BASE_URL")
+                .unwrap_or_else(|_| DEFAULT_LITELLM_BASE_URL.to_owned()),
+            litellm_key: key_store::load_litellm(),
+            litellm_key_input: String::new(),
+            litellm_key_notice: String::new(),
             text_model_manual: true,
             live_model_manual: true,
             models: models::ModelCatalog::default(),
@@ -151,6 +250,80 @@ impl VoiceState {
         self.child.is_some()
     }
 
+    pub(crate) fn image_config(&self) -> MediaConfig {
+        self.media_config(self.image_provider, &self.image_model)
+    }
+
+    pub(crate) fn text_config(&self) -> MediaConfig {
+        self.media_config(self.text_provider, &self.text_model)
+    }
+
+    pub(super) fn provider(&self, capability: ModelCapability) -> ModelProvider {
+        match capability {
+            ModelCapability::Text => self.text_provider,
+            ModelCapability::Image => self.image_provider,
+            ModelCapability::Video => self.video_provider,
+            ModelCapability::Voice => self.voice_provider,
+        }
+    }
+
+    pub(super) fn set_provider(&mut self, capability: ModelCapability, provider: ModelProvider) {
+        match capability {
+            ModelCapability::Text => self.text_provider = provider,
+            ModelCapability::Image => self.image_provider = provider,
+            ModelCapability::Video => self.video_provider = provider,
+            ModelCapability::Voice => self.voice_provider = provider,
+        }
+    }
+
+    pub(super) fn selected_model(&self, capability: ModelCapability) -> &str {
+        match capability {
+            ModelCapability::Text => &self.text_model,
+            ModelCapability::Image => &self.image_model,
+            ModelCapability::Video => &self.video_model,
+            ModelCapability::Voice => &self.live_model,
+        }
+    }
+
+    pub(super) fn select_model(&mut self, capability: ModelCapability, model: String) {
+        if capability == ModelCapability::Image
+            && self.image_provider == ModelProvider::LiteLlm
+            && is_nim_visual_model(&model)
+            && is_loopback_url(&self.litellm_base_url)
+        {
+            self.litellm_base_url = DEFAULT_LITELLM_BASE_URL.to_owned();
+        }
+        match capability {
+            ModelCapability::Text => self.set_text_model(model),
+            ModelCapability::Image => self.image_model = model,
+            ModelCapability::Video => self.video_model = model,
+            ModelCapability::Voice => self.set_live_model(model),
+        }
+    }
+
+    pub(super) fn litellm_base_url(&self) -> &str {
+        &self.litellm_base_url
+    }
+
+    pub(super) fn set_litellm_base_url(&mut self, value: String) {
+        self.litellm_base_url = value;
+    }
+
+    fn media_config(&self, provider: ModelProvider, model: &str) -> MediaConfig {
+        MediaConfig {
+            provider,
+            model: model.trim().to_owned(),
+            base_url: match provider {
+                ModelProvider::Gemini => "https://generativelanguage.googleapis.com".to_owned(),
+                ModelProvider::LiteLlm => self.litellm_base_url.trim().to_owned(),
+            },
+            api_key: match provider {
+                ModelProvider::Gemini => self.gemini_key.clone(),
+                ModelProvider::LiteLlm => self.litellm_key.clone(),
+            },
+        }
+    }
+
     fn start(&mut self) {
         if self.active() {
             return;
@@ -159,6 +332,10 @@ impl VoiceState {
         let script = PathBuf::from("voice/polygram_voice.py");
         if !python.exists() || !script.exists() {
             self.fail("Сначала выполните voice\\setup.ps1".to_owned());
+            return;
+        }
+        if self.mode == VoiceMode::GeminiLive && self.voice_provider == ModelProvider::LiteLlm {
+            self.fail("Для выбранного LiteLLM-голоса в MVP нет совместимого Live-контура. Выберите Gemini или локальный режим: настройки не будут подменены незаметно.".to_owned());
             return;
         }
         match self.mode {
@@ -310,6 +487,7 @@ impl VoiceState {
     fn start_text_request(
         &mut self,
         request_id: String,
+        target_id: String,
         text: &str,
         history: &[TextHistoryMessage],
     ) -> Result<(), String> {
@@ -318,10 +496,10 @@ impl VoiceState {
         }
         let request = text_request::TextRequest::spawn(
             request_id,
+            target_id,
             text,
             history,
-            &self.gemini_key,
-            self.text_model(),
+            self.text_config(),
             self.requests_path.clone(),
         )?;
         self.text_request = Some(request);
@@ -417,6 +595,7 @@ impl VoiceState {
             };
             self.queue_event(VoiceMessageEvent {
                 event_id: event.event_id,
+                target_id: event.target_id,
                 last_heard: event.last_heard,
                 response: event.response,
                 error: String::new(),
@@ -449,6 +628,7 @@ impl VoiceState {
             };
             self.queue_event(VoiceMessageEvent {
                 event_id: result.request_id,
+                target_id: result.target_id,
                 last_heard: String::new(),
                 response: result.response,
                 error,
@@ -513,12 +693,26 @@ impl PolygramApp {
         }
         let mut changed = false;
         for event in &events {
-            changed |= self.sidebar.append_voice_turn(
-                &event.event_id,
-                &event.last_heard,
-                &event.response,
-                &event.error,
-            );
+            if event.target_id == super::sidebar::model::AGENT_ROOT_ID {
+                changed |= self.sidebar.append_voice_turn(
+                    &event.event_id,
+                    &event.last_heard,
+                    &event.response,
+                    &event.error,
+                );
+            } else {
+                let text = if event.error.is_empty() {
+                    event.response.clone()
+                } else {
+                    event.error.clone()
+                };
+                changed |= self.sidebar.append_message_once(
+                    &event.target_id,
+                    super::sidebar::state::MessageRole::Agent,
+                    text,
+                    event.event_id.clone(),
+                );
+            }
         }
         if !changed {
             for event in &events {
@@ -536,17 +730,21 @@ impl PolygramApp {
         }
     }
 
-    /// Добавляет текст пользователя и запускает реальное TEXT-поручение без микрофона.
     pub(crate) fn submit_poly_text(&mut self) {
+        self.submit_sidebar_text(&super::sidebar::model::SidebarTarget::poly());
+    }
+
+    /// Добавляет текст пользователя и запускает реальное TEXT-поручение выбранной цели.
+    pub(crate) fn submit_sidebar_text(&mut self, target: &super::sidebar::model::SidebarTarget) {
         let text = self.sidebar.composer.trim().to_owned();
         if text.is_empty() {
             return;
         }
-        let root_id = super::sidebar::model::AGENT_ROOT_ID;
+        let target_id = target.id.as_str();
         let history: Vec<TextHistoryMessage> = self
             .sidebar
             .chats
-            .get(root_id)
+            .get(target_id)
             .into_iter()
             .flatten()
             .rev()
@@ -564,18 +762,18 @@ impl PolygramApp {
             .collect();
         let request_id = super::sources::model::unique_id("poly_text");
         self.sidebar.append_message_once(
-            root_id,
+            target_id,
             super::sidebar::state::MessageRole::User,
             text.clone(),
             format!("{request_id}:user"),
         );
         self.sidebar.composer.clear();
-        if let Err(error) = self
-            .voice
-            .start_text_request(request_id.clone(), &text, &history)
+        if let Err(error) =
+            self.voice
+                .start_text_request(request_id.clone(), target_id.to_owned(), &text, &history)
         {
             self.sidebar.append_message_once(
-                root_id,
+                target_id,
                 super::sidebar::state::MessageRole::Agent,
                 format!("Не удалось выполнить поручение: {error}"),
                 format!("{request_id}:agent"),

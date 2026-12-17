@@ -78,8 +78,59 @@ pub fn delete() -> Result<(), String> {
 
 #[cfg(windows)]
 fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new("Polygram", "GEMINI_API_KEY")
+    entry_named("GEMINI_API_KEY")
+}
+
+#[cfg(windows)]
+fn entry_named(account: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("Polygram", account)
         .map_err(|error| format!("Диспетчер учётных данных недоступен: {error}"))
+}
+
+pub fn load_litellm() -> String {
+    #[cfg(windows)]
+    if let Ok(entry) = entry_named("LITELLM_API_KEY") {
+        if let Ok(secret) = entry.get_password() {
+            if !secret.trim().is_empty() {
+                return secret;
+            }
+        }
+    }
+    std::env::var("LITELLM_API_KEY").unwrap_or_default()
+}
+
+pub fn save_litellm(secret: &str) -> Result<(), String> {
+    if secret.trim().is_empty() {
+        return Err(
+            "Введите ключ LiteLLM или оставьте поле пустым для локального сервера без авторизации."
+                .to_owned(),
+        );
+    }
+    #[cfg(windows)]
+    {
+        entry_named("LITELLM_API_KEY")?
+            .set_password(secret.trim())
+            .map_err(|error| format!("Не удалось сохранить ключ LiteLLM: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = secret;
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
+}
+
+pub fn delete_litellm() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        match entry_named("LITELLM_API_KEY")?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(format!("Не удалось удалить ключ LiteLLM: {error}")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
 }
 
 impl super::VoiceState {
@@ -110,6 +161,57 @@ impl super::VoiceState {
                 self.models.reset();
             }
             Err(error) => self.key_notice = error,
+        }
+    }
+
+    pub(super) fn save_litellm_key(&mut self) {
+        let secret = self.litellm_key_input.trim().to_owned();
+        match save_litellm(&secret) {
+            Ok(()) => {
+                self.litellm_key = secret;
+                self.litellm_key_input.clear();
+                self.litellm_key_notice = "Ключ LiteLLM сохранён в системном хранилище.".to_owned();
+            }
+            Err(error) => self.litellm_key_notice = error,
+        }
+    }
+
+    pub(super) fn delete_litellm_key(&mut self) {
+        match delete_litellm() {
+            Ok(()) => {
+                self.litellm_key.clear();
+                self.litellm_key_input.clear();
+                self.litellm_key_notice = "Ключ LiteLLM удалён.".to_owned();
+            }
+            Err(error) => self.litellm_key_notice = error,
+        }
+    }
+
+    pub(crate) fn save_provider_secret(
+        &mut self,
+        provider: &str,
+        secret: &str,
+    ) -> Result<(), String> {
+        let secret = secret.trim();
+        if secret.is_empty() {
+            return Err("Введите секрет перед сохранением.".to_owned());
+        }
+        match provider {
+            "gemini" => {
+                save(secret)?;
+                self.gemini_key = secret.to_owned();
+                self.key_origin = GeminiKeyOrigin::CredentialManager;
+                self.key_notice = "Ключ Gemini сохранён в системном хранилище.".to_owned();
+                self.models.reset();
+                Ok(())
+            }
+            "litellm" => {
+                save_litellm(secret)?;
+                self.litellm_key = secret.to_owned();
+                self.litellm_key_notice = "Ключ LiteLLM сохранён в системном хранилище.".to_owned();
+                Ok(())
+            }
+            _ => Err(format!("Неизвестный провайдер секрета: {provider}")),
         }
     }
 }

@@ -1,8 +1,8 @@
 use polygram_canvas::register_inter_fonts;
 
 use crate::app::{
-    actions, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources,
-    PolygramApp,
+    PolygramApp, actions, interaction, log_panel, persistence, screen_bounds, search, sidebar,
+    sources,
 };
 
 impl eframe::App for PolygramApp {
@@ -24,6 +24,7 @@ impl eframe::App for PolygramApp {
         self.tick_mcp();
         self.tick_sources();
         self.tick_voice();
+        self.tick_production();
         let published = self.published();
 
         if self.dialogs.show_metrics_screen {

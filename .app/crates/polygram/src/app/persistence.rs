@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 use polygram_core::{Command, Direction, Engine, Scope};
 use serde::{Deserialize, Serialize};
 
+use super::PolygramApp;
+use super::production::ProductionSnapshot;
 use super::sidebar::SidebarSnapshot;
 use super::sources::{SourcesSnapshot, SourcesState};
-use super::voice::VoiceMode;
-use super::PolygramApp;
+use super::voice::{ModelCapability, ModelProvider, VoiceMode};
 
 const SCHEMA_VERSION: u32 = 1;
 const WORKSPACE_FILE: &str = "polygram.workspace.json";
@@ -73,8 +74,16 @@ impl NativeWindowSnapshot {
     }
 }
 
+fn default_image_model() -> String {
+    super::voice::DEFAULT_IMAGE_MODEL.to_owned()
+}
+
+fn default_litellm_url() -> String {
+    super::voice::DEFAULT_LITELLM_BASE_URL.to_owned()
+}
+
 /// Видимое состояние рабочего пространства, восстанавливаемое после запуска.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ViewSnapshot {
     pub selected_objects: Vec<String>,
     pub highlighted_metric: Option<(String, Direction, String)>,
@@ -88,6 +97,20 @@ pub struct ViewSnapshot {
     pub voice_text_model: String,
     #[serde(default)]
     pub voice_live_model: String,
+    #[serde(default)]
+    pub text_provider: ModelProvider,
+    #[serde(default)]
+    pub image_provider: ModelProvider,
+    #[serde(default)]
+    pub video_provider: ModelProvider,
+    #[serde(default)]
+    pub voice_provider: ModelProvider,
+    #[serde(default = "default_image_model")]
+    pub image_model: String,
+    #[serde(default)]
+    pub video_model: String,
+    #[serde(default = "default_litellm_url")]
+    pub litellm_base_url: String,
     /// Геометрия, к которой возвращается окно после полноэкранного режима.
     #[serde(default)]
     pub native_window: NativeWindowSnapshot,
@@ -99,6 +122,34 @@ pub struct ViewSnapshot {
     pub result_section_open: bool,
 }
 
+impl Default for ViewSnapshot {
+    fn default() -> Self {
+        Self {
+            selected_objects: Vec::new(),
+            highlighted_metric: None,
+            selected_container: None,
+            sidebar: SidebarSnapshot::default(),
+            voice_mode: VoiceMode::default(),
+            voice_text_model: String::new(),
+            voice_live_model: String::new(),
+            text_provider: ModelProvider::Gemini,
+            image_provider: ModelProvider::LiteLlm,
+            video_provider: ModelProvider::Gemini,
+            voice_provider: ModelProvider::Gemini,
+            image_model: default_image_model(),
+            video_model: String::new(),
+            litellm_base_url: default_litellm_url(),
+            native_window: NativeWindowSnapshot::default(),
+            log_panel_open: false,
+            show_metrics_screen: false,
+            metrics_target_object: None,
+            metrics_tab_chat: false,
+            request_section_open: false,
+            result_section_open: false,
+        }
+    }
+}
+
 /// Полный снимок проекта: команды карты, источники, камера и открытые представления.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkspaceSnapshot {
@@ -107,10 +158,12 @@ pub struct WorkspaceSnapshot {
     pub sources: SourcesSnapshot,
     pub camera: CameraSnapshot,
     pub view: ViewSnapshot,
+    #[serde(default)]
+    pub production: ProductionSnapshot,
 }
 
 impl WorkspaceSnapshot {
-    fn capture(app: &PolygramApp) -> Self {
+    pub(crate) fn capture(app: &PolygramApp) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             commands: app.engine.command_journal().to_vec(),
@@ -120,6 +173,7 @@ impl WorkspaceSnapshot {
                 zoom: app.canvas.camera.zoom,
                 cell_size: app.canvas.cell_size,
             },
+            production: app.production.snapshot(),
             view: ViewSnapshot {
                 selected_objects: app.selected_objects.clone(),
                 highlighted_metric: app.highlighted_metric.clone(),
@@ -128,6 +182,13 @@ impl WorkspaceSnapshot {
                 voice_mode: app.voice.mode(),
                 voice_text_model: app.voice.text_model().to_owned(),
                 voice_live_model: app.voice.live_model().to_owned(),
+                text_provider: app.voice.provider(ModelCapability::Text),
+                image_provider: app.voice.provider(ModelCapability::Image),
+                video_provider: app.voice.provider(ModelCapability::Video),
+                voice_provider: app.voice.provider(ModelCapability::Voice),
+                image_model: app.voice.selected_model(ModelCapability::Image).to_owned(),
+                video_model: app.voice.selected_model(ModelCapability::Video).to_owned(),
+                litellm_base_url: app.voice.litellm_base_url().to_owned(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
                 show_metrics_screen: app.dialogs.show_metrics_screen,
@@ -157,9 +218,13 @@ impl WorkspaceSnapshot {
                 self.schema_version
             ));
         }
-        let engine = Engine::from_command_journal(self.commands)
+        let (engine, migration_warnings) = Engine::from_command_journal_migrating(self.commands)
             .map_err(|(index, error)| format!("команда восстановления №{}: {error}", index + 1))?;
+        for warning in migration_warnings {
+            eprintln!("Миграция рабочего пространства: {warning}");
+        }
         app.engine = engine;
+        app.production.restore(self.production);
         app.sources = SourcesState::from_snapshot(self.sources);
         let zoom = if self.camera.zoom.is_finite() {
             self.camera.zoom.clamp(0.1, 10.0)
@@ -178,6 +243,19 @@ impl WorkspaceSnapshot {
         app.voice.set_text_model(view.voice_text_model);
         app.voice.set_live_model(view.voice_live_model);
         app.voice.set_mode(view.voice_mode);
+        app.voice
+            .set_provider(ModelCapability::Text, view.text_provider);
+        app.voice
+            .set_provider(ModelCapability::Image, view.image_provider);
+        app.voice
+            .set_provider(ModelCapability::Video, view.video_provider);
+        app.voice
+            .set_provider(ModelCapability::Voice, view.voice_provider);
+        app.voice
+            .select_model(ModelCapability::Image, view.image_model);
+        app.voice
+            .select_model(ModelCapability::Video, view.video_model);
+        app.voice.set_litellm_base_url(view.litellm_base_url);
         app.window = view.native_window.sanitized();
         app.selected_objects = view
             .selected_objects
@@ -268,7 +346,7 @@ impl PersistenceState {
     /// Создаёт хранилище в рабочей папке приложения.
     pub fn new() -> Self {
         Self {
-            path: PathBuf::from(WORKSPACE_FILE),
+            path: configured_workspace_path(),
             last_check: Instant::now(),
             last_engine_rev: 0,
             last_sources_rev: 0,
@@ -278,9 +356,15 @@ impl PersistenceState {
     }
 }
 
+fn configured_workspace_path() -> PathBuf {
+    std::env::var_os("POLYGRAM_WORKSPACE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(WORKSPACE_FILE))
+}
+
 /// Загружает основной файл, а при его повреждении — предыдущую исправную копию.
 pub fn load() -> Option<WorkspaceSnapshot> {
-    let path = PathBuf::from(WORKSPACE_FILE);
+    let path = configured_workspace_path();
     match read_snapshot(&path) {
         Ok(snapshot) => Some(snapshot),
         Err(primary_error) => {
@@ -290,11 +374,15 @@ pub fn load() -> Option<WorkspaceSnapshot> {
             let backup = backup_path(&path);
             match read_snapshot(&backup) {
                 Ok(snapshot) => {
-                    eprintln!("Основное рабочее пространство повреждено ({primary_error}); восстановлена резервная копия");
+                    eprintln!(
+                        "Основное рабочее пространство повреждено ({primary_error}); восстановлена резервная копия"
+                    );
                     Some(snapshot)
                 }
                 Err(backup_error) => {
-                    eprintln!("Рабочее пространство не восстановлено: {primary_error}; резервная копия: {backup_error}");
+                    eprintln!(
+                        "Рабочее пространство не восстановлено: {primary_error}; резервная копия: {backup_error}"
+                    );
                     None
                 }
             }
@@ -410,6 +498,7 @@ mod tests {
                 ..CameraSnapshot::default()
             },
             view: ViewSnapshot::default(),
+            production: ProductionSnapshot::default(),
         }
     }
 
@@ -571,11 +660,13 @@ mod tests {
             .find(|object| object.id == "process")
             .unwrap();
         assert_eq!(process.description, "Каноническое описание");
-        assert!(WorkspaceSnapshot::capture(&restored)
-            .view
-            .sidebar
-            .descriptions
-            .is_empty());
+        assert!(
+            WorkspaceSnapshot::capture(&restored)
+                .view
+                .sidebar
+                .descriptions
+                .is_empty()
+        );
         let journal_len = restored.engine.command_journal().len();
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).expect("read migrated workspace"))

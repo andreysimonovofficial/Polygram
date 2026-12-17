@@ -2,10 +2,10 @@
 
 use polygram_core::geometry::EntryGeom;
 use polygram_core::{EntryIx, Hierarchy, NodeKind};
-use serde_json::{json, Value as JsonValue};
+use serde_json::{Value as JsonValue, json};
 
-use super::super::sources::model::SourceConfig;
 use super::super::PolygramApp;
+use super::super::sources::model::SourceConfig;
 
 /// Возвращает иерархию и значения со стабильными внешними идентификаторами.
 pub fn workspace(app: &PolygramApp) -> JsonValue {
@@ -39,7 +39,6 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
                 "from_entry": app.engine.hierarchy().object_metric(edge.from).ext_id,
                 "to_object": entry_owner(app.engine.hierarchy(), edge.to),
                 "to_entry": app.engine.hierarchy().object_metric(edge.to).ext_id,
-                "throughput": edge.throughput,
             })
         })
         .collect::<Vec<_>>();
@@ -48,6 +47,7 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
         "objects": objects,
         "edges": edges,
         "sources": app.sources.registry().sources().iter().map(|source| source_json(app, source)).collect::<Vec<_>>(),
+        "execution": app.execution_status(None),
     })
 }
 

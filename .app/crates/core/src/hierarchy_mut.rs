@@ -3,7 +3,7 @@
 use crate::edges::EdgeData;
 use crate::entries::ObjectMetricData;
 use crate::objects::ObjectData;
-use crate::{error::Result, types::*, Hierarchy, MetricDefData};
+use crate::{Hierarchy, MetricDefData, error::Result, types::*};
 
 impl Hierarchy {
     pub fn add_object(
@@ -251,7 +251,7 @@ impl Hierarchy {
         Ok(())
     }
 
-    pub fn connect(&mut self, from: EntryIx, to: EntryIx, throughput: f64) -> Result<EdgeIx> {
+    pub fn connect(&mut self, from: EntryIx, to: EntryIx, _throughput: f64) -> Result<EdgeIx> {
         let (fm, tm) = (
             &self.object_metrics[from.idx()],
             &self.object_metrics[to.idx()],
@@ -259,6 +259,11 @@ impl Hierarchy {
         if fm.direction != Direction::Result || tm.direction != Direction::Request {
             return Err(crate::error::EngineError::InvalidConnection(
                 "связь идёт только от записи Результата к записи Запроса".to_owned(),
+            ));
+        }
+        if fm.metric_def != tm.metric_def || fm.ext_id != tm.ext_id {
+            return Err(crate::error::EngineError::InvalidConnection(
+                "связывать можно только записи с одинаковым ID (именем) Показателя".to_owned(),
             ));
         }
         if fm.object == tm.object {
@@ -273,7 +278,9 @@ impl Hierarchy {
             ix: EdgeIx((self.edges.len()) as u32),
             from,
             to,
-            throughput,
+            // Поле остаётся только для чтения старых журналов. Процент передачи
+            // больше не участвует в вычислениях: связь всегда полная.
+            throughput: 100.0,
             alive: true,
         };
         let ix = EdgeIx((self.edges.len()) as u32);

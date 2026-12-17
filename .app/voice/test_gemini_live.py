@@ -29,6 +29,10 @@ class FakeAudio:
     def __init__(self):
         self.played = []
         self.cleared = 0
+        self.assistant_text = ""
+
+    def set_assistant_text(self, text):
+        self.assistant_text = text
 
     def play(self, data):
         self.played.append(data)
@@ -132,6 +136,24 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             "Процесс создан",
             interrupted=False,
         )
+
+    async def test_self_echo_transcript_is_not_accepted_as_user_input(self):
+        self.live.output_text = "Поли слушает вас и помогает с картой"
+        response = SimpleNamespace(
+            session_resumption_update=None,
+            go_away=None,
+            server_content=SimpleNamespace(
+                model_turn=None,
+                input_transcription=SimpleNamespace(text="Поли слушает вас"),
+                output_transcription=None,
+                interrupted=False,
+                turn_complete=False,
+            ),
+            tool_call=None,
+        )
+        await self.live.handle_response(self.session, self.audio, response)
+        self.assertEqual(self.live.input_text, "")
+        self.assertEqual(self.status.last_heard, "")
 
     def test_tour_is_a_separate_opt_in_live_interaction(self):
         config = self.live.connection_config()

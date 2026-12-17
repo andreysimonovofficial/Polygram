@@ -2,10 +2,10 @@
 
 use chrono::{DateTime, Utc};
 use polygram_core::{Command, Direction, MetricKind, MetricValue, NodeKind, Scope};
-use serde_json::{json, Value as JsonValue};
+use serde_json::{Value as JsonValue, json};
 
 use super::commands::{optional_str, required_str};
-use crate::app::{actions, persistence, PolygramApp};
+use crate::app::{PolygramApp, actions, persistence};
 
 pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let object_id = required_str(params, "object_id")?;
@@ -20,7 +20,11 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     if name.is_empty() {
         return Err("Metric name must not be empty".to_owned());
     }
-    let direction = parse_direction(optional_str(params, "direction")?.as_deref().unwrap_or("result"))?;
+    let direction = parse_direction(
+        optional_str(params, "direction")?
+            .as_deref()
+            .unwrap_or("result"),
+    )?;
     let kind = match optional_str(params, "kind")?.as_deref() {
         None | Some("number") => MetricKind::Number,
         Some("time") => MetricKind::Time,
@@ -49,7 +53,9 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
         .cloned();
     if let Some(definition) = &existing {
         if definition.kind != kind {
-            return Err(format!("Metric definition already exists with another kind: {name}"));
+            return Err(format!(
+                "Metric definition already exists with another kind: {name}"
+            ));
         }
     }
     let definition_id = existing
@@ -108,7 +114,11 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         .find_entry(object_id, entry_id)
         .map_err(|error| error.to_string())?;
     let metadata = app.engine.hierarchy().object_metric(entry_ix);
-    let definition = app.engine.hierarchy().metric_def(metadata.metric_def).clone();
+    let definition = app
+        .engine
+        .hierarchy()
+        .metric_def(metadata.metric_def)
+        .clone();
     let mut commands = Vec::new();
     if let Some(name) = optional_str(params, "name")? {
         if name.trim().is_empty() {
@@ -194,19 +204,6 @@ pub(super) fn connect(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonV
     if app.engine.hierarchy().object_metric(to_ix).direction != Direction::Request {
         return Err("The target entry must belong to a Request container".to_owned());
     }
-    let throughput = params
-        .get("throughput")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_f64()
-                .ok_or_else(|| "throughput must be a number".to_owned())
-        })
-        .transpose()?
-        .unwrap_or(100.0);
-    if !throughput.is_finite() || throughput <= 0.0 {
-        return Err("throughput must be a finite positive percentage".to_owned());
-    }
     app.engine
         .apply(
             Scope::Root,
@@ -215,7 +212,8 @@ pub(super) fn connect(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonV
                 from_entry: from_entry.to_owned(),
                 to_object: to_object.to_owned(),
                 to_entry: to_entry.to_owned(),
-                throughput,
+                // Поле нужно только для чтения старых журналов; передача полная.
+                throughput: 100.0,
             },
         )
         .map_err(|error| error.to_string())?;
@@ -226,7 +224,6 @@ pub(super) fn connect(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonV
         "from_entry": from_entry,
         "to_object": to_object,
         "to_entry": to_entry,
-        "throughput": throughput,
         "saved": true,
     }))
 }
@@ -260,7 +257,10 @@ pub(super) fn delete(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     )
 }
 
-fn apply_batch(app: &mut PolygramApp, commands: Vec<Command>) -> Result<Vec<polygram_core::Applied>, String> {
+fn apply_batch(
+    app: &mut PolygramApp,
+    commands: Vec<Command>,
+) -> Result<Vec<polygram_core::Applied>, String> {
     match app.engine.apply_batch(Scope::Root, commands) {
         Ok(applied) => {
             app.sync_canvas_from_engine();
@@ -300,7 +300,11 @@ fn parse_metric_value(
     let number = || {
         value
             .as_f64()
-            .or_else(|| value.as_str().and_then(|text| text.trim().replace(',', ".").parse().ok()))
+            .or_else(|| {
+                value
+                    .as_str()
+                    .and_then(|text| text.trim().replace(',', ".").parse().ok())
+            })
             .filter(|number: &f64| number.is_finite())
             .ok_or_else(|| format!("{key} must be a finite number"))
     };

@@ -1,13 +1,13 @@
 //! Левая панель древа: поиск, строки объектов и раскрытие иерархии.
 
 use egui::{
-    containers::Panel, Align2, Color32, CornerRadius, CursorIcon, Frame, Margin, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Frame, Margin, Rect, RichText, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, Vec2, containers::Panel,
 };
 use polygram_core::ObjectGeom;
 
 use super::{
-    model::{build_tree, flatten_visible, SidebarNode, SidebarNodeKind},
+    model::{SidebarNode, SidebarNodeKind, build_tree, flatten_visible},
     state::SidebarState,
     style, text,
 };
@@ -22,6 +22,8 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
     if !state.pinned && !state.tree_preview {
         return None;
     }
+    let panel_id = ui.scope_id().with_salt(egui::IdSalt::new("workspace_tree_sidebar"));
+    let available_width = ui.available_width().max(0.0);
     let mut action = None;
     let response = Panel::left("workspace_tree_sidebar")
         .default_size(state.tree_width)
@@ -82,7 +84,9 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         });
                 });
         });
-    let width = response.response.rect.width();
+    let width = egui::containers::panel::PanelState::load(ui.ctx(), panel_id)
+        .map(|panel| panel.outer_rect.width())
+        .unwrap_or_else(|| available_width.min(state.tree_width));
     if width >= 160.0 {
         state.tree_width = width.clamp(160.0, 640.0);
     }

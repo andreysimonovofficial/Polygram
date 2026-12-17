@@ -5,6 +5,7 @@ import os
 import uuid
 
 from gemini_tools import GeminiToolExecutor, declarations
+from echo import is_self_echo
 from live_audio import LiveAudio
 from status import write_voice_event
 
@@ -35,6 +36,17 @@ statistics.viewCount) и вызови bind_source_metric. Не завершай 
 а не перемещай и не удаляй наугад. Не заявляй об ограничении, не проверив список
 доступных инструментов: ты можешь создавать, читать, переименовывать, перемещать,
 изменять показатели и источники, связывать, показывать и удалять с подтверждением.
+Для просьбы создать производство кристаллов вызов apply_template crystal_production,
+а не вручную собирай объекты. После создания предложи экскурсию или запуск. Запускай
+control_execution start только после явного подтверждения. Пауза/продолжение — pause_toggle,
+один цикл на паузе — single_cycle, повтор после ошибки — retry с новым расходником.
+Если нужна папка и путь не дан, вызывай select_folder, не придумывай путь. Связывай
+только Запрос и Результат с одинаковым entry_id. Через update_metric разрешены value
+Факта Результата и required Плана Запроса; Факт Запроса и План Результата не редактируй.
+После control_execution сообщай только принятие команды или разрешение запуска. Не утверждай,
+что генерация работает или файл создан, пока get_execution_status не вернёт
+has_confirmed_result=true и существующий файл. При state=error точно называй last_error
+и не повторяй прежнее «всё хорошо». Запуск не является доказательством результата.
 Экскурсия — отдельный режим только по явной просьбе пользователя, не обязательная
 часть других ответов. Для неё вызови get_tour с ID нужного объекта из карты (или без
 ID для всей карты). Затем обрабатывай строго по одному шагу: сначала focus_object с
@@ -212,6 +224,11 @@ class GeminiLiveSession:
             input_transcription = getattr(content, "input_transcription", None)
             input_fragment = getattr(input_transcription, "text", None)
             if input_fragment:
+                candidate = self.input_text + input_fragment
+                if is_self_echo(candidate, self.output_text):
+                    self.input_text = ""
+                    self.input_open = False
+                    return
                 if not self.input_open:
                     self.input_text = ""
                     self.input_open = True
@@ -227,6 +244,7 @@ class GeminiLiveSession:
                     self.output_open = True
                     self.turn_emitted = False
                 self.output_text += output_fragment
+                audio.set_assistant_text(self.output_text)
                 self.status.update(state="speaking", response=self.output_text)
 
             if getattr(content, "interrupted", False):

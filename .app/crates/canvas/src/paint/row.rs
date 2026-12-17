@@ -11,7 +11,7 @@ use crate::paint::cover::ellipsize_to_width;
 use crate::paint::style::{self, ID_TEXT, NEUTRAL, ROW_TEXT, TEXT};
 
 /// Значение показателя с сохранением исходного типа и дробной части.
-pub fn metric_value_text(entry: &EntryGeom, dynamic: &DynamicState, dir: Direction) -> String {
+pub fn metric_value_text(entry: &EntryGeom, dynamic: &DynamicState, _dir: Direction) -> String {
     let unit = if entry.unit.is_empty() {
         String::new()
     } else {
@@ -22,13 +22,8 @@ pub fn metric_value_text(entry: &EntryGeom, dynamic: &DynamicState, dir: Directi
         .get(entry.ix as usize)
         .cloned()
         .unwrap_or(MetricValue::Null);
-    match dir {
-        Direction::Request if !entry.value.is_null() => {
-            format!("{} / {}{}", entry.value, required, unit)
-        }
-        Direction::Request => format!("{}{}", required, unit),
-        Direction::Result => format!("{}{}", entry.value, unit),
-    }
+    // И Запрос, и Результат показывают единый формат «Факт / План».
+    format!("{} / {}{}", entry.value, required, unit)
 }
 
 /// Нарисовать строку показателя по CSS-референсу.
@@ -187,7 +182,7 @@ mod tests {
         );
         assert_eq!(
             metric_value_text(&entry, &dynamic, Direction::Result),
-            "12.5 шт"
+            "12.5 / 20.25 шт"
         );
     }
 }

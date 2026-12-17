@@ -41,7 +41,36 @@ _SOURCE_FIELDS = {
 }
 
 _DECLARATIONS = [
+    _tool(
+        "apply_template",
+        "Применить готовый шаблон Поли и атомарно создать структуру. Для производства кристаллов используй crystal_production; после создания предложи экскурсию или запуск, но не запускай без подтверждения пользователя.",
+        {"template_id": {"type": "STRING", "enum": ["crystal_production"]}},
+        ["template_id"],
+    ),
+    _tool(
+        "control_execution",
+        "Управление реальным выполнением выбранного Предприятия/Отдела/Процесса: start только после подтверждения, pause_toggle — пауза/продолжение, single_cycle — один цикл на паузе, retry — повтор с новым расходником, select_folder — открыть системный выбор папки.",
+        {**_OBJECT_ID, "action": {"type": "STRING", "enum": ["start", "pause_toggle", "single_cycle", "retry", "select_folder"]}},
+        ["object_id", "action"],
+    ),
+    _tool(
+        "set_enterprise_folder",
+        "Установить локальную папку результатов Предприятия, если пользователь явно передал путь. Не придумывать путь; при отсутствии пути вызвать control_execution select_folder.",
+        {"enterprise_id": {"type": "STRING"}, "path": {"type": "STRING"}},
+        ["enterprise_id", "path"],
+    ),
+    _tool(
+        "configure_model",
+        "Изменить провайдера/модель только по явному указанию пользователя для text, image, video или voice. Не выбирать и не предлагать модель самостоятельно: это будущее поведение Поли.",
+        {"capability": {"type": "STRING", "enum": ["text", "image", "video", "voice"]}, "provider": {"type": "STRING", "enum": ["gemini", "litellm"]}, "model": {"type": "STRING"}, "base_url": {"type": "STRING"}},
+        ["capability", "provider", "model"],
+    ),
     _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),
+    _tool(
+        "get_execution_status",
+        "Проверить фактическое выполнение: scheduled/running/ready/paused/error, last_error, файлы и has_confirmed_result. Перед любым утверждением об успехе вызови этот инструмент.",
+        {"object_id": {"type": "STRING"}},
+    ),
     _tool(
         "get_tour",
         "Только по явной просьбе об экскурсии: получить упорядоченные лаконичные шаги с текстом и фокусом по живой карте, объекту, контейнеру или показателю.",
@@ -127,11 +156,10 @@ _DECLARATIONS = [
     _tool("delete_metric", "Удалить конкретный показатель и его связи после подтверждения.", {**_OBJECT_ID, **_ENTRY_ID}, ["object_id", "entry_id"]),
     _tool(
         "connect_metrics",
-        "Связать Результат одного Процесса с Запросом другого.",
+        "Связать Результат одного Процесса с Запросом другого только при одинаковом ID (имени) Показателя. Передача всегда полная.",
         {
             "from_object": {"type": "STRING"}, "from_entry": {"type": "STRING"},
             "to_object": {"type": "STRING"}, "to_entry": {"type": "STRING"},
-            "throughput": {"type": "NUMBER"},
         },
         ["from_object", "from_entry", "to_object", "to_entry"],
     ),

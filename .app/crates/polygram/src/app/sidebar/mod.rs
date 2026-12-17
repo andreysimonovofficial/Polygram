@@ -1,6 +1,7 @@
 //! Единый Sidebar: древо карты, чат выбранной цели и голосовая Поли.
 
 mod chat;
+mod chat_image;
 mod evidence;
 mod execution;
 pub(crate) mod model;
@@ -14,12 +15,12 @@ mod tree;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use polygram_core::{runtime::Published, Command, NodeKind, Scope};
+use polygram_core::{Command, NodeKind, Scope, runtime::Published};
 
 pub use settings::render as render_settings;
 pub use state::{SidebarSnapshot, SidebarState};
 
-use crate::app::{persistence, PolygramApp};
+use crate::app::{PolygramApp, persistence, production::ProductionControl};
 
 /// Нарисовать панели до CentralPanel, сохранив холст рабочим центром справа.
 pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
@@ -57,12 +58,21 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     let voice_data = app.voice.panel_data();
     let log_lines = selected_log_lines(app, &target, &voice_data);
     let action = process::show(ui, &mut app.sidebar, &target, &log_lines, &voice_data);
-    if action.send {
-        if target.kind == model::SidebarTargetKind::Poly {
-            app.submit_poly_text();
-        } else {
-            app.sidebar.send_message(&target.id, &target.name);
+    for widget_action in action.widget_actions {
+        app.execute_chat_action(widget_action);
+    }
+    if action.pause {
+        if let Err(error) = app.control_production(&target.id, ProductionControl::PauseToggle) {
+            app.append_agent_chat(&target.id, error, "production-control-error", Vec::new());
         }
+    }
+    if action.single_cycle {
+        if let Err(error) = app.control_production(&target.id, ProductionControl::SingleCycle) {
+            app.append_agent_chat(&target.id, error, "production-control-error", Vec::new());
+        }
+    }
+    if action.send {
+        app.submit_sidebar_text(&target);
     }
     if let Some((object_id, description)) = action.description_save {
         match app.engine.apply(
@@ -96,6 +106,9 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .map(|object| object.id.as_str())
         .collect();
 
+    if app.production.retain_live(&live_objects) {
+        persistence::save_now(app);
+    }
     app.sidebar
         .expanded
         .retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
@@ -243,9 +256,11 @@ mod tests {
         }
         assert!(!text.contains("Выключена"));
         assert!(!text.contains("Агент #"));
-        assert!(context
-            .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
-            .is_none());
+        assert!(
+            context
+                .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
+                .is_none()
+        );
         output.textures_delta.clear();
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove Poly Sidebar test directory");
@@ -421,7 +436,15 @@ mod tests {
             app.sidebar.settings_target
         );
         assert!(text.contains("GEMINI_API_KEY"), "text={text}");
-        assert!(text.contains("Текстовая модель"), "text={text}");
+        for expected in [
+            "Модели по способностям",
+            "Текст",
+            "Изображения",
+            "Видео",
+            "Голос",
+        ] {
+            assert!(text.contains(expected), "missing {expected}: text={text}");
+        }
         assert!(text.contains("Готово"), "text={text}");
         let has_fullscreen_backdrop = output.shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Rect(rect) => {

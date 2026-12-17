@@ -3,14 +3,14 @@
 use std::collections::HashSet;
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use polygram_core::DynamicState;
 use polygram_core::geometry::{EdgeGeom, ObjectGeom};
 use polygram_core::types::{Direction, StatusCode};
-use polygram_core::DynamicState;
 
+use crate::Camera;
 use crate::routing::screen::route_to_screen;
 use crate::routing::{EdgeLayer, EdgeRef, Side};
-use crate::theme::{status_dot_color, Theme};
-use crate::Camera;
+use crate::theme::{Theme, status_dot_color};
 
 /// Запас видимости вокруг рамки пары карточек (клетки).
 pub const VISIBILITY_MARGIN_CELLS: f32 = 30.0;
@@ -24,7 +24,7 @@ pub fn edge_color(theme: &Theme, src: StatusCode, dst: StatusCode) -> Color32 {
     } else if dst == StatusCode::Expected {
         status_dot_color(dst, Direction::Request, theme)
     } else {
-        theme.text_dim
+        theme.status_ok
     }
 }
 
@@ -92,47 +92,74 @@ pub fn paint_edges(
     layer.sync(objects, edges, cell_size);
     let zoom = camera.zoom;
     let offset = (camera.offset.x, camera.offset.y);
-    let to_screen = |cx: f32, cy: f32| Pos2::new((cx * cell_size + offset.0) * zoom, (cy * cell_size + offset.1) * zoom);
+    let to_screen = |cx: f32, cy: f32| {
+        Pos2::new(
+            (cx * cell_size + offset.0) * zoom,
+            (cy * cell_size + offset.1) * zoom,
+        )
+    };
 
     let refs: Vec<_> = layer.edges().to_vec();
     let mut painted: Vec<(EdgeRef, Vec<Pos2>, bool)> = Vec::with_capacity(refs.len());
     for e in refs {
-        let Some(frame) = layer.pair_frame(&e) else { continue };
+        let Some(frame) = layer.pair_frame(&e) else {
+            continue;
+        };
         let margin = VISIBILITY_MARGIN_CELLS;
         let screen_frame = Rect::from_min_max(
             to_screen(frame.x as f32 - margin, frame.y as f32 - margin),
-            to_screen((frame.x + frame.w) as f32 + margin, (frame.y + frame.h) as f32 + margin),
+            to_screen(
+                (frame.x + frame.w) as f32 + margin,
+                (frame.y + frame.h) as f32 + margin,
+            ),
         );
         if !screen_frame.intersects(clip) {
             continue;
         }
-        let Some(route) = layer.route(&e) else { continue };
-        let (Some(src_e), Some(dst_e)) = (layer.entry(e.from).copied(), layer.entry(e.to).copied()) else {
+        let Some(route) = layer.route(&e) else {
+            continue;
+        };
+        let (Some(src_e), Some(dst_e)) = (layer.entry(e.from).copied(), layer.entry(e.to).copied())
+        else {
             continue;
         };
 
-        let port_screen = |layer: &EdgeLayer, entry: &crate::routing::EntryRef, side: Side| -> Pos2 {
-            let card = layer.card(entry.card);
-            let mut origin = to_screen(card.rect.x as f32, card.rect.y as f32);
-            if let Some((shift, ids)) = &drag_visual {
-                if ids.contains(&card.id) {
-                    origin += *shift;
+        let port_screen =
+            |layer: &EdgeLayer, entry: &crate::routing::EntryRef, side: Side| -> Pos2 {
+                let card = layer.card(entry.card);
+                let mut origin = to_screen(card.rect.x as f32, card.rect.y as f32);
+                if let Some((shift, ids)) = &drag_visual {
+                    if ids.contains(&card.id) {
+                        origin += *shift;
+                    }
                 }
-            }
-            let (ox, oy) = layer.port_offset_px(entry, side);
-            origin + Vec2::new(ox, oy) * zoom
-        };
+                let (ox, oy) = layer.port_offset_px(entry, side);
+                origin + Vec2::new(ox, oy) * zoom
+            };
         let src_port = port_screen(layer, &src_e, route.src_side);
         let dst_port = port_screen(layer, &dst_e, route.dst_side);
         let pts = route_to_screen(&route.points, cell_size, offset, zoom, src_port, dst_port);
 
-        let edge_is_highlighted = highlighted_entries.contains(&e.from) && highlighted_entries.contains(&e.to);
+        let edge_is_highlighted =
+            highlighted_entries.contains(&e.from) && highlighted_entries.contains(&e.to);
         painted.push((e, pts, edge_is_highlighted));
     }
 
-    let status = |ix: u32| dynamic.status.get(ix as usize).copied().unwrap_or(StatusCode::Ok);
+    let status = |ix: u32| {
+        dynamic
+            .status
+            .get(ix as usize)
+            .copied()
+            .unwrap_or(StatusCode::Ok)
+    };
     let draw = |painter: &Painter, pts: &[Pos2], color: Color32| {
-        paint_polyline(painter, pts, color, theme.edge_width * zoom, theme.line_corner_radius * zoom);
+        paint_polyline(
+            painter,
+            pts,
+            color,
+            theme.edge_width * zoom,
+            theme.line_corner_radius * zoom,
+        );
     };
 
     // Сначала не подсвеченные линии, затем подсвеченные — поверх остальных,

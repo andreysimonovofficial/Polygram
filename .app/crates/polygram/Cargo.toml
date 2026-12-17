@@ -18,6 +18,7 @@ image = "0.25"
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 polygram-canvas = { path = "../canvas" }
 polygram-core = { path = "../core" }
+rfd = "0.15"
 rand = "0.9"
 chrono = "0.4"
 thiserror = "1"
