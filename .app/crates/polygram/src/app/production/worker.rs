@@ -10,8 +10,6 @@ use serde_json::json;
 
 use crate::app::voice::{MediaConfig, ModelProvider};
 
-pub const MINE_PROMPT: &str = "A polished gemstone with clearly visible facets on a plain dark gray background, soft studio lighting, centered product photograph, no text.";
-
 pub struct SpawnedWorker {
     pub child: Child,
     pub request_path: PathBuf,

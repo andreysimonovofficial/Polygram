@@ -39,7 +39,7 @@ pub fn execute(
                 .and_then(JsonValue::as_str)
                 .map(str::to_owned)
                 .unwrap_or_else(|| {
-                    crate::app::sources::model::unique_id(&format!("mcp-message-{target_id}"))
+                    crate::app::id::unique_id(&format!("mcp-message-{target_id}"))
                 });
             let inserted = app.sidebar.append_message_once(
                 target_id,

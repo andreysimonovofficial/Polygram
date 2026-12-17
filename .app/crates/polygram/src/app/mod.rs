@@ -19,6 +19,7 @@ mod drag;
 mod frame;
 mod hit_test;
 mod icons;
+mod id;
 mod interaction;
 mod log;
 mod log_panel;

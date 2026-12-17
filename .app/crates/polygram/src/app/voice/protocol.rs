@@ -1,0 +1,73 @@
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// Диагностика, которую локальный посредник атомарно пишет в JSON.
+/// Поля сохраняют полный Python-протокол, даже когда кадр использует только состояние.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct VoiceStatus {
+    #[serde(default)]
+    pub mode: String,
+    pub state: String,
+    pub last_heard: String,
+    pub response: String,
+    pub error: String,
+    pub level: f32,
+    pub pid: u32,
+    pub updated_at: String,
+}
+
+/// Финальное событие, ожидающее durable-сохранения в истории Sidebar.
+#[derive(Clone, Debug)]
+pub(crate) struct VoiceMessageEvent {
+    pub event_id: String,
+    pub target_id: String,
+    pub last_heard: String,
+    pub response: String,
+    pub error: String,
+    pub path: PathBuf,
+}
+
+fn default_poly_target() -> String {
+    super::super::sidebar::model::AGENT_ROOT_ID.to_owned()
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct VoiceEventFile {
+    pub(super) event_id: String,
+    #[serde(default = "default_poly_target")]
+    pub(super) target_id: String,
+    #[serde(default)]
+    pub(super) last_heard: String,
+    #[serde(default)]
+    pub(super) response: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct TextResultFile {
+    pub(super) request_id: String,
+    #[serde(default = "default_poly_target")]
+    pub(super) target_id: String,
+    pub(super) state: String,
+    #[serde(default)]
+    pub(super) response: String,
+    #[serde(default)]
+    pub(super) error: String,
+}
+
+pub(super) fn json_files(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect();
+    paths.sort();
+    paths
+}

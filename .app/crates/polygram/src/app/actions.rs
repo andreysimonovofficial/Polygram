@@ -9,7 +9,7 @@ use polygram_core::{Command, NodeKind, Scope};
 use serde_json::{json, Value as JsonValue};
 
 use super::{design, persistence, PolygramApp};
-use crate::app::sources::model::unique_id;
+use crate::app::id::unique_id;
 
 /// Подтверждаемое изменение с уже разрешёнными идентификаторами и понятными подписями.
 #[derive(Clone, Debug)]

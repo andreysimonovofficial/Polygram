@@ -1,9 +1,10 @@
 use super::binding_picker::binding_candidates;
 use super::complete_pending_binding::complete_pending_binding;
 use super::{render, SCREEN_MARGIN};
+use crate::app::id::unique_id;
 use crate::app::persistence::{self, set_path_for_tests};
 use crate::app::sources::binding_targets::awaiting_targets;
-use crate::app::sources::model::{unique_id, FetchedMetric, MetricBinding, SourceConfig};
+use crate::app::sources::model::{FetchedMetric, MetricBinding, SourceConfig};
 use crate::app::sources::SourcesState;
 use crate::app::PolygramApp;
 use polygram_canvas::register_inter_fonts;

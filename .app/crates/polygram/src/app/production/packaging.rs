@@ -69,7 +69,7 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "polygram_packaging_{}_{}",
             std::process::id(),
-            crate::app::sources::model::unique_id("packaging")
+            crate::app::id::unique_id("packaging")
         ));
         std::fs::create_dir_all(&directory).unwrap();
         let source = directory.join("crystal.png");

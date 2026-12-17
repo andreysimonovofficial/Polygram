@@ -73,7 +73,7 @@ mod tests {
     fn png_and_jpeg_load_from_cyrillic_paths_without_uri_loader() {
         let directory = std::env::temp_dir().join(format!(
             "polygram_chat_image_{}",
-            crate::app::sources::model::unique_id("превью")
+            crate::app::id::unique_id("превью")
         ));
         std::fs::create_dir_all(&directory).unwrap();
         let context = egui::Context::default();

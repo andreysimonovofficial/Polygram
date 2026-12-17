@@ -8,9 +8,9 @@ use serde_json::{Value as JsonValue, json};
 
 use super::commands;
 use crate::app::PolygramApp;
+use crate::app::id::unique_id;
 use crate::app::persistence::{save_now_result, set_path_for_tests};
 use crate::app::sources::SourcesState;
-use crate::app::sources::model::unique_id;
 use crate::app::test_support::test_app;
 
 #[test]

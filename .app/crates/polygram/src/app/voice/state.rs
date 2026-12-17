@@ -1,0 +1,214 @@
+use std::path::PathBuf;
+use std::process::Child;
+use std::time::Instant;
+
+use super::config::{
+    is_loopback_url, is_nim_visual_model, MediaConfig, ModelCapability, ModelProvider, VoiceMode,
+    DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
+};
+use super::key_store;
+use super::models;
+use super::protocol::{VoiceMessageEvent, VoiceStatus};
+use super::text_request;
+
+/// Процесс прослушивания и его диагностика; голосовой режим по умолчанию выключен.
+pub struct VoiceState {
+    pub(super) mode: VoiceMode,
+    text_provider: ModelProvider,
+    image_provider: ModelProvider,
+    video_provider: ModelProvider,
+    pub(super) voice_provider: ModelProvider,
+    text_model: String,
+    image_model: String,
+    video_model: String,
+    live_model: String,
+    pub(super) litellm_base_url: String,
+    pub(super) litellm_key: String,
+    pub(super) litellm_key_input: String,
+    pub(super) litellm_key_notice: String,
+    pub(super) text_model_manual: bool,
+    pub(super) live_model_manual: bool,
+    pub(super) models: models::ModelCatalog,
+    pub(super) child: Option<Child>,
+    pub(super) status: VoiceStatus,
+    pub(super) last_read: Option<Instant>,
+    pub(super) gemini_key: String,
+    pub(super) key_origin: key_store::GeminiKeyOrigin,
+    pub(super) key_input: String,
+    pub(super) key_notice: String,
+    pub(super) text_request: Option<text_request::TextRequest>,
+    pub(super) pending_events: Vec<VoiceMessageEvent>,
+    pub(super) events_path: PathBuf,
+    pub(super) requests_path: PathBuf,
+}
+
+impl Default for VoiceState {
+    fn default() -> Self {
+        let loaded_key = key_store::load();
+        Self {
+            mode: VoiceMode::default(),
+            text_provider: ModelProvider::Gemini,
+            image_provider: ModelProvider::LiteLlm,
+            video_provider: ModelProvider::Gemini,
+            voice_provider: ModelProvider::Gemini,
+            text_model: std::env::var("POLYGRAM_GEMINI_TEXT_MODEL")
+                .unwrap_or_else(|_| DEFAULT_TEXT_MODEL.to_owned()),
+            image_model: std::env::var("POLYGRAM_IMAGE_MODEL")
+                .or_else(|_| std::env::var("POLYGRAM_GEMINI_IMAGE_MODEL"))
+                .unwrap_or_else(|_| DEFAULT_IMAGE_MODEL.to_owned()),
+            video_model: String::new(),
+            live_model: std::env::var("POLYGRAM_GEMINI_LIVE_MODEL")
+                .unwrap_or_else(|_| DEFAULT_LIVE_MODEL.to_owned()),
+            litellm_base_url: std::env::var("LITELLM_BASE_URL")
+                .unwrap_or_else(|_| DEFAULT_LITELLM_BASE_URL.to_owned()),
+            litellm_key: key_store::load_litellm(),
+            litellm_key_input: String::new(),
+            litellm_key_notice: String::new(),
+            text_model_manual: true,
+            live_model_manual: true,
+            models: models::ModelCatalog::default(),
+            child: None,
+            status: VoiceStatus {
+                state: "stopped".to_owned(),
+                ..VoiceStatus::default()
+            },
+            last_read: None,
+            gemini_key: loaded_key.secret,
+            key_origin: loaded_key.origin,
+            key_input: String::new(),
+            key_notice: String::new(),
+            text_request: None,
+            pending_events: Vec::new(),
+            events_path: PathBuf::from("logs/poly-events"),
+            requests_path: PathBuf::from("logs/poly-requests"),
+        }
+    }
+}
+
+impl VoiceState {
+    pub(crate) fn image_config(&self) -> MediaConfig {
+        self.media_config(self.image_provider, &self.image_model)
+    }
+
+    pub(crate) fn text_config(&self) -> MediaConfig {
+        self.media_config(self.text_provider, &self.text_model)
+    }
+
+    pub(in crate::app) fn provider(&self, capability: ModelCapability) -> ModelProvider {
+        match capability {
+            ModelCapability::Text => self.text_provider,
+            ModelCapability::Image => self.image_provider,
+            ModelCapability::Video => self.video_provider,
+            ModelCapability::Voice => self.voice_provider,
+        }
+    }
+
+    pub(in crate::app) fn set_provider(
+        &mut self,
+        capability: ModelCapability,
+        provider: ModelProvider,
+    ) {
+        match capability {
+            ModelCapability::Text => self.text_provider = provider,
+            ModelCapability::Image => self.image_provider = provider,
+            ModelCapability::Video => self.video_provider = provider,
+            ModelCapability::Voice => self.voice_provider = provider,
+        }
+    }
+
+    pub(in crate::app) fn selected_model(&self, capability: ModelCapability) -> &str {
+        match capability {
+            ModelCapability::Text => &self.text_model,
+            ModelCapability::Image => &self.image_model,
+            ModelCapability::Video => &self.video_model,
+            ModelCapability::Voice => &self.live_model,
+        }
+    }
+
+    pub(in crate::app) fn select_model(&mut self, capability: ModelCapability, model: String) {
+        if capability == ModelCapability::Image
+            && self.image_provider == ModelProvider::LiteLlm
+            && is_nim_visual_model(&model)
+            && is_loopback_url(&self.litellm_base_url)
+        {
+            self.litellm_base_url = DEFAULT_LITELLM_BASE_URL.to_owned();
+        }
+        match capability {
+            ModelCapability::Text => self.set_text_model(model),
+            ModelCapability::Image => self.image_model = model,
+            ModelCapability::Video => self.video_model = model,
+            ModelCapability::Voice => self.set_live_model(model),
+        }
+    }
+
+    pub(in crate::app) fn litellm_base_url(&self) -> &str {
+        &self.litellm_base_url
+    }
+
+    pub(in crate::app) fn set_litellm_base_url(&mut self, value: String) {
+        self.litellm_base_url = value;
+    }
+
+    fn media_config(&self, provider: ModelProvider, model: &str) -> MediaConfig {
+        MediaConfig {
+            provider,
+            model: model.trim().to_owned(),
+            base_url: match provider {
+                ModelProvider::Gemini => "https://generativelanguage.googleapis.com".to_owned(),
+                ModelProvider::LiteLlm => self.litellm_base_url.trim().to_owned(),
+            },
+            api_key: match provider {
+                ModelProvider::Gemini => self.gemini_key.clone(),
+                ModelProvider::LiteLlm => self.litellm_key.clone(),
+            },
+        }
+    }
+
+    /// Последний выбранный режим для сохранения без ключа и состояния процесса.
+    pub(crate) fn mode(&self) -> VoiceMode {
+        self.mode
+    }
+
+    pub(crate) fn text_model(&self) -> &str {
+        let model = self.text_model.trim();
+        if model.is_empty() {
+            DEFAULT_TEXT_MODEL
+        } else {
+            model
+        }
+    }
+
+    pub(crate) fn set_text_model(&mut self, model: String) {
+        self.text_model = model.trim().to_owned();
+        self.text_model_manual = true;
+    }
+
+    pub(crate) fn live_model(&self) -> &str {
+        let model = self.live_model.trim();
+        if model.is_empty() {
+            DEFAULT_LIVE_MODEL
+        } else {
+            model
+        }
+    }
+
+    pub(crate) fn set_live_model(&mut self, model: String) {
+        self.live_model = model.trim().to_owned();
+        self.live_model_manual = true;
+    }
+
+    /// Переключает контур только в остановленном состоянии и очищает старую ошибку.
+    pub(crate) fn set_mode(&mut self, mode: VoiceMode) {
+        if self.active() || self.mode == mode {
+            return;
+        }
+        self.mode = mode;
+        self.status = VoiceStatus {
+            mode: mode.argument().to_owned(),
+            state: "stopped".to_owned(),
+            ..VoiceStatus::default()
+        };
+        self.last_read = None;
+        let _ = std::fs::remove_file("logs/voice-status.json");
+    }
+}

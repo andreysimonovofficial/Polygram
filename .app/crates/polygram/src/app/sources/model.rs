@@ -1,22 +1,11 @@
 //! Данные внешних источников, их показателей, привязок и истории значений.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use polygram_core::{MetricKind, MetricValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
-static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Создаёт локально уникальный идентификатор без обращения к внешним сервисам.
-pub fn unique_id(prefix: &str) -> String {
-    let sequence = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!(
-        "{prefix}_{}_{sequence}",
-        Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    )
-}
+use crate::app::id::unique_id;
 
 /// Способ HTTP-запроса к универсальному источнику.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

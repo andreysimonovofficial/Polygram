@@ -85,8 +85,8 @@ pub fn create_process_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::id::unique_id;
     use crate::app::persistence::set_path_for_tests;
-    use crate::app::sources::model::unique_id;
 
     #[test]
     fn creates_and_renders_process_after_deletions_at_minimum_zoom() {

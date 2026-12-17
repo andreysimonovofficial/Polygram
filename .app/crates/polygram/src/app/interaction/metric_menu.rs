@@ -325,8 +325,8 @@ fn display_value(value: &MetricValue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::id::unique_id;
     use crate::app::persistence::set_path_for_tests;
-    use crate::app::sources::model::unique_id;
     use polygram_core::{Engine, MetricKind, NodeKind};
 
     #[test]
