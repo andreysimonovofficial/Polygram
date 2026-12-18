@@ -108,15 +108,9 @@ fn render_message(
                 .show(ui, |ui| {
                     if !message.text.is_empty() {
                         let font = style::regular(12.5);
-                        let wrapped = wrap_text_to_width(
-                            ui,
-                            &message.text,
-                            font.clone(),
-                            ui.available_width(),
-                        );
                         ui.add(
                             Label::new(
-                                RichText::new(wrapped)
+                                RichText::new(&message.text)
                                     .font(font)
                                     .line_height(Some(18.125))
                                     .color(if user { style::TEXT } else { style::AGENT_TEXT }),
@@ -467,7 +461,7 @@ pub fn render_composer(
                             .frame(Frame::NONE)
                             .font(style::regular(12.5))
                             .text_color(style::TEXT)
-                            .desired_width(f32::INFINITY)
+                            .desired_width(ui.available_width())
                             .hint_text(
                                 RichText::new(target.composer_hint())
                                     .font(style::regular(12.5))
