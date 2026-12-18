@@ -9,6 +9,9 @@ impl PolygramApp {
 
     /// Принудительно применяет Full Screen после создания нативного окна.
     pub(super) fn update_native_window(&mut self, ctx: &egui::Context) {
+        if self.handle_fullscreen_shortcut(ctx) {
+            return;
+        }
         if self.startup_fullscreen_pending {
             Self::force_fullscreen(ctx);
             if ctx.input(|input| input.viewport().fullscreen) == Some(true) {
@@ -17,6 +20,19 @@ impl PolygramApp {
             return;
         }
         self.track_native_window(ctx);
+    }
+
+    fn handle_fullscreen_shortcut(&mut self, ctx: &egui::Context) -> bool {
+        let pressed =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F11));
+        if !pressed {
+            return false;
+        }
+
+        let fullscreen = self.startup_fullscreen_pending
+            || ctx.input(|input| input.viewport().fullscreen == Some(true));
+        self.set_fullscreen(ctx, !fullscreen);
+        true
     }
 
     /// Запоминает геометрию только оконного представления.
@@ -86,6 +102,91 @@ impl PolygramApp {
 mod tests {
     use crate::app::persistence;
     use crate::app::test_support::{run_ui, test_app, viewport_input};
+
+    fn f11_input(fullscreen: bool, position: [f32; 2], size: [f32; 2]) -> egui::RawInput {
+        let mut input = viewport_input(fullscreen, false, position, size);
+        input.events.push(egui::Event::Key {
+            key: egui::Key::F11,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        input
+    }
+
+    #[test]
+    fn f11_toggles_fullscreen_and_restores_window_geometry() {
+        let (mut app, directory) = test_app("f11_fullscreen");
+        app.startup_fullscreen_pending = false;
+        let expected = persistence::NativeWindowSnapshot {
+            position: Some([130.0, 90.0]),
+            size: [1440.0, 900.0],
+            maximized: false,
+        };
+        app.window = expected;
+        let context = egui::Context::default();
+
+        let output = run_ui(
+            &context,
+            f11_input(false, [130.0, 90.0], [1440.0, 900.0]),
+            |ctx| app.update_native_window(ctx),
+        );
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Fullscreen(true),
+            ]));
+
+        let output = run_ui(
+            &context,
+            f11_input(true, [0.0, 0.0], [1920.0, 1080.0]),
+            |ctx| app.update_native_window(ctx),
+        );
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Maximized(false),
+                egui::ViewportCommand::OuterPosition(egui::pos2(130.0, 90.0)),
+                egui::ViewportCommand::InnerSize(egui::vec2(1440.0, 900.0)),
+            ]));
+        assert_eq!(app.window, expected);
+
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove F11 test directory");
+    }
+
+    #[test]
+    fn f11_can_cancel_startup_fullscreen_before_native_state_is_reported() {
+        let (mut app, directory) = test_app("f11_startup_fullscreen");
+        let expected = persistence::NativeWindowSnapshot {
+            position: Some([130.0, 90.0]),
+            size: [1440.0, 900.0],
+            maximized: false,
+        };
+        app.window = expected;
+        let context = egui::Context::default();
+
+        let output = run_ui(
+            &context,
+            f11_input(false, [0.0, 0.0], [1200.0, 800.0]),
+            |ctx| app.update_native_window(ctx),
+        );
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .starts_with(&[
+                egui::ViewportCommand::Fullscreen(false),
+                egui::ViewportCommand::Maximized(false),
+                egui::ViewportCommand::OuterPosition(egui::pos2(130.0, 90.0)),
+                egui::ViewportCommand::InnerSize(egui::vec2(1440.0, 900.0)),
+            ]));
+        assert!(!app.startup_fullscreen_pending);
+
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove startup F11 test directory");
+    }
 
     #[test]
     fn fullscreen_restores_normal_window_size_and_position() {
