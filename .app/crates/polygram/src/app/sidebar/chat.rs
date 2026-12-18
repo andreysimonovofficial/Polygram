@@ -106,27 +106,29 @@ fn render_message(
                     bottom: 8,
                 })
                 .show(ui, |ui| {
-                    if !message.text.is_empty() {
-                        let font = style::regular(12.5);
-                        ui.add(
-                            Label::new(
-                                RichText::new(&message.text)
-                                    .font(font)
-                                    .line_height(Some(18.125))
-                                    .color(if user { style::TEXT } else { style::AGENT_TEXT }),
-                            )
-                            .wrap(),
-                        );
-                    }
-                    for (widget_index, widget) in message.widgets.iter().enumerate() {
-                        let instance_id = widget_instance_id(
-                            target_id,
-                            message.event_id.as_deref(),
-                            message_index,
-                            widget_index,
-                        );
-                        render_widget(ui, state, target_id, &instance_id, widget, actions);
-                    }
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        if !message.text.is_empty() {
+                            let font = style::regular(12.5);
+                            ui.add(
+                                Label::new(
+                                    RichText::new(&message.text)
+                                        .font(font)
+                                        .line_height(Some(18.125))
+                                        .color(if user { style::TEXT } else { style::AGENT_TEXT }),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        for (widget_index, widget) in message.widgets.iter().enumerate() {
+                            let instance_id = widget_instance_id(
+                                target_id,
+                                message.event_id.as_deref(),
+                                message_index,
+                                widget_index,
+                            );
+                            render_widget(ui, state, target_id, &instance_id, widget, actions);
+                        }
+                    });
                 });
             bubble_rect = response.response.rect;
         });
@@ -308,19 +310,14 @@ fn render_widget_content(
             actions: widget_actions,
         } => {
             ui.add_space(7.0);
-            egui::ScrollArea::horizontal()
-                .id_salt(instance_id)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
-                        for action in widget_actions {
-                            if chat_action_button(ui, &action.label).clicked() {
-                                actions.push(action.clone());
-                            }
-                        }
-                    });
-                });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                for action in widget_actions {
+                    if chat_action_button(ui, &action.label).clicked() {
+                        actions.push(action.clone());
+                    }
+                }
+            });
         }
     }
 }
@@ -332,7 +329,9 @@ fn chat_action_button(ui: &mut Ui, label: &str) -> egui::Response {
             .size()
             .x
     });
-    let width = (text_width + 30.0).clamp(96.0, 210.0);
+    let width = (text_width + 30.0)
+        .clamp(96.0, 210.0)
+        .min(ui.max_rect().width().max(0.0));
     ui.add(
         egui::Button::new(
             RichText::new(label)
@@ -340,7 +339,7 @@ fn chat_action_button(ui: &mut Ui, label: &str) -> egui::Response {
                 .color(style::TEXT),
         )
         .min_size(Vec2::new(width, 34.0))
-        .wrap_mode(egui::TextWrapMode::Extend),
+        .wrap_mode(egui::TextWrapMode::Wrap),
     )
 }
 
@@ -458,6 +457,10 @@ pub fn render_composer(
                     let input = ui.add_sized(
                         Vec2::new(ui.available_width(), 44.0),
                         TextEdit::multiline(&mut state.composer)
+                            .id(egui::Id::new((
+                                "workspace_composer_input",
+                                target.id.as_str(),
+                            )))
                             .frame(Frame::NONE)
                             .font(style::regular(12.5))
                             .text_color(style::TEXT)
@@ -729,6 +732,140 @@ mod tests {
                     response.rect.bottom() <= clip.bottom() + 0.1,
                     "{id} escaped bottom at {width}: {:?} / {clip:?}",
                     response.rect
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn composer_input_stays_inside_sidebar_at_multiple_widths() {
+        let mut previous_input_width = 0.0;
+        for width in [280.0, 400.0, 640.0] {
+            let context = egui::Context::default();
+            let mut state = SidebarState::default();
+            let target = SidebarTarget::poly();
+            let voice_data = crate::app::voice::VoicePanelData {
+                working: false,
+                status_title: String::new(),
+                button_status: "Начать разговор".to_owned(),
+            };
+            let mut clip = Rect::NOTHING;
+            let mut output = context.run_ui(egui::RawInput::default(), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
+                        clip = ui.clip_rect();
+                        let _ = render_composer(ui, &mut state, &target, &voice_data);
+                    });
+                });
+            });
+            output.textures_delta.clear();
+            let input = context
+                .read_response(egui::Id::new((
+                    "workspace_composer_input",
+                    target.id.as_str(),
+                )))
+                .expect("composer input response");
+            assert!(
+                input.rect.left() >= clip.left() - 0.1,
+                "input escaped left at {width}: {:?} / {clip:?}",
+                input.rect
+            );
+            assert!(
+                input.rect.right() <= clip.right() + 0.1,
+                "input escaped right at {width}: {:?} / {clip:?}",
+                input.rect
+            );
+            assert!(
+                input.rect.width() > previous_input_width,
+                "input did not grow with sidebar width {width}: {:?}",
+                input.rect
+            );
+            previous_input_width = input.rect.width();
+        }
+    }
+
+    #[test]
+    fn message_widgets_stack_below_text_and_stay_inside_sidebar() {
+        let message = SidebarMessage {
+            role: MessageRole::Agent,
+            text: "Длинное сообщение Поли, которое должно перенестись на несколько строк в узком сайдбаре.".to_owned(),
+            time: "сейчас".to_owned(),
+            event_id: Some("layout-regression".to_owned()),
+            widgets: vec![ChatWidget::Actions {
+                actions: vec![
+                    ChatAction {
+                        id: "tour".to_owned(),
+                        label: "Провести экскурсию".to_owned(),
+                        kind: ChatActionKind::TourEnterprise {
+                            enterprise_id: "enterprise".to_owned(),
+                        },
+                    },
+                    ChatAction {
+                        id: "start".to_owned(),
+                        label: "Запустить".to_owned(),
+                        kind: ChatActionKind::StartEnterprise {
+                            enterprise_id: "enterprise".to_owned(),
+                        },
+                    },
+                ],
+            }],
+        };
+        for width in [260.0, 400.0, 640.0] {
+            let context = egui::Context::default();
+            let mut state = SidebarState::default();
+            let mut actions = Vec::new();
+            let mut bubble = Rect::NOTHING;
+            let mut clip = Rect::NOTHING;
+            let mut output = context.run_ui(egui::RawInput::default(), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
+                        clip = ui.clip_rect();
+                        bubble =
+                            render_message(ui, &mut state, "agent-poly", &message, 0, &mut actions);
+                    });
+                });
+            });
+            let mut message_position = None;
+            let mut widget_positions = Vec::new();
+            for clipped in &output.shapes {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    continue;
+                };
+                let content = text.galley.text();
+                if content.contains("Длинное сообщение Поли") {
+                    message_position = Some((text.pos.y, text.galley.size().y));
+                } else if content.contains("Провести экскурсию") || content.contains("Запустить")
+                {
+                    let size = text.galley.size();
+                    widget_positions.push((text.pos.y, text.pos.x + size.x));
+                }
+            }
+            output.textures_delta.clear();
+            assert!(
+                bubble.left() >= clip.left() - 0.1,
+                "bubble escaped left at {width}: {bubble:?} / {clip:?}"
+            );
+            assert!(
+                bubble.right() <= clip.right() + 0.1,
+                "bubble escaped right at {width}: {bubble:?} / {clip:?}"
+            );
+            let (message_top, message_height) =
+                message_position.unwrap_or_else(|| panic!("message text at {width}"));
+            assert_eq!(widget_positions.len(), 2, "widget positions at {width}");
+            if width == 260.0 {
+                assert!(
+                    widget_positions[1].0 > widget_positions[0].0,
+                    "action buttons did not wrap at narrow width: {widget_positions:?}"
+                );
+            }
+            for (widget_top, widget_right) in widget_positions {
+                assert!(
+                    widget_top >= message_top + message_height - 0.1,
+                    "widget is not below message at {width}: {widget_top} / {message_top} + {message_height}"
+                );
+                assert!(
+                    widget_right <= clip.right() + 0.1,
+                    "widget text escaped right at {width}: {widget_right} / {clip:?}"
                 );
             }
         }
