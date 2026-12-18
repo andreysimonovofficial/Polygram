@@ -79,6 +79,81 @@ fn paint_department_header(
     flags: StatusFlags,
     zoom: f32,
 ) {
+    if round_bottom {
+        let icon = default_icon_for(object.kind, &object.icon);
+        let icon_box_size = 92.0 * zoom;
+        let icon_size = 52.0 * zoom;
+        let title_font = FontId::new(26.0 * zoom, FontFamily::Name("inter_semibold".into()));
+        let id_font = FontId::new(
+            12.0 * zoom,
+            FontFamily::Name("jetbrains_mono_regular".into()),
+        );
+
+        style::paint_header_background(painter, rect, radius, true, flags);
+
+        painter.text(
+            Pos2::new(rect.max.x - 16.0 * zoom, rect.min.y + 14.0 * zoom),
+            Align2::RIGHT_TOP,
+            format!("#{}", object.id),
+            id_font,
+            ID_TEXT,
+        );
+
+        let title = format!("{} ({})", object.name, process_count);
+        let title_width = rect.width() * 0.86;
+        let title_height = 26.0 * zoom * 1.15;
+        let gap = 12.0 * zoom;
+        let block_height = icon_box_size + gap + title_height;
+        let block_top = rect.center().y - block_height / 2.0;
+        let icon_box = Rect::from_center_size(
+            Pos2::new(rect.center().x, block_top + icon_box_size / 2.0),
+            Vec2::splat(icon_box_size),
+        );
+        let title_pos = Pos2::new(rect.center().x, icon_box.max.y + gap + title_height / 2.0);
+
+        painter.rect_filled(
+            icon_box,
+            12.0 * zoom,
+            if flags.waiting {
+                Color32::from_rgba_unmultiplied(248, 113, 113, 25)
+            } else if flags.surplus {
+                Color32::from_rgba_unmultiplied(251, 191, 36, 25)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 15)
+            },
+        );
+        painter.rect_stroke(
+            icon_box,
+            12.0 * zoom,
+            Stroke::new(
+                zoom,
+                if flags.waiting {
+                    Color32::from_rgba_unmultiplied(248, 113, 113, 61)
+                } else if flags.surplus {
+                    Color32::from_rgba_unmultiplied(251, 191, 36, 61)
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 25)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        paint_lucide(
+            ui,
+            Rect::from_center_size(icon_box.center(), Vec2::splat(icon_size)),
+            icon,
+            style::status_color(flags),
+        );
+
+        let title = ellipsize_to_width(&title, title_width, |text| {
+            painter
+                .layout_no_wrap(text.to_owned(), title_font.clone(), TEXT)
+                .size()
+                .x
+        });
+        painter.text(title_pos, Align2::CENTER_CENTER, title, title_font, TEXT);
+        return;
+    }
+
     style::paint_header_background(painter, rect, radius, round_bottom, flags);
 
     let icon = default_icon_for(object.kind, &object.icon);
