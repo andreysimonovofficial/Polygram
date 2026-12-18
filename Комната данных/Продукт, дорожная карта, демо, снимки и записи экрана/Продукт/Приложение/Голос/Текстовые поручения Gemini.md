@@ -1,0 +1,47 @@
+[[Текстовые поручения Gemini.md]]
+
+Исходный файл: `.app/voice/gemini_text.py`.
+
+Модуль выполняет одно текстовое поручение без микрофона и автоматического повтора после сбоя.
+
+# Gemini GenerateContent
+
+`DEFAULT_TEXT_MODEL = gemini-3.5-flash-lite`; переопределяются аргумент или POLYGRAM_GEMINI_TEXT_MODEL.
+
+`connection_config()` глубоко копирует declarations и удаляет Live-only `behavior` из каждой функции. Возвращаются SYSTEM_INSTRUCTION и tools без Live response_modalities.
+
+`_turns(history,text)` берёт последние 20 непустых сообщений, role model/agent → model, остальные → user, затем ровно один раз добавляет текущий user text.
+
+`consume_text_model` выполняет до 16 generate_content:
+- function_calls добавляют candidate.content и FunctionResponse для каждого вызова через [[Инструменты Gemini.md]], затем цикл продолжается;
+- финальный непустой response.text сохраняется в status speaking и возвращается;
+- пустой текст или превышение 16 шагов — RuntimeError.
+
+`run_gemini_text` требует GEMINI/GOOGLE key и непустой текст, создаёт SDK client v1beta и GeminiToolExecutor, передаёт history и необязательную модель.
+
+# LiteLLM
+
+`run_litellm_text` требует text_model/LITELLM_TEXT_MODEL и формирует `<base>/v1/chat/completions`, default `http://127.0.0.1:4000`, существующий `/v1` не дублируется.
+
+Declarations преобразуются в OpenAI tools `{type:function,function:{name,description,parameters}}`. Messages содержат system, последние 20 history и текущий user. LITELLM_API_KEY добавляет Bearer при наличии.
+
+До 16 POST выполняются в `asyncio.to_thread` с timeout 145. Ошибка сети очищается `safe_error`. Первый message добавляется в историю. Tool calls разбирают arguments как #JSON (ошибка → `{}`), выполняются и добавляются role=tool с call ID. Финальный content сохраняется speaking; пустой и превышение шагов отклоняются.
+
+# Файловый контур
+
+`run_text_request(request_path,result_path,runner=run_gemini_text)` гарантирует один terminal #JSON:
+- request_id/target_id берутся из #JSON или stem/agent-poly;
+- status path = result.with_suffix `.status.json`, создаётся VoiceStatus starting и bridge;
+- text_model/base_url передаются опционально; provider=litellm выбирает LiteLLM при стандартном runner, base_url удаляется для Gemini;
+- успех: schema 1, request/target, state completed, response, пустая error, код 0;
+- ошибка: state error, пустой response, safe_error, код 1;
+- оба исхода добавляют pid и UTC updated_at, атомарно пишут result;
+- status file затем удаляется, ошибка удаления игнорируется.
+
+Теги: #API #Gemini #JSON #Python #Код #Модуль #Ошибка #Файл
+
+[[Инструменты Gemini.md]]
+[[Локальный MCP-мост Python.md]]
+[[События и статусы Python-голоса.md]]
+[[Точка входа Python-голоса.md]]
+[[Двунаправленный сеанс Gemini Live.md]]

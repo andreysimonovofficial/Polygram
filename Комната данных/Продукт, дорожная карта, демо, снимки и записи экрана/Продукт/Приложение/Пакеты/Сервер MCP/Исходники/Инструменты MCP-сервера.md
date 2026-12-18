@@ -1,0 +1,58 @@
+[[Инструменты MCP-сервера.md]]
+
+Исходный файл: `.app/crates/mcp/src/server.rs`.
+
+`PolygramMcp` — Clone/Default unit-структура. `new()` создаёт её; `bridge()` каждый раз вызывает [[Мост к живому приложению.md]] `discover`, поэтому перезапуск Polygram не требует перезапуска MCP-процесса. `call` и `wait_for_source` делегируются новому bridge.
+
+# Аргументы JsonSchema
+
+Все структуры поддерживают Debug/Deserialize/Serialize/JsonSchema:
+
+- `CreateObjectArgs`: name, kind, id?, parent_id?, at?;
+- `AddMetricArgs`: object_id, name, direction, kind?, unit?, id?;
+- `ConnectMetricsArgs`: from_object/from_entry/to_object/to_entry;
+- `ApplyTemplateArgs`: template_id;
+- `ControlExecutionArgs`: object_id/action;
+- `GetExecutionStatusArgs`: object_id?;
+- `EnterpriseFolderArgs`: enterprise_id/path;
+- `ConfigureModelArgs`: capability/provider/model/base_url?;
+- `SourceIdArgs`: source_id; `RefreshSourceArgs`: +discover?;
+- `AddSourceArgs`: name,url,method?,body?,auth_mode?,auth_header?,auth_token?,refresh_mode?,refresh_interval_secs?,icon?;
+- `UpdateSourceArgs`: те же редактируемые поля с source_id и refresh?;
+- `BindMetricArgs`: source_id/external_metric_id/object_id/entry_id;
+- `FocusObjectArgs`: object_id/direction?/entry_id?;
+- `RenameObjectArgs`: object_id/name; `MoveObjectArgs`: object_id/parent_id?/at?;
+- `SetIconArgs`: object_id/icon;
+- `SetDescriptionArgs`: object_id, entry_id?, direction?, description;
+- `DeleteObjectsArgs`: object_ids;
+- `ObjectEntryArgs`: object_id/entry_id;
+- `UpdateMetricArgs`: object_id/entry_id и name?/unit?/value?/required?/fact?/max?;
+- `ActionIdArgs`: action_id.
+
+# Инструменты
+
+`#[tool_router]` объявляет 23 вызова:
+- чтение get_workspace, get_execution_status, list_sources, get_source, get_action_result;
+- производство apply_template, control_execution, set_enterprise_folder, configure_model;
+- объекты create_object, rename_object, move_object, set_object_icon, set_description, focus_object, delete_objects;
+- метрики add_metric, update_metric, delete_metric, connect_metrics, disconnect_metrics;
+- источники add_source, update_source, refresh_source, bind_source_metric, delete_source.
+
+Все сериализуют args в #JSON и вызывают одноимённую UI-команду [[Команды MCP приложения.md]]. add_source и refresh_source дополнительно ждут исход через `source_refresh_result`; update_source ждёт только при refresh=true по умолчанию.
+
+`source_refresh_result` извлекает source_id из успешного результата и вызывает wait_for_source; без ID возвращает исходный ответ, ошибку пробрасывает как tool error.
+
+`tool_result` всегда формирует CallToolResult: success с pretty #JSON либо error с текстом. `pretty` использует serde_json pretty с fallback to_string.
+
+`ServerHandler::get_info` объявляет name=polygram, crate version, tools capability и инструкции: читать живую карту, не назначать ID без необходимости, дожидаться источников, проверять результат, не сообщать удаление до get_action_result, задавать один точный вопрос при неоднозначности и обращаться за credentials/платным разрешением.
+
+`run()` создаёт PolygramMcp на `rmcp::transport::stdio`, ждёт завершения service и не пишет служебные сообщения в stdout.
+
+Теги: #API #JSON #MCP #Безопасность #Код #Команда #Модуль #Объект #Показатель #Привязка
+
+[[Мост к живому приложению.md]]
+[[Команды MCP приложения.md]]
+[[Команды объектов MCP.md]]
+[[Команды показателей MCP.md]]
+[[Удалённый MCP-шлюз.md]]
+[[Настройки сервера MCP.md]]

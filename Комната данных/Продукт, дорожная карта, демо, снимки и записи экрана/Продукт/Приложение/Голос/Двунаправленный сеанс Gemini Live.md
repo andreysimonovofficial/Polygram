@@ -1,0 +1,49 @@
+[[Двунаправленный сеанс Gemini Live.md]]
+
+Исходный файл: `.app/voice/gemini_live.py`.
+
+Модуль реализует устойчивый двунаправленный голосовой сеанс Gemini Multimodal Live API.
+
+# Инструкция и переподключение
+
+`MODEL = "gemini-4-live"`, переменная `POLYGRAM_GEMINI_LIVE_MODEL` может заменить его. `SYSTEM_INSTRUCTION` требует русские краткие ответы, один точный вопрос при неоднозначности, чтение workspace/sources перед действием, отсутствие дублей и выдуманных ID, корректные focus/move/add/bind, проверку результата, подтверждение удаления и скрытие секретов.
+
+Отдельные правила предписывают apply_template для производства, явное подтверждение start, pause/single_cycle/retry, select_folder, одинаковые entry_id, редактирование только Факта Результата и Плана Запроса. Запуск не считается успехом без `has_confirmed_result=true` и файла. Экскурсия выполняется строго по одному шагу get_tour → focus → короткий text.
+
+`run_gemini_live(bridge,status,speech_enabled)` требует GEMINI_API_KEY или GOOGLE_API_KEY, создаёт SDK client и `GeminiLiveSession`. После ошибки `safe_error` очищает секреты, `is_fatal_error` прекращает reconnect. Нефатальные ошибки меняют state на reconnecting, ждут 1,2,4,8,15 секунд с ограничением 15; после пяти подряд попыток выбрасывается ошибка. Успешный сеанс сбрасывает attempts/delay. CancelledError пробрасывается.
+
+# GeminiLiveSession
+
+Поля: status, speech_enabled, tools `GeminiToolExecutor`, `resumption_handle`, `input_text`, `output_text`, `input_open`, `output_open`, случайный `session_id`, `turn_sequence`, `turn_emitted`.
+
+`connection_config()` включает AUDIO response, системную инструкцию, ru-RU speech, транскрипты ввода с Polygram/Полиграм/Поли и вывода, sliding window, session resumption handle при наличии, automatic activity detection с prefix 200 мс/silence 600 мс и declarations инструментов.
+
+`run_once(client)` выбирает model, открывает WebSocket, запускает [[Аудио в реальном времени.md]], переводит state в listening и создаёт задачи `_send_audio` и `_receive`. `asyncio.wait(FIRST_COMPLETED)` отменяет оставшуюся задачу, собирает исключения и вызывает `result()` завершённой. `finally` отменяет незавершённые задачи, собирает обе и закрывает audio.
+
+`_send_audio` бесконечно читает входной chunk и отправляет Blob `audio/pcm;rate=16000`. `_receive` перебирает ответы session и делегирует `handle_response`.
+
+# Транскрипты и turn
+
+`emit_turn(interrupted=False)` срабатывает один раз на turn. Если heard или response непусты, увеличивает sequence и через `write_voice_event` сохраняет ID `<session>:<sequence>`, оба текста и interrupted. OSError печатается без падения сеанса. Затем turn_emitted=true.
+
+`handle_response`:
+- сохраняет новый resumable session handle;
+- go_away переводит state reconnecting;
+- inline audio меняет state speaking и передаётся `audio.play`;
+- input transcription накапливается, но candidate, распознанный [[Защита от самопрослушивания.md]] как self-echo, сбрасывается; новый input turn очищает старый текст и turn_emitted;
+- output transcription накапливается, передаётся `audio.set_assistant_text`, state speaking;
+- interrupted сохраняет turn, очищает playback и оба open, возвращает listening;
+- turn_complete сохраняет turn и также закрывает границы;
+- каждый function call выполняется GeminiToolExecutor, результат возвращается `FunctionResponse(id,name,response)` через `send_tool_response`.
+
+# Диагностика
+
+`safe_error` заменяет оба известных ключа на `***`, при пустом сообщении возвращает имя класса. `is_fatal_error` ищет casefold-маркеры неверного ключа, permission/unauthenticated, 401/403/404, not found и invalid argument.
+
+Теги: #API #Gemini #Python #Аудио #Голос #Код #Модуль #Ошибка #Событие
+
+[[Аудио в реальном времени.md]]
+[[Защита от самопрослушивания.md]]
+[[Инструменты Gemini.md]]
+[[События и статусы Python-голоса.md]]
+[[Зависимости Python.md]]
