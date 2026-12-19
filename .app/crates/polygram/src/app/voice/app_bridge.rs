@@ -1,56 +1,137 @@
 use crate::app::id::unique_id;
+use crate::app::node_agents::message_attachment_lines;
 use crate::app::persistence;
-use crate::app::sidebar::model::{SidebarTarget, AGENT_ROOT_ID};
-use crate::app::sidebar::state::MessageRole;
+use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
+use crate::app::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
 use crate::app::PolygramApp;
 
 use super::config::VoiceMode;
+use super::text_request::TextRequestSpec;
 use super::TextHistoryMessage;
 
 impl PolygramApp {
     /// Принимает финальные сообщения и удаляет JSON только после durable-сохранения.
     pub(crate) fn tick_voice(&mut self) {
         let events = self.voice.tick();
-        if events.is_empty() {
-            return;
-        }
-        let mut changed = false;
-        for event in &events {
-            if event.target_id == AGENT_ROOT_ID {
-                changed |= self.sidebar.append_voice_turn(
-                    &event.event_id,
-                    &event.last_heard,
-                    &event.response,
-                    &event.error,
-                );
-            } else {
-                let text = if event.error.is_empty() {
-                    event.response.clone()
-                } else {
-                    event.error.clone()
-                };
-                changed |= self.sidebar.append_message_once(
-                    &event.target_id,
-                    MessageRole::Agent,
-                    text,
-                    event.event_id.clone(),
-                );
-            }
-        }
-        if !changed {
+        if !events.is_empty() {
+            let mut changed = false;
             for event in &events {
-                self.voice.ack_event(&event.event_id);
+                if event.target_id == AGENT_ROOT_ID {
+                    changed |= self.sidebar.append_voice_turn(
+                        &event.event_id,
+                        &event.last_heard,
+                        &event.response,
+                        &event.error,
+                    );
+                } else {
+                    let text = if event.error.is_empty() {
+                        event.response.clone()
+                    } else {
+                        event.error.clone()
+                    };
+                    changed |= self.sidebar.append_message_once(
+                        &event.target_id,
+                        MessageRole::Agent,
+                        text,
+                        event.event_id.clone(),
+                    );
+                }
             }
-            return;
-        }
-        match persistence::save_now_result(self) {
-            Ok(()) => {
+            if changed {
+                match persistence::save_now_result(self) {
+                    Ok(()) => {
+                        for event in &events {
+                            self.voice.ack_event(&event.event_id);
+                        }
+                    }
+                    Err(error) => eprintln!("Не удалось сохранить сообщения Поли: {error}"),
+                }
+            } else {
                 for event in &events {
                     self.voice.ack_event(&event.event_id);
                 }
             }
-            Err(error) => eprintln!("Не удалось сохранить сообщения Поли: {error}"),
         }
+
+        // Только теперь ответ предыдущего запроса виден следующему в истории.
+        self.refresh_queued_text_requests();
+        self.voice.pump_text_requests();
+    }
+
+    /// Обновляет отложенные запросы после записи новых ответов, сохраняя их исходный trigger.
+    pub(super) fn refresh_queued_text_requests(&mut self) {
+        let objects = self.engine.geometry().objects;
+        let updates = self
+            .voice
+            .pending_text_requests
+            .iter()
+            .filter_map(|spec| {
+                let trigger_event_id = spec.trigger_event_id.as_deref()?;
+                let (text, history) =
+                    self.refreshed_conversation(&spec.target_id, trigger_event_id)?;
+                let target = if spec.target_id == AGENT_ROOT_ID {
+                    SidebarTarget::poly()
+                } else {
+                    SidebarTarget::resolve(&objects, Some(&spec.target_id))
+                };
+                if target.id != spec.target_id {
+                    return None;
+                }
+                Some((
+                    spec.request_id.clone(),
+                    text,
+                    history,
+                    self.node_system_instruction(&target),
+                ))
+            })
+            .collect::<Vec<_>>();
+
+        for spec in &mut self.voice.pending_text_requests {
+            if let Some((_, text, history, system_instruction)) = updates
+                .iter()
+                .find(|(request_id, ..)| request_id == &spec.request_id)
+            {
+                spec.text.clone_from(text);
+                spec.history.clone_from(history);
+                spec.system_instruction.clone_from(system_instruction);
+            }
+        }
+    }
+
+    fn refreshed_conversation(
+        &self,
+        target_id: &str,
+        trigger_event_id: &str,
+    ) -> Option<(String, Vec<TextHistoryMessage>)> {
+        let messages = self.sidebar.chats.get(target_id)?;
+        let trigger_index = messages.iter().position(|message| {
+            message.event_id.as_deref() == Some(trigger_event_id)
+                && message.role == MessageRole::User
+        })?;
+        let text = message_prompt_text(&messages[trigger_index]);
+        let limit = self.voice.node_context_messages();
+        let history = messages
+            .iter()
+            .enumerate()
+            .filter(|(index, message)| {
+                *index < trigger_index
+                    || (*index > trigger_index && message.role == MessageRole::Agent)
+            })
+            .map(|(_, message)| message)
+            .rev()
+            .take(limit)
+            .map(|message| TextHistoryMessage {
+                role: match message.role {
+                    MessageRole::User => "user".to_owned(),
+                    MessageRole::Agent => "model".to_owned(),
+                },
+                text: message_prompt_text(message),
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        Some((text, history))
     }
 
     pub(crate) fn submit_poly_text(&mut self) {
@@ -60,49 +141,195 @@ impl PolygramApp {
     /// Добавляет текст пользователя и запускает реальное TEXT-поручение выбранной цели.
     pub(crate) fn submit_sidebar_text(&mut self, target: &SidebarTarget) {
         let text = self.sidebar.composer.trim().to_owned();
-        if text.is_empty() {
+        if text.is_empty() && self.sidebar.pending_attachments.is_empty() {
             return;
         }
-        let target_id = target.id.as_str();
-        let history: Vec<TextHistoryMessage> = self
+        let target_id = target.id.clone();
+        self.sidebar.composer.clear();
+
+        // В режиме супервайзера тот же composer отправляет сообщение от Отдела ребёнку.
+        if let Some(child_id) = self.sidebar.outgoing_target.take() {
+            let attachments = self.sidebar.pending_attachments.clone();
+            match self.route_node_message(&target_id, &child_id, text, attachments, 0, None) {
+                Ok(_) => self.sidebar.pending_attachments.clear(),
+                Err(error) => {
+                    self.sidebar.append_message_once(
+                        &target_id,
+                        MessageRole::Agent,
+                        format!("Не удалось передать сообщение: {error}"),
+                        unique_id("node-route-error"),
+                    );
+                    persistence::save_now(self);
+                }
+            }
+            return;
+        }
+
+        let request_id = unique_id("poly_text");
+        let attachments = std::mem::take(&mut self.sidebar.pending_attachments);
+        self.sidebar.append_widget_message_once(
+            &target_id,
+            MessageRole::User,
+            text,
+            format!("{request_id}:user"),
+            attachments,
+        );
+
+        // Человек получает сообщение, но никогда не запускает автоматический ответ модели.
+        if target.kind != SidebarTargetKind::Poly
+            && self.sidebar.node_entity(&target_id) == NodeEntityKind::Human
+        {
+            persistence::save_now(self);
+            return;
+        }
+        let _ = self.queue_node_agent_reply(&target_id, 0);
+        persistence::save_now(self);
+    }
+
+    /// Ручной ответ от имени узла-человека снимает состояние ожидания без вызова LLM.
+    pub(crate) fn submit_human_reply(&mut self, target: &SidebarTarget) {
+        let text = self.sidebar.composer.trim().to_owned();
+        if (text.is_empty() && self.sidebar.pending_attachments.is_empty())
+            || target.kind == SidebarTargetKind::Poly
+            || self.sidebar.node_entity(&target.id) != NodeEntityKind::Human
+        {
+            return;
+        }
+        let attachments = std::mem::take(&mut self.sidebar.pending_attachments);
+        self.sidebar.append_widget_message_once(
+            &target.id,
+            MessageRole::Agent,
+            text,
+            unique_id("human-reply"),
+            attachments,
+        );
+        self.sidebar.composer.clear();
+        persistence::save_now(self);
+    }
+
+    /// Ставит ответ конкретного узла в очередь после уже сохранённого последнего входящего.
+    pub(crate) fn queue_node_agent_reply(
+        &mut self,
+        target_id: &str,
+        hop: u8,
+    ) -> Result<bool, String> {
+        let objects = self.engine.geometry().objects;
+        let target = if target_id == AGENT_ROOT_ID {
+            SidebarTarget::poly()
+        } else {
+            SidebarTarget::resolve(&objects, Some(target_id))
+        };
+        if target.id != target_id {
+            return Ok(false);
+        }
+        let Some(incoming) = self
             .sidebar
             .chats
             .get(target_id)
+            .and_then(|messages| messages.last())
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        if incoming.role != MessageRole::User {
+            return Ok(false);
+        }
+        let history = self.node_text_history(target_id, true);
+        let text = message_prompt_text(&incoming);
+        let request_id = unique_id("poly_text");
+        let config = if target.kind == SidebarTargetKind::Poly {
+            self.voice.text_config()
+        } else {
+            self.voice
+                .node_text_config(target.kind, &self.sidebar.node_config(target_id).model)
+                .config
+        };
+        let system_instruction = self.node_system_instruction(&target);
+        let spec = TextRequestSpec {
+            request_id: request_id.clone(),
+            target_id: target_id.to_owned(),
+            text,
+            history,
+            config,
+            system_instruction,
+            trigger_event_id: incoming.event_id.clone(),
+            hop,
+        };
+        match self.voice.start_text_request(spec) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                self.sidebar.append_message_once(
+                    target_id,
+                    MessageRole::Agent,
+                    format!("Не удалось выполнить поручение: {error}"),
+                    format!("{request_id}:agent"),
+                );
+                Err(error)
+            }
+        }
+    }
+
+    /// История узла ограничивается настройкой; текущее входящее не дублируется.
+    fn node_text_history(&self, target_id: &str, skip_last: bool) -> Vec<TextHistoryMessage> {
+        let limit = self.voice.node_context_messages();
+        let messages = self.sidebar.chats.get(target_id);
+        let length = messages
+            .map(Vec::len)
+            .unwrap_or_default()
+            .saturating_sub(usize::from(skip_last));
+        messages
             .into_iter()
-            .flatten()
+            .flat_map(|messages| messages[..length].iter())
             .rev()
-            .take(20)
+            .take(limit)
             .map(|message| TextHistoryMessage {
                 role: match message.role {
                     MessageRole::User => "user".to_owned(),
                     MessageRole::Agent => "model".to_owned(),
                 },
-                text: message.text.clone(),
+                text: message_prompt_text(message),
             })
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
-            .collect();
-        let request_id = unique_id("poly_text");
-        self.sidebar.append_message_once(
-            target_id,
-            MessageRole::User,
-            text.clone(),
-            format!("{request_id}:user"),
-        );
-        self.sidebar.composer.clear();
-        if let Err(error) =
-            self.voice
-                .start_text_request(request_id.clone(), target_id.to_owned(), &text, &history)
-        {
-            self.sidebar.append_message_once(
-                target_id,
-                MessageRole::Agent,
-                format!("Не удалось выполнить поручение: {error}"),
-                format!("{request_id}:agent"),
-            );
+            .collect()
+    }
+
+    /// Выбирает локальные файлы для следующего сообщения узла.
+    pub(crate) fn pick_sidebar_attachments(&mut self) {
+        let Some(paths) = rfd::FileDialog::new().pick_files() else {
+            return;
+        };
+        for path in paths {
+            let title = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("Вложение")
+                .to_owned();
+            let path_text = path.to_string_lossy().into_owned();
+            let is_image = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    matches!(
+                        extension.to_ascii_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp"
+                    )
+                });
+            self.sidebar.pending_attachments.push(if is_image {
+                ChatWidget::Image {
+                    alt: title.clone(),
+                    title,
+                    path: path_text,
+                }
+            } else {
+                ChatWidget::File {
+                    title,
+                    path: path_text,
+                    open_label: "Открыть".to_owned(),
+                }
+            });
         }
-        persistence::save_now(self);
     }
 
     /// Кнопка «Разговор»: всегда запускает Gemini Live или останавливает текущий разговор.
@@ -115,8 +342,27 @@ impl PolygramApp {
         }
     }
 
-    /// Останавливает микрофон и текстовый процесс при закрытии приложения.
+    /// Останавливает микрофон, активный текстовый процесс и очередь при закрытии приложения.
     pub(crate) fn stop_voice(&mut self) {
         self.voice.shutdown();
     }
+}
+
+fn message_prompt_text(message: &SidebarMessage) -> String {
+    let mut text = String::new();
+    if let Some(source_name) = message.source_name.as_deref() {
+        text.push_str(&format!(
+            "Сообщение от узла «{source_name}» (#{}).\n",
+            message.source_id.as_deref().unwrap_or("неизвестно")
+        ));
+    }
+    text.push_str(&message.text);
+    let attachments = message_attachment_lines(&message.widgets);
+    if !attachments.is_empty() {
+        text.push_str("\nВложения и доказательства:\n");
+        for attachment in attachments {
+            text.push_str(&format!("- {attachment}\n"));
+        }
+    }
+    text
 }

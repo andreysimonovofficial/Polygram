@@ -29,6 +29,31 @@ fn default_process_width() -> f32 {
     400.0
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeEntityKind {
+    #[default]
+    Agent,
+    Human,
+}
+
+impl NodeEntityKind {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Agent => "Агент",
+            Self::Human => "Человек",
+        }
+    }
+}
+
+/// Настройки конкретного узла; пустая модель означает наследование.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct NodeAgentConfig {
+    pub entity: NodeEntityKind,
+    pub model: String,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageRole {
@@ -39,12 +64,29 @@ pub enum MessageRole {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatActionKind {
-    StartEnterprise { enterprise_id: String },
-    TourEnterprise { enterprise_id: String },
-    ChooseFolder { enterprise_id: String },
-    RetryProcess { process_id: String },
-    OpenPath { path: String },
-    SaveSecret { target_id: String, provider: String },
+    StartEnterprise {
+        enterprise_id: String,
+    },
+    TourEnterprise {
+        enterprise_id: String,
+    },
+    ChooseFolder {
+        enterprise_id: String,
+    },
+    RetryProcess {
+        process_id: String,
+    },
+    OpenPath {
+        path: String,
+    },
+    SaveSecret {
+        target_id: String,
+        provider: String,
+    },
+    ForwardMessage {
+        source_id: String,
+        message_index: usize,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -94,6 +136,14 @@ pub struct SidebarMessage {
     pub event_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<ChatWidget>,
+    /// Узел-отправитель для межузлового сообщения; у обычного ввода пользователя его нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_name: Option<String>,
+    /// Число межузловых передач ограничивает автоматические цепочки.
+    #[serde(default)]
+    pub hop: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -132,6 +182,8 @@ pub struct SidebarSnapshot {
     #[serde(default, skip_serializing)]
     pub descriptions: BTreeMap<String, String>,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
+    /// Сущность и собственная модель каждого Отдела/Процесса.
+    pub node_configs: BTreeMap<String, NodeAgentConfig>,
 }
 
 impl Default for SidebarSnapshot {
@@ -149,6 +201,7 @@ impl Default for SidebarSnapshot {
             proof_open: true,
             descriptions: BTreeMap::new(),
             chats: BTreeMap::new(),
+            node_configs: BTreeMap::new(),
         }
     }
 }
@@ -166,9 +219,16 @@ pub struct SidebarState {
     pub execution_open: bool,
     pub proof_open: bool,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
+    pub node_configs: BTreeMap<String, NodeAgentConfig>,
     pub editing_description: bool,
     pub description_input: String,
     pub composer: String,
+    /// Локальные файлы, выбранные для следующего сообщения.
+    pub pending_attachments: Vec<ChatWidget>,
+    /// Если задано, composer отправляет сообщение от текущего Отдела дочернему узлу.
+    pub outgoing_target: Option<String>,
+    /// Сообщение, для которого открыт выбор разрешённого получателя.
+    pub forward_message: Option<(String, usize)>,
     /// Временный ввод нового секрета; никогда не входит в снимок.
     pub secret_inputs: BTreeMap<String, String>,
     pub image_cache: super::chat_image::ImageCache,
@@ -191,9 +251,13 @@ impl Default for SidebarState {
             execution_open: true,
             proof_open: true,
             chats: BTreeMap::new(),
+            node_configs: BTreeMap::new(),
             editing_description: false,
             description_input: String::new(),
             composer: String::new(),
+            pending_attachments: Vec::new(),
+            outgoing_target: None,
+            forward_message: None,
             secret_inputs: BTreeMap::new(),
             image_cache: super::chat_image::ImageCache::default(),
             settings_target: None,
@@ -212,6 +276,9 @@ impl SidebarState {
         self.editing_description = false;
         self.description_input.clear();
         self.composer.clear();
+        self.pending_attachments.clear();
+        self.outgoing_target = None;
+        self.forward_message = None;
     }
 
     pub fn select_poly(&mut self) {
@@ -224,6 +291,30 @@ impl SidebarState {
 
     pub fn close_settings(&mut self) {
         self.settings_target = None;
+    }
+
+    pub fn node_config(&self, target_id: &str) -> NodeAgentConfig {
+        self.node_configs
+            .get(target_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn node_entity(&self, target_id: &str) -> NodeEntityKind {
+        self.node_config(target_id).entity
+    }
+
+    pub fn set_node_config(&mut self, target_id: &str, config: NodeAgentConfig) {
+        self.node_configs.insert(target_id.to_owned(), config);
+    }
+
+    pub fn awaiting_human_reply(&self, target_id: &str) -> bool {
+        self.node_entity(target_id) == NodeEntityKind::Human
+            && self
+                .chats
+                .get(target_id)
+                .and_then(|messages| messages.last())
+                .is_some_and(|message| message.role == MessageRole::User)
     }
 
     pub fn begin_description_edit(&mut self, current_text: &str) {
@@ -263,6 +354,9 @@ impl SidebarState {
             time: "сейчас".to_owned(),
             event_id: Some(event_id),
             widgets: Vec::new(),
+            source_id: None,
+            source_name: None,
+            hop: 0,
         });
         true
     }
@@ -276,16 +370,60 @@ impl SidebarState {
         event_id: String,
         widgets: Vec<ChatWidget>,
     ) -> bool {
-        if !self.append_message_once(target_id, role, text, event_id) {
+        if text.trim().is_empty() && widgets.is_empty() {
             return false;
         }
-        if let Some(message) = self
-            .chats
-            .get_mut(target_id)
-            .and_then(|messages| messages.last_mut())
+        let messages = self.chats.entry(target_id.to_owned()).or_default();
+        if messages
+            .iter()
+            .any(|message| message.event_id.as_deref() == Some(event_id.as_str()))
         {
-            message.widgets = widgets;
+            return false;
         }
+        messages.push(SidebarMessage {
+            role,
+            text: text.trim().to_owned(),
+            time: "сейчас".to_owned(),
+            event_id: Some(event_id),
+            widgets,
+            source_id: None,
+            source_name: None,
+            hop: 0,
+        });
+        true
+    }
+
+    /// Добавляет входящее сообщение другого узла вместе с разрешёнными вложениями.
+    pub fn append_routed_message_once(
+        &mut self,
+        target_id: &str,
+        source_id: &str,
+        source_name: &str,
+        text: String,
+        event_id: String,
+        widgets: Vec<ChatWidget>,
+        hop: u8,
+    ) -> bool {
+        if text.trim().is_empty() && widgets.is_empty() {
+            return false;
+        }
+        let messages = self.chats.entry(target_id.to_owned()).or_default();
+        if messages
+            .iter()
+            .any(|message| message.event_id.as_deref() == Some(event_id.as_str()))
+        {
+            return false;
+        }
+        messages.push(SidebarMessage {
+            role: MessageRole::User,
+            text: text.trim().to_owned(),
+            time: "сейчас".to_owned(),
+            event_id: Some(event_id),
+            widgets,
+            source_id: Some(source_id.to_owned()),
+            source_name: Some(source_name.to_owned()),
+            hop,
+        });
         true
     }
 
@@ -332,6 +470,9 @@ impl SidebarState {
                 time: "сейчас".to_owned(),
                 event_id: None,
                 widgets: Vec::new(),
+                source_id: None,
+                source_name: None,
+                hop: 0,
             });
         self.composer.clear();
         self.evidence.remove(target_id);
@@ -364,6 +505,9 @@ impl SidebarState {
                     time: "сейчас".to_owned(),
                     event_id: None,
                     widgets: Vec::new(),
+                    source_id: None,
+                    source_name: None,
+                    hop: 0,
                 });
             changed = true;
         }
@@ -441,6 +585,7 @@ impl SidebarState {
             proof_open: self.proof_open,
             descriptions: BTreeMap::new(),
             chats: self.chats.clone(),
+            node_configs: self.node_configs.clone(),
         }
     }
 
@@ -458,10 +603,14 @@ impl SidebarState {
         self.execution_open = snapshot.execution_open;
         self.proof_open = snapshot.proof_open;
         self.chats = snapshot.chats;
+        self.node_configs = snapshot.node_configs;
         self.query.clear();
         self.editing_description = false;
         self.description_input.clear();
         self.composer.clear();
+        self.pending_attachments.clear();
+        self.outgoing_target = None;
+        self.forward_message = None;
         self.settings_target = None;
         self.evidence.clear();
         self.pending_replies.clear();
@@ -622,5 +771,86 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[1].role, MessageRole::Agent);
         assert!(messages[1].text.contains("Рубка леса"));
+    }
+
+    #[test]
+    fn node_entity_origin_and_hops_survive_snapshot() {
+        let mut state = SidebarState::default();
+        state.set_node_config(
+            "205",
+            NodeAgentConfig {
+                entity: NodeEntityKind::Human,
+                model: "litellm:local/model".to_owned(),
+            },
+        );
+        assert!(state.append_routed_message_once(
+            "205",
+            "1",
+            "Отдел",
+            "Задача".to_owned(),
+            "route-1".to_owned(),
+            vec![ChatWidget::File {
+                title: "Доказательство".to_owned(),
+                path: "artifact.png".to_owned(),
+                open_label: "Открыть".to_owned(),
+            }],
+            2,
+        ));
+        assert!(state.awaiting_human_reply("205"));
+        state.append_message_once(
+            "205",
+            MessageRole::Agent,
+            "Ручной ответ".to_owned(),
+            "human-1".to_owned(),
+        );
+        assert!(!state.awaiting_human_reply("205"));
+
+        let snapshot: SidebarSnapshot =
+            serde_json::from_str(&serde_json::to_string(&state.snapshot()).expect("snapshot JSON"))
+                .expect("snapshot roundtrip");
+        assert_eq!(snapshot.node_configs["205"].entity, NodeEntityKind::Human);
+        assert_eq!(snapshot.node_configs["205"].model, "litellm:local/model");
+        assert_eq!(snapshot.chats["205"][0].source_id.as_deref(), Some("1"));
+        assert_eq!(snapshot.chats["205"][0].hop, 2);
+        assert!(matches!(
+            snapshot.chats["205"][0].widgets[0],
+            ChatWidget::File { .. }
+        ));
+    }
+
+    #[test]
+    fn attachment_only_message_is_persisted_and_deduplicated() {
+        let mut state = SidebarState::default();
+        let widget = ChatWidget::File {
+            title: "Доказательство".to_owned(),
+            path: "proof.pdf".to_owned(),
+            open_label: "Открыть".to_owned(),
+        };
+        assert!(state.append_widget_message_once(
+            "205",
+            MessageRole::User,
+            String::new(),
+            "attachment-only".to_owned(),
+            vec![widget],
+        ));
+        assert!(!state.append_widget_message_once(
+            "205",
+            MessageRole::User,
+            String::new(),
+            "attachment-only".to_owned(),
+            vec![ChatWidget::Status {
+                text: "Дубликат".to_owned(),
+            }],
+        ));
+        assert!(!state.append_widget_message_once(
+            "205",
+            MessageRole::User,
+            String::new(),
+            "empty".to_owned(),
+            Vec::new(),
+        ));
+        assert_eq!(state.chats["205"].len(), 1);
+        assert_eq!(state.chats["205"][0].widgets.len(), 1);
+        assert!(state.chats["205"][0].text.is_empty());
     }
 }

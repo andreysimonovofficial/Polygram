@@ -18,6 +18,20 @@ pub(crate) struct TextHistoryMessage {
     pub text: String,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct TextRequestSpec {
+    pub request_id: String,
+    pub target_id: String,
+    pub text: String,
+    pub history: Vec<TextHistoryMessage>,
+    pub config: MediaConfig,
+    /// `None` сохраняет общий системный промпт Поли.
+    pub system_instruction: Option<String>,
+    /// Входящее, для которого строится ответ; по нему очередь обновляет контекст.
+    pub trigger_event_id: Option<String>,
+    pub hop: u8,
+}
+
 #[derive(Serialize)]
 struct TextRequestPayload<'a> {
     schema_version: u8,
@@ -28,6 +42,8 @@ struct TextRequestPayload<'a> {
     provider: &'a str,
     base_url: &'a str,
     history: &'a [TextHistoryMessage],
+    system_instruction: Option<&'a str>,
+    hop: u8,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,14 +65,17 @@ pub(crate) struct TextRequest {
 }
 
 impl TextRequest {
-    pub(crate) fn spawn(
-        request_id: String,
-        target_id: String,
-        text: &str,
-        history: &[TextHistoryMessage],
-        config: MediaConfig,
-        directory: PathBuf,
-    ) -> Result<Self, String> {
+    pub(crate) fn spawn(spec: TextRequestSpec, directory: PathBuf) -> Result<Self, String> {
+        let TextRequestSpec {
+            request_id,
+            target_id,
+            text,
+            history,
+            config,
+            system_instruction,
+            trigger_event_id: _,
+            hop,
+        } = spec;
         if config.model.trim().is_empty() {
             return Err("Выберите текстовую модель в настройках Поли.".to_owned());
         }
@@ -79,14 +98,16 @@ impl TextRequest {
             schema_version: 1,
             request_id: &request_id,
             target_id: &target_id,
-            text,
+            text: &text,
             text_model: &config.model,
             provider: match config.provider {
                 ModelProvider::Gemini => "gemini",
                 ModelProvider::LiteLlm => "litellm",
             },
             base_url: &config.base_url,
-            history,
+            history: &history,
+            system_instruction: system_instruction.as_deref(),
+            hop,
         };
         let data = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;
         let temporary = directory.join(format!("{request_id}.request.tmp"));
@@ -146,6 +167,25 @@ impl TextRequest {
             result_path,
             started: Instant::now(),
         })
+    }
+
+    pub(crate) fn target_id(&self) -> &str {
+        &self.target_id
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_for_tests(
+        request_id: String,
+        target_id: String,
+        result_path: PathBuf,
+    ) -> Self {
+        Self {
+            request_id,
+            target_id,
+            child: None,
+            result_path,
+            started: Instant::now(),
+        }
     }
 
     /// Проверяет terminal JSON и завершение процесса без блокирующего `wait`.

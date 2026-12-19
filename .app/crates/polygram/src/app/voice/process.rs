@@ -4,8 +4,8 @@ use std::process::{Command, Stdio};
 use super::config::{ModelProvider, VoiceMode};
 use super::protocol::VoiceStatus;
 use super::state::VoiceState;
-use super::text_request::TextRequest;
-use super::TextHistoryMessage;
+use super::text_request::{TextRequest, TextRequestSpec};
+use super::VoiceMessageEvent;
 
 impl VoiceState {
     pub(super) fn start(&mut self) {
@@ -100,6 +100,7 @@ impl VoiceState {
         if let Some(mut request) = self.text_request.take() {
             request.stop();
         }
+        self.pending_text_requests.clear();
     }
 
     pub(super) fn stop(&mut self) {
@@ -120,24 +121,16 @@ impl VoiceState {
         let _ = std::fs::remove_file("logs/voice-status.json");
     }
 
-    pub(super) fn start_text_request(
-        &mut self,
-        request_id: String,
-        target_id: String,
-        text: &str,
-        history: &[TextHistoryMessage],
-    ) -> Result<(), String> {
+    pub(super) fn start_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
         if self.text_request.is_some() {
-            return Err("Дождитесь завершения текущего текстового поручения Поли.".to_owned());
+            self.pending_text_requests.push_back(spec);
+            return Ok(());
         }
-        let request = TextRequest::spawn(
-            request_id,
-            target_id,
-            text,
-            history,
-            self.text_config(),
-            self.requests_path.clone(),
-        )?;
+        self.activate_text_request(spec)
+    }
+
+    fn activate_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
+        let request = TextRequest::spawn(spec, self.requests_path.clone())?;
         self.text_request = Some(request);
         if !self.active() {
             let _ = std::fs::remove_file("logs/voice-status.json");
@@ -145,6 +138,28 @@ impl VoiceState {
             self.status.error.clear();
         }
         Ok(())
+    }
+
+    /// Запускает следующий узел только после завершения предыдущего запроса.
+    pub(super) fn pump_text_requests(&mut self) {
+        if self.text_request.is_some() {
+            return;
+        }
+        while let Some(spec) = self.pending_text_requests.pop_front() {
+            let request_id = spec.request_id.clone();
+            let target_id = spec.target_id.clone();
+            match self.activate_text_request(spec) {
+                Ok(()) => break,
+                Err(error) => self.queue_event(VoiceMessageEvent {
+                    event_id: request_id,
+                    target_id,
+                    last_heard: String::new(),
+                    response: String::new(),
+                    error: format!("Не удалось выполнить поручение: {error}"),
+                    path: PathBuf::new(),
+                }),
+            }
+        }
     }
 
     pub(super) fn fail(&mut self, error: String) {

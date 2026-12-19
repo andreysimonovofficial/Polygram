@@ -15,14 +15,14 @@ from status import VoiceStatus, write_json_atomic
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
 
 
-def connection_config():
+def connection_config(system_instruction=None):
     """GenerateContent не использует Live response_modalities и Live-only behavior."""
     tools = copy.deepcopy(declarations())
     for tool in tools:
         for declaration in tool.get("function_declarations", []):
             declaration.pop("behavior", None)
     return {
-        "system_instruction": SYSTEM_INSTRUCTION,
+        "system_instruction": system_instruction or SYSTEM_INSTRUCTION,
         "tools": tools,
     }
 
@@ -32,7 +32,7 @@ def _turns(history, text):
     from google.genai import types
 
     turns = []
-    for message in (history or [])[-20:]:
+    for message in history or []:
         content = str(message.get("text", "")).strip()
         if not content:
             continue
@@ -42,7 +42,7 @@ def _turns(history, text):
     return turns
 
 
-async def consume_text_model(models, tools, status, text, history=None, text_model=None):
+async def consume_text_model(models, tools, status, text, history=None, text_model=None, system_instruction=None):
     """Выполняет generate_content и function calls до финального текстового ответа."""
     contents = _turns(history, text)
     model = text_model or os.environ.get("POLYGRAM_GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
@@ -50,7 +50,7 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
         response = await models.generate_content(
             model=model,
             contents=contents,
-            config=connection_config(),
+            config=connection_config(system_instruction),
         )
         function_calls = getattr(response, "function_calls", None) or []
         if function_calls:
@@ -81,7 +81,7 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
     raise RuntimeError("Превышено число шагов текстового поручения; команды не повторялись.")
 
 
-async def run_gemini_text(bridge, status, text, history=None, text_model=None):
+async def run_gemini_text(bridge, status, text, history=None, text_model=None, system_instruction=None, source_node_id=None, hop=0):
     """Выполняет одно поручение без автоматического повтора после сбоя."""
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         raise RuntimeError("Введите GEMINI_API_KEY в настройках Поли.")
@@ -91,7 +91,7 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None):
     from google import genai
 
     client = genai.Client(http_options={"api_version": "v1beta"})
-    tools = GeminiToolExecutor(bridge, status)
+    tools = GeminiToolExecutor(bridge, status, source_node_id=source_node_id, hop=hop)
     return await consume_text_model(
         client.aio.models,
         tools,
@@ -99,10 +99,11 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None):
         text.strip(),
         history,
         text_model=text_model,
+        system_instruction=system_instruction,
     )
 
 
-async def run_litellm_text(bridge, status, text, history=None, text_model=None, base_url=None):
+async def run_litellm_text(bridge, status, text, history=None, text_model=None, base_url=None, system_instruction=None, source_node_id=None, hop=0):
     """OpenAI-compatible tool calling через LiteLLM без повторов после ошибок."""
     import urllib.request
 
@@ -114,19 +115,19 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         base = base[:-3]
     url = base + "/v1/chat/completions"
     declarations_flat = []
-    for group in connection_config()["tools"]:
+    for group in connection_config(system_instruction)["tools"]:
         for declaration in group.get("function_declarations", []):
             declarations_flat.append({"type": "function", "function": {
                 "name": declaration["name"], "description": declaration.get("description", ""),
                 "parameters": declaration.get("parameters", {}),
             }})
-    messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
-    for message in (history or [])[-20:]:
+    messages = [{"role": "system", "content": system_instruction or SYSTEM_INSTRUCTION}]
+    for message in history or []:
         content = str(message.get("text", "")).strip()
         if content:
             messages.append({"role": "assistant" if message.get("role") in ("model", "agent") else "user", "content": content})
     messages.append({"role": "user", "content": text.strip()})
-    tools = GeminiToolExecutor(bridge, status)
+    tools = GeminiToolExecutor(bridge, status, source_node_id=source_node_id, hop=hop)
     headers = {"Content-Type": "application/json"}
     key = os.environ.get("LITELLM_API_KEY", "")
     if key:
@@ -181,6 +182,10 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
             options["text_model"] = request["text_model"]
         if request.get("base_url"):
             options["base_url"] = request["base_url"]
+        if request.get("system_instruction"):
+            options["system_instruction"] = request["system_instruction"]
+            options["source_node_id"] = target_id
+            options["hop"] = int(request.get("hop") or 0)
         selected_runner = run_litellm_text if request.get("provider") == "litellm" and runner is run_gemini_text else runner
         if selected_runner is run_gemini_text:
             options.pop("base_url", None)

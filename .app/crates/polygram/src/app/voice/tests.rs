@@ -130,3 +130,312 @@ fn poly_submit_adds_real_request_not_pending_stub() {
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly submit test directory");
 }
+
+#[test]
+fn queued_node_request_starts_after_previous_and_keeps_target() {
+    let (mut app, directory) = crate::app::test_support::test_app("voice_node_queue");
+    let requests = directory.join("requests");
+    std::fs::create_dir_all(&requests).expect("create requests directory");
+    app.voice.requests_path = requests.clone();
+    let first_result = requests.join("first.result.json");
+    std::fs::write(
+        &first_result,
+        r#"{"request_id":"first","target_id":"205","state":"completed","response":"Первый","error":""}"#,
+    )
+    .expect("write first result");
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "first".to_owned(),
+        "205".to_owned(),
+        first_result,
+    ));
+    app.voice.gemini_key.clear();
+    app.voice
+        .start_text_request(super::text_request::TextRequestSpec {
+            request_id: "second".to_owned(),
+            target_id: "206".to_owned(),
+            text: "Второй запрос".to_owned(),
+            history: Vec::new(),
+            config: app.voice.text_config(),
+            system_instruction: Some("Второй узел".to_owned()),
+            trigger_event_id: None,
+            hop: 0,
+        })
+        .expect("queue second request");
+    assert_eq!(app.voice.pending_text_requests.len(), 1);
+    assert!(app.voice.text_target_active("205"));
+    assert!(app.voice.text_target_active("206"));
+
+    app.tick_voice();
+    assert!(app.voice.pending_text_requests.is_empty());
+    assert_eq!(app.sidebar.chats["205"][0].text, "Первый");
+    assert!(app.voice.pending_events.iter().any(|event| {
+        event.event_id == "second" && event.target_id == "206" && !event.error.is_empty()
+    }));
+    app.tick_voice();
+    assert!(app.sidebar.chats["206"][0].text.contains("Не удалось"));
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove queue test directory");
+}
+
+#[test]
+fn provider_used_by_nodes_reveals_cross_provider_settings() {
+    use crate::app::voice::ModelProvider;
+
+    let mut state = VoiceState::default();
+    for capability in [
+        ModelCapability::Text,
+        ModelCapability::Image,
+        ModelCapability::Video,
+        ModelCapability::Voice,
+    ] {
+        state.set_provider(capability, ModelProvider::Gemini);
+    }
+    state.set_node_type_model(
+        crate::app::sidebar::model::SidebarTargetKind::Process,
+        "litellm:local/model".to_owned(),
+    );
+
+    let node_models = vec![
+        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department).to_owned(),
+        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process).to_owned(),
+    ];
+    let node_models_refs: Vec<&String> = node_models.iter().collect();
+    assert!(
+        state.provider_used_by_nodes(ModelProvider::Gemini, &node_models_refs),
+        "общая модель Gemini должна показывать ключ Gemini"
+    );
+    assert!(
+        state.provider_used_by_nodes(ModelProvider::LiteLlm, &node_models_refs),
+        "override узла LiteLLM должен показывать настройки LiteLLM"
+    );
+    for capability in [
+        ModelCapability::Text,
+        ModelCapability::Image,
+        ModelCapability::Video,
+        ModelCapability::Voice,
+    ] {
+        state.set_provider(capability, ModelProvider::LiteLlm);
+    }
+    state.set_node_type_model(
+        crate::app::sidebar::model::SidebarTargetKind::Process,
+        "gemini:gemini-3.5-flash-lite".to_owned(),
+    );
+
+    let node_models = vec![
+        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department).to_owned(),
+        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process).to_owned(),
+    ];
+    let node_models_refs: Vec<&String> = node_models.iter().collect();
+    assert!(
+        state.provider_used_by_nodes(ModelProvider::LiteLlm, &node_models_refs),
+        "общая модель LiteLLM должна показывать ключ LiteLLM"
+    );
+    assert!(
+        state.provider_used_by_nodes(ModelProvider::Gemini, &node_models_refs),
+        "override узла Gemini должен показывать настройки Gemini"
+    );
+}
+
+#[test]
+fn queued_request_refreshes_history_with_previous_answer_but_not_later_user_commands() {
+    use crate::app::sidebar::model::SidebarTarget;
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_refreshed_queue");
+    app.apply_cmd(Command::AddObject {
+        id: Some("205".to_owned()),
+        name: "Процесс".to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: None,
+        parent: None,
+        direction: None,
+    });
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "first".to_owned(),
+        "205".to_owned(),
+        directory.join("first.result.json"),
+    ));
+    app.sidebar.append_message_once(
+        "205",
+        super::super::sidebar::state::MessageRole::User,
+        "M1".to_owned(),
+        "m1".to_owned(),
+    );
+    app.sidebar.composer = "M2: учти предыдущий ответ".to_owned();
+    let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("205"));
+    app.submit_sidebar_text(&target);
+    app.sidebar.append_message_once(
+        "205",
+        super::super::sidebar::state::MessageRole::Agent,
+        "R1: результат первого запроса".to_owned(),
+        "r1".to_owned(),
+    );
+    app.sidebar.append_message_once(
+        "205",
+        super::super::sidebar::state::MessageRole::User,
+        "M3: отдельное будущее поручение".to_owned(),
+        "m3".to_owned(),
+    );
+
+    let expected_trigger_id = app.sidebar.chats["205"][1].event_id.clone();
+    app.refresh_queued_text_requests();
+    let queued = &app.voice.pending_text_requests[0];
+    assert_eq!(queued.trigger_event_id.as_deref(), expected_trigger_id.as_deref());
+    assert!(queued.text.contains("M2: учти предыдущий ответ"));
+    let history = queued
+        .history
+        .iter()
+        .map(|message| message.text.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(history, vec!["M1", "R1: результат первого запроса"]);
+    assert!(!history.iter().any(|text| text.contains("M3")));
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove refreshed queue test directory");
+}
+
+#[test]
+fn attachment_only_submission_is_not_lost_or_replaced_by_previous_command() {
+    use crate::app::sidebar::model::SidebarTarget;
+    use crate::app::sidebar::state::ChatWidget;
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_attachment_only");
+    app.apply_cmd(Command::AddObject {
+        id: Some("205".to_owned()),
+        name: "Процесс".to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: None,
+        parent: None,
+        direction: None,
+    });
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "active".to_owned(),
+        "205".to_owned(),
+        directory.join("active.result.json"),
+    ));
+    app.sidebar.append_message_once(
+        "205",
+        super::super::sidebar::state::MessageRole::User,
+        "Прежняя команда".to_owned(),
+        "previous-user".to_owned(),
+    );
+    app.sidebar.append_message_once(
+        "205",
+        super::super::sidebar::state::MessageRole::Agent,
+        "Прежний ответ".to_owned(),
+        "previous-agent".to_owned(),
+    );
+    app.sidebar.pending_attachments = vec![ChatWidget::File {
+        title: "Доказательство".to_owned(),
+        path: "proof.pdf".to_owned(),
+        open_label: "Открыть".to_owned(),
+    }];
+    let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("205"));
+    app.submit_sidebar_text(&target);
+
+    assert_eq!(app.sidebar.chats["205"].len(), 3);
+    assert!(app.sidebar.chats["205"][2].text.is_empty());
+    assert_eq!(app.sidebar.chats["205"][2].widgets.len(), 1);
+    assert!(app.sidebar.pending_attachments.is_empty());
+    assert_eq!(app.voice.pending_text_requests.len(), 1);
+    let queued_text = &app.voice.pending_text_requests[0].text;
+    assert!(queued_text.contains("proof.pdf"), "{queued_text}");
+    assert!(!queued_text.contains("Прежняя команда"), "{queued_text}");
+
+    app.sidebar.append_message_once(
+        "205",
+        super::super::sidebar::state::MessageRole::Agent,
+        "Новый ответ".to_owned(),
+        "new-agent".to_owned(),
+    );
+    let _ = app.queue_node_agent_reply("205", 0);
+    assert_eq!(app.voice.pending_text_requests.len(), 1);
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove attachment-only test directory");
+}
+
+#[test]
+fn human_node_waits_for_manual_reply_without_starting_llm() {
+    use crate::app::sidebar::model::SidebarTarget;
+    use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_human_node");
+    app.apply_cmd(Command::AddObject {
+        id: Some("205".to_owned()),
+        name: "Человек".to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: None,
+        parent: None,
+        direction: None,
+    });
+    app.sidebar.set_node_config(
+        "205",
+        NodeAgentConfig {
+            entity: NodeEntityKind::Human,
+            model: String::new(),
+        },
+    );
+    let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("205"));
+    app.sidebar.composer = "Нужен ручной ответ".to_owned();
+    app.submit_sidebar_text(&target);
+    assert_eq!(app.sidebar.chats["205"].len(), 1);
+    assert!(app.sidebar.awaiting_human_reply("205"));
+    assert!(!app.voice.text_request_active());
+
+    app.sidebar.composer = "Отвечаю сам".to_owned();
+    app.submit_human_reply(&target);
+    assert_eq!(app.sidebar.chats["205"].len(), 2);
+    assert_eq!(
+        app.sidebar.chats["205"][1].role,
+        super::super::sidebar::state::MessageRole::Agent
+    );
+    assert!(!app.sidebar.awaiting_human_reply("205"));
+    assert!(!app.voice.text_request_active());
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove human node test directory");
+}
+
+#[test]
+fn node_models_inherit_application_type_and_node_with_provider_override() {
+    use crate::app::sidebar::model::SidebarTargetKind;
+
+    let mut state = VoiceState::default();
+    state.set_text_model("app-model".to_owned());
+    state.set_node_type_model(
+        SidebarTargetKind::Process,
+        "litellm:process-model".to_owned(),
+    );
+
+    let inherited = state.node_text_config(SidebarTargetKind::Process, "");
+    assert_eq!(inherited.source, NodeModelSource::NodeType);
+    assert_eq!(inherited.config.model, "process-model");
+    assert_eq!(inherited.config.provider, ModelProvider::LiteLlm);
+
+    let own = state.node_text_config(SidebarTargetKind::Process, "gemini:own-model");
+    assert_eq!(own.source, NodeModelSource::Node);
+    assert_eq!(own.config.model, "own-model");
+    assert_eq!(own.config.provider, ModelProvider::Gemini);
+
+    let nim = state.node_text_config(
+        SidebarTargetKind::Process,
+        "black-forest-labs/flux.2-klein-4b",
+    );
+    assert_eq!(nim.config.provider, ModelProvider::LiteLlm);
+    assert_eq!(nim.config.model, "black-forest-labs/flux.2-klein-4b");
+
+    let application = state.node_text_config(SidebarTargetKind::Department, "  ");
+    assert_eq!(application.source, NodeModelSource::Application);
+    assert_eq!(application.config.model, "app-model");
+    assert_eq!(application.config.provider, ModelProvider::Gemini);
+
+    state.set_node_context_messages(35);
+    assert_eq!(state.node_context_messages(), 35);
+}

@@ -15,12 +15,12 @@ mod tree;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use polygram_core::{Command, NodeKind, Scope, runtime::Published};
+use polygram_core::{runtime::Published, Command, NodeKind, Scope};
 
 pub use settings::render as render_settings;
 pub use state::{SidebarSnapshot, SidebarState};
 
-use crate::app::{PolygramApp, persistence, production::ProductionControl};
+use crate::app::{persistence, production::ProductionControl, PolygramApp};
 
 /// Нарисовать панели до CentralPanel, сохранив холст рабочим центром справа.
 pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
@@ -57,7 +57,21 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     );
     let voice_data = app.voice.panel_data();
     let log_lines = selected_log_lines(app, &target, &voice_data);
-    let action = process::show(ui, &mut app.sidebar, &target, &log_lines, &voice_data);
+    let supervisor_children = if target.kind == model::SidebarTargetKind::Department {
+        app.supervisor_children(&target.id)
+    } else {
+        Vec::new()
+    };
+    let target_text_active = app.voice.text_target_active(&target.id);
+    let action = process::show(
+        ui,
+        &mut app.sidebar,
+        &target,
+        &log_lines,
+        &voice_data,
+        &supervisor_children,
+        target_text_active,
+    );
     for widget_action in action.widget_actions {
         app.execute_chat_action(widget_action);
     }
@@ -71,8 +85,20 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
             app.append_agent_chat(&target.id, error, "production-control-error", Vec::new());
         }
     }
+    if let Some(child_id) = action.write_to_child {
+        app.sidebar.outgoing_target = Some(child_id);
+    }
+    if action.clear_outgoing {
+        app.sidebar.outgoing_target = None;
+    }
+    if action.attach_files {
+        app.pick_sidebar_attachments();
+    }
     if action.send {
         app.submit_sidebar_text(&target);
+    }
+    if action.human_reply {
+        app.submit_human_reply(&target);
     }
     if let Some((object_id, description)) = action.description_save {
         match app.engine.apply(
@@ -93,6 +119,66 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.sidebar.select_poly();
         app.selected_objects.clear();
         app.toggle_gemini_live();
+    }
+    render_forward_picker(app, &ctx);
+}
+
+fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) {
+    let Some((source_id, message_index)) = app.sidebar.forward_message.clone() else {
+        return;
+    };
+    let targets = app.allowed_message_targets(&source_id);
+    let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    let mut selected = None;
+    egui::Modal::new(egui::Id::unique("forward_message_window"))
+        .backdrop_color(egui::Color32::from_black_alpha(
+            polygram_canvas::modal::MODAL_OVERLAY_ALPHA,
+        ))
+        .frame(polygram_canvas::modal::modal_frame())
+        .show(ctx, |ui| {
+            ui.set_min_size(egui::vec2(440.0, 220.0));
+            ui.set_max_size(egui::vec2(520.0, 440.0));
+            if polygram_canvas::modal::header(
+                ui,
+                "Передать сообщение",
+                "Только разрешённые иерархией и связями получатели",
+                None,
+            ) {
+                close = true;
+            }
+            if targets.is_empty() {
+                ui.label("Нет разрешённых получателей для этого узла.");
+            } else {
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .show(ui, |ui| {
+                        for target in &targets {
+                            if ui
+                                .button(format!("{} #{}", target.name, target.id))
+                                .clicked()
+                            {
+                                selected = Some(target.id.clone());
+                            }
+                        }
+                    });
+            }
+            if polygram_canvas::modal::footer(ui) {
+                close = true;
+            }
+        });
+    if let Some(target_id) = selected {
+        if let Err(error) = app.forward_message_to(&source_id, message_index, &target_id) {
+            app.append_agent_chat(
+                &source_id,
+                format!("Не удалось передать сообщение: {error}"),
+                "forward-error",
+                Vec::new(),
+            );
+            persistence::save_now(app);
+        }
+    }
+    if close {
+        app.sidebar.forward_message = None;
     }
 }
 
@@ -115,6 +201,17 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .chats
         .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
+    app.sidebar
+        .node_configs
+        .retain(|id, _| live_objects.contains(id.as_str()));
+    if app
+        .sidebar
+        .outgoing_target
+        .as_deref()
+        .is_some_and(|id| !live_objects.contains(id))
+    {
+        app.sidebar.outgoing_target = None;
+    }
     if app
         .sidebar
         .settings_target
@@ -256,11 +353,9 @@ mod tests {
         }
         assert!(!text.contains("Выключена"));
         assert!(!text.contains("Агент #"));
-        assert!(
-            context
-                .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
-                .is_none()
-        );
+        assert!(context
+            .memory(|memory| memory.area_rect(egui::Id::unique("voice_control_window")))
+            .is_none());
         output.textures_delta.clear();
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove Poly Sidebar test directory");
@@ -387,6 +482,56 @@ mod tests {
     }
 
     #[test]
+    fn department_chat_shows_supervisor_children() {
+        let (mut app, directory) =
+            crate::app::test_support::test_app("sidebar_supervisor_children");
+        add_test_objects(&mut app);
+        app.selected_objects = vec!["1".to_owned()];
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut output = run_frame(&mut app, &context, input());
+        let text = rendered_text(&output);
+        for expected in ["ДЕТИ ОТДЕЛА", "Рубка леса", "Нет показателей", "Написать"]
+        {
+            assert!(text.contains(expected), "missing {expected}: {text}");
+        }
+        output.textures_delta.clear();
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove supervisor Sidebar test directory");
+    }
+
+    #[test]
+    fn human_chat_waits_and_offers_manual_reply() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_human_chat");
+        add_test_objects(&mut app);
+        app.sidebar.set_node_config(
+            "205",
+            state::NodeAgentConfig {
+                entity: state::NodeEntityKind::Human,
+                model: String::new(),
+            },
+        );
+        app.sidebar.append_message_once(
+            "205",
+            state::MessageRole::User,
+            "Нужен человек".to_owned(),
+            "human-request".to_owned(),
+        );
+        app.selected_objects = vec!["205".to_owned()];
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let mut output = run_frame(&mut app, &context, input());
+        let text = rendered_text(&output);
+        for expected in ["ЧЕЛОВЕК", "Ожидает ответа человека", "Ответ человека"]
+        {
+            assert!(text.contains(expected), "missing {expected}: {text}");
+        }
+        output.textures_delta.clear();
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove human Sidebar test directory");
+    }
+
+    #[test]
     fn process_settings_are_empty_and_escape_closes_modal() {
         let (mut app, directory) = crate::app::test_support::test_app("sidebar_process_settings");
         add_test_objects(&mut app);
@@ -400,6 +545,14 @@ mod tests {
         let text = rendered_text(&output);
         assert!(text.contains("Настройки Процесса"), "text={text}");
         assert!(!text.contains("GEMINI_API_KEY"), "text={text}");
+        for expected in [
+            "Сущность и модель",
+            "Агент",
+            "Собственная модель",
+            "Используется модель по умолчанию приложения",
+        ] {
+            assert!(text.contains(expected), "missing {expected}: {text}");
+        }
         assert!(text.contains("Готово"), "text={text}");
         output.textures_delta.clear();
 

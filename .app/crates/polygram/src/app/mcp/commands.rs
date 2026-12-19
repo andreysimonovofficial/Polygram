@@ -1,10 +1,10 @@
 //! Маршрутизация MCP-команд и операции над универсальными источниками.
 
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
 use super::{descriptions, metrics, objects, state};
-use crate::app::PolygramApp;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
+use crate::app::PolygramApp;
 use crate::app::{actions, persistence};
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
@@ -24,6 +24,31 @@ pub fn execute(
                 .get("target_id")
                 .and_then(JsonValue::as_str)
                 .unwrap_or("agent-poly");
+            let text = required_str(&params, "text")?.to_owned();
+            let event_id = params
+                .get("event_id")
+                .and_then(JsonValue::as_str)
+                .map(str::to_owned);
+            if let Some(source_id) = params.get("source_id").and_then(JsonValue::as_str) {
+                let widgets = match params.get("widgets") {
+                    None | Some(JsonValue::Null) => Vec::new(),
+                    Some(value) => serde_json::from_value(value.clone())
+                        .map_err(|error| format!("Invalid widgets: {error}"))?,
+                };
+                let hop = params.get("hop").and_then(JsonValue::as_u64).unwrap_or(0);
+                let hop = u8::try_from(hop).map_err(|_| "hop is too large".to_owned())?;
+                let routed =
+                    app.route_node_message(source_id, target_id, text, widgets, hop, event_id)?;
+                return Ok(json!({
+                    "source_id": source_id,
+                    "target_id": routed.target_id,
+                    "event_id": routed.event_id,
+                    "reply_queued": routed.reply_queued,
+                    "reply_error": routed.reply_error,
+                    "saved": true,
+                }));
+            }
+            // Совместимость прежнего RPC: системное сообщение в чат Поли без маршрута.
             if target_id != "agent-poly"
                 && !app
                     .canvas
@@ -33,14 +58,8 @@ pub fn execute(
             {
                 return Err(format!("Чат объекта не найден: {target_id}"));
             }
-            let text = required_str(&params, "text")?.to_owned();
-            let event_id = params
-                .get("event_id")
-                .and_then(JsonValue::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    crate::app::id::unique_id(&format!("mcp-message-{target_id}"))
-                });
+            let event_id = event_id
+                .unwrap_or_else(|| crate::app::id::unique_id(&format!("mcp-message-{target_id}")));
             let inserted = app.sidebar.append_message_once(
                 target_id,
                 crate::app::sidebar::state::MessageRole::Agent,
@@ -56,6 +75,8 @@ pub fn execute(
         "apply_template" => app.apply_template(required_str(&params, "template_id")?),
         "control_execution" => control_execution(app, &params),
         "configure_model" => configure_model(app, &params),
+        "configure_node" => configure_node(app, &params),
+        "configure_node_models" => configure_node_models(app, &params),
         "set_enterprise_folder" => {
             let enterprise_id = required_str(&params, "enterprise_id")?;
             let path = std::path::PathBuf::from(required_str(&params, "path")?);
@@ -129,6 +150,78 @@ fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValu
         "capability": required_str(params, "capability")?,
         "provider": required_str(params, "provider")?,
         "model": model,
+        "saved": true,
+    }))
+}
+
+fn configure_node(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    use crate::app::sidebar::model::SidebarTargetKind;
+    use crate::app::sidebar::state::NodeEntityKind;
+    use crate::app::voice::NodeModelSource;
+
+    let object_id = required_str(params, "object_id")?;
+    let target_kind = match app
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.id == object_id)
+        .map(|object| object.kind)
+    {
+        Some(polygram_core::NodeKind::Department) => SidebarTargetKind::Department,
+        Some(polygram_core::NodeKind::Process) => SidebarTargetKind::Process,
+        _ => return Err(format!("Отдел или Процесс не найден: {object_id}")),
+    };
+    let mut config = app.sidebar.node_config(object_id);
+    if let Some(entity) = optional_str(params, "entity")? {
+        config.entity = match entity.as_str() {
+            "agent" => NodeEntityKind::Agent,
+            "human" => NodeEntityKind::Human,
+            other => return Err(format!("Неизвестный тип сущности: {other}")),
+        };
+    }
+    if let Some(model) = optional_str(params, "model")? {
+        config.model = model.trim().to_owned();
+    }
+    app.sidebar.set_node_config(object_id, config.clone());
+    let resolved = app.voice.node_text_config(target_kind, &config.model);
+    persistence::save_now_result(app)?;
+    Ok(json!({
+        "object_id": object_id,
+        "entity": config.entity,
+        "model_override": config.model,
+        "effective_model": resolved.config.model,
+        "provider": resolved.config.provider,
+        "source": match resolved.source {
+            NodeModelSource::Node => "node",
+            NodeModelSource::NodeType => "node_type",
+            NodeModelSource::Application => "application",
+        },
+        "saved": true,
+    }))
+}
+
+fn configure_node_models(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    use crate::app::sidebar::model::SidebarTargetKind;
+
+    if let Some(model) = optional_str(params, "department_model")? {
+        app.voice
+            .set_node_type_model(SidebarTargetKind::Department, model);
+    }
+    if let Some(model) = optional_str(params, "process_model")? {
+        app.voice
+            .set_node_type_model(SidebarTargetKind::Process, model);
+    }
+    if let Some(value) = optional_u64(params, "context_messages")? {
+        if !(1..=200).contains(&value) {
+            return Err("context_messages must be between 1 and 200".to_owned());
+        }
+        app.voice.set_node_context_messages(value as usize);
+    }
+    persistence::save_now_result(app)?;
+    Ok(json!({
+        "department_model": app.voice.node_type_model(SidebarTargetKind::Department),
+        "process_model": app.voice.node_type_model(SidebarTargetKind::Process),
+        "context_messages": app.voice.node_context_messages(),
         "saved": true,
     }))
 }

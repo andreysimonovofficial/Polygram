@@ -2,10 +2,10 @@
 
 use polygram_core::geometry::EntryGeom;
 use polygram_core::{EntryIx, Hierarchy, NodeKind};
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
-use super::super::PolygramApp;
 use super::super::sources::model::SourceConfig;
+use super::super::PolygramApp;
 
 /// Возвращает иерархию и значения со стабильными внешними идентификаторами.
 pub fn workspace(app: &PolygramApp) -> JsonValue {
@@ -16,12 +16,23 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
         .iter()
         .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
         .map(|object| {
+            let config = app.sidebar.node_config(&object.id);
+            let target_kind = match object.kind {
+                NodeKind::Department => crate::app::sidebar::model::SidebarTargetKind::Department,
+                NodeKind::Process => crate::app::sidebar::model::SidebarTargetKind::Process,
+                _ => unreachable!(),
+            };
+            let effective = app.voice.node_text_config(target_kind, &config.model);
             json!({
                 "id": object.id,
                 "name": object.name,
                 "kind": object.kind,
                 "description": object.description,
                 "parent_id": object.parent,
+                "entity": config.entity,
+                "model_override": config.model,
+                "effective_model": effective.config.model,
+                "model_provider": effective.config.provider,
                 "at": [object.rect.x, object.rect.y],
                 "requests": object.requests.iter().map(|entry| entry_json(app, &object.id, entry)).collect::<Vec<_>>(),
                 "results": object.results.iter().map(|entry| entry_json(app, &object.id, entry)).collect::<Vec<_>>(),
@@ -46,6 +57,12 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
         "rev": published.rev,
         "objects": objects,
         "edges": edges,
+        "node_models": {
+            "application": app.voice.text_model(),
+            "departments": app.voice.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department),
+            "processes": app.voice.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process),
+            "context_messages": app.voice.node_context_messages(),
+        },
         "sources": app.sources.registry().sources().iter().map(|source| source_json(app, source)).collect::<Vec<_>>(),
         "execution": app.execution_status(None),
     })

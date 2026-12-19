@@ -14,7 +14,7 @@ mod state;
 mod text_request;
 
 pub(crate) use config::{
-    is_nim_visual_model, MediaConfig, ModelCapability, ModelProvider, VoiceMode,
+    is_nim_visual_model, MediaConfig, ModelCapability, ModelProvider, NodeModelSource, VoiceMode,
     DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
 pub(crate) use panel::VoicePanelData;

@@ -1,10 +1,14 @@
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Child;
 use std::time::Instant;
 
+use crate::app::sidebar::model::SidebarTargetKind;
+
 use super::config::{
-    is_loopback_url, is_nim_visual_model, MediaConfig, ModelCapability, ModelProvider, VoiceMode,
-    DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
+    is_loopback_url, is_nim_visual_model, MediaConfig, ModelCapability, ModelProvider,
+    NodeModelSource, ResolvedNodeModel, VoiceMode, DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL,
+    DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
 use super::key_store;
 use super::models;
@@ -19,6 +23,9 @@ pub struct VoiceState {
     video_provider: ModelProvider,
     pub(super) voice_provider: ModelProvider,
     text_model: String,
+    department_text_model: String,
+    process_text_model: String,
+    node_context_messages: usize,
     image_model: String,
     video_model: String,
     live_model: String,
@@ -37,6 +44,7 @@ pub struct VoiceState {
     pub(super) key_input: String,
     pub(super) key_notice: String,
     pub(super) text_request: Option<text_request::TextRequest>,
+    pub(super) pending_text_requests: VecDeque<text_request::TextRequestSpec>,
     pub(super) pending_events: Vec<VoiceMessageEvent>,
     pub(super) events_path: PathBuf,
     pub(super) requests_path: PathBuf,
@@ -53,6 +61,9 @@ impl Default for VoiceState {
             voice_provider: ModelProvider::Gemini,
             text_model: std::env::var("POLYGRAM_GEMINI_TEXT_MODEL")
                 .unwrap_or_else(|_| DEFAULT_TEXT_MODEL.to_owned()),
+            department_text_model: String::new(),
+            process_text_model: String::new(),
+            node_context_messages: 20,
             image_model: std::env::var("POLYGRAM_IMAGE_MODEL")
                 .or_else(|_| std::env::var("POLYGRAM_GEMINI_IMAGE_MODEL"))
                 .unwrap_or_else(|_| DEFAULT_IMAGE_MODEL.to_owned()),
@@ -78,6 +89,7 @@ impl Default for VoiceState {
             key_input: String::new(),
             key_notice: String::new(),
             text_request: None,
+            pending_text_requests: VecDeque::new(),
             pending_events: Vec::new(),
             events_path: PathBuf::from("logs/poly-events"),
             requests_path: PathBuf::from("logs/poly-requests"),
@@ -92,6 +104,93 @@ impl VoiceState {
 
     pub(crate) fn text_config(&self) -> MediaConfig {
         self.media_config(self.text_provider, &self.text_model)
+    }
+
+    /// Разрешает модель узла: конкретный узел → тип узла → приложение.
+    pub(crate) fn node_text_config(
+        &self,
+        target: SidebarTargetKind,
+        node_model: &str,
+    ) -> ResolvedNodeModel {
+        if !node_model.trim().is_empty() {
+            return ResolvedNodeModel {
+                config: self.text_config_with_override(node_model),
+                source: NodeModelSource::Node,
+            };
+        }
+        let type_model = self.node_type_model(target);
+        if !type_model.trim().is_empty() {
+            return ResolvedNodeModel {
+                config: self.text_config_with_override(type_model),
+                source: NodeModelSource::NodeType,
+            };
+        }
+        ResolvedNodeModel {
+            config: self.text_config(),
+            source: NodeModelSource::Application,
+        }
+    }
+
+    pub(crate) fn node_type_model(&self, target: SidebarTargetKind) -> &str {
+        match target {
+            SidebarTargetKind::Department => &self.department_text_model,
+            SidebarTargetKind::Process => &self.process_text_model,
+            SidebarTargetKind::Poly => "",
+        }
+    }
+
+    pub(crate) fn set_node_type_model(&mut self, target: SidebarTargetKind, model: String) {
+        let model = model.trim().to_owned();
+        match target {
+            SidebarTargetKind::Department => self.department_text_model = model,
+            SidebarTargetKind::Process => self.process_text_model = model,
+            SidebarTargetKind::Poly => {}
+        }
+    }
+
+    pub(crate) fn provider_used_by_nodes(
+        &self,
+        provider: ModelProvider,
+        node_models: &[&String],
+    ) -> bool {
+        node_models.iter().any(|model| self.override_provider(model) == provider)
+    }
+
+    pub(crate) fn node_context_messages(&self) -> usize {
+        self.node_context_messages.clamp(1, 200)
+    }
+
+    pub(crate) fn set_node_context_messages(&mut self, value: usize) {
+        self.node_context_messages = value.clamp(1, 200);
+    }
+
+    fn override_provider(&self, value: &str) -> ModelProvider {
+        let value = value.trim();
+        if let Some(_) = value.strip_prefix("gemini:") {
+            return ModelProvider::Gemini;
+        }
+        if let Some(_) = value.strip_prefix("litellm:") {
+            return ModelProvider::LiteLlm;
+        }
+        if value.contains('/') {
+            return ModelProvider::LiteLlm;
+        }
+        self.text_provider
+    }
+
+    fn text_config_with_override(&self, value: &str) -> MediaConfig {
+        let value = value.trim();
+        let (provider, model) = if let Some(model) = value.strip_prefix("gemini:") {
+            (ModelProvider::Gemini, model)
+        } else if let Some(model) = value.strip_prefix("litellm:") {
+            (ModelProvider::LiteLlm, model)
+        } else if value.contains('/') {
+            // NIM и OpenAI-compatible model ID обычно имеют вид `vendor/model`.
+            (ModelProvider::LiteLlm, value)
+        } else {
+            (self.text_provider, value)
+        };
+        self.media_config(provider, model)
     }
 
     pub(in crate::app) fn provider(&self, capability: ModelCapability) -> ModelProvider {

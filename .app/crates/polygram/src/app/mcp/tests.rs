@@ -4,14 +4,14 @@ use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 use polygram_core::{Command, Direction, Engine, MetricValue, Scope};
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
 use super::commands;
-use crate::app::PolygramApp;
 use crate::app::id::unique_id;
 use crate::app::persistence::{save_now_result, set_path_for_tests};
 use crate::app::sources::SourcesState;
 use crate::app::test_support::test_app;
+use crate::app::PolygramApp;
 
 #[test]
 fn agent_builds_structure_binds_source_and_saves_workspace() {
@@ -225,14 +225,12 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         ))
     );
     assert_eq!(app.selected_container, None);
-    assert!(
-        commands::execute(
-            &mut app,
-            "focus_object",
-            json!({"object_id": object_id, "direction": "result", "entry_id": "missing"}),
-        )
-        .is_err()
-    );
+    assert!(commands::execute(
+        &mut app,
+        "focus_object",
+        json!({"object_id": object_id, "direction": "result", "entry_id": "missing"}),
+    )
+    .is_err());
 
     let pending = call(
         &mut app,
@@ -373,7 +371,12 @@ fn descriptions_are_readable_writable_and_direction_safe_through_mcp() {
         process["results"][0]["direction"]
     );
 
-    assert!(commands::execute(&mut app, "set_description", json!({ "object_id": "process", "entry_id": "shared", "description": "Нет направления" })).is_err());
+    assert!(commands::execute(
+        &mut app,
+        "set_description",
+        json!({ "object_id": "process", "entry_id": "shared", "description": "Нет направления" })
+    )
+    .is_err());
     assert!(commands::execute(&mut app, "set_description", json!({ "object_id": "process", "direction": "result", "description": "Лишнее направление" })).is_err());
     save_now_result(&mut app).expect("save descriptions");
     let saved = std::fs::read_to_string(&workspace_path).expect("read descriptions workspace");
@@ -426,21 +429,133 @@ fn model_provider_and_capability_are_configured_explicitly() {
         "send_message",
         json!({"target_id": "agent-poly", "text": "Проверка чата", "event_id": "message-1"}),
     );
-    assert!(
-        commands::execute(
-            &mut app,
-            "send_message",
-            json!({"target_id": "agent-poly", "text": "Дубликат", "event_id": "message-1"}),
-        )
-        .is_err()
-    );
-    assert!(
-        app.sidebar.chats["agent-poly"]
-            .iter()
-            .any(|message| message.text == "Проверка чата")
-    );
+    assert!(commands::execute(
+        &mut app,
+        "send_message",
+        json!({"target_id": "agent-poly", "text": "Дубликат", "event_id": "message-1"}),
+    )
+    .is_err());
+    assert!(app.sidebar.chats["agent-poly"]
+        .iter()
+        .any(|message| message.text == "Проверка чата"));
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn poly_configures_node_entities_models_and_routes_messages() {
+    let (mut app, directory) = test_app("mcp_node_agents");
+    call(
+        &mut app,
+        "create_object",
+        json!({"name": "Отдел", "kind": "department"}),
+    );
+    let department_id = call(&mut app, "get_workspace", json!({}))["objects"][0]["id"]
+        .as_str()
+        .expect("department id")
+        .to_owned();
+    call(
+        &mut app,
+        "create_object",
+        json!({"name": "Процесс", "kind": "process", "parent_id": department_id}),
+    );
+    let process_id = call(&mut app, "get_workspace", json!({}))["objects"][1]["id"]
+        .as_str()
+        .expect("process id")
+        .to_owned();
+    call(
+        &mut app,
+        "configure_node_models",
+        json!({"process_model": "litellm:process-default", "context_messages": 30}),
+    );
+    let configured = call(
+        &mut app,
+        "configure_node",
+        json!({"object_id": process_id, "entity": "human", "model": ""}),
+    );
+    assert_eq!(configured["entity"], "human");
+    assert_eq!(configured["effective_model"], "process-default");
+    assert_eq!(configured["provider"], "lite_llm");
+    assert_eq!(configured["source"], "node_type");
+
+    let routed = call(
+        &mut app,
+        "send_message",
+        json!({
+            "source_id": department_id,
+            "target_id": process_id,
+            "text": "Задача отдела",
+            "event_id": "department-task-1",
+            "hop": 0,
+        }),
+    );
+    assert_eq!(routed["saved"], true);
+    assert_eq!(routed["reply_queued"], false);
+    let message = &app.sidebar.chats[&process_id][0];
+    assert_eq!(message.source_name.as_deref(), Some("Отдел"));
+    assert_eq!(message.text, "Задача отдела");
+    assert!(app.sidebar.awaiting_human_reply(&process_id));
+    assert_eq!(
+        call(&mut app, "get_workspace", json!({}))["node_models"]["context_messages"],
+        30
+    );
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove node MCP test directory");
+}
+
+#[test]
+fn mcp_route_reports_reply_error_instead_of_fake_reply_queued() {
+    use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = test_app("mcp_reply_error");
+    call(
+        &mut app,
+        "create_object",
+        json!({"name": "Отдел", "kind": "department"}),
+    );
+    let department_id = call(&mut app, "get_workspace", json!({}))["objects"][0]["id"]
+        .as_str()
+        .expect("department id")
+        .to_owned();
+    call(
+        &mut app,
+        "create_object",
+        json!({"name": "Процесс", "kind": "process", "parent_id": department_id}),
+    );
+    let process_id = call(&mut app, "get_workspace", json!({}))["objects"][1]["id"]
+        .as_str()
+        .expect("process id")
+        .to_owned();
+
+    app.voice.set_text_model(String::new());
+    app.sidebar.set_node_config(
+        &process_id,
+        NodeAgentConfig {
+            entity: NodeEntityKind::Agent,
+            model: String::new(),
+        },
+    );
+
+    let routed = call(
+        &mut app,
+        "send_message",
+        json!({
+            "source_id": department_id,
+            "target_id": process_id,
+            "text": "Задача",
+            "event_id": "department-task-1",
+            "hop": 0,
+        }),
+    );
+    assert_eq!(routed["saved"], true);
+    assert_eq!(routed["reply_queued"], false);
+    assert!(routed["reply_error"].as_str().unwrap().contains("модель"));
+    assert_eq!(app.sidebar.chats[&process_id][0].text, "Задача");
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove reply-error MCP test directory");
 }
 
 fn call(app: &mut PolygramApp, method: &str, params: JsonValue) -> JsonValue {

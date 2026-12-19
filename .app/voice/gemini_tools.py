@@ -65,6 +65,23 @@ _DECLARATIONS = [
         {"capability": {"type": "STRING", "enum": ["text", "image", "video", "voice"]}, "provider": {"type": "STRING", "enum": ["gemini", "litellm"]}, "model": {"type": "STRING"}, "base_url": {"type": "STRING"}},
         ["capability", "provider", "model"],
     ),
+    _tool(
+        "configure_node",
+        "По явному указанию пользователя назначить Отделу/Процессу сущность agent/human и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
+        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["agent", "human"]}, "model": {"type": "STRING"}},
+        ["object_id"],
+    ),
+    _tool(
+        "configure_node_models",
+        "Настроить наследование моделей для всех Отделов/Процессов и число последних сообщений контекста (1–200, по умолчанию 20). Пустые строки означают наследование приложения.",
+        {"department_model": {"type": "STRING"}, "process_model": {"type": "STRING"}, "context_messages": {"type": "INTEGER"}},
+    ),
+    _tool(
+        "send_message",
+        "Передать текст от текущего узла в разрешённый чат другого узла. Получатель должен быть ребёнком/родителем либо потребителем Результата; приложение проверяет маршрут и запускает ответ Агента.",
+        {"target_id": {"type": "STRING"}, "text": {"type": "STRING"}, "event_id": {"type": "STRING"}},
+        ["target_id", "text"],
+    ),
     _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),
     _tool(
         "get_execution_status",
@@ -195,9 +212,11 @@ def declarations():
 class GeminiToolExecutor:
     """Выполняет команды последовательно и ждёт модальные подтверждения."""
 
-    def __init__(self, bridge, status):
+    def __init__(self, bridge, status, source_node_id=None, hop=0):
         self.bridge = bridge
         self.status = status
+        self.source_node_id = source_node_id or "agent-poly"
+        self.hop = int(hop or 0)
         self.allowed = {declaration["name"] for declaration in _DECLARATIONS}
 
     async def execute(self, name, args):
@@ -207,7 +226,10 @@ class GeminiToolExecutor:
         self.status.update(state="executing")
         print(f"Gemini вызывает инструмент: {name}", flush=True)
         try:
-            params = args or {}
+            params = dict(args or {})
+            if name == "send_message":
+                params["source_id"] = self.source_node_id
+                params["hop"] = self.hop + 1
             if name == "get_tour":
                 result = await asyncio.to_thread(self._build_tour, params)
             else:

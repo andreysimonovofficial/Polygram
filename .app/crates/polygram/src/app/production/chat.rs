@@ -49,6 +49,13 @@ impl PolygramApp {
                 }
             }
             ChatActionKind::OpenPath { path } => open_path(&path),
+            ChatActionKind::ForwardMessage {
+                source_id,
+                message_index,
+            } => {
+                self.sidebar.forward_message = Some((source_id, message_index));
+                Ok(())
+            }
         };
         if let Err(error) = result {
             self.append_agent_chat(

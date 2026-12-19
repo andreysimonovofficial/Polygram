@@ -1,0 +1,664 @@
+//! Сущности узлов, контекст агента и разрешённая межузловая маршрутизация.
+
+use std::collections::BTreeSet;
+
+use polygram_core::{Direction, EntryIx, Hierarchy, NodeKind, ObjectGeom, StatusCode};
+
+use super::id::unique_id;
+use super::persistence;
+use super::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
+use super::sidebar::state::{ChatWidget, NodeEntityKind};
+use super::PolygramApp;
+
+pub(crate) const MAX_MESSAGE_HOPS: u8 = 4;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SupervisorChild {
+    pub id: String,
+    pub name: String,
+    pub kind: NodeKind,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RoutedMessage {
+    pub event_id: String,
+    pub target_id: String,
+    pub reply_queued: bool,
+    /// Фактическая ошибка запуска ответа, если сообщение доставлено, но модель не стартовала.
+    pub reply_error: Option<String>,
+}
+
+impl PolygramApp {
+    /// Краткая панель прямых детей Отдела с агрегированными статусами их Процессов.
+    pub(crate) fn supervisor_children(&self, department_id: &str) -> Vec<SupervisorChild> {
+        let objects = self.engine.geometry().objects;
+        objects
+            .iter()
+            .filter(|object| {
+                matches!(object.kind, NodeKind::Department | NodeKind::Process)
+                    && object.parent.as_deref() == Some(department_id)
+            })
+            .map(|object| SupervisorChild {
+                id: object.id.clone(),
+                name: object.name.clone(),
+                kind: object.kind,
+                status: self.object_status(object, &objects),
+            })
+            .collect()
+    }
+
+    /// Допустимые получатели: Отдел → дети/родитель, Процесс → потребитель/родитель.
+    pub(crate) fn allowed_message_targets(&self, source_id: &str) -> Vec<SidebarTarget> {
+        let objects = self.engine.geometry().objects;
+        if source_id == AGENT_ROOT_ID {
+            return objects
+                .iter()
+                .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
+                .filter_map(|object| {
+                    let target = SidebarTarget::resolve(&objects, Some(&object.id));
+                    (target.id == object.id).then_some(target)
+                })
+                .collect();
+        }
+        let Some(source) = objects.iter().find(|object| {
+            object.id == source_id
+                && matches!(object.kind, NodeKind::Department | NodeKind::Process)
+        }) else {
+            return Vec::new();
+        };
+        let mut ids = BTreeSet::new();
+        if let Some(parent) = source.parent.as_deref() {
+            ids.insert(parent.to_owned());
+        }
+        if source.kind == NodeKind::Department {
+            ids.extend(
+                objects
+                    .iter()
+                    .filter(|object| {
+                        matches!(object.kind, NodeKind::Department | NodeKind::Process)
+                            && object.parent.as_deref() == Some(source_id)
+                    })
+                    .map(|object| object.id.clone()),
+            );
+        } else {
+            let hierarchy = self.engine.hierarchy();
+            for edge_ix in hierarchy.live_edges() {
+                let edge = hierarchy.edge(edge_ix);
+                if entry_owner(hierarchy, edge.from) == source_id {
+                    let target = entry_owner(hierarchy, edge.to);
+                    if target != source_id {
+                        ids.insert(target);
+                    }
+                }
+            }
+        }
+        objects
+            .iter()
+            .filter(|object| ids.contains(&object.id))
+            .filter_map(|object| {
+                let target = SidebarTarget::resolve(&objects, Some(&object.id));
+                (target.id == object.id).then_some(target)
+            })
+            .collect()
+    }
+
+    /// Доставляет сообщение и запускает ответ цели только через единый ingress.
+    pub(crate) fn route_node_message(
+        &mut self,
+        source_id: &str,
+        target_id: &str,
+        text: String,
+        widgets: Vec<ChatWidget>,
+        hop: u8,
+        event_id: Option<String>,
+    ) -> Result<RoutedMessage, String> {
+        if source_id == target_id {
+            return Err("Узел не может отправить сообщение сам себе.".to_owned());
+        }
+        if hop > MAX_MESSAGE_HOPS {
+            return Err("Достигнут предел автоматической цепочки из четырёх передач.".to_owned());
+        }
+        let objects = self.engine.geometry().objects;
+        let source = if source_id == AGENT_ROOT_ID {
+            SidebarTarget::poly()
+        } else {
+            SidebarTarget::resolve(&objects, Some(source_id))
+        };
+        let target = if target_id == AGENT_ROOT_ID {
+            SidebarTarget::poly()
+        } else {
+            SidebarTarget::resolve(&objects, Some(target_id))
+        };
+        if source.id != source_id
+            || source.kind == SidebarTargetKind::Poly && source_id != AGENT_ROOT_ID
+        {
+            return Err(format!("Узел-отправитель не найден: {source_id}"));
+        }
+        if target.id != target_id
+            || target.kind == SidebarTargetKind::Poly && target_id != AGENT_ROOT_ID
+        {
+            return Err(format!("Узел-получатель не найден: {target_id}"));
+        }
+        if source_id != AGENT_ROOT_ID
+            && !self
+                .allowed_message_targets(source_id)
+                .iter()
+                .any(|allowed| allowed.id == target_id)
+        {
+            return Err(format!(
+                "Маршрут «{}» → «{}» не разрешён иерархией или исходящей связью Результата.",
+                source.name, target.name
+            ));
+        }
+        let widgets = transferable_widgets(widgets);
+        if text.trim().is_empty() && widgets.is_empty() {
+            return Err("Сообщение и передаваемые вложения пусты.".to_owned());
+        }
+        let event_id =
+            event_id.unwrap_or_else(|| unique_id(&format!("node-message-{source_id}-{target_id}")));
+        let inserted = self.sidebar.append_routed_message_once(
+            target_id,
+            source_id,
+            &source.name,
+            text,
+            event_id.clone(),
+            widgets,
+            hop,
+        );
+        if !inserted {
+            return Err("Сообщение с таким event_id уже существует или пусто.".to_owned());
+        }
+        let mut reply_queued = false;
+        let mut reply_error: Option<String> = None;
+        if target.kind != SidebarTargetKind::Poly
+            && self.sidebar.node_entity(target_id) == NodeEntityKind::Agent
+        {
+            match self.queue_node_agent_reply(target_id, hop) {
+                Ok(queued) => reply_queued = queued,
+                Err(error) => reply_error = Some(error),
+            }
+        }
+        persistence::save_now_result(self)?;
+        Ok(RoutedMessage {
+            event_id,
+            target_id: target_id.to_owned(),
+            reply_queued,
+            reply_error,
+        })
+    }
+
+    /// Пересылает текст и доказательства существующего сообщения без секретов и действий.
+    pub(crate) fn forward_message_to(
+        &mut self,
+        source_id: &str,
+        message_index: usize,
+        target_id: &str,
+    ) -> Result<RoutedMessage, String> {
+        let message = self
+            .sidebar
+            .chats
+            .get(source_id)
+            .and_then(|messages| messages.get(message_index))
+            .cloned()
+            .ok_or_else(|| "Сообщение для передачи не найдено.".to_owned())?;
+        let hop = message.hop.saturating_add(1);
+        let result = self.route_node_message(
+            source_id,
+            target_id,
+            message.text,
+            message.widgets,
+            hop,
+            None,
+        )?;
+        self.sidebar.forward_message = None;
+        Ok(result)
+    }
+
+    /// Системный контекст конкретной сущности; Поли сохраняет прежний общий промпт.
+    pub(crate) fn node_system_instruction(&self, target: &SidebarTarget) -> Option<String> {
+        if target.kind == SidebarTargetKind::Poly {
+            return None;
+        }
+        let objects = self.engine.geometry().objects;
+        let hierarchy = self.engine.hierarchy();
+        let role = match target.kind {
+            SidebarTargetKind::Department => "Отдела и супервайзера его прямых детей",
+            SidebarTargetKind::Process => "Процесса",
+            SidebarTargetKind::Poly => return None,
+        };
+        let mut prompt = format!(
+            "Ты — Агент {role} «{}» (#{}) в Polygram. Отвечай от имени этого узла, а не Поли. \
+             Пиши по-русски, кратко и по существу. Используй только фактический контекст ниже и инструменты; \
+             не выдумывай состояние, файлы, связи или выполнение.\n\
+             ОПИСАНИЕ УЗЛА:\n{}\n",
+            target.name,
+            target.id,
+            if target.description.trim().is_empty() {
+                "Не задано"
+            } else {
+                target.description.trim()
+            },
+        );
+        prompt.push_str("\nПРЯМЫЕ ДЕТИ И ИХ СОСТОЯНИЕ:\n");
+        let children = self.supervisor_children(&target.id);
+        if children.is_empty() {
+            prompt.push_str("- Нет прямых детей\n");
+        } else {
+            for child in children {
+                prompt.push_str(&format!(
+                    "- {} «{}» #{}: {}\n",
+                    node_kind_title(child.kind),
+                    child.name,
+                    child.id,
+                    child.status
+                ));
+            }
+        }
+
+        let mut incoming = Vec::new();
+        let mut outgoing = Vec::new();
+        for edge_ix in hierarchy.live_edges() {
+            let edge = hierarchy.edge(edge_ix);
+            let from = entry_owner(hierarchy, edge.from);
+            let to = entry_owner(hierarchy, edge.to);
+            let description = edge_description(hierarchy, edge.from, edge.to, &objects);
+            if to == target.id {
+                incoming.push(description.clone());
+            }
+            if from == target.id {
+                outgoing.push(description);
+            }
+        }
+        if target.kind == SidebarTargetKind::Process {
+            prompt.push_str("\nПОКАЗАТЕЛИ ЗАПРОСА И РЕЗУЛЬТАТА:\n");
+            if let Some(process) = objects.iter().find(|object| object.id == target.id) {
+                for entry in process.requests.iter().chain(&process.results) {
+                    let entry_ix = EntryIx(entry.ix);
+                    let metadata = hierarchy.object_metric(entry_ix);
+                    let status = self.engine.values().status[entry_ix.idx()];
+                    prompt.push_str(&format!(
+                        "- {} «{}» (#{}): {}\n",
+                        match metadata.direction {
+                            Direction::Request => "Запрос",
+                            Direction::Result => "Результат",
+                        },
+                        if entry.title.is_empty() {
+                            &entry.name
+                        } else {
+                            &entry.title
+                        },
+                        metadata.ext_id,
+                        status.label_ru(metadata.direction),
+                    ));
+                }
+            }
+        }
+
+        prompt.push_str("\nВХОДЯЩИЕ СВЯЗИ (Результат → Запрос этого узла):\n");
+        push_lines(&mut prompt, &incoming);
+        prompt.push_str("\nИСХОДЯЩИЕ СВЯЗИ (Результат этого узла → Запрос):\n");
+        push_lines(&mut prompt, &outgoing);
+
+        prompt.push_str("\nРАЗРЕШЁННЫЕ ПОЛУЧАТЕЛИ СООБЩЕНИЙ:\n");
+        let recipients = self.allowed_message_targets(&target.id);
+        if recipients.is_empty() {
+            prompt.push_str("- Нет\n");
+        } else {
+            for recipient in recipients {
+                prompt.push_str(&format!("- «{}» #{}\n", recipient.name, recipient.id));
+            }
+        }
+        prompt.push_str(
+            "\nДля передачи сообщения другому узлу вызови инструмент send_message с target_id строго из этого списка. \
+             source_id и hop задаёт приложение. Дочернему узлу Отдел ставит задачи; Процесс пишет потребителю своего Результата \
+             или своему родительскому Отделу для обратной передачи источнику Запроса. После tool result сообщай фактический исход. \
+             Обычный ответ без передачи возвращай текстом. Не запускай цепочку передач без необходимости.",
+        );
+        Some(prompt)
+    }
+
+    fn object_status(&self, child: &ObjectGeom, objects: &[ObjectGeom]) -> String {
+        let mut statuses = Vec::new();
+        for object in objects.iter().filter(|object| {
+            object.kind == NodeKind::Process && object_is_within(objects, object, &child.id)
+        }) {
+            for entry in object.requests.iter().chain(&object.results) {
+                statuses.push(self.engine.values().status[entry.ix as usize]);
+            }
+        }
+        if statuses.is_empty() {
+            return "Нет показателей".to_owned();
+        }
+        if statuses.contains(&StatusCode::Expected) {
+            "Ожидается".to_owned()
+        } else if statuses.contains(&StatusCode::InProgress) {
+            "В процессе".to_owned()
+        } else if statuses.contains(&StatusCode::Surplus) {
+            "В избытке".to_owned()
+        } else {
+            "В норме".to_owned()
+        }
+    }
+}
+
+pub(crate) fn transferable_widgets(widgets: Vec<ChatWidget>) -> Vec<ChatWidget> {
+    widgets
+        .into_iter()
+        .filter(|widget| {
+            matches!(
+                widget,
+                ChatWidget::Status { .. }
+                    | ChatWidget::Image { .. }
+                    | ChatWidget::Comparison { .. }
+                    | ChatWidget::File { .. }
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn message_attachment_lines(widgets: &[ChatWidget]) -> Vec<String> {
+    transferable_widgets(widgets.to_vec())
+        .into_iter()
+        .map(|widget| match widget {
+            ChatWidget::Status { text } => format!("Статус: {text}"),
+            ChatWidget::Image { title, path, alt } => {
+                format!("Изображение «{title}»: {path} ({alt})")
+            }
+            ChatWidget::Comparison {
+                title,
+                before_path,
+                after_path,
+            } => format!("Сравнение «{title}»: до {before_path}; после {after_path}"),
+            ChatWidget::File {
+                title,
+                path,
+                open_label: _,
+            } => format!("Файл «{title}»: {path}"),
+            ChatWidget::Secret { .. } | ChatWidget::Actions { .. } => unreachable!(),
+        })
+        .collect()
+}
+
+fn push_lines(prompt: &mut String, lines: &[String]) {
+    if lines.is_empty() {
+        prompt.push_str("- Нет\n");
+    } else {
+        for line in lines {
+            prompt.push_str(&format!("- {line}\n"));
+        }
+    }
+}
+
+fn node_kind_title(kind: NodeKind) -> &'static str {
+    match kind {
+        NodeKind::Department => "Отдел",
+        NodeKind::Process => "Процесс",
+        NodeKind::Container => "Контейнер",
+        NodeKind::Metric => "Показатель",
+        _ => "Узел",
+    }
+}
+
+fn object_is_within(objects: &[ObjectGeom], object: &ObjectGeom, ancestor_id: &str) -> bool {
+    if object.id == ancestor_id {
+        return true;
+    }
+    let mut visited = BTreeSet::new();
+    let mut parent = object.parent.as_deref();
+    while let Some(id) = parent {
+        if id == ancestor_id {
+            return true;
+        }
+        if !visited.insert(id.to_owned()) {
+            return false;
+        }
+        parent = objects
+            .iter()
+            .find(|candidate| candidate.id == id)
+            .and_then(|candidate| candidate.parent.as_deref());
+    }
+    false
+}
+
+pub(crate) fn entry_owner(hierarchy: &Hierarchy, entry_ix: EntryIx) -> String {
+    let mut object_ix = hierarchy.object_metric(entry_ix).object;
+    loop {
+        let object = hierarchy.object(object_ix);
+        if matches!(object.kind, NodeKind::Department | NodeKind::Process) {
+            return object.id.clone();
+        }
+        match object.parent {
+            Some(parent) => object_ix = parent,
+            None => return object.id.clone(),
+        }
+    }
+}
+
+fn edge_description(
+    hierarchy: &Hierarchy,
+    from: EntryIx,
+    to: EntryIx,
+    objects: &[ObjectGeom],
+) -> String {
+    let from_owner = entry_owner(hierarchy, from);
+    let to_owner = entry_owner(hierarchy, to);
+    let from_name = object_name(objects, &from_owner);
+    let to_name = object_name(objects, &to_owner);
+    let from_entry = hierarchy.object_metric(from);
+    let to_entry = hierarchy.object_metric(to);
+    let metric = hierarchy.metric_def(from_entry.metric_def).name.as_str();
+    format!(
+        "{from_name} #{from_owner} / Результат {metric} (#{}) → {to_name} #{to_owner} / Запрос (#{})",
+        from_entry.ext_id, to_entry.ext_id
+    )
+}
+
+fn object_name<'a>(objects: &'a [ObjectGeom], id: &'a str) -> &'a str {
+    objects
+        .iter()
+        .find(|object| object.id == id)
+        .map(|object| object.name.as_str())
+        .unwrap_or(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use polygram_core::{Command, Direction, MetricKind, MetricValue};
+
+    use super::super::sidebar::state::{ChatAction, ChatActionKind, MessageRole, NodeAgentConfig};
+    use super::*;
+
+    fn app_with_nodes(name: &str) -> (PolygramApp, std::path::PathBuf) {
+        let (mut app, directory) = crate::app::test_support::test_app(name);
+        for (id, node_name, kind, parent) in [
+            ("1", "Производство", NodeKind::Department, None),
+            ("205", "Добыча", NodeKind::Process, Some("1")),
+            ("206", "Упаковка", NodeKind::Process, Some("1")),
+            ("207", "Посторонний", NodeKind::Process, None),
+        ] {
+            app.apply_cmd(Command::AddObject {
+                id: Some(id.to_owned()),
+                name: node_name.to_owned(),
+                kind,
+                author: None,
+                at: None,
+                parent: parent.map(str::to_owned),
+                direction: None,
+            });
+        }
+        app.apply_cmd(Command::SetObjectDescription {
+            object: "205".to_owned(),
+            description: "Добывает кристаллы и передаёт их Упаковке".to_owned(),
+        });
+        (app, directory)
+    }
+
+    fn connect_processes(app: &mut PolygramApp) {
+        app.apply_batch(vec![
+            Command::AddMetricDef {
+                id: Some("crystal".to_owned()),
+                name: "Кристаллы".to_owned(),
+                kind: MetricKind::Number,
+                unit: "шт.".to_owned(),
+                api: None,
+            },
+            Command::AddMetricEntry {
+                object: "205".to_owned(),
+                dir: Direction::Result,
+                id: Some("crystal".to_owned()),
+                metric_def: "crystal".to_owned(),
+                name: "Кристаллы".to_owned(),
+                value: MetricValue::Number(1.0),
+                required: MetricValue::Null,
+                max: None,
+                fact: MetricValue::Null,
+            },
+            Command::AddMetricEntry {
+                object: "206".to_owned(),
+                dir: Direction::Request,
+                id: Some("crystal".to_owned()),
+                metric_def: "crystal".to_owned(),
+                name: "Кристаллы".to_owned(),
+                value: MetricValue::Null,
+                required: MetricValue::Number(1.0),
+                max: None,
+                fact: MetricValue::Null,
+            },
+            Command::Connect {
+                from_object: "205".to_owned(),
+                from_entry: "crystal".to_owned(),
+                to_object: "206".to_owned(),
+                to_entry: "crystal".to_owned(),
+                throughput: 100.0,
+            },
+        ]);
+    }
+
+    #[test]
+    fn department_forward_preserves_evidence_but_not_secrets_or_actions() {
+        let (mut app, directory) = app_with_nodes("node_forward_evidence");
+        app.sidebar.set_node_config(
+            "206",
+            NodeAgentConfig {
+                entity: NodeEntityKind::Human,
+                model: String::new(),
+            },
+        );
+        app.sidebar.append_widget_message_once(
+            "1",
+            MessageRole::Agent,
+            "Результат готов".to_owned(),
+            "source-message".to_owned(),
+            vec![
+                ChatWidget::Status {
+                    text: "Готово".to_owned(),
+                },
+                ChatWidget::Image {
+                    title: "Кристалл".to_owned(),
+                    path: "crystal.png".to_owned(),
+                    alt: "Кристалл".to_owned(),
+                },
+                ChatWidget::Comparison {
+                    title: "Сравнение".to_owned(),
+                    before_path: "before.png".to_owned(),
+                    after_path: "after.png".to_owned(),
+                },
+                ChatWidget::File {
+                    title: "Артефакт".to_owned(),
+                    path: "artifact.png".to_owned(),
+                    open_label: "Открыть".to_owned(),
+                },
+                ChatWidget::Secret {
+                    title: "Секрет".to_owned(),
+                    provider: "gemini".to_owned(),
+                    configured: false,
+                },
+                ChatWidget::Actions {
+                    actions: vec![ChatAction {
+                        id: "danger".to_owned(),
+                        label: "Не передавать".to_owned(),
+                        kind: ChatActionKind::OpenPath {
+                            path: "danger".to_owned(),
+                        },
+                    }],
+                },
+            ],
+        );
+
+        let routed = app
+            .forward_message_to("1", 0, "206")
+            .expect("department can write to child");
+        assert!(!routed.reply_queued);
+        let messages = &app.sidebar.chats["206"];
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].source_id.as_deref(), Some("1"));
+        assert_eq!(messages[0].widgets.len(), 4);
+        assert!(messages[0].widgets.iter().all(|widget| !matches!(
+            widget,
+            ChatWidget::Secret { .. } | ChatWidget::Actions { .. }
+        )));
+        assert!(app.sidebar.awaiting_human_reply("206"));
+        assert!(!app.voice.text_request_active());
+
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove forward test directory");
+    }
+
+    #[test]
+    fn process_route_requires_result_edge_and_context_contains_real_topology() {
+        let (mut app, directory) = app_with_nodes("node_process_route");
+        connect_processes(&mut app);
+        app.sidebar.set_node_config(
+            "206",
+            NodeAgentConfig {
+                entity: NodeEntityKind::Human,
+                model: String::new(),
+            },
+        );
+        let recipients = app.allowed_message_targets("205");
+        let ids: BTreeSet<&str> = recipients.iter().map(|target| target.id.as_str()).collect();
+        assert_eq!(ids, BTreeSet::from(["1", "206"]));
+        assert!(app
+            .route_node_message("205", "207", "Нельзя".to_owned(), Vec::new(), 0, None)
+            .is_err());
+        assert!(app
+            .route_node_message("205", "206", "Принято".to_owned(), Vec::new(), 0, None)
+            .is_ok());
+        assert!(app
+            .route_node_message("205", "206", "Цикл".to_owned(), Vec::new(), 5, None)
+            .is_err());
+
+        let objects = app.engine.geometry().objects;
+        let target = SidebarTarget::resolve(&objects, Some("205"));
+        let prompt = app.node_system_instruction(&target).expect("node prompt");
+        for expected in [
+            "Добывает кристаллы",
+            "Кристаллы",
+            "Упаковка #206",
+            "ИСХОДЯЩИЕ СВЯЗИ",
+            "РАЗРЕШЁННЫЕ ПОЛУЧАТЕЛИ",
+        ] {
+            assert!(prompt.contains(expected), "missing {expected}: {prompt}");
+        }
+
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove route test directory");
+    }
+
+    #[test]
+    fn supervisor_statuses_cover_direct_children() {
+        let (mut app, directory) = app_with_nodes("node_supervisor_status");
+        connect_processes(&mut app);
+        let children = app.supervisor_children("1");
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0].id, "205");
+        assert_eq!(children[1].id, "206");
+        assert!(children
+            .iter()
+            .all(|child| child.status != "Нет показателей"));
+
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove supervisor test directory");
+    }
+}

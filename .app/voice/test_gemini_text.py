@@ -13,6 +13,7 @@ from gemini_text import (
     consume_text_model,
     run_text_request,
 )
+from gemini_tools import GeminiToolExecutor
 
 
 class FakeStatus:
@@ -34,6 +35,15 @@ class FakeTools:
     async def execute(self, name, args):
         self.calls.append((name, args))
         return {"result": {"saved": True}}
+
+
+class FakeBridge:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, name, params=None):
+        self.calls.append((name, params))
+        return {"saved": True}
 
 
 class FakeModels:
@@ -90,6 +100,42 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(function_response.id, "call-1")
         self.assertTrue(function_response.response["result"]["saved"])
 
+    async def test_node_prompt_and_configurable_history_reach_model(self):
+        models = FakeModels([
+            SimpleNamespace(function_calls=None, text="Ответ узла", candidates=[])
+        ])
+        history = [{"role": "user", "text": f"Сообщение {index}"} for index in range(25)]
+        result = await consume_text_model(
+            models,
+            FakeTools(),
+            FakeStatus(),
+            "Текущий вопрос",
+            history,
+            system_instruction="Ты — Агент Процесса Добыча",
+        )
+        self.assertEqual(result, "Ответ узла")
+        call = models.calls[0]
+        self.assertEqual(call["config"]["system_instruction"], "Ты — Агент Процесса Добыча")
+        self.assertEqual(len(call["contents"]), 26)
+        self.assertEqual(call["contents"][0].parts[0].text, "Сообщение 0")
+        self.assertEqual(call["contents"][-1].parts[0].text, "Текущий вопрос")
+
+    async def test_send_message_source_and_hop_are_controlled_by_application(self):
+        bridge = FakeBridge()
+        tools = GeminiToolExecutor(bridge, FakeStatus(), source_node_id="205", hop=2)
+        result = await tools.execute("send_message", {
+            "source_id": "spoofed",
+            "hop": 99,
+            "target_id": "206",
+            "text": "Передай результат",
+        })
+        self.assertIn("result", result)
+        name, params = bridge.calls[0]
+        self.assertEqual(name, "send_message")
+        self.assertEqual(params["source_id"], "205")
+        self.assertEqual(params["hop"], 3)
+        self.assertEqual(params["target_id"], "206")
+
     def test_terminal_request_and_sanitized_error(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -124,6 +170,28 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(result.read_text(encoding="utf-8"))
             self.assertEqual(payload["state"], "error")
             self.assertNotIn("secret-key", payload["error"])
+
+    def test_node_request_passes_system_prompt_source_and_hop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = root / "node.request.json"
+            result = root / "node.result.json"
+            request.write_text(json.dumps({
+                "request_id": "node", "target_id": "205", "text": "Ответь",
+                "history": [], "text_model": "own-model", "hop": 2,
+                "system_instruction": "Контекст узла 205",
+            }), encoding="utf-8")
+
+            async def runner(bridge, status, text, history, text_model=None, system_instruction=None, source_node_id=None, hop=0):
+                self.assertEqual(system_instruction, "Контекст узла 205")
+                self.assertEqual(source_node_id, "205")
+                self.assertEqual(hop, 2)
+                return "Готово"
+
+            with patch("gemini_text.PolygramBridge", return_value=object()):
+                code = run_text_request(request, result, runner=runner)
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8"))["response"], "Готово")
 
     def test_litellm_request_preserves_provider_and_target(self):
         with tempfile.TemporaryDirectory() as directory:

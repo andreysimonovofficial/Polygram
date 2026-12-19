@@ -51,6 +51,18 @@ pub(crate) struct MediaConfig {
     pub api_key: String,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NodeModelSource {
+    Node,
+    NodeType,
+    Application,
+}
+
+pub(crate) struct ResolvedNodeModel {
+    pub config: MediaConfig,
+    pub source: NodeModelSource,
+}
+
 impl MediaConfig {
     pub fn missing_requirements(&self) -> Vec<String> {
         let mut missing = Vec::new();

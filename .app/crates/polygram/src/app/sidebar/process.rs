@@ -1,8 +1,8 @@
 //! Правая часть Sidebar для выбранной Поли, Отдела или Процесса.
 
 use egui::{
-    CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, RichText, Sense, Stroke, TextEdit,
-    Ui, Vec2, containers::Panel,
+    containers::Panel, CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, RichText, Sense,
+    Stroke, TextEdit, Ui, Vec2,
 };
 
 use super::{
@@ -11,7 +11,7 @@ use super::{
     state::SidebarState,
     style, text,
 };
-use crate::app::voice;
+use crate::app::{node_agents::SupervisorChild, voice};
 
 pub const COMPOSER_HEIGHT: f32 = 145.0;
 
@@ -22,8 +22,11 @@ pub fn show(
     target: &SidebarTarget,
     log_lines: &[execution::ExecutionLine],
     voice_data: &voice::VoicePanelData,
+    supervisor_children: &[SupervisorChild],
+    target_text_active: bool,
 ) -> chat::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
+        || target_text_active
         || (target.kind == SidebarTargetKind::Poly && voice_data.working);
     if !state.pinned && !state.process_preview {
         return chat::ComposerAction::default();
@@ -51,8 +54,10 @@ pub fn show(
             if target.kind != SidebarTargetKind::Poly {
                 action.description_save = render_description(ui, state, target);
             }
-            render_chat_header(ui, target);
-            let composer_height = chat::composer_height(ui, voice_data);
+            render_chat_header(ui, state, target);
+            let human = target.kind != SidebarTargetKind::Poly
+                && state.node_entity(&target.id) == super::state::NodeEntityKind::Human;
+            let composer_height = chat::composer_height(ui, voice_data, human);
             let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
@@ -69,6 +74,60 @@ pub fn show(
                             })
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 10.0;
+                                if !supervisor_children.is_empty() {
+                                    ui.label(
+                                        RichText::new("ДЕТИ ОТДЕЛА")
+                                            .font(style::semibold(11.0))
+                                            .color(style::TEXT_DIM),
+                                    );
+                                    for child in supervisor_children {
+                                        ui.horizontal_wrapped(|ui| {
+                                            let kind = match child.kind {
+                                                polygram_core::NodeKind::Department => "Отдел",
+                                                _ => "Процесс",
+                                            };
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{kind} «{}»: {}",
+                                                    child.name, child.status
+                                                ))
+                                                .font(style::regular(11.5))
+                                                .color(style::TEXT_SECONDARY),
+                                            );
+                                            let action_label = match child.kind {
+                                                polygram_core::NodeKind::Process => {
+                                                    "Написать процессу"
+                                                }
+                                                _ => "Написать отделу",
+                                            };
+                                            if ui.small_button(action_label).clicked() {
+                                                action.write_to_child = Some(child.id.clone());
+                                            }
+                                        });
+                                    }
+                                    ui.add_space(4.0);
+                                }
+                                if let Some(outgoing) = state.outgoing_target.as_deref() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Сообщение от этого Отдела → #{outgoing}"
+                                            ))
+                                            .font(style::medium(11.5))
+                                            .color(style::GREEN),
+                                        );
+                                        if ui.small_button("Отмена").clicked() {
+                                            action.clear_outgoing = true;
+                                        }
+                                    });
+                                }
+                                if state.awaiting_human_reply(&target.id) {
+                                    ui.label(
+                                        RichText::new("Ожидает ответа человека")
+                                            .font(style::medium(11.5))
+                                            .color(style::TEXT_DIM),
+                                    );
+                                }
                                 if agent_active {
                                     execution::render(
                                         ui,
@@ -84,6 +143,8 @@ pub fn show(
             });
             let composer_action = chat::render_composer(ui, state, target, voice_data);
             action.send = composer_action.send;
+            action.attach_files = composer_action.attach_files;
+            action.human_reply = composer_action.human_reply;
             action.talk = composer_action.talk;
             action.pause = composer_action.pause;
             action.single_cycle = composer_action.single_cycle;
@@ -308,7 +369,7 @@ fn render_description(
     saved
 }
 
-fn render_chat_header(ui: &mut Ui, target: &SidebarTarget) {
+fn render_chat_header(ui: &mut Ui, state: &SidebarState, target: &SidebarTarget) {
     Frame::new()
         .inner_margin(Margin {
             left: 16,
@@ -319,13 +380,16 @@ fn render_chat_header(ui: &mut Ui, target: &SidebarTarget) {
         .show(ui, |ui| {
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::hover());
-            text::paint_single_line(
-                ui,
-                rect,
-                target.chat_title(),
-                style::semibold(11.0),
-                style::TEXT_DIM,
-            );
+            let title = if target.kind == SidebarTargetKind::Poly {
+                target.chat_title().to_owned()
+            } else {
+                format!(
+                    "{} · {}",
+                    target.chat_title(),
+                    state.node_entity(&target.id).title().to_uppercase()
+                )
+            };
+            text::paint_single_line(ui, rect, &title, style::semibold(11.0), style::TEXT_DIM);
         });
 }
 
@@ -351,7 +415,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &[], &voice_data);
+                        let _ = show(ui, &mut state, &target, &[], &voice_data, &[], false);
                     });
                 });
             });

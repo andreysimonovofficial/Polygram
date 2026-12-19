@@ -9,10 +9,20 @@ impl VoiceState {
     }
 
     pub(crate) fn text_request_active(&self) -> bool {
-        self.text_request.is_some()
+        self.text_request.is_some() || !self.pending_text_requests.is_empty()
     }
 
-    fn queue_event(&mut self, event: VoiceMessageEvent) {
+    pub(crate) fn text_target_active(&self, target_id: &str) -> bool {
+        self.text_request
+            .as_ref()
+            .is_some_and(|request| request.target_id() == target_id)
+            || self
+                .pending_text_requests
+                .iter()
+                .any(|request| request.target_id == target_id)
+    }
+
+    pub(super) fn queue_event(&mut self, event: VoiceMessageEvent) {
         if event.event_id.is_empty()
             || self
                 .pending_events
@@ -76,6 +86,7 @@ impl VoiceState {
                 self.queue_event(event);
             }
         }
+        // Следующий запуск выполняет PolygramApp после записи ответов в Sidebar.
         self.scan_voice_events();
         self.scan_text_results();
         self.models.tick();

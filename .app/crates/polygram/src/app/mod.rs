@@ -8,7 +8,7 @@ use egui::Pos2;
 use polygram_canvas::Canvas;
 use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
 use polygram_core::types::{ContainerDirection, Direction};
-use polygram_core::{Command, Engine, runtime::Published, types::Scope};
+use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
 mod actions;
 mod application;
@@ -26,6 +26,7 @@ mod log_panel;
 mod mcp;
 mod native_window;
 mod navigation;
+mod node_agents;
 mod persistence;
 mod production;
 mod screen_bounds;

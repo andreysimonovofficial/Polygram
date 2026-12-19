@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 use polygram_core::{Command, Direction, Engine, Scope};
 use serde::{Deserialize, Serialize};
 
-use super::PolygramApp;
 use super::production::ProductionSnapshot;
 use super::sidebar::SidebarSnapshot;
 use super::sources::{SourcesSnapshot, SourcesState};
 use super::voice::{ModelCapability, ModelProvider, VoiceMode};
+use super::PolygramApp;
 
 const SCHEMA_VERSION: u32 = 1;
 const WORKSPACE_FILE: &str = "polygram.workspace.json";
@@ -82,6 +82,10 @@ fn default_litellm_url() -> String {
     super::voice::DEFAULT_LITELLM_BASE_URL.to_owned()
 }
 
+fn default_node_context_messages() -> usize {
+    20
+}
+
 /// Видимое состояние рабочего пространства, восстанавливаемое после запуска.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ViewSnapshot {
@@ -95,6 +99,12 @@ pub struct ViewSnapshot {
     pub voice_mode: VoiceMode,
     #[serde(default)]
     pub voice_text_model: String,
+    #[serde(default)]
+    pub department_text_model: String,
+    #[serde(default)]
+    pub process_text_model: String,
+    #[serde(default = "default_node_context_messages")]
+    pub node_context_messages: usize,
     #[serde(default)]
     pub voice_live_model: String,
     #[serde(default)]
@@ -131,6 +141,9 @@ impl Default for ViewSnapshot {
             sidebar: SidebarSnapshot::default(),
             voice_mode: VoiceMode::default(),
             voice_text_model: String::new(),
+            department_text_model: String::new(),
+            process_text_model: String::new(),
+            node_context_messages: default_node_context_messages(),
             voice_live_model: String::new(),
             text_provider: ModelProvider::Gemini,
             image_provider: ModelProvider::LiteLlm,
@@ -181,6 +194,15 @@ impl WorkspaceSnapshot {
                 sidebar: app.sidebar.snapshot(),
                 voice_mode: app.voice.mode(),
                 voice_text_model: app.voice.text_model().to_owned(),
+                department_text_model: app
+                    .voice
+                    .node_type_model(super::sidebar::model::SidebarTargetKind::Department)
+                    .to_owned(),
+                process_text_model: app
+                    .voice
+                    .node_type_model(super::sidebar::model::SidebarTargetKind::Process)
+                    .to_owned(),
+                node_context_messages: app.voice.node_context_messages(),
                 voice_live_model: app.voice.live_model().to_owned(),
                 text_provider: app.voice.provider(ModelCapability::Text),
                 image_provider: app.voice.provider(ModelCapability::Image),
@@ -241,6 +263,16 @@ impl WorkspaceSnapshot {
         app.sync_canvas_from_engine();
         let mut view = self.view;
         app.voice.set_text_model(view.voice_text_model);
+        app.voice.set_node_type_model(
+            super::sidebar::model::SidebarTargetKind::Department,
+            view.department_text_model,
+        );
+        app.voice.set_node_type_model(
+            super::sidebar::model::SidebarTargetKind::Process,
+            view.process_text_model,
+        );
+        app.voice
+            .set_node_context_messages(view.node_context_messages);
         app.voice.set_live_model(view.voice_live_model);
         app.voice.set_mode(view.voice_mode);
         app.voice
@@ -573,6 +605,18 @@ mod tests {
         original.sources.ui.view.window_position = Some([30.0, 50.0]);
         original.sources.ui.view.window_size = Some([900.0, 550.0]);
         original.voice.set_mode(VoiceMode::Local);
+        original.voice.set_node_type_model(
+            crate::app::sidebar::model::SidebarTargetKind::Process,
+            "litellm:process-default".to_owned(),
+        );
+        original.voice.set_node_context_messages(35);
+        original.sidebar.set_node_config(
+            "process",
+            crate::app::sidebar::state::NodeAgentConfig {
+                entity: crate::app::sidebar::state::NodeEntityKind::Human,
+                model: "gemini:node-own".to_owned(),
+            },
+        );
         original.window = NativeWindowSnapshot {
             position: Some([-180.0, 64.0]),
             size: [1510.0, 920.0],
@@ -601,6 +645,19 @@ mod tests {
         assert!(restored.sources.ui.view.open);
         assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
         assert_eq!(restored.voice.mode(), VoiceMode::Local);
+        assert_eq!(restored.voice.node_context_messages(), 35);
+        assert_eq!(
+            restored
+                .voice
+                .node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process),
+            "litellm:process-default"
+        );
+        let node_config = restored.sidebar.node_config("process");
+        assert_eq!(
+            node_config.entity,
+            crate::app::sidebar::state::NodeEntityKind::Human
+        );
+        assert_eq!(node_config.model, "gemini:node-own");
         assert_eq!(
             restored.window,
             NativeWindowSnapshot {
@@ -660,13 +717,11 @@ mod tests {
             .find(|object| object.id == "process")
             .unwrap();
         assert_eq!(process.description, "Каноническое описание");
-        assert!(
-            WorkspaceSnapshot::capture(&restored)
-                .view
-                .sidebar
-                .descriptions
-                .is_empty()
-        );
+        assert!(WorkspaceSnapshot::capture(&restored)
+            .view
+            .sidebar
+            .descriptions
+            .is_empty());
         let journal_len = restored.engine.command_journal().len();
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).expect("read migrated workspace"))

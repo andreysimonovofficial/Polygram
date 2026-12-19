@@ -4,12 +4,18 @@ use egui::{RichText, Ui};
 use polygram_canvas::Theme;
 
 use super::{
-    DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL, ModelCapability, ModelProvider,
-    VoiceMode, VoiceState, key_store, models::GeminiModel,
+    key_store, models::GeminiModel, ModelCapability, ModelProvider, VoiceMode, VoiceState,
+    DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
 use crate::app::design;
 
-pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
+pub(crate) fn render_settings(
+    ui: &mut Ui,
+    state: &mut VoiceState,
+    theme: &Theme,
+    node_gemini: bool,
+    node_litellm: bool,
+) {
     let mut selected_mode = state.mode;
     let gemini_key = state.gemini_key.clone();
     let mut save_key = false;
@@ -53,7 +59,9 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
     ]
     .iter()
     .any(|capability| state.provider(*capability) == ModelProvider::LiteLlm);
-    if any_gemini {
+    let gemini_enabled = any_gemini || node_gemini;
+    let litellm_enabled = any_litellm || node_litellm;
+    if gemini_enabled {
         state.models.ensure(&gemini_key);
     }
 
@@ -66,6 +74,49 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
         "Текст",
         !state.text_request_active(),
     );
+    ui.add_space(10.0);
+    egui::CollapsingHeader::new("Модели узлов и контекст")
+        .default_open(false)
+        .show(ui, |ui| {
+            for (target, label) in [
+                (
+                    crate::app::sidebar::model::SidebarTargetKind::Department,
+                    "Все Отделы",
+                ),
+                (
+                    crate::app::sidebar::model::SidebarTargetKind::Process,
+                    "Все Процессы",
+                ),
+            ] {
+                let mut model = state.node_type_model(target).to_owned();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut model)
+                            .hint_text(format!("{label}: пусто = модель приложения"))
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed()
+                {
+                    state.set_node_type_model(target, model);
+                }
+            }
+            design::muted(
+                ui,
+                theme,
+                "Пусто = уровень выше. Для исключения провайдера: gemini:модель или litellm:модель.",
+            );
+            let mut context_messages = state.node_context_messages();
+            if ui
+                .add(
+                    egui::DragValue::new(&mut context_messages)
+                        .range(1..=200)
+                        .prefix("Сообщений в контексте узла: "),
+                )
+                .changed()
+            {
+                state.set_node_context_messages(context_messages);
+            }
+        });
     ui.add_space(10.0);
     render_capability(
         ui,
@@ -88,7 +139,7 @@ pub(crate) fn render_settings(ui: &mut Ui, state: &mut VoiceState, theme: &Theme
     );
     ui.add_space(14.0);
 
-    if any_litellm {
+    if litellm_enabled {
         design::muted(ui, theme, "LITELLM_BASE_URL");
         ui.add(
             egui::TextEdit::singleline(&mut state.litellm_base_url)
