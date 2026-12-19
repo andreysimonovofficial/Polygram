@@ -87,6 +87,8 @@ fn create_department_at(
         parent: parent.clone(),
         direction: None,
         author: None,
+        icon: None,
+        description: None,
     });
     let message = if let Some(department_id) = parent {
         format!(

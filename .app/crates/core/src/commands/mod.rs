@@ -55,9 +55,11 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             kind,
             at,
             parent,
-            direction,
+            icon,
+            description,
             author: _,
-        } => handle_add_object(engine, id, name, kind, at, parent, direction),
+            direction,
+        } => handle_add_object(engine, id, name, kind, at, parent, icon, description, direction),
         Command::RemoveObject { object } => handle_remove_object(engine, &object),
         Command::RenameObject { object, name } => handle_rename_object(engine, &object, name),
         Command::SetObjectParent { object, parent } => {

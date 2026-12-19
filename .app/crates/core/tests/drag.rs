@@ -66,6 +66,8 @@ fn reorder_metric_entry_moves_within_requests() {
             parent: None,
             direction: None,
             author: None,
+            icon: None,
+            description: None,
         },
     )
     .unwrap();
@@ -136,6 +138,8 @@ fn reorder_metric_entry_moves_within_outputs() {
             parent: None,
             direction: None,
             author: None,
+            icon: None,
+            description: None,
         },
     )
     .unwrap();
@@ -205,6 +209,8 @@ fn reorder_metric_entry_same_index_noop() {
             parent: None,
             direction: None,
             author: None,
+            icon: None,
+            description: None,
         },
     )
     .unwrap();
@@ -1031,6 +1037,8 @@ fn engine_allows_more_than_eight_metrics_on_one_side() {
         parent: None,
         direction: None,
         author: None,
+        icon: None,
+        description: None,
     }).unwrap();
 
     for index in 0..10 {

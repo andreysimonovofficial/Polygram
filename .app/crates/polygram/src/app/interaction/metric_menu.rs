@@ -348,6 +348,8 @@ mod tests {
                         at: Some([100, 80]),
                         parent: None,
                         direction: None,
+                        icon: None,
+                        description: None,
                     },
                     Command::AddMetricDef {
                         id: Some("views".to_owned()),

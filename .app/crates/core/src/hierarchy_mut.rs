@@ -13,6 +13,8 @@ impl Hierarchy {
         kind: NodeKind,
         parent: Option<ObjectIx>,
         direction: Option<ContainerDirection>,
+        icon: Option<String>,
+        description: Option<String>,
     ) -> Result<ObjectIx> {
         let ext_id = id.unwrap_or_else(|| format!("obj_{}", self.id_counter));
         self.id_counter += 1;
@@ -43,8 +45,8 @@ impl Hierarchy {
             results: Vec::new(),
             entry_ix: None,
             alive: true,
-            icon: String::new(),
-            description: String::new(),
+            icon: icon.unwrap_or_default(),
+            description: description.unwrap_or_default(),
             z_order,
         });
         self.children.push(Vec::new());

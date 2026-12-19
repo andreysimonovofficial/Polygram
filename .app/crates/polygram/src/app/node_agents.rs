@@ -485,6 +485,8 @@ mod tests {
                 at: None,
                 parent: parent.map(str::to_owned),
                 direction: None,
+                icon: None,
+                description: None,
             });
         }
         app.apply_cmd(Command::SetObjectDescription {

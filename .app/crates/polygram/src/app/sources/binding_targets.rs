@@ -162,6 +162,8 @@ mod tests {
                         at: None,
                         parent: None,
                         direction: None,
+                        icon: None,
+                        description: None,
                     },
                     Command::AddObject {
                         id: Some("youtube".into()),
@@ -171,6 +173,8 @@ mod tests {
                         at: None,
                         parent: Some("media".into()),
                         direction: None,
+                        icon: None,
+                        description: None,
                     },
                     Command::AddMetricDef {
                         id: Some("views_def".into()),

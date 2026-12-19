@@ -23,6 +23,8 @@ fn add_process_with_views(app: &mut PolygramApp) {
                     at: None,
                     parent: None,
                     direction: None,
+                    icon: None,
+                    description: None,
                 },
                 Command::AddMetricDef {
                     id: Some("views_def".into()),

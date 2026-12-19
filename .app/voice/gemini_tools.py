@@ -99,14 +99,16 @@ _DECLARATIONS = [
     ),
     _tool(
         "create_object",
-        "Создать Отдел или Процесс. ID назначает приложение; не передавать технический id.",
+        "Создать Отдел или Процесс. Обязательно передавать имя подходящей Lucide-иконки и краткое описание. Выбирать по названию объекта, полному запросу и родительскому Отделу; например, маркетинг — megaphone, продажи — shopping-cart, добыча — pickaxe, упаковка — package, склад — warehouse. ID назначает приложение; не передавать технический id.",
         {
             "name": {"type": "STRING"},
             "kind": {"type": "STRING", "enum": ["department", "process"]},
             "parent_id": {"type": "STRING", "nullable": True},
             "at": {"type": "ARRAY", "items": {"type": "INTEGER"}},
+            "icon": {"type": "STRING", "description": "Имя наиболее подходящей Lucide-иконки в kebab-case; не использовать folder/play, если есть иконка по смыслу."},
+            "description": {"type": "STRING", "description": "Краткое содержательное описание Отдела или Процесса на русском."},
         },
-        ["name", "kind"],
+        ["name", "kind", "icon", "description"],
     ),
     _tool("rename_object", "Переименовать существующий Отдел или Процесс.", {**_OBJECT_ID, "name": {"type": "STRING"}}, ["object_id", "name"]),
     _tool(
@@ -145,15 +147,16 @@ _DECLARATIONS = [
     ),
     _tool(
         "add_metric",
-        "Добавить показатель с указанным человекочитаемым названием в Запрос или Результат Процесса.",
+        "Добавить показатель с указанным человекочитаемым названием и обязательным кратким описанием его смысла в Запрос или Результат Процесса. Описание учитывает название показателя, Процесс, направление и полный запрос пользователя.",
         {
             **_OBJECT_ID,
             "name": {"type": "STRING", "description": "Именно отображаемое название, например Просмотры."},
             "direction": {"type": "STRING", "enum": ["request", "result"], "description": "По умолчанию result."},
             "kind": {"type": "STRING", "enum": ["number", "time", "date", "deadline", "percentage", "binary", "duration", "money", "text", "formula", "timestamp"]},
             "unit": {"type": "STRING"},
+            "description": {"type": "STRING", "description": "Кратко объясняет, что измеряет показатель и какую роль играет в Запросе или Результате."},
         },
-        ["object_id", "name"],
+        ["object_id", "name", "description"],
     ),
     _tool(
         "update_metric",

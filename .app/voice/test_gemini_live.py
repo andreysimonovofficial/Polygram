@@ -160,6 +160,8 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         instruction = config["system_instruction"]
         self.assertIn("Экскурсия — отдельный режим только по явной просьбе", instruction)
         self.assertIn("строго по одному шагу", instruction)
+        self.assertIn("сообщению пользователя и родительскому Отделу", instruction)
+        self.assertIn("При каждом вызове add_metric обязательно", instruction)
         declarations = config["tools"][0]["function_declarations"]
         self.assertIn("get_tour", {item["name"] for item in declarations})
 

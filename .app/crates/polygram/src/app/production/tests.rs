@@ -62,6 +62,39 @@ fn template_builds_live_topology_and_persistent_actions() {
     );
     assert_eq!(app.canvas.edges.len(), 2);
     assert!(app.production.data.paused.contains(&enterprise));
+    for icon in ["factory", "pickaxe", "package", "warehouse"] {
+        assert!(
+            egui_lucide::Lucide::from_name(icon).is_some(),
+            "unknown Lucide icon: {icon}"
+        );
+    }
+    let enterprise_object = app
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.id == enterprise)
+        .expect("enterprise object");
+    assert_eq!(enterprise_object.icon, "factory");
+    assert!(!enterprise_object.description.is_empty());
+    for (id, icon) in [
+        (&mining, "pickaxe"),
+        (&packaging, "package"),
+        (&storage, "warehouse"),
+    ] {
+        let process = app
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == *id)
+            .expect("process object");
+        assert_eq!(process.icon, icon);
+        assert!(!process.description.is_empty());
+        assert!(process
+            .requests
+            .iter()
+            .chain(&process.results)
+            .all(|metric| !metric.description.is_empty()));
+    }
     assert_eq!(
         app.engine
             .hierarchy()

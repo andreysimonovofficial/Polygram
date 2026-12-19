@@ -44,6 +44,8 @@ pub fn create_process_at(
         parent: parent_id,
         direction: None,
         author: None,
+        icon: None,
+        description: None,
     };
     if let Err(error) = app.engine.apply(Scope::Root, command) {
         app.log_event(
@@ -109,6 +111,8 @@ mod tests {
                         at: Some([x, 80]),
                         parent: None,
                         direction: None,
+                        icon: None,
+                        description: None,
                     },
                 )
                 .unwrap();

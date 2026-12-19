@@ -6,6 +6,22 @@ from dataclasses import dataclass
 from tour import build_tour, describe_step, focus_params
 
 WAKE_WORDS = ("поли", "пали", "поля", "поле")
+_OBJECT_CONTEXTS = (
+    (("добыч", "шахт", "кристалл"), "pickaxe", "Извлекает сырьё или создаёт кристаллы."),
+    (("упаков", "короб", "пакет"), "package", "Упаковывает и подготавливает продукцию."),
+    (("склад", "хранен", "логист"), "warehouse", "Отвечает за хранение и движение запасов."),
+    (("маркетинг", "реклам", "продвиж", "кампан"), "megaphone", "Отвечает за продвижение и привлечение аудитории."),
+    (("продаж", "сделк", "воронк", "коммерц"), "shopping-cart", "Отвечает за продажи, сделки и коммерческий результат."),
+    (("финанс", "выручк", "бюджет", "расход"), "dollar-sign", "Отвечает за финансовые результаты и расходы."),
+    (("аналит", "отчёт", "отчет", "данн", "показател"), "bar-chart-2", "Анализирует данные и формирует отчётность."),
+    (("юрид", "договор", "прав"), "scale", "Решает юридические вопросы и работает с договорами."),
+    (("персонал", "сотрудник", "найм", "hr"), "users", "Отвечает за персонал и кадровые процессы."),
+    (("разработ", "программ", "код", "инженер"), "code", "Разрабатывает и поддерживает программные решения."),
+    (("поддерж", "helpdesk"), "headset", "Помогает пользователям и обрабатывает обращения."),
+    (("стратег", "цель", "планирован"), "target", "Поддерживает стратегическое планирование и достижение целей."),
+    (("сервер", "инфраструкт", "сеть", "инфраструктур"), "server", "Поддерживает ИТ-инфраструктуру и сервисы."),
+    (("производ", "фабрик", "завод"), "factory", "Организует производство и выпуск продукции."),
+)
 
 
 def command_after_wake_word(text):
@@ -114,6 +130,10 @@ class VoiceAgent:
                     "object_id": process["id"],
                     "name": self._name(name),
                     "direction": "request" if direction.casefold() == "запрос" else "result",
+                    "description": (
+                        f"Показатель «{self._name(name)}» описывает "
+                        f"{direction.casefold()} процесса «{process['name']}»."
+                    ),
                 },
             )
             return AgentReply(
@@ -137,7 +157,13 @@ class VoiceAgent:
                     if not parent:
                         parent = self.bridge.call(
                             "create_object",
-                            {"name": self._name(parent_name), "kind": "department"},
+                            {
+                                "name": self._name(parent_name),
+                                "kind": "department",
+                                **self._object_metadata(
+                                    "department", self._name(parent_name), text
+                                ),
+                            },
                         )
                         created_parent = True
             name = self._name(name)
@@ -145,6 +171,7 @@ class VoiceAgent:
             if existing:
                 return AgentReply(f"{self._kind_label(kind)} {existing['name']} уже существует.")
             params = {"name": name, "kind": kind}
+            params.update(self._object_metadata(kind, name, text))
             if parent:
                 params["parent_id"] = parent["id"]
             result = self.bridge.call("create_object", params)
@@ -263,6 +290,25 @@ class VoiceAgent:
         if not name or len(name) > 80:
             raise RuntimeError("Название должно содержать от 1 до 80 символов.")
         return name
+
+    @staticmethod
+    def _object_metadata(kind, name, context):
+        folded_name = name.casefold()
+        folded_context = context.casefold()
+        matches = []
+        for keywords, icon, description in _OBJECT_CONTEXTS:
+            name_score = sum(keyword in folded_name for keyword in keywords)
+            context_score = sum(keyword in folded_context for keyword in keywords)
+            score = name_score * 3 + context_score
+            if score:
+                matches.append((score, name_score, icon, description))
+        if matches:
+            _, _, icon, description = max(matches)
+        elif kind == "department":
+            icon, description = "building", "Организует работу отдела."
+        else:
+            icon, description = "play", "Выполняет описанный пользователем процесс."
+        return {"icon": icon, "description": description}
 
     @staticmethod
     def _kind_label(kind):

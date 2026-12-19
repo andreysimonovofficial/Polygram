@@ -68,6 +68,10 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
             .map(|definition| definition.unit.clone())
             .unwrap_or_default()
     });
+    let description = required_str(params, "description")?.trim().to_owned();
+    if description.is_empty() {
+        return Err("Metric description must not be empty".to_owned());
+    }
     let mut commands = Vec::new();
     if existing.is_none() {
         commands.push(Command::AddMetricDef {
@@ -89,6 +93,12 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
         max: None,
         fact: MetricValue::Null,
     });
+    commands.push(Command::SetEntryDescription {
+        object: object_id.to_owned(),
+        entry: entry_id.clone(),
+        direction,
+        description: description.clone(),
+    });
     let applied = apply_batch(app, commands)?;
     let entry_id = applied
         .last()
@@ -102,6 +112,7 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
         "kind": kind,
         "unit": unit,
         "direction": direction,
+        "description": description,
         "saved": true,
     }))
 }

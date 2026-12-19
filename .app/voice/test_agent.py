@@ -79,6 +79,20 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertTrue(reply.changed)
         self.assertEqual(self.bridge.calls[-1][0], "add_metric")
         self.assertEqual(self.bridge.calls[-1][1]["direction"], "result")
+        self.assertIn("Показатель «Просмотры»", self.bridge.calls[-1][1]["description"])
+
+    def test_creation_metadata_uses_object_name_and_full_request_context(self):
+        reply = self.agent.execute(
+            "Поли, создай процесс Кампания в отделе Маркетинг для продвижения продукта"
+        )
+        self.assertTrue(reply.changed)
+        creates = [
+            params for method, params in self.bridge.calls if method == "create_object"
+        ]
+        self.assertEqual(creates[0]["icon"], "megaphone")
+        self.assertIn("продвижение", creates[0]["description"])
+        self.assertEqual(creates[1]["icon"], "megaphone")
+        self.assertIn("parent_id", creates[1])
 
     def test_reads_process_count(self):
         self.agent.execute("создай процесс YouTube")

@@ -61,13 +61,19 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.executor = GeminiToolExecutor(self.bridge, FakeStatus())
 
     async def test_declared_tool_is_executed_through_local_bridge(self):
+        args = {
+            "name": "Публикации",
+            "kind": "process",
+            "icon": "megaphone",
+            "description": "Публикует материалы для продвижения продукта.",
+        }
         result = await self.executor.execute(
-            "create_object", {"name": "Публикации", "kind": "process"}
+            "create_object", args
         )
         self.assertEqual(result["result"]["id"], "process-1")
         self.assertEqual(
             self.bridge.calls,
-            [("create_object", {"name": "Публикации", "kind": "process"})],
+            [("create_object", args)],
         )
 
     async def test_set_description_is_forwarded_with_direction(self):
@@ -116,6 +122,14 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         by_name = {item["name"]: item for item in names}
         self.assertNotIn("id", by_name["create_object"]["parameters"]["properties"])
         self.assertNotIn("id", by_name["add_metric"]["parameters"]["properties"])
+        self.assertEqual(
+            by_name["create_object"]["parameters"]["required"],
+            ["name", "kind", "icon", "description"],
+        )
+        self.assertEqual(
+            by_name["add_metric"]["parameters"]["required"],
+            ["object_id", "name", "description"],
+        )
         self.assertIn("move_object", by_name)
         self.assertIn("focus_object", by_name)
         self.assertIn("get_tour", by_name)

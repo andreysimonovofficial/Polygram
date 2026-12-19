@@ -84,6 +84,8 @@ pub fn compute_metric_drop_object(
                         at: Some([final_cell.0, final_cell.1]),
                         parent: None,
                         direction: None,
+                        icon: None,
+                        description: None,
                         author: None,
                     });
                     commands.push(Command::SetObjectParent {
@@ -107,6 +109,8 @@ pub fn compute_metric_drop_object(
                     at: Some([final_cell.0, final_cell.1]),
                     parent: None,
                     direction: None,
+                    icon: None,
+                    description: None,
                     author: None,
                 });
                 target_object_id = process_id.clone();

@@ -65,6 +65,8 @@ pub fn compute_container_drop(
                 at: Some([final_cell.0, final_cell.1]),
                 parent: None,
                 direction: None,
+                icon: None,
+                description: None,
                 author: None,
             });
             target_object_id = process_id.clone();
@@ -88,6 +90,8 @@ pub fn compute_container_drop(
                 at: Some([final_cell.0, final_cell.1]),
                 parent: None,
                 direction: None,
+                icon: None,
+                description: None,
                 author: None,
             });
             target_object_id = process_id.clone();

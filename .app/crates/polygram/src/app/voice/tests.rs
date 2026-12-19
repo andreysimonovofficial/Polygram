@@ -251,6 +251,8 @@ fn queued_request_refreshes_history_with_previous_answer_but_not_later_user_comm
         at: None,
         parent: None,
         direction: None,
+        icon: None,
+        description: None,
     });
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "first".to_owned(),
@@ -311,6 +313,8 @@ fn attachment_only_submission_is_not_lost_or_replaced_by_previous_command() {
         at: None,
         parent: None,
         direction: None,
+        icon: None,
+        description: None,
     });
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "active".to_owned(),
@@ -374,6 +378,8 @@ fn human_node_waits_for_manual_reply_without_starting_llm() {
         at: None,
         parent: None,
         direction: None,
+        icon: None,
+        description: None,
     });
     app.sidebar.set_node_config(
         "205",

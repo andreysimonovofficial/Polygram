@@ -43,6 +43,8 @@ pub fn handle_add_object(
     kind: NodeKind,
     at: Option<[i32; 2]>,
     parent: Option<String>,
+    icon: Option<String>,
+    description: Option<String>,
     direction: Option<ContainerDirection>,
 ) -> Result<Applied> {
     // Контейнер должен иметь направление.
@@ -101,12 +103,16 @@ pub fn handle_add_object(
         Some([x, y]) => {
             // Наложение разрешено по умолчанию: объект размещается в указанных
             // координатах независимо от наличия других объектов nearby.
-            let ix = engine.hier.add_object(id, name, kind, parent_ix, direction)?;
+            let ix = engine
+                .hier
+                .add_object(id, name, kind, parent_ix, direction, icon.clone(), description.clone())?;
             engine.sync_sizes();
             (ix, x, y)
         }
         None => {
-            let ix = engine.hier.add_object(id, name, kind, parent_ix, direction)?;
+            let ix = engine
+                .hier
+                .add_object(id, name, kind, parent_ix, direction, icon.clone(), description.clone())?;
             engine.sync_sizes();
             let (x, y) = if let Some(p) = parent_ix {
                 engine

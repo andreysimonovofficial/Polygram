@@ -23,6 +23,7 @@ struct TemplateDefinition {
     version: u32,
     title: String,
     description: String,
+    icon: String,
     requirements: TemplateRequirements,
     metrics: Vec<TemplateMetric>,
     processes: Vec<TemplateProcess>,
@@ -49,6 +50,7 @@ struct TemplateProcess {
     kind: String,
     name: String,
     description: String,
+    icon: String,
     at: [i32; 2],
     input: Option<TemplateInput>,
     result: TemplateResult,
@@ -76,8 +78,16 @@ impl TemplateDefinition {
                 self.schema_version
             ));
         }
-        if self.id.trim().is_empty() || self.title.trim().is_empty() || self.version == 0 {
-            return Err("Шаблон должен содержать ID, название и положительную версию.".to_owned());
+        if self.id.trim().is_empty()
+            || self.title.trim().is_empty()
+            || self.description.trim().is_empty()
+            || self.icon.trim().is_empty()
+            || self.version == 0
+        {
+            return Err(
+                "Шаблон должен содержать ID, название, описание, иконку и положительную версию."
+                    .to_owned(),
+            );
         }
         if self.processes.is_empty() {
             return Err("Шаблон должен содержать хотя бы один Процесс.".to_owned());
@@ -101,6 +111,15 @@ impl TemplateDefinition {
         let mut available_results = BTreeSet::new();
         for process in &self.processes {
             production_kind(&process.kind)?;
+            if process.name.trim().is_empty()
+                || process.description.trim().is_empty()
+                || process.icon.trim().is_empty()
+            {
+                return Err(format!(
+                    "Процесс {} должен содержать название, иконку и описание.",
+                    process.key
+                ));
+            }
             if !metric_ids.contains(process.result.metric.as_str()) {
                 return Err(format!(
                     "Показатель {} не объявлен в шаблоне",
@@ -194,6 +213,8 @@ impl PolygramApp {
                 at: Some([0, 0]),
                 parent: None,
                 direction: None,
+                icon: Some(template.icon.clone()),
+                description: None,
             },
             Command::SetObjectDescription {
                 object: enterprise_id.clone(),
@@ -211,6 +232,8 @@ impl PolygramApp {
                     at: Some(process.at),
                     parent: Some(enterprise_id.clone()),
                     direction: None,
+                    icon: Some(process.icon.clone()),
+                    description: None,
                 },
                 Command::SetObjectDescription {
                     object: process_id.clone(),

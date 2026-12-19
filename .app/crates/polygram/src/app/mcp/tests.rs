@@ -27,29 +27,29 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
     call(
         &mut app,
         "create_object",
-        json!({ "id": "media", "name": "Медиа", "kind": "department" }),
+        json!({ "id": "media", "name": "Медиа", "kind": "department", "icon": "folder", "description": "Отдел медиа" }),
     );
     assert_eq!(app.camera_navigation.pending_focus_id(), Some("media"));
     call(
         &mut app,
         "create_object",
-        json!({ "id": "youtube", "name": "YouTube", "kind": "process", "parent_id": "media" }),
+        json!({ "id": "youtube", "name": "YouTube", "kind": "process", "parent_id": "media", "icon": "play", "description": "YouTube канал" }),
     );
     assert_eq!(app.camera_navigation.pending_focus_id(), Some("youtube"));
     call(
         &mut app,
         "create_object",
-        json!({ "id": "reporting", "name": "Отчётность", "kind": "process", "parent_id": "media" }),
+        json!({ "id": "reporting", "name": "Отчётность", "kind": "process", "parent_id": "media", "icon": "file-text", "description": "Отчёты" }),
     );
     call(
         &mut app,
         "add_metric",
-        json!({ "object_id": "youtube", "id": "views", "name": "Просмотры", "direction": "result", "unit": "просмотров" }),
+        json!({ "object_id": "youtube", "id": "views", "name": "Просмотры", "direction": "result", "unit": "просмотров", "description": "Количество просмотров" }),
     );
     call(
         &mut app,
         "add_metric",
-        json!({ "object_id": "reporting", "id": "views", "name": "Просмотры", "direction": "request", "unit": "просмотров" }),
+        json!({ "object_id": "reporting", "id": "views", "name": "Просмотры", "direction": "request", "unit": "просмотров", "description": "Запрос просмотров" }),
     );
     call(
         &mut app,
@@ -147,7 +147,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     let created = call(
         &mut app,
         "create_object",
-        json!({ "name": "YouTube", "kind": "process" }),
+        json!({ "name": "YouTube", "kind": "process", "icon": "play", "description": "YouTube процесс" }),
     );
     let object_id = created["id"].as_str().unwrap();
     assert!(
@@ -160,7 +160,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     call(
         &mut app,
         "create_object",
-        json!({ "id": "marketing", "name": "Маркетинг", "kind": "department" }),
+        json!({ "id": "marketing", "name": "Маркетинг", "kind": "department", "icon": "briefcase", "description": "Отдел маркетинга" }),
     );
     let moved = call(
         &mut app,
@@ -180,7 +180,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     let metric = call(
         &mut app,
         "add_metric",
-        json!({ "object_id": object_id, "name": "Просмотры", "direction": "result" }),
+        json!({ "object_id": object_id, "name": "Просмотры", "direction": "result", "description": "Описание просмотров" }),
     );
     assert_eq!(metric["entry_id"], "Просмотры");
     assert_eq!(metric["name"], "Просмотры");
@@ -294,17 +294,17 @@ fn descriptions_are_readable_writable_and_direction_safe_through_mcp() {
     call(
         &mut app,
         "create_object",
-        json!({ "id": "department", "name": "Отдел", "kind": "department" }),
+        json!({ "id": "department", "name": "Отдел", "kind": "department", "icon": "folder", "description": "Тестовый отдел" }),
     );
     call(
         &mut app,
         "create_object",
-        json!({ "id": "process", "name": "Процесс", "kind": "process", "parent_id": "department" }),
+        json!({ "id": "process", "name": "Процесс", "kind": "process", "parent_id": "department", "icon": "play", "description": "Тестовый процесс" }),
     );
     call(
         &mut app,
         "add_metric",
-        json!({ "object_id": "process", "id": "shared", "name": "Показатель", "direction": "result", "unit": "шт." }),
+        json!({ "object_id": "process", "id": "shared", "name": "Показатель", "direction": "result", "unit": "шт.", "description": "Тестовый показатель" }),
     );
     let (_, result_entry_ix) = app
         .engine
@@ -448,7 +448,7 @@ fn poly_configures_node_entities_models_and_routes_messages() {
     call(
         &mut app,
         "create_object",
-        json!({"name": "Отдел", "kind": "department"}),
+        json!({"name": "Отдел", "kind": "department", "icon": "folder", "description": "Тестовый отдел"}),
     );
     let department_id = call(&mut app, "get_workspace", json!({}))["objects"][0]["id"]
         .as_str()
@@ -457,7 +457,7 @@ fn poly_configures_node_entities_models_and_routes_messages() {
     call(
         &mut app,
         "create_object",
-        json!({"name": "Процесс", "kind": "process", "parent_id": department_id}),
+        json!({"name": "Процесс", "kind": "process", "parent_id": department_id, "icon": "play", "description": "Тестовый процесс"}),
     );
     let process_id = call(&mut app, "get_workspace", json!({}))["objects"][1]["id"]
         .as_str()
@@ -513,7 +513,7 @@ fn mcp_route_reports_reply_error_instead_of_fake_reply_queued() {
     call(
         &mut app,
         "create_object",
-        json!({"name": "Отдел", "kind": "department"}),
+        json!({"name": "Отдел", "kind": "department", "icon": "folder", "description": "Тестовый отдел"}),
     );
     let department_id = call(&mut app, "get_workspace", json!({}))["objects"][0]["id"]
         .as_str()
@@ -522,7 +522,7 @@ fn mcp_route_reports_reply_error_instead_of_fake_reply_queued() {
     call(
         &mut app,
         "create_object",
-        json!({"name": "Процесс", "kind": "process", "parent_id": department_id}),
+        json!({"name": "Процесс", "kind": "process", "parent_id": department_id, "icon": "play", "description": "Тестовый процесс"}),
     );
     let process_id = call(&mut app, "get_workspace", json!({}))["objects"][1]["id"]
         .as_str()

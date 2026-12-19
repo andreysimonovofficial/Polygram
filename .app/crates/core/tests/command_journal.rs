@@ -17,6 +17,8 @@ fn add_object(id: &str, kind: NodeKind, at: [i32; 2], parent: Option<&str>) -> C
         at: Some(at),
         parent: parent.map(str::to_owned),
         direction: None,
+        icon: None,
+        description: None,
     }
 }
 

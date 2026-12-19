@@ -51,6 +51,10 @@ pub struct CreateObjectArgs {
     pub parent_id: Option<String>,
     /// Необязательное положение в клетках холста.
     pub at: Option<[i32; 2]>,
+    /// Подходящее имя иконки Lucide по названию, запросу пользователя и родительскому контексту.
+    pub icon: String,
+    /// Краткое описание объекта на основе его назначения в запросе пользователя.
+    pub description: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -67,6 +71,8 @@ pub struct AddMetricArgs {
     pub unit: Option<String>,
     /// Необязательный стабильный идентификатор записи.
     pub id: Option<String>,
+    /// Краткое описание смысла показателя в Запросе или Результате.
+    pub description: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -313,7 +319,9 @@ impl PolygramMcp {
         ))
     }
 
-    #[tool(description = "Создать Отдел или Процесс через существующий журнал команд Polygram.")]
+    #[tool(
+        description = "Создать Отдел или Процесс с подходящей по названию и запросу Lucide-иконкой и кратким описанием."
+    )]
     fn create_object(
         &self,
         Parameters(args): Parameters<CreateObjectArgs>,
@@ -324,7 +332,9 @@ impl PolygramMcp {
         ))
     }
 
-    #[tool(description = "Добавить показатель в Запрос или Результат существующего Процесса.")]
+    #[tool(
+        description = "Добавить показатель с кратким описанием его смысла в Запросе или Результате существующего Процесса."
+    )]
     fn add_metric(
         &self,
         Parameters(args): Parameters<AddMetricArgs>,

@@ -46,6 +46,14 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         .map(|value| serde_json::from_value::<[i32; 2]>(value.clone()))
         .transpose()
         .map_err(|error| format!("Invalid object position: {error}"))?;
+    let icon = required_str(params, "icon")?.trim().to_owned();
+    if icon.is_empty() {
+        return Err("Object icon must not be empty".to_owned());
+    }
+    let description = required_str(params, "description")?.trim().to_owned();
+    if description.is_empty() {
+        return Err("Object description must not be empty".to_owned());
+    }
     let applied = app
         .engine
         .apply(
@@ -57,6 +65,8 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
                 author: Some("mcp".to_owned()),
                 at,
                 parent: parent.clone(),
+                icon: Some(icon.clone()),
+                description: Some(description.clone()),
                 direction: None,
             },
         )
@@ -71,6 +81,8 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         "kind": kind,
         "parent_id": parent,
         "at": applied.at,
+        "icon": icon,
+        "description": description,
         "saved": true,
     }))
 }

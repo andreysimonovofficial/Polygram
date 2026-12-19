@@ -40,6 +40,8 @@ pub fn handle_add_metric_entry(
                 NodeKind::Container,
                 Some(oix),
                 Some(want),
+                None,
+                None,
             )?,
         }
     } else if engine.hier.object(oix).kind == NodeKind::Container {

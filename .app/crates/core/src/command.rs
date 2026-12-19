@@ -27,6 +27,12 @@ pub enum Command {
         at: Option<[i32; 2]>,
         #[serde(default)]
         parent: Option<String>,
+        /// Имя иконки Lucide для обложки (пусто = иконка по умолчанию для типа).
+        #[serde(default)]
+        icon: Option<String>,
+        /// Краткое описание объекта.
+        #[serde(default)]
+        description: Option<String>,
         /// Направление контейнера (только для kind = Container).
         #[serde(default)]
         direction: Option<ContainerDirection>,

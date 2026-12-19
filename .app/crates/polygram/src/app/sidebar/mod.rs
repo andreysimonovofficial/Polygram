@@ -290,6 +290,8 @@ mod tests {
                 at: Some([0, 0]),
                 parent: None,
                 direction: None,
+                icon: None,
+                description: None,
             },
             polygram_core::Command::AddObject {
                 id: Some("205".to_owned()),
@@ -299,6 +301,8 @@ mod tests {
                 at: Some([20, 0]),
                 parent: Some("1".to_owned()),
                 direction: None,
+                icon: None,
+                description: None,
             },
         ] {
             app.apply_cmd(command);

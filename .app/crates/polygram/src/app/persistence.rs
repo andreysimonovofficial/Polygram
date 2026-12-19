@@ -577,6 +577,8 @@ mod tests {
             at: Some([4, 6]),
             parent: None,
             direction: None,
+            icon: None,
+            description: None,
         });
         original.apply_cmd(Command::AddMetricDef {
             id: Some("subscribers".to_owned()),
@@ -691,6 +693,8 @@ mod tests {
             at: Some([0, 0]),
             parent: None,
             direction: None,
+            icon: None,
+            description: None,
         });
         let mut snapshot = WorkspaceSnapshot::capture(&original);
         snapshot
