@@ -89,16 +89,42 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
                 text=None,
                 candidates=[SimpleNamespace(content=model_content)],
             ),
-            SimpleNamespace(function_calls=None, text="Создано", candidates=[]),
+            SimpleNamespace(function_calls=None, text="Создан процесс Публикации.", candidates=[]),
         ])
         tools = FakeTools()
         result = await consume_text_model(models, tools, FakeStatus(), "Создай")
-        self.assertEqual(result, "Создано")
+        self.assertEqual(result, "Готово.")
         self.assertEqual(tools.calls[0][0], "create_object")
         self.assertIs(models.calls[1]["contents"][-2], model_content)
         function_response = models.calls[1]["contents"][-1].parts[0].function_response
         self.assertEqual(function_response.id, "call-1")
         self.assertTrue(function_response.response["result"]["saved"])
+
+    async def test_tool_error_keeps_model_explanation_after_creation(self):
+        class PartiallyFailingTools(FakeTools):
+            async def execute(self, name, args):
+                self.calls.append((name, args))
+                if name == "create_object":
+                    return {"result": {"saved": True}}
+                return {"error": "process not found"}
+
+        calls = [
+            SimpleNamespace(id="create", name="create_object", args={}),
+            SimpleNamespace(id="metric", name="add_metric", args={}),
+        ]
+        model_content = SimpleNamespace(role="model", parts=[])
+        models = FakeModels([
+            SimpleNamespace(
+                function_calls=calls,
+                text=None,
+                candidates=[SimpleNamespace(content=model_content)],
+            ),
+            SimpleNamespace(function_calls=None, text="Показатель не добавлен.", candidates=[]),
+        ])
+        result = await consume_text_model(
+            models, PartiallyFailingTools(), FakeStatus(), "Создай процесс и показатель"
+        )
+        self.assertEqual(result, "Показатель не добавлен.")
 
     async def test_node_prompt_and_configurable_history_reach_model(self):
         models = FakeModels([

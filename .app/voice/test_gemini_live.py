@@ -137,6 +137,33 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             interrupted=False,
         )
 
+    async def test_successful_creation_turn_is_saved_with_short_reply(self):
+        self.live.input_text = "Создай процесс Маркетинг"
+        self.live.input_open = True
+        self.live.output_text = "Создала процесс Маркетинг и добавила описание."
+        self.live.creation_completed = True
+        completed = SimpleNamespace(
+            session_resumption_update=None,
+            go_away=None,
+            server_content=SimpleNamespace(
+                model_turn=None,
+                input_transcription=None,
+                output_transcription=None,
+                interrupted=False,
+                turn_complete=True,
+            ),
+            tool_call=None,
+        )
+        with patch("gemini_live.write_voice_event") as write_event:
+            await self.live.handle_response(self.session, self.audio, completed)
+        write_event.assert_called_once_with(
+            f"{self.live.session_id}:1",
+            "Создай процесс Маркетинг",
+            "Готово.",
+            interrupted=False,
+        )
+        self.assertEqual(self.status.response, "Готово.")
+
     async def test_self_echo_transcript_is_not_accepted_as_user_input(self):
         self.live.output_text = "Поли слушает вас и помогает с картой"
         response = SimpleNamespace(
@@ -162,6 +189,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("строго по одному шагу", instruction)
         self.assertIn("сообщению пользователя и родительскому Отделу", instruction)
         self.assertIn("При каждом вызове add_metric обязательно", instruction)
+        self.assertIn("не пересказывай запрос", instruction)
         declarations = config["tools"][0]["function_declarations"]
         self.assertIn("get_tour", {item["name"] for item in declarations})
 

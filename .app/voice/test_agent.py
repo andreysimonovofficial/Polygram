@@ -65,6 +65,7 @@ class VoiceAgentTests(unittest.TestCase):
     def test_creates_missing_parent_and_process(self):
         reply = self.agent.execute("Поли, создай процесс Публикации в отделе Медиа")
         self.assertTrue(reply.changed)
+        self.assertEqual(reply.text, "Готово.")
         self.assertEqual(self.bridge.objects[0]["kind"], "department")
         self.assertEqual(self.bridge.objects[1]["parent_id"], self.bridge.objects[0]["id"])
 
@@ -101,6 +102,7 @@ class VoiceAgentTests(unittest.TestCase):
         self.agent.execute("создай процесс YouTube")
         reply = self.agent.execute("добавь показатель Просмотры в результат процесса YouTube")
         self.assertTrue(reply.changed)
+        self.assertEqual(reply.text, "Готово.")
         self.assertEqual(self.bridge.calls[-1][0], "add_metric")
         self.assertEqual(self.bridge.calls[-1][1]["direction"], "result")
         self.assertIn("Показатель «Просмотры»", self.bridge.calls[-1][1]["description"])
@@ -117,6 +119,11 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertIn("продвижение", creates[0]["description"])
         self.assertEqual(creates[1]["icon"], "megaphone")
         self.assertIn("parent_id", creates[1])
+
+    def test_template_creation_reply_is_short(self):
+        reply = self.agent.execute("Поли, создай производство кристаллов")
+        self.assertTrue(reply.changed)
+        self.assertEqual(reply.text, "Готово.")
 
     def test_reads_process_count(self):
         self.agent.execute("создай процесс YouTube")

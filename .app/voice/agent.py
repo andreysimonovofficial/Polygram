@@ -108,11 +108,7 @@ class VoiceAgent:
         if "кристалл" in folded and any(verb in folded for verb in ("создай", "создать", "добавь")):
             result = self.bridge.call("apply_template", {"template_id": "crystal_production"})
             self.last_enterprise_id = result["enterprise_id"]
-            return AgentReply(
-                "Предприятие «Производство кристаллов» создано. Можно провести экскурсию, выбрать папку или после подтверждения запустить производство.",
-                True,
-                result,
-            )
+            return AgentReply("Готово.", True, result)
         if any(marker in folded for marker in ("статус", "как дела", "что с производством", "проверь выполнение", "проверь результат")):
             target_id = self._execution_target(folded)
             params = {"object_id": target_id} if target_id else {}
@@ -174,18 +170,13 @@ class VoiceAgent:
                     ),
                 },
             )
-            return AgentReply(
-                f"Готово. Показатель {name.strip()} добавлен в процесс {process['name']}.",
-                True,
-                result,
-            )
+            return AgentReply("Готово.", True, result)
 
         created = re.search(r"(?:создай|добавь)\s+(отдел|процесс)\s+(.+)", text, flags=re.IGNORECASE)
         if created:
             kind_text, raw_name = created.groups()
             kind = "department" if kind_text.casefold() == "отдел" else "process"
             parent = None
-            created_parent = False
             name = raw_name.strip()
             if kind == "process":
                 parts = re.split(r"\s+в\s+отделе\s+", raw_name, maxsplit=1, flags=re.IGNORECASE)
@@ -203,7 +194,6 @@ class VoiceAgent:
                                 ),
                             },
                         )
-                        created_parent = True
             name = self._name(name)
             existing = self._find_object(name, kind)
             if existing:
@@ -213,8 +203,7 @@ class VoiceAgent:
             if parent:
                 params["parent_id"] = parent["id"]
             result = self.bridge.call("create_object", params)
-            prefix = f"Отдел {parent['name']} создан. " if created_parent else ""
-            return AgentReply(f"{prefix}{self._kind_label(kind)} {name} создан.", True, result)
+            return AgentReply("Готово.", True, result)
         return AgentReply("Пока умею создавать отделы, процессы и показатели, читать карту и проводить экскурсии. Повторите команду в этой форме.")
 
     def _start_tour(self, text):

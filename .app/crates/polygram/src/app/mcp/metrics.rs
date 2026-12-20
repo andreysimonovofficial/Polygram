@@ -104,6 +104,7 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
         .last()
         .and_then(|item| item.created.clone())
         .unwrap_or(entry_id);
+    app.focus_object(object_id.to_owned());
     Ok(json!({
         "object_id": object_id,
         "entry_id": entry_id,

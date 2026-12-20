@@ -184,6 +184,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     );
     assert_eq!(metric["entry_id"], "Просмотры");
     assert_eq!(metric["name"], "Просмотры");
+    assert_eq!(app.camera_navigation.pending_focus_id(), Some(object_id));
     call(
         &mut app,
         "update_metric",
@@ -225,6 +226,7 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         ))
     );
     assert_eq!(app.selected_container, None);
+    assert_eq!(app.camera_navigation.pending_focus_id(), Some(object_id));
     assert!(commands::execute(
         &mut app,
         "focus_object",

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from bridge import PolygramBridge
 from gemini_live import SYSTEM_INSTRUCTION, safe_error
-from gemini_tools import GeminiToolExecutor, declarations
+from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from status import VoiceStatus, write_json_atomic
 
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
@@ -46,6 +46,8 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
     """Выполняет generate_content и function calls до финального текстового ответа."""
     contents = _turns(history, text)
     model = text_model or os.environ.get("POLYGRAM_GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
+    creation_completed = False
+    tool_failed = False
     for _ in range(16):
         response = await models.generate_content(
             model=model,
@@ -61,6 +63,8 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
             response_parts = []
             for call in function_calls:
                 result = await tools.execute(call.name, getattr(call, "args", None) or {})
+                creation_completed |= is_successful_creation(call.name, result)
+                tool_failed |= has_tool_error(result)
                 response_parts.append(
                     types.Part(
                         function_response=types.FunctionResponse(
@@ -76,6 +80,8 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
         response_text = (getattr(response, "text", None) or "").strip()
         if not response_text:
             raise RuntimeError("Gemini завершила текстовый ответ без содержимого.")
+        if creation_completed and not tool_failed:
+            response_text = "Готово."
         status.update(state="speaking", response=response_text)
         return response_text
     raise RuntimeError("Превышено число шагов текстового поручения; команды не повторялись.")
@@ -92,6 +98,8 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None, s
 
     client = genai.Client(http_options={"api_version": "v1beta"})
     tools = GeminiToolExecutor(bridge, status, source_node_id=source_node_id, hop=hop)
+    creation_completed = False
+    tool_failed = False
     return await consume_text_model(
         client.aio.models,
         tools,
@@ -151,11 +159,15 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
                 except json.JSONDecodeError:
                     args = {}
                 result = await tools.execute(function.get("name", ""), args)
+                creation_completed |= is_successful_creation(function.get("name", ""), result)
+                tool_failed |= has_tool_error(result)
                 messages.append({"role": "tool", "tool_call_id": call.get("id"), "content": json.dumps(result, ensure_ascii=False)})
             continue
         response_text = str(message.get("content") or "").strip()
         if not response_text:
             raise RuntimeError("LiteLLM завершил текстовый ответ без содержимого.")
+        if creation_completed and not tool_failed:
+            response_text = "Готово."
         status.update(state="speaking", response=response_text)
         return response_text
     raise RuntimeError("Превышено число шагов LiteLLM-поручения.")

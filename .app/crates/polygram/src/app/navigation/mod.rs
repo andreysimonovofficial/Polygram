@@ -215,7 +215,7 @@ impl PolygramApp {
         });
     }
 
-    /// Выделить конкретный Показатель и центрировать камеру на его строке.
+    /// Выделить конкретный Показатель и центрировать его Процесс с читаемым масштабом.
     pub(crate) fn focus_metric(
         &mut self,
         object_id: String,
@@ -224,11 +224,7 @@ impl PolygramApp {
     ) {
         self.select_centered_object(object_id.clone());
         self.highlighted_metric = Some((object_id.clone(), direction, entry_id.clone()));
-        self.camera_navigation.focus_detail(FocusRequest {
-            object_id,
-            direction: Some(direction),
-            entry_id: Some(entry_id),
-        });
+        self.camera_navigation.focus_object(object_id);
     }
 
     /// Обновить плавный переход камеры и отменить его при ручном управлении

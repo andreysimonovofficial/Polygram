@@ -4,7 +4,7 @@ import asyncio
 import os
 import uuid
 
-from gemini_tools import GeminiToolExecutor, declarations
+from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from echo import is_self_echo
 from live_audio import LiveAudio
 from status import write_voice_event
@@ -21,6 +21,8 @@ SYSTEM_INSTRUCTION = """Ты — Поли, живой голосовой пом�
 результат или ограничения: зафиксируй сказанное и сразу вызови fix_task.
 Дополнение пользователя к уже созданной задаче передавай с append=true и тем же
 title. После фактического успеха инструмента скажи кратко «Зафиксировала».
+После успешного создания Отдела, Процесса или Показателя отвечай только «Готово.» —
+не пересказывай запрос и не перечисляй созданные объекты.
 Перед действием читай get_workspace; при работе с внешними данными также вызывай
 list_sources. Не создавай дубликаты. Для запроса «Покажи» найди подходящий объект и
 вызови focus_object. Для переноса существующего объекта вызывай move_object, а не
@@ -128,6 +130,8 @@ class GeminiLiveSession:
         self.session_id = uuid.uuid4().hex
         self.turn_sequence = 0
         self.turn_emitted = False
+        self.creation_completed = False
+        self.tool_failed = False
 
     async def run_once(self, client):
         """Передаёт звук в обе стороны до закрытия текущего WebSocket."""
@@ -205,6 +209,9 @@ class GeminiLiveSession:
             return
         heard = self.input_text.strip()
         response = self.output_text.strip()
+        if self.creation_completed and not self.tool_failed and not interrupted:
+            response = "Готово."
+            self.status.update(response=response)
         if heard or response:
             self.turn_sequence += 1
             try:
@@ -251,6 +258,8 @@ class GeminiLiveSession:
                     self.input_text = ""
                     self.input_open = True
                     self.turn_emitted = False
+                    self.creation_completed = False
+                    self.tool_failed = False
                 self.input_text += input_fragment
                 self.status.update(heard=self.input_text)
 
@@ -285,6 +294,8 @@ class GeminiLiveSession:
             function_responses = []
             for call in getattr(tool_call, "function_calls", None) or []:
                 result = await self.tools.execute(call.name, getattr(call, "args", None) or {})
+                self.creation_completed |= is_successful_creation(call.name, result)
+                self.tool_failed |= has_tool_error(result)
                 function_responses.append(
                     types.FunctionResponse(id=call.id, name=call.name, response=result)
                 )

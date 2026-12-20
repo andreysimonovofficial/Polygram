@@ -225,6 +225,21 @@ def declarations():
     return [{"function_declarations": copy.deepcopy(_DECLARATIONS)}]
 
 
+def is_successful_creation(name, response):
+    """Проверяет подтверждённое создание объекта или показателя."""
+    result = response.get("result") if isinstance(response, dict) else None
+    return (
+        name in ("create_object", "add_metric")
+        and isinstance(result, dict)
+        and result.get("saved") is True
+    )
+
+
+def has_tool_error(response):
+    """Определяет явную ошибку результата инструмента."""
+    return isinstance(response, dict) and "error" in response
+
+
 class GeminiToolExecutor:
     """Выполняет команды последовательно и ждёт модальные подтверждения."""
 
