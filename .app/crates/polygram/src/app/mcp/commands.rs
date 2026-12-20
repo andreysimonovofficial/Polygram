@@ -6,6 +6,7 @@ use super::{descriptions, metrics, objects, state};
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::PolygramApp;
 use crate::app::{actions, persistence};
+use std::io::Write;
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
 pub fn execute(
@@ -15,6 +16,7 @@ pub fn execute(
 ) -> Result<JsonValue, String> {
     match method {
         "get_workspace" => Ok(state::workspace(app)),
+        "fix_task" => fix_task(app, &params),
         "get_execution_status" => {
             let object_id = params.get("object_id").and_then(JsonValue::as_str);
             Ok(app.execution_status(object_id))
@@ -122,6 +124,91 @@ pub fn execute(
         }
         _ => Err(format!("Unknown Polygram command: {method}")),
     }
+}
+
+fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    let title = required_str(params, "title")?.trim().to_owned();
+    let goal = required_str(params, "goal")?.trim().to_owned();
+    let result = required_str(params, "result")?.trim().to_owned();
+    let constraints = required_str(params, "constraints")?.trim().to_owned();
+    if title.is_empty() || goal.is_empty() || result.is_empty() || constraints.is_empty() {
+        return Err(
+            "Для фиксации задачи нужны название, цель, требуемый результат и ограничения."
+                .to_owned(),
+        );
+    }
+
+    let cwd = std::env::current_dir()
+        .map_err(|error| format!("Не удалось определить рабочую папку: {error}"))?;
+    let root = std::iter::successors(Some(cwd.as_path()), |path| path.parent())
+        .find(|path| path.join("Комната данных").is_dir())
+        .unwrap_or(cwd.as_path());
+    let mut path = root
+        .join("Комната данных")
+        .join("Персонал и связанные документы")
+        .join("Сотрудники")
+        .join("Андрей Симонов")
+        .join("Основатель - Задачи.md");
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Не удалось создать папку чеклиста: {error}"))?;
+    }
+
+    let mut text = if path.exists() {
+        std::fs::read_to_string(&path)
+            .map_err(|error| format!("Не удалось прочитать общий чеклист: {error}"))?
+    } else {
+        "# Общий чеклист задач\n\n".to_owned()
+    };
+    let heading = format!("### {}", title);
+    let block = format!(
+        "- [ ] **{title}**\n  - Цель: {goal}\n  - Требуемый результат: {result}\n  - Ограничения: {constraints}\n"
+    );
+
+    if let Some(start) = text.find(&format!("### {title}")) {
+        let after = &text[start + heading.len()..];
+        let end = after
+            .find("\n### ")
+            .map(|offset| start + heading.len() + offset)
+            .unwrap_or(text.len());
+        let mut rebuilt = String::new();
+        rebuilt.push_str(text[..start].trim_end());
+        rebuilt.push('\n');
+        rebuilt.push_str(&block);
+        rebuilt.push_str(text[end..].trim_start());
+        text = rebuilt;
+    } else if let Some(start) = text.find(&format!("- [ ] **{title}**")) {
+        let after = &text[start..];
+        let end = after
+            .find("\n- [")
+            .map(|offset| start + offset)
+            .unwrap_or(text.len());
+        text.replace_range(start..end, &block);
+    } else {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if !text.ends_with("\n\n") {
+            text.push('\n');
+        }
+        text.push_str(&block);
+    }
+
+    let mut file = std::fs::File::create(&path)
+        .map_err(|error| format!("Не удалось подготовить чеклист: {error}"))?;
+    file.write_all(text.as_bytes())
+        .map_err(|error| format!("Не удалось записать чеклист: {error}"))?;
+    file.sync_all()
+        .map_err(|error| format!("Не удалось сохранить чеклист: {error}"))?;
+
+    let _ = app;
+    Ok(json!({
+        "saved": true,
+        "path": path.to_string_lossy(),
+        "title": title,
+        "updated": true,
+    }))
 }
 
 fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {

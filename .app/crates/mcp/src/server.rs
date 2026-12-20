@@ -1,13 +1,13 @@
 //! Инструменты MCP для автономного наполнения живой карты Polygram.
 
-use rmcp::handler::server::ServerHandler;
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::handler::server::ServerHandler;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::transport::stdio;
-use rmcp::{ErrorData, ServiceExt, tool, tool_handler, tool_router};
+use rmcp::{tool, tool_handler, tool_router, ErrorData, ServiceExt};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
 use crate::bridge::BridgeClient;
 
@@ -73,6 +73,18 @@ pub struct AddMetricArgs {
     pub id: Option<String>,
     /// Краткое описание смысла показателя в Запросе или Результате.
     pub description: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct FixTaskArgs {
+    /// Краткое название задачи.
+    pub title: String,
+    /// Цель задачи.
+    pub goal: String,
+    /// Требуемый результат или критерий готовности.
+    pub result: String,
+    /// Известные ограничения; если ограничений нет, передайте «не указаны».
+    pub constraints: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -252,6 +264,16 @@ impl PolygramMcp {
     )]
     fn get_workspace(&self) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("get_workspace", json!({})))
+    }
+
+    #[tool(
+        description = "Зафиксировать задачу в общем Markdown-чеклисте основателя с целью, требуемым результатом и известными ограничениями."
+    )]
+    fn fix_task(
+        &self,
+        Parameters(args): Parameters<FixTaskArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("fix_task", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(
