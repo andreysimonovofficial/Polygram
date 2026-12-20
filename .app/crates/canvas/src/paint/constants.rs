@@ -8,6 +8,10 @@ pub const MAX_VISIBLE_METRICS: usize = 4;
 
 /// Ширина карточки процесса.
 pub const PROCESS_CARD_W_PX: f32 = 512.0;
+/// Базовый размер названия Процесса при zoom = 1.
+pub const PROCESS_TITLE_FONT_SIZE_PX: f32 = 15.0;
+/// Базовый размер текста названия и значения Показателя при zoom = 1.
+pub const METRIC_TEXT_FONT_SIZE_PX: f32 = 13.0;
 /// Высота шапки: 12 + 15 × 1.35 + 12 + нижняя граница 1.
 pub const PROCESS_HEADER_H_PX: f32 = 45.25;
 /// Отступ тела сверху.

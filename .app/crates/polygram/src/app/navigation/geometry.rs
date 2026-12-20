@@ -6,6 +6,11 @@ use polygram_core::{Direction, DynamicState, ObjectGeom};
 
 use super::{NavigationDirection, OffscreenCounts, OBJECT_EDGE_MARGIN};
 
+const FOCUS_VIEWPORT_MARGIN_PX: f32 = 32.0;
+const PROCESS_FOCUS_METRIC_FONT_PX: f32 = 16.0;
+/// At zoom 1, department titles are 20 px and remain readable without enlarging the frame.
+const DEPARTMENT_STANDARD_ZOOM: f32 = 1.0;
+
 /// Подсчитать полностью невидимые объекты отдельно для каждой стороны холста.
 pub(super) fn count_offscreen(
     canvas: &Canvas,
@@ -66,20 +71,41 @@ pub(super) fn nearest_object(
     best.map(|(_, _, id, offset)| (id, offset))
 }
 
-/// Вычислить положение камеры, при котором центр объекта совпадает с центром холста.
-/// Масштаб не изменяется; учитывается фактическая высота карточки Процесса.
-pub(super) fn centered_target_offset(
+fn centered_target_offset_at_zoom(
     canvas: &Canvas,
     dynamic: &DynamicState,
     object: &ObjectGeom,
     viewport: Rect,
+    zoom: f32,
 ) -> Option<Vec2> {
-    let size = object_screen_size(canvas, dynamic, object)?;
+    let size = object_screen_size_at_zoom(canvas, dynamic, object, zoom)?;
     Some(offset_for_desired_min(
         canvas,
         object,
         viewport.center() - size * 0.5,
+        zoom,
     ))
+}
+
+/// Масштаб, необходимый для читаемого фокуса; крупный Отдел уменьшается до полного кадра.
+pub(super) fn focused_zoom(canvas: &Canvas, object: &ObjectGeom, viewport: Rect) -> f32 {
+    match object.kind {
+        NodeKind::Process => {
+            let readable_zoom = PROCESS_FOCUS_METRIC_FONT_PX
+                / polygram_canvas::paint::constants::METRIC_TEXT_FONT_SIZE_PX;
+            readable_zoom.clamp(0.1, 10.0)
+        }
+        NodeKind::Department => {
+            let world_width = object.rect.w as f32 * canvas.cell_size;
+            let world_height = object.rect.h as f32 * canvas.cell_size;
+            let available_width = (viewport.width() - 2.0 * FOCUS_VIEWPORT_MARGIN_PX).max(1.0);
+            let available_height = (viewport.height() - 2.0 * FOCUS_VIEWPORT_MARGIN_PX).max(1.0);
+            let fit_zoom = (available_width / world_width.max(1.0))
+                .min(available_height / world_height.max(1.0));
+            DEPARTMENT_STANDARD_ZOOM.min(fit_zoom).clamp(0.1, 10.0)
+        }
+        _ => canvas.camera.zoom,
+    }
 }
 
 /// Центрировать объект целиком, Контейнер или конкретную строку Показателя.
@@ -90,11 +116,31 @@ pub(super) fn focused_target_offset(
     viewport: Rect,
     direction: Option<Direction>,
     entry_id: Option<&str>,
+) -> Option<(f32, Vec2)> {
+    let zoom = if direction.is_some() {
+        canvas.camera.zoom
+    } else {
+        focused_zoom(canvas, object, viewport)
+    };
+    let offset = focused_target_offset_at_zoom(
+        canvas, dynamic, object, viewport, zoom, direction, entry_id,
+    )?;
+    Some((zoom, offset))
+}
+
+fn focused_target_offset_at_zoom(
+    canvas: &Canvas,
+    dynamic: &DynamicState,
+    object: &ObjectGeom,
+    viewport: Rect,
+    zoom: f32,
+    direction: Option<Direction>,
+    entry_id: Option<&str>,
 ) -> Option<Vec2> {
     let Some(direction) = direction else {
         return entry_id
             .is_none()
-            .then(|| centered_target_offset(canvas, dynamic, object, viewport))
+            .then(|| centered_target_offset_at_zoom(canvas, dynamic, object, viewport, zoom))
             .flatten();
     };
     if object.kind != NodeKind::Process {
@@ -107,7 +153,8 @@ pub(super) fn focused_target_offset(
     };
 
     let request_y = PROCESS_HEADER_H_PX + PROCESS_BODY_TOP_PX;
-    let request_height = polygram_canvas::paint::object::container_height(object.requests.len(), 1.0);
+    let request_height =
+        polygram_canvas::paint::object::container_height(object.requests.len(), 1.0);
     let result_y = request_y + request_height + GROUP_GAP_PX;
     let (container_y, entries) = match direction {
         Direction::Request => (request_y, &object.requests),
@@ -129,7 +176,6 @@ pub(super) fn focused_target_offset(
         world_min.x + PROCESS_CARD_W_PX * 0.5,
         world_min.y + relative_y,
     );
-    let zoom = canvas.camera.zoom;
     Some(Vec2::new(
         viewport.center().x / zoom - target_center.x,
         viewport.center().y / zoom - target_center.y,
@@ -168,7 +214,12 @@ pub(super) fn base_target_offset(
             ),
         }
     };
-    Some(offset_for_desired_min(canvas, object, desired_min))
+    Some(offset_for_desired_min(
+        canvas,
+        object,
+        desired_min,
+        canvas.camera.zoom,
+    ))
 }
 
 /// Получить фактический экранный прямоугольник видимого объекта холста.
@@ -196,7 +247,15 @@ fn object_screen_size(
     dynamic: &DynamicState,
     object: &ObjectGeom,
 ) -> Option<Vec2> {
-    let zoom = canvas.camera.zoom;
+    object_screen_size_at_zoom(canvas, dynamic, object, canvas.camera.zoom)
+}
+
+fn object_screen_size_at_zoom(
+    canvas: &Canvas,
+    dynamic: &DynamicState,
+    object: &ObjectGeom,
+    zoom: f32,
+) -> Option<Vec2> {
     match object.kind {
         NodeKind::Process => {
             let width = polygram_canvas::paint::constants::PROCESS_CARD_W_PX * zoom;
@@ -222,11 +281,16 @@ fn object_world_min(canvas: &Canvas, object: &ObjectGeom) -> Pos2 {
 }
 
 /// Вычислить смещение камеры по желаемому экранному положению объекта.
-fn offset_for_desired_min(canvas: &Canvas, object: &ObjectGeom, desired_min: Pos2) -> Vec2 {
+fn offset_for_desired_min(
+    canvas: &Canvas,
+    object: &ObjectGeom,
+    desired_min: Pos2,
+    zoom: f32,
+) -> Vec2 {
     let world_min = object_world_min(canvas, object);
     Vec2::new(
-        desired_min.x / canvas.camera.zoom - world_min.x,
-        desired_min.y / canvas.camera.zoom - world_min.y,
+        desired_min.x / zoom - world_min.x,
+        desired_min.y / zoom - world_min.y,
     )
 }
 
@@ -367,33 +431,82 @@ mod tests {
     }
 
     #[test]
-    fn agent_created_objects_are_centered_at_current_zoom() {
+    fn focused_process_uses_readable_metric_text_without_overzooming() {
         let mut canvas = Canvas::new();
-        canvas.camera.zoom = 1.5;
-        let department = add_department(&mut canvas, 100, 80, 34, 34);
-        let process = canvas.add_process(140, 90, "created process");
-        let dynamic = DynamicState::default();
+        canvas.camera.zoom = 0.4;
+        let id = canvas.add_process(140, 90, "target process");
+        let process = canvas
+            .objects
+            .iter()
+            .find(|object| object.id == id)
+            .unwrap()
+            .clone();
         let viewport = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(1000.0, 800.0));
 
-        for id in [department, process] {
-            let object = canvas
-                .objects
-                .iter()
-                .find(|object| object.id == id)
-                .unwrap();
-            let offset = centered_target_offset(&canvas, &dynamic, object, viewport).unwrap();
-            let rect = object_screen_rect(&canvas, &dynamic, object, offset).unwrap();
-            assert_close(rect.center().x, viewport.center().x);
-            assert_close(rect.center().y, viewport.center().y);
-        }
-        assert_close(canvas.camera.zoom, 1.5);
+        let (zoom, offset) = focused_target_offset(
+            &canvas,
+            &DynamicState::default(),
+            &process,
+            viewport,
+            None,
+            None,
+        )
+        .expect("process focus");
+        canvas.camera.zoom = zoom;
+        let rect = object_screen_rect(&canvas, &DynamicState::default(), &process, offset)
+            .expect("process screen bounds");
+
+        assert_close(
+            zoom * polygram_canvas::paint::constants::METRIC_TEXT_FONT_SIZE_PX,
+            PROCESS_FOCUS_METRIC_FONT_PX,
+        );
+        assert_close(rect.center().x, viewport.center().x);
+        assert_close(rect.center().y, viewport.center().y);
+        assert!(zoom <= 1.25, "process focus should not overzoom: {zoom}");
+    }
+
+    #[test]
+    fn focused_large_department_fits_viewport_but_small_department_keeps_standard_zoom() {
+        let mut canvas = Canvas::new();
+        let small_id = add_department(&mut canvas, 0, 0, 20, 20);
+        let large_id = add_department(&mut canvas, 100, 100, 100, 100);
+        let viewport = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0));
+        let dynamic = DynamicState::default();
+        let small = canvas
+            .objects
+            .iter()
+            .find(|object| object.id == small_id)
+            .unwrap()
+            .clone();
+        let large = canvas
+            .objects
+            .iter()
+            .find(|object| object.id == large_id)
+            .unwrap()
+            .clone();
+
+        assert_close(
+            focused_zoom(&canvas, &small, viewport),
+            DEPARTMENT_STANDARD_ZOOM,
+        );
+        let (zoom, offset) = focused_target_offset(&canvas, &dynamic, &large, viewport, None, None)
+            .expect("department focus");
+        assert!(zoom < DEPARTMENT_STANDARD_ZOOM);
+        canvas.camera.zoom = zoom;
+        let rect = object_screen_rect(&canvas, &dynamic, &large, offset)
+            .expect("department screen bounds");
+
+        assert!(rect.width() <= viewport.width() - 2.0 * FOCUS_VIEWPORT_MARGIN_PX + 0.01);
+        assert!(rect.height() <= viewport.height() - 2.0 * FOCUS_VIEWPORT_MARGIN_PX + 0.01);
+        assert_close(rect.center().x, viewport.center().x);
+        assert_close(rect.center().y, viewport.center().y);
     }
 
     #[test]
     fn metric_focus_centers_the_selected_row_at_current_zoom() {
         use polygram_canvas::paint::constants::{
-            GROUP_GAP_PX, GROUP_LABEL_H_PX, PROCESS_BODY_TOP_PX, PROCESS_HEADER_H_PX,
-            ROW_GAP_PX, ROW_H_PX,
+            GROUP_GAP_PX, GROUP_LABEL_H_PX, PROCESS_BODY_TOP_PX, PROCESS_HEADER_H_PX, ROW_GAP_PX,
+            ROW_H_PX,
         };
 
         let mut canvas = Canvas::new();
@@ -430,7 +543,7 @@ mod tests {
             .find(|object| object.id == process_id)
             .unwrap();
         let viewport = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(1000.0, 800.0));
-        let offset = focused_target_offset(
+        let (zoom, offset) = focused_target_offset(
             &canvas,
             &DynamicState::default(),
             process,
@@ -439,8 +552,10 @@ mod tests {
             Some("likes"),
         )
         .expect("metric focus");
+        assert_close(zoom, canvas.camera.zoom);
         let world_min = object_world_min(&canvas, process);
-        let result_y = PROCESS_HEADER_H_PX + PROCESS_BODY_TOP_PX
+        let result_y = PROCESS_HEADER_H_PX
+            + PROCESS_BODY_TOP_PX
             + polygram_canvas::paint::object::container_height(0, 1.0)
             + GROUP_GAP_PX;
         let target_center = Pos2::new(

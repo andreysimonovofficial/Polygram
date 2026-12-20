@@ -5,7 +5,8 @@ use polygram_core::types::{Direction, StatusCode};
 use polygram_core::{DynamicState, EntryGeom, MetricValue};
 
 use crate::paint::constants::{
-    ROW_ACCENT_WIDTH_PX, ROW_BORDER_RADIUS_PX, ROW_PADDING_X_PX, STATUS_DOT_SIZE_PX,
+    METRIC_TEXT_FONT_SIZE_PX, ROW_ACCENT_WIDTH_PX, ROW_BORDER_RADIUS_PX, ROW_PADDING_X_PX,
+    STATUS_DOT_SIZE_PX,
 };
 use crate::paint::cover::ellipsize_to_width;
 use crate::paint::style::{self, ID_TEXT, NEUTRAL, ROW_TEXT, TEXT};
@@ -66,7 +67,7 @@ pub fn paint_metric_row(
     painter.circle_filled(dot_rect.center(), dot_size / 2.0, accent);
 
     let value_font = FontId::new(
-        13.0 * zoom,
+        METRIC_TEXT_FONT_SIZE_PX * zoom,
         FontFamily::Name("jetbrains_mono_medium".into()),
     );
     let value_text = metric_value_text(entry, dynamic, dir);
@@ -110,7 +111,7 @@ pub fn paint_metric_row(
     }
 
     let name_x = rect.min.x + padding + dot_size + 8.0 * zoom;
-    let name_font = FontId::new(13.0 * zoom, FontFamily::Proportional);
+    let name_font = FontId::new(METRIC_TEXT_FONT_SIZE_PX * zoom, FontFamily::Proportional);
     let name = ellipsize_to_width(
         &entry.title,
         (right_limit - 8.0 * zoom - name_x).max(0.0),
@@ -152,7 +153,7 @@ pub fn paint_add_row(
         rect.center(),
         Align2::CENTER_CENTER,
         "+ Добавить показатель",
-        FontId::new(13.0 * zoom, FontFamily::Proportional),
+        FontId::new(METRIC_TEXT_FONT_SIZE_PX * zoom, FontFamily::Proportional),
         if is_hovered { ROW_TEXT } else { ID_TEXT },
     );
 }

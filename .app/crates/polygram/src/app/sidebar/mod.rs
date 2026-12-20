@@ -44,6 +44,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         } else {
             app.selected_objects = vec![action.object_id.clone()];
             app.sidebar.select_target(action.object_id.clone());
+            app.focus_object(action.object_id.clone());
             app.sidebar.expanded.extend(model::ancestor_ids(
                 &published.geometry.objects,
                 &action.object_id,

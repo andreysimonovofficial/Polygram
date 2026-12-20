@@ -1,6 +1,6 @@
-//! Навигация к объектам за пределами видимой области и центрирование новых объектов.
+//! Навигация к объектам за пределами видимой области и фокус выбранных объектов.
 //! Подсчитывает объекты по сторонам, выбирает ближайший и управляет
-//! коротким перемещением камеры без изменения масштаба и со стандартным выделением цели.
+//! коротким перемещением камеры с подходящим масштабом и стандартным выделением цели.
 
 mod button;
 mod geometry;
@@ -149,6 +149,8 @@ struct CameraTransition {
     direction: Option<NavigationDirection>,
     start_offset: Vec2,
     target_offset: Vec2,
+    start_zoom: f32,
+    target_zoom: f32,
     started_at: f64,
     viewport: Rect,
     frozen_counts: OffscreenCounts,
@@ -161,6 +163,8 @@ impl CameraTransition {
         direction: Option<NavigationDirection>,
         start_offset: Vec2,
         target_offset: Vec2,
+        start_zoom: f32,
+        target_zoom: f32,
         started_at: f64,
         viewport: Rect,
         frozen_counts: OffscreenCounts,
@@ -176,6 +180,8 @@ impl CameraTransition {
             direction,
             start_offset,
             target_offset,
+            start_zoom,
+            target_zoom,
             started_at,
             viewport,
             frozen_counts,
@@ -191,8 +197,8 @@ impl PolygramApp {
         self.selected_container = None;
     }
 
-    /// Выделить объект и плавно центрировать на нём камеру без изменения масштаба.
-    /// Единая точка для создания агентом, поиска, голосовых команд и экскурсии.
+    /// Выделить объект и плавно центрировать камеру с масштабом, подходящим его типу.
+    /// Единая точка для выбора в Sidebar, создания агентом, поиска и экскурсии.
     pub(crate) fn focus_object(&mut self, object_id: String) {
         self.select_centered_object(object_id.clone());
         self.camera_navigation.focus_object(object_id);
@@ -281,9 +287,13 @@ impl PolygramApp {
         let eased = progress * progress * (3.0 - 2.0 * progress);
         let start_offset = transition.start_offset;
         let target_offset = transition.target_offset;
+        let start_zoom = transition.start_zoom;
+        let target_zoom = transition.target_zoom;
         self.canvas.camera.offset = start_offset + (target_offset - start_offset) * eased;
+        self.canvas.camera.zoom = start_zoom + (target_zoom - start_zoom) * eased;
         if progress >= 1.0 {
             self.canvas.camera.offset = target_offset;
+            self.canvas.camera.zoom = target_zoom;
             self.camera_navigation.finish();
         }
         // Перерисовка требуется только на коротком интервале активного перехода.
@@ -381,7 +391,7 @@ impl PolygramApp {
         else {
             return;
         };
-        let Some(target_offset) = geometry::focused_target_offset(
+        let Some((target_zoom, target_offset)) = geometry::focused_target_offset(
             &self.canvas,
             dynamic,
             &target,
@@ -400,6 +410,8 @@ impl PolygramApp {
             None,
             self.canvas.camera.offset,
             target_offset,
+            self.canvas.camera.zoom,
+            target_zoom,
             now,
             viewport,
             frozen_counts,
@@ -407,9 +419,9 @@ impl PolygramApp {
         ));
         self.log_event(
             LogCategory::Ui,
-            "agent_created_focus",
+            "object_focus",
             Some(&target.id),
-            format!("Центрирование созданного агентом объекта {}", target.id),
+            format!("Центрирование объекта {}", target.id),
             None,
             None,
             true,
@@ -467,6 +479,8 @@ impl PolygramApp {
             Some(direction),
             self.canvas.camera.offset,
             target_offset,
+            self.canvas.camera.zoom,
+            self.canvas.camera.zoom,
             now,
             viewport,
             displayed_counts,
@@ -568,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn latest_agent_created_focus_wins_and_manual_cancel_clears_it() {
+    fn latest_focus_request_wins_and_manual_cancel_clears_it() {
         let mut navigation = CameraNavigation::default();
         navigation.focus_object("first".to_owned());
         navigation.focus_object("last".to_owned());
@@ -593,6 +607,8 @@ mod tests {
             Some(NavigationDirection::Right),
             Vec2::ZERO,
             Vec2::new(-300.0, 160.0),
+            1.0,
+            1.0,
             0.0,
             viewport,
             OffscreenCounts::default(),

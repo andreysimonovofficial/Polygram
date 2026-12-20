@@ -4,7 +4,9 @@ use egui::{Align2, FontFamily, FontId, Painter, Pos2, Rect, Vec2};
 use polygram_core::{types::NodeKind, ObjectGeom};
 
 use crate::icons::{default_icon_for, paint_lucide, paint_lucide_rotated};
-use crate::paint::constants::{ICON_SIZE_PX, PROCESS_BODY_LEFT_PX, PROCESS_BODY_RIGHT_PX};
+use crate::paint::constants::{
+    ICON_SIZE_PX, PROCESS_BODY_LEFT_PX, PROCESS_BODY_RIGHT_PX, PROCESS_TITLE_FONT_SIZE_PX,
+};
 use crate::paint::cover::ellipsize_to_width;
 use crate::paint::status::StatusFlags;
 use crate::paint::style::{self, ID_TEXT, TEXT};
@@ -61,7 +63,10 @@ pub fn paint_process_header(
         .layout_no_wrap(id_text.clone(), id_font.clone(), ID_TEXT)
         .size()
         .x;
-    let title_font = FontId::new(15.0 * zoom, FontFamily::Name("inter_semibold".into()));
+    let title_font = FontId::new(
+        PROCESS_TITLE_FONT_SIZE_PX * zoom,
+        FontFamily::Name("inter_semibold".into()),
+    );
     let available = (id_right - id_width - 10.0 * zoom - title_x).max(0.0);
     let title = ellipsize_to_width(&object.name, available, |text| {
         painter
