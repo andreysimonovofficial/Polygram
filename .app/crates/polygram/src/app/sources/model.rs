@@ -293,6 +293,37 @@ impl SourceRegistry {
         self.bump();
     }
 
+    /// Переместить подключение в списке относительно другого подключения.
+    pub fn move_source(&mut self, source_id: &str, target_id: &str, after: bool) {
+        let Some(source_ix) = self
+            .sources
+            .iter()
+            .position(|source| source.id == source_id)
+        else {
+            return;
+        };
+        let Some(target_ix) = self
+            .sources
+            .iter()
+            .position(|source| source.id == target_id)
+        else {
+            return;
+        };
+        if source_ix == target_ix {
+            return;
+        }
+
+        let source = self.sources.remove(source_ix);
+        let target_ix = self
+            .sources
+            .iter()
+            .position(|item| item.id == target_id)
+            .expect("target remains in registry after moving another source");
+        let insert_ix = target_ix + usize::from(after);
+        self.sources.insert(insert_ix, source);
+        self.bump();
+    }
+
     /// Заменить настройки существующего источника, сохранив его идентификатор.
     pub fn update_source(&mut self, source: SourceConfig) {
         if let Some(existing) = self.sources.iter_mut().find(|item| item.id == source.id) {
@@ -345,6 +376,20 @@ impl SourceRegistry {
             source.enabled = !deleted;
             self.bump();
         }
+    }
+
+    /// Удалить подключение из реестра вместе с его значениями и историей.
+    pub fn remove_source(&mut self, source_id: &str) -> bool {
+        let Some(source_ix) = self
+            .sources
+            .iter()
+            .position(|source| source.id == source_id)
+        else {
+            return false;
+        };
+        self.sources.remove(source_ix);
+        self.bump();
+        true
     }
 
     /// Обновить человеческие настройки внешнего показателя.
@@ -622,5 +667,42 @@ mod tests {
         );
         assert!(updates.is_empty());
         assert_eq!(source.metrics[0].value, MetricValue::Number(2.0));
+    }
+
+    #[test]
+    fn registry_moves_sources_and_permanently_removes_selected_source() {
+        let mut registry = SourceRegistry::default();
+        let mut first = SourceConfig::new();
+        first.name = "Первый".into();
+        let first_id = first.id.clone();
+        let mut second = SourceConfig::new();
+        second.name = "Второй".into();
+        let second_id = second.id.clone();
+        let mut third = SourceConfig::new();
+        third.name = "Третий".into();
+        let third_id = third.id.clone();
+        registry.add_source(first);
+        registry.add_source(second);
+        registry.add_source(third);
+
+        registry.move_source(&first_id, &third_id, true);
+        assert_eq!(
+            registry
+                .sources()
+                .iter()
+                .map(|source| source.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Второй", "Третий", "Первый"]
+        );
+        assert!(registry.remove_source(&second_id));
+        assert!(!registry.remove_source(&second_id));
+        assert_eq!(
+            registry
+                .sources()
+                .iter()
+                .map(|source| source.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Третий", "Первый"]
+        );
     }
 }

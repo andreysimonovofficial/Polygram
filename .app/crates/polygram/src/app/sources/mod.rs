@@ -40,13 +40,26 @@ pub struct SourcesUiState {
     pub view: SourcesView,
     pub editor: Option<SourceDraft>,
     pub editor_position: Option<[f32; 2]>,
-    pub confirm_delete: Option<String>,
+    pub confirm_delete: Option<SourceDeleteConfirmation>,
     pub pending_binding: Option<MetricBinding>,
     pub binding_selection: Option<MetricBinding>,
+    /// Подключения, отмеченные для групповых действий (не сохраняется).
+    pub selected_sources: Vec<String>,
+    /// Подключение, которое пользователь сейчас перетаскивает в списке.
+    pub dragging_source: Option<String>,
     /// Скрыта ли сводная очередь непривязанных показателей (не сохраняется).
     pub awaiting_bindings_collapsed: bool,
     /// Отдельный поиск внешних значений для текущей привязки.
     pub binding_search: String,
+}
+
+/// Действие удаления, ожидающее подтверждения пользователя.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceDeleteConfirmation {
+    /// Идентификаторы подключений, выбранных для удаления.
+    pub source_ids: Vec<String>,
+    /// Удалить записи и их историю, а не только отключить подключения.
+    pub permanent: bool,
 }
 
 /// Подсистема источников объединяет сохраняемые данные, worker-ы и состояние окон.

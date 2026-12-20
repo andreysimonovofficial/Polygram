@@ -11,34 +11,108 @@ pub(super) fn render_source_list(
     sources: &[SourceConfig],
     actions: &mut Vec<Action>,
 ) {
-    let theme = &app.canvas.theme;
+    let theme = app.canvas.theme.clone();
     let search = app.sources.ui.view.search.to_lowercase();
-    for source in sources.iter().filter(|source| {
-        search.is_empty()
-            || source.name.to_lowercase().contains(&search)
-            || source.metrics.iter().any(|metric| {
-                metric.name.to_lowercase().contains(&search)
-                    || metric.path.to_lowercase().contains(&search)
-            })
-    }) {
+    let visible: Vec<&SourceConfig> = sources
+        .iter()
+        .filter(|source| {
+            search.is_empty()
+                || source.name.to_lowercase().contains(&search)
+                || source.metrics.iter().any(|metric| {
+                    metric.name.to_lowercase().contains(&search)
+                        || metric.path.to_lowercase().contains(&search)
+                })
+        })
+        .collect();
+    design::section_title(ui, &theme, "Подключения");
+    ui.horizontal(|ui| {
+        if design::secondary_button(ui, &theme, "Выбрать все").clicked() {
+            app.sources.ui.selected_sources =
+                visible.iter().map(|source| source.id.clone()).collect();
+        }
+        if design::secondary_button(ui, &theme, "Снять выбор").clicked() {
+            app.sources.ui.selected_sources.clear();
+        }
+    });
+
+    let selected: Vec<&SourceConfig> = sources
+        .iter()
+        .filter(|source| app.sources.ui.selected_sources.contains(&source.id))
+        .collect();
+    if !selected.is_empty() {
+        design::muted(ui, &theme, format!("Выбрано: {}", selected.len()));
+        let active_ids: Vec<String> = selected
+            .iter()
+            .filter(|source| !source.deleted)
+            .map(|source| source.id.clone())
+            .collect();
+        let deleted_ids: Vec<String> = selected
+            .iter()
+            .filter(|source| source.deleted)
+            .map(|source| source.id.clone())
+            .collect();
+        if !active_ids.is_empty()
+            && design::secondary_button(ui, &theme, format!("Отключить ({})", active_ids.len()))
+                .clicked()
+        {
+            actions.push(Action::DeleteMany(active_ids));
+        }
+        if !deleted_ids.is_empty() {
+            if design::secondary_button(ui, &theme, format!("Восстановить ({})", deleted_ids.len()))
+                .clicked()
+            {
+                actions.push(Action::RestoreMany(deleted_ids.clone()));
+            }
+            if design::secondary_button(
+                ui,
+                &theme,
+                format!("Удалить навсегда ({})", deleted_ids.len()),
+            )
+            .clicked()
+            {
+                actions.push(Action::PermanentlyDelete(deleted_ids));
+            }
+        }
+    }
+
+    let mut drop_target = None;
+    for source in visible {
         let selected = app.sources.ui.view.selected_source.as_ref() == Some(&source.id);
-        let frame = design::panel_frame(theme, selected).show(ui, |ui| {
+        let frame = design::panel_frame(&theme, selected).show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                source_icon_box(ui, theme, source);
+                let mut checked = app.sources.ui.selected_sources.contains(&source.id);
+                if ui.checkbox(&mut checked, "").changed() {
+                    if checked {
+                        app.sources.ui.selected_sources.push(source.id.clone());
+                    } else {
+                        app.sources
+                            .ui
+                            .selected_sources
+                            .retain(|id| id != &source.id);
+                    }
+                }
+                source_icon_box(ui, &theme, source);
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    design::section_title(ui, theme, source_name(source));
+                    design::section_title(ui, &theme, source_name(source));
                     ui.horizontal(|ui| {
                         design::status_dot(ui, source_status_color(app, source));
-                        design::muted(ui, theme, source_status_text(app, source));
+                        design::muted(ui, &theme, source_status_text(app, source));
                     });
                 });
             });
         });
+        let mut card_rect = frame.response.rect;
+        card_rect.min.x += 34.0;
         let response = ui.interact(
-            frame.response.rect,
+            card_rect,
             egui::Id::new(("source_card", &source.id)),
-            Sense::click(),
+            if search.is_empty() {
+                Sense::click_and_drag()
+            } else {
+                Sense::click()
+            },
         );
         if response.hovered() {
             ui.painter().rect_stroke(
@@ -58,10 +132,46 @@ pub(super) fn render_source_list(
         if response.clicked() {
             actions.push(Action::SelectSource(source.id.clone()));
         }
+        if search.is_empty() && response.drag_started() {
+            app.sources.ui.dragging_source = Some(source.id.clone());
+        }
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        if let (Some(dragging), Some(pointer)) = (app.sources.ui.dragging_source.as_ref(), pointer)
+        {
+            if dragging != &source.id && card_rect.contains(pointer) {
+                drop_target = Some((
+                    dragging.clone(),
+                    source.id.clone(),
+                    pointer.y >= card_rect.center().y,
+                ));
+            }
+        }
         ui.add_space(8.0);
     }
+
+    if ui.input(|input| input.pointer.any_released()) {
+        if let Some((source_id, target_id, after)) = drop_target {
+            actions.push(Action::ReorderSource {
+                source_id,
+                target_id,
+                after,
+            });
+        }
+        app.sources.ui.dragging_source = None;
+    }
+
     if sources.is_empty() {
-        design::empty_state(ui, theme, "Пока нет подключений");
+        design::empty_state(ui, &theme, "Пока нет подключений");
+    } else if !search.is_empty()
+        && !sources.iter().any(|source| {
+            source.name.to_lowercase().contains(&search)
+                || source.metrics.iter().any(|metric| {
+                    metric.name.to_lowercase().contains(&search)
+                        || metric.path.to_lowercase().contains(&search)
+                })
+        })
+    {
+        design::empty_state(ui, &theme, "Подключения не найдены");
     }
 }
 
@@ -92,7 +202,10 @@ fn source_status_text(app: &PolygramApp, source: &SourceConfig) -> String {
     } else if source.last_error.is_some() {
         "Ошибка соединения".to_owned()
     } else if let Some(last) = source.last_sync {
-        format!("Обновлено {}", last.format("%H:%M:%S"))
+        format!(
+            "Обновлено {}",
+            last.with_timezone(&chrono::Local).format("%H:%M:%S")
+        )
     } else {
         "Ожидает подключения".to_owned()
     }
@@ -110,5 +223,29 @@ fn source_status_color(app: &PolygramApp, source: &SourceConfig) -> egui::Color3
         theme.status_ok
     } else {
         theme.text_dim
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_update_time_uses_local_timezone() {
+        let app = PolygramApp::new();
+        let mut source = SourceConfig::new();
+        source.last_sync = Some(
+            chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).expect("valid Unix timestamp"),
+        );
+        let local_time = source
+            .last_sync
+            .expect("assigned synchronization time")
+            .with_timezone(&chrono::Local)
+            .format("%H:%M:%S");
+
+        assert_eq!(
+            source_status_text(&app, &source),
+            format!("Обновлено {local_time}")
+        );
     }
 }

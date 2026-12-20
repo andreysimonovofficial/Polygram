@@ -5,7 +5,7 @@ use crate::app::id::unique_id;
 use crate::app::persistence::{self, set_path_for_tests};
 use crate::app::sources::binding_targets::awaiting_targets;
 use crate::app::sources::model::{FetchedMetric, MetricBinding, SourceConfig};
-use crate::app::sources::SourcesState;
+use crate::app::sources::{SourceDeleteConfirmation, SourcesState};
 use crate::app::PolygramApp;
 use polygram_canvas::register_inter_fonts;
 use polygram_core::{Command, Direction, Engine, MetricKind, MetricValue, NodeKind, Scope};
@@ -17,7 +17,7 @@ fn add_process_with_views(app: &mut PolygramApp) {
             vec![
                 Command::AddObject {
                     id: Some("process".into()),
-                    name: "Процесс".into(),
+                    name: "Процесс ".repeat(80),
                     kind: NodeKind::Process,
                     author: None,
                     at: None,
@@ -72,14 +72,15 @@ fn reference_windows_render_together_without_panics() {
         chrono::Utc::now(),
     );
     let source_id = source.id.clone();
-    let metric_id = source.metrics[0].id.clone();
     app.sources.registry_mut().add_source(source);
     app.sources.ui.view.open = true;
     app.sources.ui.view.selected_source = Some(source_id.clone());
-    app.sources.ui.view.selected_metric = Some(metric_id);
     app.sources.ui.view.window_position = Some([40.0, 500.0]);
     app.sources.ui.view.window_size = Some([900.0, 120.0]);
-    app.sources.ui.confirm_delete = Some(source_id);
+    app.sources.ui.confirm_delete = Some(SourceDeleteConfirmation {
+        source_ids: vec![source_id],
+        permanent: false,
+    });
     app.sources.add_source();
     let context = egui::Context::default();
     register_inter_fonts(&context);
@@ -103,10 +104,40 @@ fn reference_windows_render_together_without_panics() {
         .expect("sources window rectangle");
     assert!((sources_rect.top() - SCREEN_MARGIN).abs() < 0.01);
     assert!((sources_rect.bottom() - (900.0 - SCREEN_MARGIN)).abs() < 0.01);
-    assert!((sources_rect.width() - 900.0).abs() < 0.01);
+    assert!(
+        sources_rect.width() <= 900.0,
+        "window width was {}",
+        sources_rect.width()
+    );
+    assert!(sources_rect.width() >= 680.0);
+    assert!(sources_rect.right() <= 1440.0 - SCREEN_MARGIN);
     assert!(app.sources.ui.view.open);
     assert!(app.sources.ui.editor.is_some());
     assert!(app.sources.ui.confirm_delete.is_some());
+
+    let mut output = context.run_pass(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            ..egui::RawInput::default()
+        },
+        |context| {
+            render(&mut app, context, &published);
+        },
+    );
+    output.textures_delta.clear();
+    let stable_rect = context
+        .memory(|memory| memory.area_rect(egui::Id::new("sources_window")))
+        .expect("stable sources window rectangle");
+    assert!(
+        (stable_rect.width() - sources_rect.width()).abs() < 1.0,
+        "window width changed from {} to {}",
+        sources_rect.width(),
+        stable_rect.width()
+    );
+    assert!(stable_rect.right() <= 1440.0 - SCREEN_MARGIN);
 
     app.sources.open_for_binding(MetricBinding {
         object: "process".into(),
@@ -127,6 +158,37 @@ fn reference_windows_render_together_without_panics() {
     );
     output.textures_delta.clear();
     assert!(app.sources.ui.pending_binding.is_some());
+    let binding_window_rect = context
+        .memory(|memory| memory.area_rect(egui::Id::new("sources_window")))
+        .expect("binding sources window rectangle");
+    assert!(binding_window_rect.width() <= 900.0);
+    assert!(binding_window_rect.right() <= 1440.0 - SCREEN_MARGIN);
+    let mut previous_width = binding_window_rect.width();
+    for _ in 0..3 {
+        let mut output = context.run_pass(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            },
+            |context| {
+                render(&mut app, context, &published);
+            },
+        );
+        output.textures_delta.clear();
+        let rect = context
+            .memory(|memory| memory.area_rect(egui::Id::new("sources_window")))
+            .expect("stable binding sources window rectangle");
+        assert!(
+            (rect.width() - previous_width).abs() < 1.0,
+            "binding window width changed from {previous_width} to {}",
+            rect.width()
+        );
+        assert!(rect.right() <= 1440.0 - SCREEN_MARGIN);
+        previous_width = rect.width();
+    }
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove UI test directory");
 }

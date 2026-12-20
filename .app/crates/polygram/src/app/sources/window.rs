@@ -28,6 +28,7 @@ pub(crate) use source_name::source_name;
 const SCREEN_MARGIN: f32 = 24.0;
 const DEFAULT_WINDOW_WIDTH: f32 = 860.0;
 const MIN_WINDOW_WIDTH: f32 = 680.0;
+const WINDOW_FRAME_STROKE: f32 = 1.0;
 
 /// Отображает окно источников и связанные модальные сценарии.
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
@@ -66,16 +67,25 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
             .frame(design::window_frame(&app.canvas.theme))
             .default_size([width, height])
             .min_width(min_width)
+            .max_width(available_width)
             .min_height(height)
             .max_height(height)
             .resizable(true)
             .collapsible(false);
         if let Some([x, _]) = app.sources.ui.view.window_position {
-            window = window.current_pos([x, top]);
+            window = window.current_pos([
+                x.clamp(
+                    screen_rect.left() + SCREEN_MARGIN,
+                    (screen_rect.right() - SCREEN_MARGIN - width)
+                        .max(screen_rect.left() + SCREEN_MARGIN),
+                ),
+                top,
+            ]);
         } else {
             window = window.default_pos([screen_rect.center().x - width / 2.0, top]);
         }
         let response = window.show(ctx, |ui| {
+            ui.set_width((width - 2.0 * WINDOW_FRAME_STROKE).max(1.0));
             let header_dragged = header::render_header(ui, app, &mut actions, window_id);
             egui::Frame::new()
                 .inner_margin(Margin {
@@ -85,7 +95,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                     bottom: 20,
                 })
                 .show(ui, |ui| {
-                    search::render_search(ui, app);
+                    search::render_search(ui, app, width);
                     ui.add_space(12.0);
                     egui::ScrollArea::vertical()
                         .id_salt("sources_content_scroll")
@@ -97,6 +107,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                                 &sources,
                                 &targets,
                                 &awaiting,
+                                width,
                                 &mut actions,
                             );
                             ui.add_space(12.0);
@@ -136,7 +147,10 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
         if let Some(response) = response {
             let rect = response.response.rect;
             if response.inner != Some(true) {
-                app.sources.ui.view.window_position = Some([rect.left(), rect.top()]);
+                let min_left = screen_rect.left() + SCREEN_MARGIN;
+                let max_left = (screen_rect.right() - SCREEN_MARGIN - rect.width()).max(min_left);
+                app.sources.ui.view.window_position =
+                    Some([rect.left().clamp(min_left, max_left), rect.top()]);
             }
             app.sources.ui.view.window_size = Some([rect.width(), rect.height()]);
         }

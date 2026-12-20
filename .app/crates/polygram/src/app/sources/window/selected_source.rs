@@ -21,6 +21,16 @@ pub(super) fn render_selected_source(
                 if design::secondary_button(ui, theme, "Восстановить").clicked() {
                     actions.push(Action::Restore(source.id.clone()));
                 }
+                if design::icon_button(
+                    ui,
+                    theme,
+                    egui_lucide::Lucide::Trash,
+                    "Удалить безвозвратно",
+                )
+                .clicked()
+                {
+                    actions.push(Action::PermanentlyDelete(vec![source.id.clone()]));
+                }
             } else {
                 if design::icon_button(ui, theme, egui_lucide::Lucide::Trash, "Удалить источник")
                     .clicked()

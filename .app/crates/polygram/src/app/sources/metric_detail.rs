@@ -45,7 +45,7 @@ pub(super) fn render(
         design::field_label(ui, &theme, "Название показателя");
         let mut name = metric.name.clone();
         if ui
-            .add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY))
+            .add(egui::TextEdit::singleline(&mut name).desired_width(ui.available_width()))
             .changed()
         {
             update_metric(
