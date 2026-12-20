@@ -79,12 +79,12 @@ pub struct AddMetricArgs {
 pub struct FixTaskArgs {
     /// Краткое название задачи.
     pub title: String,
-    /// Цель задачи.
-    pub goal: String,
-    /// Требуемый результат или критерий готовности.
-    pub result: String,
-    /// Известные ограничения; если ограничений нет, передайте «не указаны».
-    pub constraints: String,
+    /// Точная формулировка пользователя; необязательные поля цели, результата и ограничений сохраняются только если переданы.
+    pub text: Option<String>,
+    pub append: Option<bool>,
+    pub goal: Option<String>,
+    pub result: Option<String>,
+    pub constraints: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

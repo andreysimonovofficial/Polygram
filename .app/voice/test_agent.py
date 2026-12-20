@@ -69,22 +69,26 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertEqual(self.bridge.objects[1]["parent_id"], self.bridge.objects[0]["id"])
 
     def test_fix_task_asks_for_missing_result_and_constraints(self):
-        first = self.agent.execute("Фиксируй задачу Подготовить демо")
-        self.assertIn("цель", first.text.casefold())
-        second = self.agent.execute("Показать готовый продукт инвесторам")
-        self.assertIn("результат", second.text.casefold())
-        third = self.agent.execute("Работающий экран и запись экрана")
-        self.assertIn("ограничени", third.text.casefold())
-        final = self.agent.execute("Без новых платных сервисов")
+        final = self.agent.execute("Фиксируй задачу Подготовить демо")
         self.assertEqual(final.text, "Зафиксировала.")
         fix_calls = [
             params for method, params in self.bridge.calls if method == "fix_task"
         ]
         self.assertEqual(len(fix_calls), 1)
         self.assertEqual(fix_calls[0]["title"], "Подготовить демо")
-        self.assertEqual(fix_calls[0]["goal"], "Показать готовый продукт инвесторам")
-        self.assertEqual(fix_calls[0]["result"], "Работающий экран и запись экрана")
-        self.assertEqual(fix_calls[0]["constraints"], "Без новых платных сервисов")
+        self.assertEqual(fix_calls[0]["text"], "Подготовить демо")
+
+    def test_fix_task_supplement_appends_to_named_task(self):
+        first = self.agent.execute("Фиксируй задачу Подготовить демо")
+        self.assertEqual(first.text, "Зафиксировала.")
+        reply = self.agent.execute("Дополни задачу Подготовить демо: нужен только локальный тест")
+        self.assertEqual(reply.text, "Зафиксировала.")
+        fix_calls = [
+            params for method, params in self.bridge.calls if method == "fix_task"
+        ]
+        self.assertEqual(fix_calls[-1]["title"], "Подготовить демо")
+        self.assertEqual(fix_calls[-1]["text"], "нужен только локальный тест")
+        self.assertTrue(fix_calls[-1]["append"])
 
     def test_does_not_duplicate_existing_object(self):
         first = self.agent.execute("создай отдел Медиа")

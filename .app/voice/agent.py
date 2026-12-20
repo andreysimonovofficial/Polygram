@@ -52,37 +52,12 @@ class VoiceAgent:
     def __init__(self, bridge):
         self.bridge = bridge
         self.last_tour_step = None
-        self.pending_task = None
-        self.pending_task_step = 0
 
     def execute(self, utterance):
         """Выполняет одно поручение, не требуя облачной модели или платного API."""
         text = self._without_wake_word(utterance)
         if not text:
             return AgentReply("Слушаю вашу команду.")
-        if self.pending_task is not None:
-            task = self.pending_task
-            answer = text.strip()
-            if self.pending_task_step == 0:
-                task["title"] = answer
-                self.pending_task_step = 1
-                return AgentReply("Какова цель этой задачи?")
-            if self.pending_task_step == 1:
-                task["goal"] = answer
-                self.pending_task_step = 2
-                return AgentReply("Какой требуемый результат или критерий готовности?")
-            if self.pending_task_step == 2:
-                task["result"] = answer
-                self.pending_task_step = 3
-                return AgentReply("Какие известные ограничения?")
-            task["constraints"] = answer
-            self.pending_task = None
-            self.pending_task_step = 0
-            try:
-                self.bridge.call("fix_task", task)
-                return AgentReply("Зафиксировала.", True)
-            except RuntimeError as exc:
-                return AgentReply(f"Не удалось зафиксировать задачу. {exc}")
         try:
             return self._execute_command(text)
         except RuntimeError as exc:
@@ -90,6 +65,28 @@ class VoiceAgent:
 
     def _execute_command(self, text):
         folded = text.casefold()
+        supplement_match = re.search(
+            r"(?:дополни|добавь к|добавить к|уточни)\s+задачу\s+(.+)",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if supplement_match:
+            rest = supplement_match.group(1).strip(" \t\r\n.,:;!?-—")
+            if ":" in rest:
+                title, addition = rest.split(":", 1)
+                title = title.strip()
+                addition = addition.strip()
+            else:
+                title = rest
+                addition = rest
+            try:
+                self.bridge.call(
+                    "fix_task",
+                    {"title": title, "text": addition, "append": True},
+                )
+                return AgentReply("Зафиксировала.", True)
+            except RuntimeError as exc:
+                return AgentReply(f"Не удалось дополнить задачу. {exc}")
         if "зафиксируй задачу" in folded or "фиксируй задачу" in folded:
             title = re.sub(
                 r"(?i)^(?:поли\s*)?(?:зафиксируй|фиксируй)\s+задачу(?:\s*:)?\s*",
@@ -97,17 +94,15 @@ class VoiceAgent:
                 text,
             ).strip(" \t\r\n.,:;!?-—")
             if not title:
-                self.pending_task = {"title": "", "goal": "", "result": "", "constraints": ""}
-                self.pending_task_step = 0
-                return AgentReply("Как кратко назвать задачу?")
-            self.pending_task = {
-                "title": title,
-                "goal": "",
-                "result": "",
-                "constraints": "",
-            }
-            self.pending_task_step = 1
-            return AgentReply("Какова цель этой задачи?")
+                return AgentReply("Какую задачу нужно зафиксировать?")
+            try:
+                self.bridge.call(
+                    "fix_task",
+                    {"title": title, "text": title, "append": False},
+                )
+                return AgentReply("Зафиксировала.", True)
+            except RuntimeError as exc:
+                return AgentReply(f"Не удалось зафиксировать задачу. {exc}")
         if "экскурс" in folded:
             return self._start_tour(text)
         if "кристалл" in folded and any(verb in folded for verb in ("создай", "создать", "добавь")):

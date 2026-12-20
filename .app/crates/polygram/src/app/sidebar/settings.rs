@@ -59,26 +59,36 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-    let mut node_models: Vec<String> = vec![
-        app.voice.node_type_model(SidebarTargetKind::Department).to_owned(),
-        app.voice.node_type_model(SidebarTargetKind::Process).to_owned(),
-    ];
-    node_models.extend(
-        app.sidebar
-            .node_configs
-            .values()
-            .map(|config| config.model.clone()),
-    );
-    let node_models_refs: Vec<&String> = node_models.iter().collect();
-    let node_gemini = app.voice.provider_used_by_nodes(
-        voice::ModelProvider::Gemini,
-        &node_models_refs,
-    );
-    let node_litellm = app.voice.provider_used_by_nodes(
-        voice::ModelProvider::LiteLlm,
-        &node_models_refs,
-    );
-    voice::render_settings(ui, &mut app.voice, &app.canvas.theme, node_gemini, node_litellm);
+                                let mut node_models: Vec<String> = vec![
+                                    app.voice
+                                        .node_type_model(SidebarTargetKind::Department)
+                                        .to_owned(),
+                                    app.voice
+                                        .node_type_model(SidebarTargetKind::Process)
+                                        .to_owned(),
+                                ];
+                                node_models.extend(
+                                    app.sidebar
+                                        .node_configs
+                                        .values()
+                                        .map(|config| config.model.clone()),
+                                );
+                                let node_models_refs: Vec<&String> = node_models.iter().collect();
+                                let node_gemini = app.voice.provider_used_by_nodes(
+                                    voice::ModelProvider::Gemini,
+                                    &node_models_refs,
+                                );
+                                let node_litellm = app.voice.provider_used_by_nodes(
+                                    voice::ModelProvider::LiteLlm,
+                                    &node_models_refs,
+                                );
+                                node_settings_changed |= voice::render_settings(
+                                    ui,
+                                    &mut app.voice,
+                                    &app.canvas.theme,
+                                    node_gemini,
+                                    node_litellm,
+                                );
                             });
                     } else {
                         node_settings_changed = render_node_settings(ui, app, &target);

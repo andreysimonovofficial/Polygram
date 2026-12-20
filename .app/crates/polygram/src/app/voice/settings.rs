@@ -15,7 +15,7 @@ pub(crate) fn render_settings(
     theme: &Theme,
     node_gemini: bool,
     node_litellm: bool,
-) {
+) -> bool {
     let mut selected_mode = state.mode;
     let gemini_key = state.gemini_key.clone();
     let mut save_key = false;
@@ -23,6 +23,7 @@ pub(crate) fn render_settings(
     let mut save_litellm_key = false;
     let mut delete_litellm_key = false;
     let mut refresh_models = false;
+    let mut notes_path_changed = false;
 
     design::muted(ui, theme, "Режим голосового разговора");
     ui.add_enabled_ui(!state.active(), |ui| {
@@ -261,6 +262,33 @@ pub(crate) fn render_settings(
         );
     }
 
+    ui.add_space(14.0);
+    design::muted(ui, theme, "Файл заметок и чеклиста Поли");
+    let mut notes_path = state.notes_path().to_string_lossy().to_string();
+    if ui
+        .add(
+            egui::TextEdit::singleline(&mut notes_path)
+                .hint_text("Путь к Markdown-файлу чеклиста")
+                .desired_width(f32::INFINITY),
+        )
+        .changed()
+    {
+        if !notes_path.trim().is_empty() {
+            state.set_notes_path(std::path::PathBuf::from(notes_path.trim()));
+            notes_path_changed = true;
+        }
+    }
+    if design::secondary_button(ui, theme, "Выбрать файл").clicked() {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Markdown", &["md", "markdown"])
+            .set_file_name("Основатель - Задачи.md")
+            .save_file()
+        {
+            state.set_notes_path(path);
+            notes_path_changed = true;
+        }
+    }
+
     state.set_mode(selected_mode);
     if save_key {
         state.save_gemini_key();
@@ -277,6 +305,7 @@ pub(crate) fn render_settings(
     if refresh_models {
         state.models.refresh(&gemini_key);
     }
+    notes_path_changed
 }
 
 fn render_capability(

@@ -15,6 +15,22 @@ use super::models;
 use super::protocol::{VoiceMessageEvent, VoiceStatus};
 use super::text_request;
 
+fn default_notes_path() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(root) = std::iter::successors(Some(cwd.as_path()), |path| path.parent())
+            .find(|path| path.join("Комната данных").is_dir())
+        {
+            return root
+                .join("Комната данных")
+                .join("Персонал и связанные документы")
+                .join("Сотрудники")
+                .join("Андрей Симонов")
+                .join("Основатель - Задачи.md");
+        }
+    }
+    PathBuf::from("Основатель - Задачи.md")
+}
+
 /// Процесс прослушивания и его диагностика; голосовой режим по умолчанию выключен.
 pub struct VoiceState {
     pub(super) mode: VoiceMode,
@@ -48,6 +64,8 @@ pub struct VoiceState {
     pub(super) pending_events: Vec<VoiceMessageEvent>,
     pub(super) events_path: PathBuf,
     pub(super) requests_path: PathBuf,
+    notes_path: PathBuf,
+    notes_revision: u64,
 }
 
 impl Default for VoiceState {
@@ -93,11 +111,34 @@ impl Default for VoiceState {
             pending_events: Vec::new(),
             events_path: PathBuf::from("logs/poly-events"),
             requests_path: PathBuf::from("logs/poly-requests"),
+            notes_path: default_notes_path(),
+            notes_revision: 0,
         }
     }
 }
 
 impl VoiceState {
+    pub(crate) fn mark_notes_changed(&mut self) {
+        self.notes_revision = self.notes_revision.saturating_add(1);
+    }
+
+    pub(crate) fn consume_notes_change(&mut self) -> bool {
+        if self.notes_revision == 0 {
+            false
+        } else {
+            self.notes_revision = 0;
+            true
+        }
+    }
+
+    pub(crate) fn notes_path(&self) -> &PathBuf {
+        &self.notes_path
+    }
+
+    pub(crate) fn set_notes_path(&mut self, path: PathBuf) {
+        self.notes_path = path;
+    }
+
     pub(crate) fn image_config(&self) -> MediaConfig {
         self.media_config(self.image_provider, &self.image_model)
     }
@@ -153,7 +194,9 @@ impl VoiceState {
         provider: ModelProvider,
         node_models: &[&String],
     ) -> bool {
-        node_models.iter().any(|model| self.override_provider(model) == provider)
+        node_models
+            .iter()
+            .any(|model| self.override_provider(model) == provider)
     }
 
     pub(crate) fn node_context_messages(&self) -> usize {

@@ -435,6 +435,17 @@ impl SidebarState {
         response: &str,
         error: &str,
     ) -> bool {
+        self.append_voice_turn_with_widgets(event_id, heard, response, error, Vec::new())
+    }
+
+    pub fn append_voice_turn_with_widgets(
+        &mut self,
+        event_id: &str,
+        heard: &str,
+        response: &str,
+        error: &str,
+        agent_widgets: Vec<ChatWidget>,
+    ) -> bool {
         let mut changed = self.append_message_once(
             AGENT_ROOT_ID,
             MessageRole::User,
@@ -446,11 +457,12 @@ impl SidebarState {
         } else {
             format!("Не удалось выполнить поручение: {error}")
         };
-        changed |= self.append_message_once(
+        changed |= self.append_widget_message_once(
             AGENT_ROOT_ID,
             MessageRole::Agent,
             agent_text,
             format!("{event_id}:agent"),
+            agent_widgets,
         );
         changed
     }

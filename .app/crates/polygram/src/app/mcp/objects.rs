@@ -157,15 +157,11 @@ pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<J
         .map_err(|error| format!("Invalid object position: {error}"))?;
     let at = match (explicit_at, parent.as_deref()) {
         (Some(at), _) => at,
-        (None, Some(parent_id)) => find_free_cell_in_dept(
-            app,
-            parent_id,
-            current.rect.w,
-            current.rect.h,
-            object_id,
-        )
-        .map(|(x, y)| [x, y])
-        .unwrap_or([current.rect.x, current.rect.y]),
+        (None, Some(parent_id)) => {
+            find_free_cell_in_dept(app, parent_id, current.rect.w, current.rect.h, object_id)
+                .map(|(x, y)| [x, y])
+                .unwrap_or([current.rect.x, current.rect.y])
+        }
         (None, None) => [current.rect.x, current.rect.y],
     };
     let mut commands = vec![

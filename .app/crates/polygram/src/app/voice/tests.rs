@@ -1,6 +1,17 @@
 use super::*;
 
 #[test]
+fn fixed_task_response_fallback_extracts_complete_fields() {
+    let params = super::app_bridge::fixed_task_params_from_response(
+        "Предлагаю зафиксировать задачу «Тестирование системы». Цель — проверить работу помощника, результат — успешная запись, ограничения отсутствуют. Зафиксировала.",
+    )
+    .expect("task params");
+    assert_eq!(params["title"], "Тестирование системы");
+    assert_eq!(params["goal"], "проверить работу помощника");
+    assert_eq!(params["result"], "успешная запись");
+    assert_eq!(params["constraints"], "не указаны");
+}
+#[test]
 fn reads_python_diagnostic_status() {
     let status: VoiceStatus = serde_json::from_str(
         r#"{"mode":"gemini","state":"listening","last_heard":"Поли","response":"Слушаю","error":"","level":0.25,"pid":42,"updated_at":"now"}"#,
@@ -197,8 +208,12 @@ fn provider_used_by_nodes_reveals_cross_provider_settings() {
     );
 
     let node_models = vec![
-        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department).to_owned(),
-        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process).to_owned(),
+        state
+            .node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department)
+            .to_owned(),
+        state
+            .node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process)
+            .to_owned(),
     ];
     let node_models_refs: Vec<&String> = node_models.iter().collect();
     assert!(
@@ -223,8 +238,12 @@ fn provider_used_by_nodes_reveals_cross_provider_settings() {
     );
 
     let node_models = vec![
-        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department).to_owned(),
-        state.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process).to_owned(),
+        state
+            .node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department)
+            .to_owned(),
+        state
+            .node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process)
+            .to_owned(),
     ];
     let node_models_refs: Vec<&String> = node_models.iter().collect();
     assert!(
@@ -284,7 +303,10 @@ fn queued_request_refreshes_history_with_previous_answer_but_not_later_user_comm
     let expected_trigger_id = app.sidebar.chats["205"][1].event_id.clone();
     app.refresh_queued_text_requests();
     let queued = &app.voice.pending_text_requests[0];
-    assert_eq!(queued.trigger_event_id.as_deref(), expected_trigger_id.as_deref());
+    assert_eq!(
+        queued.trigger_event_id.as_deref(),
+        expected_trigger_id.as_deref()
+    );
     assert!(queued.text.contains("M2: учти предыдущий ответ"));
     let history = queued
         .history

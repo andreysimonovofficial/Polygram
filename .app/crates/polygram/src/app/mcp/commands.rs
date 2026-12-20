@@ -126,83 +126,105 @@ pub fn execute(
     }
 }
 
-fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let title = required_str(params, "title")?.trim().to_owned();
-    let goal = required_str(params, "goal")?.trim().to_owned();
-    let result = required_str(params, "result")?.trim().to_owned();
-    let constraints = required_str(params, "constraints")?.trim().to_owned();
-    if title.is_empty() || goal.is_empty() || result.is_empty() || constraints.is_empty() {
-        return Err(
-            "Для фиксации задачи нужны название, цель, требуемый результат и ограничения."
-                .to_owned(),
-        );
+    if title.is_empty() {
+        return Err("Название задачи не должно быть пустым.".to_owned());
     }
+    let record_text = params
+        .get("text")
+        .and_then(JsonValue::as_str)
+        .unwrap_or(&title)
+        .trim()
+        .to_owned();
+    let append = params
+        .get("append")
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(false);
+    let goal = optional_str(params, "goal")?
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let result = optional_str(params, "result")?
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let constraints = optional_str(params, "constraints")?
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
 
-    let cwd = std::env::current_dir()
-        .map_err(|error| format!("Не удалось определить рабочую папку: {error}"))?;
-    let root = std::iter::successors(Some(cwd.as_path()), |path| path.parent())
-        .find(|path| path.join("Комната данных").is_dir())
-        .unwrap_or(cwd.as_path());
-    let mut path = root
-        .join("Комната данных")
-        .join("Персонал и связанные документы")
-        .join("Сотрудники")
-        .join("Андрей Симонов")
-        .join("Основатель - Задачи.md");
+    let mut path = app.voice.notes_path().clone();
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Не удалось создать папку чеклиста: {error}"))?;
     }
 
-    let mut text = if path.exists() {
+    let mut file_text = if path.exists() {
         std::fs::read_to_string(&path)
             .map_err(|error| format!("Не удалось прочитать общий чеклист: {error}"))?
     } else {
         "# Общий чеклист задач\n\n".to_owned()
     };
-    let heading = format!("### {}", title);
-    let block = format!(
-        "- [ ] **{title}**\n  - Цель: {goal}\n  - Требуемый результат: {result}\n  - Ограничения: {constraints}\n"
-    );
+    let mut block = format!("- [ ] **{title}**\n  - Запись: {record_text}\n");
+    if !goal.is_empty() {
+        block.push_str(&format!("  - Цель: {goal}\n"));
+    }
+    if !result.is_empty() {
+        block.push_str(&format!("  - Требуемый результат: {result}\n"));
+    }
+    if !constraints.is_empty() {
+        block.push_str(&format!("  - Ограничения: {constraints}\n"));
+    }
 
-    if let Some(start) = text.find(&format!("### {title}")) {
-        let after = &text[start + heading.len()..];
-        let end = after
-            .find("\n### ")
-            .map(|offset| start + heading.len() + offset)
-            .unwrap_or(text.len());
-        let mut rebuilt = String::new();
-        rebuilt.push_str(text[..start].trim_end());
-        rebuilt.push('\n');
-        rebuilt.push_str(&block);
-        rebuilt.push_str(text[end..].trim_start());
-        text = rebuilt;
-    } else if let Some(start) = text.find(&format!("- [ ] **{title}**")) {
-        let after = &text[start..];
+    if append {
+        if let Some(start) = file_text.find(&format!("- [ ] **{title}**")) {
+            let after = &file_text[start..];
+            let end = after
+                .find("\n- [")
+                .map(|offset| start + offset)
+                .unwrap_or(file_text.len());
+            let existing = file_text[start..end].trim_end();
+            let addition = format!("{existing}\n  - Дополнение: {record_text}\n");
+            file_text.replace_range(start..end, &addition);
+        } else {
+            if !file_text.ends_with('\n') {
+                file_text.push('\n');
+            }
+            if !file_text.ends_with("\n\n") {
+                file_text.push('\n');
+            }
+            file_text.push_str(&block);
+        }
+    } else if let Some(start) = file_text.find(&format!("- [ ] **{title}**")) {
+        let after = &file_text[start..];
         let end = after
             .find("\n- [")
             .map(|offset| start + offset)
-            .unwrap_or(text.len());
-        text.replace_range(start..end, &block);
+            .unwrap_or(file_text.len());
+        file_text.replace_range(start..end, &block);
     } else {
-        if !text.ends_with('\n') {
-            text.push('\n');
+        if !file_text.ends_with('\n') {
+            file_text.push('\n');
         }
-        if !text.ends_with("\n\n") {
-            text.push('\n');
+        if !file_text.ends_with("\n\n") {
+            file_text.push('\n');
         }
-        text.push_str(&block);
+        file_text.push_str(&block);
     }
+    let original = std::fs::read_to_string(&path).unwrap_or_default();
 
     let mut file = std::fs::File::create(&path)
         .map_err(|error| format!("Не удалось подготовить чеклист: {error}"))?;
-    file.write_all(text.as_bytes())
+    file.write_all(file_text.as_bytes())
         .map_err(|error| format!("Не удалось записать чеклист: {error}"))?;
     file.sync_all()
         .map_err(|error| format!("Не удалось сохранить чеклист: {error}"))?;
+    if original != file_text {
+        app.voice.mark_notes_changed();
+    }
 
-    let _ = app;
     Ok(json!({
         "saved": true,
         "path": path.to_string_lossy(),

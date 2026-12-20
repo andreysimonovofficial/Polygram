@@ -86,6 +86,24 @@ fn default_node_context_messages() -> usize {
     20
 }
 
+fn default_notes_path() -> String {
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(root) = std::iter::successors(Some(cwd.as_path()), |path| path.parent())
+            .find(|path| path.join("Комната данных").is_dir())
+        {
+            return root
+                .join("Комната данных")
+                .join("Персонал и связанные документы")
+                .join("Сотрудники")
+                .join("Андрей Симонов")
+                .join("Основатель - Задачи.md")
+                .to_string_lossy()
+                .to_string();
+        }
+    }
+    "Основатель - Задачи.md".to_owned()
+}
+
 /// Видимое состояние рабочего пространства, восстанавливаемое после запуска.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ViewSnapshot {
@@ -121,6 +139,8 @@ pub struct ViewSnapshot {
     pub video_model: String,
     #[serde(default = "default_litellm_url")]
     pub litellm_base_url: String,
+    #[serde(default = "default_notes_path")]
+    pub voice_notes_path: String,
     /// Геометрия, к которой возвращается окно после полноэкранного режима.
     #[serde(default)]
     pub native_window: NativeWindowSnapshot,
@@ -152,6 +172,7 @@ impl Default for ViewSnapshot {
             image_model: default_image_model(),
             video_model: String::new(),
             litellm_base_url: default_litellm_url(),
+            voice_notes_path: default_notes_path(),
             native_window: NativeWindowSnapshot::default(),
             log_panel_open: false,
             show_metrics_screen: false,
@@ -211,6 +232,7 @@ impl WorkspaceSnapshot {
                 image_model: app.voice.selected_model(ModelCapability::Image).to_owned(),
                 video_model: app.voice.selected_model(ModelCapability::Video).to_owned(),
                 litellm_base_url: app.voice.litellm_base_url().to_owned(),
+                voice_notes_path: app.voice.notes_path().to_string_lossy().to_string(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
                 show_metrics_screen: app.dialogs.show_metrics_screen,
@@ -288,6 +310,8 @@ impl WorkspaceSnapshot {
         app.voice
             .select_model(ModelCapability::Video, view.video_model);
         app.voice.set_litellm_base_url(view.litellm_base_url);
+        app.voice
+            .set_notes_path(PathBuf::from(view.voice_notes_path));
         app.window = view.native_window.sanitized();
         app.selected_objects = view
             .selected_objects
@@ -756,12 +780,15 @@ mod tests {
 
         let local_view = ViewSnapshot {
             voice_mode: VoiceMode::Local,
+            voice_notes_path: "C:\\Notes\\Polygram.md".to_owned(),
             ..ViewSnapshot::default()
         };
         let json = serde_json::to_string(&local_view).expect("serialize local mode");
         assert!(json.contains("\"voice_mode\":\"local\""));
+        assert!(json.contains("Polygram.md"));
         let restored: ViewSnapshot = serde_json::from_str(&json).expect("restore local mode");
         assert_eq!(restored.voice_mode, VoiceMode::Local);
+        assert_eq!(restored.voice_notes_path, "C:\\Notes\\Polygram.md");
         assert!(!json.contains("GEMINI_API_KEY"));
     }
 

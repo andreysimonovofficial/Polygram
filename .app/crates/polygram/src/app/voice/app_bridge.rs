@@ -4,10 +4,55 @@ use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
 use crate::app::PolygramApp;
+use serde_json::json;
 
 use super::config::VoiceMode;
 use super::text_request::TextRequestSpec;
 use super::TextHistoryMessage;
+
+pub(super) fn fixed_task_params_from_response(response: &str) -> Option<serde_json::Value> {
+    if !response.to_lowercase().contains("зафиксировала") {
+        return None;
+    }
+
+    let title_start = response.find('«')?;
+    let title = response[title_start + '«'.len_utf8()..]
+        .split('»')
+        .next()?
+        .trim()
+        .to_owned();
+    if title.is_empty() {
+        return None;
+    }
+
+    let after_marker = |text: &str, marker: &str| {
+        let start = text.find(marker)?;
+        let value = text[start + marker.len()..].split(['.', ',', '»']).next()?;
+        let value = value.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    };
+
+    let goal = after_marker(response, "Цель —")?;
+    let result = after_marker(response, "результат —")?;
+    let folded = response.to_lowercase();
+    let constraints = if folded.contains("ограничения отсутствуют")
+        || folded.contains("ограничений нет")
+        || folded.contains("ограничения нет")
+    {
+        "не указаны".to_owned()
+    } else {
+        after_marker(response, "ограничения —").unwrap_or_else(|| "не указаны".to_owned())
+    };
+
+    Some(json!({
+        "title": title,
+        "text": response,
+        "append": false,
+        "goal": goal,
+        "result": result,
+        "constraints": constraints,
+    }))
+}
 
 impl PolygramApp {
     /// Принимает финальные сообщения и удаляет JSON только после durable-сохранения.
@@ -17,11 +62,37 @@ impl PolygramApp {
             let mut changed = false;
             for event in &events {
                 if event.target_id == AGENT_ROOT_ID {
-                    changed |= self.sidebar.append_voice_turn(
+                    if event.error.is_empty() {
+                        if let Some(params) = fixed_task_params_from_response(&event.response) {
+                            if let Err(error) = crate::app::mcp::commands::fix_task(self, &params) {
+                                eprintln!("Не удалось повторно зафиксировать задачу: {error}");
+                            }
+                        }
+                    }
+                    let notes_changed = self.voice.consume_notes_change();
+                    let widgets = if event.error.is_empty()
+                        && event.response.to_lowercase().contains("зафиксиров")
+                        && notes_changed
+                    {
+                        let path = self.voice.notes_path().to_string_lossy().to_string();
+                        if !path.is_empty() {
+                            vec![ChatWidget::File {
+                                title: "Общий чеклист задач".to_owned(),
+                                path,
+                                open_label: "Заметки".to_owned(),
+                            }]
+                        } else {
+                            Vec::new()
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    changed |= self.sidebar.append_voice_turn_with_widgets(
                         &event.event_id,
                         &event.last_heard,
                         &event.response,
                         &event.error,
+                        widgets,
                     );
                 } else {
                     let text = if event.error.is_empty() {
