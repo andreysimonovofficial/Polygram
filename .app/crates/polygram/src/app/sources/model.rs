@@ -272,7 +272,7 @@ pub struct SourceRegistry {
 }
 
 impl SourceRegistry {
-    /// Источники в порядке их добавления, включая отключённые записи истории.
+    /// Подключения API в порядке их добавления, включая отключённые записи истории.
     pub fn sources(&self) -> &[SourceConfig] {
         &self.sources
     }

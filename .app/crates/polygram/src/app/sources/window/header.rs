@@ -21,7 +21,7 @@ pub(super) fn render_header(
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let title = design::window_title(ui, theme, "Источники");
+                let title = design::window_title(ui, theme, "Подключения");
                 let mut drag_rect = title.rect;
                 drag_rect.max.x = drag_rect.min.x + 240.0;
                 dragged = design::drag_window(

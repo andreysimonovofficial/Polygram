@@ -26,7 +26,7 @@ def _tool(name, description, properties=None, required=None):
 
 _OBJECT_ID = {"object_id": {"type": "STRING", "description": "ID из get_workspace; не придумывать."}}
 _ENTRY_ID = {"entry_id": {"type": "STRING", "description": "Стабильный ID записи из get_workspace."}}
-_SOURCE_ID = {"source_id": {"type": "STRING", "description": "ID источника из list_sources."}}
+_SOURCE_ID = {"source_id": {"type": "STRING", "description": "ID подключения API из list_sources."}}
 _SOURCE_FIELDS = {
     "name": {"type": "STRING"},
     "url": {"type": "STRING", "description": "Полный HTTP/JSON URL, включая параметры."},
@@ -205,18 +205,18 @@ _DECLARATIONS = [
         },
         ["from_object", "from_entry", "to_object", "to_entry"],
     ),
-    _tool("list_sources", "Найти источники по URL и прочитать доступные внешние поля и привязки без секретов."),
-    _tool("get_source", "Прочитать один источник и его внешние показатели без секрета.", _SOURCE_ID, ["source_id"]),
-    _tool("add_source", "Добавить HTTP/JSON-источник и начать получение полей.", _SOURCE_FIELDS, ["name", "url"]),
-    _tool("update_source", "Изменить настройки существующего источника.", {**_SOURCE_ID, **_SOURCE_FIELDS, "refresh": {"type": "BOOLEAN"}}, ["source_id"]),
-    _tool("refresh_source", "Обновить источник и при необходимости заново получить список полей.", {**_SOURCE_ID, "discover": {"type": "BOOLEAN"}}, ["source_id"]),
+    _tool("list_sources", "Найти подключения API по URL и прочитать доступные внешние поля и привязки без секретов."),
+    _tool("get_source", "Прочитать одно подключение API и его внешние показатели без секрета.", _SOURCE_ID, ["source_id"]),
+    _tool("add_source", "Добавить HTTP/JSON-подключение API и начать получение полей.", _SOURCE_FIELDS, ["name", "url"]),
+    _tool("update_source", "Изменить настройки существующего подключения API.", {**_SOURCE_ID, **_SOURCE_FIELDS, "refresh": {"type": "BOOLEAN"}}, ["source_id"]),
+    _tool("refresh_source", "Обновить подключение API и при необходимости заново получить список полей.", {**_SOURCE_ID, "discover": {"type": "BOOLEAN"}}, ["source_id"]),
     _tool(
         "bind_source_metric",
-        "Привязать внешнее поле источника к показателю Процесса по их стабильным ID.",
+        "Привязать внешнее поле подключения API к показателю Процесса по их стабильным ID.",
         {**_SOURCE_ID, "external_metric_id": {"type": "STRING"}, **_OBJECT_ID, **_ENTRY_ID},
         ["source_id", "external_metric_id", "object_id", "entry_id"],
     ),
-    _tool("delete_source", "Отключить источник после модального подтверждения; последние значения сохраняются.", _SOURCE_ID, ["source_id"]),
+    _tool("delete_source", "Отключить подключение API после модального подтверждения; последние значения сохраняются.", _SOURCE_ID, ["source_id"]),
 ]
 
 

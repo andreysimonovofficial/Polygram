@@ -36,7 +36,7 @@ pub(super) fn render_command_submenu(
         (
             "context_submenu_settings",
             vec![
-                ("Источники", egui_lucide::Lucide::Database),
+                ("Подключения", egui_lucide::Lucide::Database),
                 ("Лог", egui_lucide::Lucide::FileText),
             ],
         )
@@ -132,7 +132,7 @@ pub(super) fn render_command_submenu(
                         }
                     } else if *item == "Лог" {
                         actions.submenu_settings_log = true;
-                    } else if *item == "Источники" {
+                    } else if *item == "Подключения" {
                         actions.submenu_settings_sources = true;
                     }
                 }

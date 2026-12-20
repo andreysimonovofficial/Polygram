@@ -184,7 +184,7 @@ impl Default for ViewSnapshot {
     }
 }
 
-/// Полный снимок проекта: команды карты, источники, камера и открытые представления.
+/// Полный снимок проекта: команды карты, подключения API, камера и открытые представления.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkspaceSnapshot {
     pub schema_version: u32,

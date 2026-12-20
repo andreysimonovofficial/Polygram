@@ -61,7 +61,7 @@ pub(super) fn render_source_list(
         ui.add_space(8.0);
     }
     if sources.is_empty() {
-        design::empty_state(ui, theme, "Пока нет источников");
+        design::empty_state(ui, theme, "Пока нет подключений");
     }
 }
 
