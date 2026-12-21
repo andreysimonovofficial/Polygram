@@ -12,6 +12,8 @@ use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
 mod actions;
 mod application;
+mod backups;
+mod backups_window;
 mod departments;
 mod design;
 mod dialogs;
@@ -128,6 +130,7 @@ pub struct PolygramApp {
     voice: voice::VoiceState,
     sidebar: sidebar::SidebarState,
     production: production::ProductionState,
+    backups_ui: backups_window::BackupsUi,
 }
 
 impl PolygramApp {
@@ -188,6 +191,7 @@ impl PolygramApp {
             voice: voice::VoiceState::default(),
             sidebar: sidebar::SidebarState::default(),
             production: production::ProductionState::default(),
+            backups_ui: backups_window::BackupsUi::default(),
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {

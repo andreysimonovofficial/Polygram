@@ -9,14 +9,7 @@ impl PolygramApp {
 
     /// Сохраняет рабочее пространство и запускает новый экземпляр перед закрытием текущего.
     pub fn restart_application(&mut self, ctx: &egui::Context) {
-        self.restart_application_with(ctx, || {
-            std::env::current_exe().and_then(|executable| {
-                std::process::Command::new(executable)
-                    .args(std::env::args_os().skip(1))
-                    .spawn()
-                    .map(|_| ())
-            })
-        });
+        self.restart_application_with(ctx, spawn_new_instance);
     }
 
     fn restart_application_with(
@@ -49,6 +42,16 @@ impl PolygramApp {
             ),
         }
     }
+}
+
+/// Запускает новый экземпляр Polygram с теми же аргументами и средой.
+pub(crate) fn spawn_new_instance() -> std::io::Result<()> {
+    std::env::current_exe().and_then(|executable| {
+        std::process::Command::new(executable)
+            .args(std::env::args_os().skip(1))
+            .spawn()
+            .map(|_| ())
+    })
 }
 
 #[cfg(test)]

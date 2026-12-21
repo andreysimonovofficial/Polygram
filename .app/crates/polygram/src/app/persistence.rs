@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use polygram_core::{Command, Direction, Engine, Scope};
 use serde::{Deserialize, Serialize};
 
+use super::backups::{BackupKind, BackupStore};
 use super::production::ProductionSnapshot;
 use super::sidebar::SidebarSnapshot;
 use super::sources::{SourcesSnapshot, SourcesState};
@@ -396,13 +397,21 @@ pub struct PersistenceState {
     last_sources_rev: u64,
     last_camera: CameraSnapshot,
     last_view: ViewSnapshot,
+    /// Версионные копии рабочего файла вне репозитория.
+    pub(crate) backups: BackupStore,
+    /// Запись запрещена: на диск уже положена восстановленная копия,
+    /// и текущее состояние не должно её затереть до перезапуска.
+    frozen: bool,
 }
 
 impl PersistenceState {
     /// Создаёт хранилище в рабочей папке приложения.
     pub fn new() -> Self {
+        let path = configured_workspace_path();
         Self {
-            path: configured_workspace_path(),
+            backups: BackupStore::for_workspace(&path),
+            frozen: false,
+            path,
             last_check: Instant::now(),
             last_engine_rev: 0,
             last_sources_rev: 0,
@@ -418,9 +427,19 @@ fn configured_workspace_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(WORKSPACE_FILE))
 }
 
-/// Загружает основной файл, а при его повреждении — предыдущую исправную копию.
+/// Делает копию при запуске и загружает основной файл, а при его повреждении —
+/// предыдущую исправную копию или последнюю исправную версионную копию.
 pub fn load() -> Option<WorkspaceSnapshot> {
     let path = configured_workspace_path();
+    let mut backups = BackupStore::for_workspace(&path);
+    if let Err(error) = backups.capture(&path, BackupKind::Startup) {
+        eprintln!("Резервная копия при запуске не создана: {error}");
+    }
+    load_with_fallback(&path, &backups)
+}
+
+fn load_with_fallback(path: &Path, backups: &BackupStore) -> Option<WorkspaceSnapshot> {
+    let path = path.to_path_buf();
     match read_snapshot(&path) {
         Ok(snapshot) => Some(snapshot),
         Err(primary_error) => {
@@ -436,6 +455,15 @@ pub fn load() -> Option<WorkspaceSnapshot> {
                     Some(snapshot)
                 }
                 Err(backup_error) => {
+                    for entry in backups.list() {
+                        if let Ok(snapshot) = read_snapshot(&entry.path) {
+                            eprintln!(
+                                "Основное рабочее пространство повреждено ({primary_error}; {backup_error}); восстановлена версионная копия {}",
+                                entry.path.display()
+                            );
+                            return Some(snapshot);
+                        }
+                    }
                     eprintln!(
                         "Рабочее пространство не восстановлено: {primary_error}; резервная копия: {backup_error}"
                     );
@@ -446,7 +474,7 @@ pub fn load() -> Option<WorkspaceSnapshot> {
     }
 }
 
-fn read_snapshot(path: &Path) -> Result<WorkspaceSnapshot, String> {
+pub(crate) fn read_snapshot(path: &Path) -> Result<WorkspaceSnapshot, String> {
     let data = std::fs::read(path).map_err(|error| error.to_string())?;
     let snapshot: WorkspaceSnapshot =
         serde_json::from_slice(&data).map_err(|error| error.to_string())?;
@@ -493,6 +521,9 @@ pub fn autosave(app: &mut PolygramApp) {
 
 /// Немедленно записывает текущее состояние с временным файлом и резервной копией.
 pub fn save_now(app: &mut PolygramApp) {
+    if app.persistence.frozen {
+        return;
+    }
     if let Err(error) = save_now_result(app) {
         eprintln!("Не удалось сохранить рабочее пространство: {error}");
     }
@@ -500,9 +531,16 @@ pub fn save_now(app: &mut PolygramApp) {
 
 /// Подтверждает durable-сохранение или возвращает ошибку вызывающему контуру.
 pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
+    if app.persistence.frozen {
+        return Err(
+            "Сохранение приостановлено: восстановленная копия ждёт перезапуска Polygram.".to_owned(),
+        );
+    }
     let snapshot = WorkspaceSnapshot::capture(app);
     let path = app.persistence.path.clone();
-    write_snapshot(&path, &snapshot)?;
+    let data = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;
+    app.persistence.backups.before_save(&path, data.len());
+    write_bytes(&path, &data)?;
     app.persistence.last_engine_rev = app.engine.rev();
     app.persistence.last_sources_rev = app.sources.registry().revision();
     app.persistence.last_camera = snapshot.camera;
@@ -510,8 +548,13 @@ pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 fn write_snapshot(path: &Path, snapshot: &WorkspaceSnapshot) -> Result<(), String> {
     let data = serde_json::to_vec_pretty(snapshot).map_err(|error| error.to_string())?;
+    write_bytes(path, &data)
+}
+
+fn write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     let temporary = path.with_file_name("polygram.workspace.tmp");
     let backup = backup_path(path);
     std::fs::write(&temporary, data).map_err(|error| error.to_string())?;
@@ -534,8 +577,44 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name("polygram.workspace.backup.json")
 }
 
+/// Сохраняет текущее состояние и делает версионную копию заданного вида.
+pub(crate) fn backup_now(app: &mut PolygramApp, kind: BackupKind) -> Result<Option<PathBuf>, String> {
+    save_now_result(app)?;
+    let path = app.persistence.path.clone();
+    app.persistence.backups.capture(&path, kind)
+}
+
+/// Кладёт проверенную копию на место рабочего файла и замораживает запись,
+/// чтобы текущее состояние не затёрло её до перезапуска.
+/// Перед этим текущее состояние сохраняется копией «Перед восстановлением».
+pub(crate) fn replace_with_backup(app: &mut PolygramApp, backup: &Path) -> Result<(), String> {
+    read_snapshot(backup).map_err(|error| format!("Копия не читается: {error}"))?;
+    if let Err(error) = save_now_result(app) {
+        eprintln!("Текущее состояние не сохранено перед восстановлением: {error}");
+    }
+    let path = app.persistence.path.clone();
+    app.persistence
+        .backups
+        .capture(&path, BackupKind::BeforeRestore)
+        .map_err(|error| format!("Не удалось сохранить текущее состояние копией: {error}"))?;
+    let data = std::fs::read(backup).map_err(|error| error.to_string())?;
+    write_bytes(&path, &data)?;
+    app.persistence.frozen = true;
+    Ok(())
+}
+
+/// Запись заморожена после восстановления.
+pub(crate) fn is_frozen(app: &PolygramApp) -> bool {
+    app.persistence.frozen
+}
+
 #[cfg(test)]
 pub(crate) fn set_path_for_tests(app: &mut PolygramApp, path: PathBuf) {
+    let root = path
+        .parent()
+        .map(|parent| parent.join("backups"))
+        .unwrap_or_else(|| PathBuf::from("backups"));
+    app.persistence.backups = BackupStore::in_root(&root, &path);
     app.persistence.path = path;
 }
 

@@ -27,6 +27,11 @@ pub(super) fn apply_settings(app: &mut PolygramApp, actions: &MenuActions) {
         app.context_submenu = ContextSubmenu::None;
         app.sources.open();
     }
+    if actions.submenu_settings_backups {
+        app.right_click = None;
+        app.context_submenu = ContextSubmenu::None;
+        app.open_backups_window();
+    }
     if actions.submenu_settings_log {
         app.right_click = None;
         app.context_submenu = ContextSubmenu::None;

@@ -38,6 +38,7 @@ pub(super) fn render_command_submenu(
             vec![
                 ("Подключения", egui_lucide::Lucide::Database),
                 ("Лог", egui_lucide::Lucide::FileText),
+                ("Резервные копии", egui_lucide::Lucide::ArchiveRestore),
             ],
         )
     };
@@ -134,6 +135,8 @@ pub(super) fn render_command_submenu(
                         actions.submenu_settings_log = true;
                     } else if *item == "Подключения" {
                         actions.submenu_settings_sources = true;
+                    } else if *item == "Резервные копии" {
+                        actions.submenu_settings_backups = true;
                     }
                 }
                 if is_hovered {
