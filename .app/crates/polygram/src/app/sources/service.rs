@@ -376,8 +376,14 @@ fn flatten_metric_table(
     let Some(metric_headers) = object.get("metricHeaders").and_then(JsonValue::as_array) else {
         return false;
     };
-    let Some(rows) = object.get("rows").and_then(JsonValue::as_array) else {
-        return false;
+    // GA4 runReport опускает `rows`, когда за период нет данных: это пустая таблица, а не
+    // «не таблица». Иначе показатели теряются и остаются только kind/metadata.
+    let rows = match object.get("rows") {
+        Some(rows) => match rows.as_array() {
+            Some(rows) => rows.as_slice(),
+            None => return false,
+        },
+        None => &[],
     };
     let dimension_headers = object
         .get("dimensionHeaders")
@@ -752,6 +758,30 @@ mod tests {
                 && metric.name == "totalUsers"
                 && metric.value == json!(8)
         }));
+    }
+
+    #[test]
+    fn metric_table_without_rows_reports_zero_metrics() {
+        // Так GA4 отвечает, когда за период нет ни одного события.
+        let value = json!({
+            "metricHeaders": [
+                {"name": "sessions", "type": "TYPE_INTEGER"},
+                {"name": "totalUsers", "type": "TYPE_INTEGER"},
+                {"name": "screenPageViews", "type": "TYPE_INTEGER"}
+            ],
+            "metadata": {"currencyCode": "USD", "timeZone": "Etc/GMT-3"},
+            "kind": "analyticsData#runReport"
+        });
+        let mut metrics = Vec::new();
+
+        flatten_json(&value, "$", &mut metrics);
+
+        for name in ["sessions", "totalUsers", "screenPageViews"] {
+            assert!(metrics.iter().any(|metric| {
+                metric.path == format!("$.{name}") && metric.name == name && metric.value == json!(0)
+            }));
+        }
+        assert!(!metrics.iter().any(|metric| metric.path.contains("kind")));
     }
 
     #[test]
