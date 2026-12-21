@@ -1,8 +1,8 @@
 use polygram_canvas::register_inter_fonts;
 
 use crate::app::{
-    PolygramApp, actions, interaction, log_panel, persistence, screen_bounds, search, sidebar,
-    sources,
+    actions, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources,
+    PolygramApp,
 };
 
 impl eframe::App for PolygramApp {
@@ -23,6 +23,9 @@ impl eframe::App for PolygramApp {
 
         self.tick_mcp();
         self.tick_sources();
+        if let Some(url) = self.sources.take_pending_browser_url() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
         self.tick_voice();
         self.tick_production();
         let published = self.published();

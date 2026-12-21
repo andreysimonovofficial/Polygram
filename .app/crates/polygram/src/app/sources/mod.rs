@@ -5,13 +5,17 @@ pub mod editor;
 pub mod editor_window;
 pub mod metric_detail;
 pub mod model;
+mod oauth;
 pub mod service;
 pub mod window;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use self::editor::SourceDraft;
 use self::model::{BoundValueUpdate, FetchPurpose, MetricBinding, RefreshMode, SourceRegistry};
+use self::oauth::{GoogleAnalyticsProperty, OAuthEvent};
 use self::service::SourceService;
 
 /// Восстанавливаемая часть окна источников.
@@ -62,10 +66,24 @@ pub struct SourceDeleteConfirmation {
     pub permanent: bool,
 }
 
+/// Непостоянный результат авторизации Google для агента и окна источников.
+#[derive(Clone, Debug, Default)]
+pub(super) struct OAuthAuthorizationStatus {
+    pub(super) pending: bool,
+    pub(super) authorized: bool,
+    pub(super) properties_pending: bool,
+    pub(super) error: Option<String>,
+    pub(super) properties: Vec<GoogleAnalyticsProperty>,
+    pub(super) property_error: Option<String>,
+}
+
 /// Подсистема источников объединяет сохраняемые данные, worker-ы и состояние окон.
 pub struct SourcesState {
     registry: SourceRegistry,
     service: SourceService,
+    oauth_receivers: HashMap<String, Receiver<OAuthEvent>>,
+    oauth_status: HashMap<String, OAuthAuthorizationStatus>,
+    pending_browser_url: Option<String>,
     pub ui: SourcesUiState,
     startup_pending: bool,
     pending_updates: Vec<BoundValueUpdate>,
@@ -77,6 +95,9 @@ impl SourcesState {
         Self {
             registry: SourceRegistry::default(),
             service: SourceService::new(),
+            oauth_receivers: HashMap::new(),
+            oauth_status: HashMap::new(),
+            pending_browser_url: None,
             ui: SourcesUiState::default(),
             startup_pending: true,
             pending_updates: Vec::new(),
@@ -84,10 +105,14 @@ impl SourcesState {
     }
 
     /// Восстанавливает реестр и вид окна; сетевые запросы начинаются заново.
-    pub fn from_snapshot(snapshot: SourcesSnapshot) -> Self {
+    pub fn from_snapshot(mut snapshot: SourcesSnapshot) -> Self {
+        snapshot.registry.migrate_legacy_secrets();
         Self {
             registry: snapshot.registry,
             service: SourceService::new(),
+            oauth_receivers: HashMap::new(),
+            oauth_status: HashMap::new(),
+            pending_browser_url: None,
             ui: SourcesUiState {
                 view: snapshot.view,
                 ..SourcesUiState::default()
@@ -145,13 +170,275 @@ impl SourcesState {
         }
     }
 
+    /// Запускает Google consent в системном браузере для черновика или сохранённого источника.
+    pub(super) fn start_google_authorization(&mut self, source_id: &str) -> Result<(), String> {
+        if !self.oauth_receivers.is_empty() {
+            return Err("Сначала завершите уже запущенную Google-авторизацию.".to_owned());
+        }
+        let config = self
+            .ui
+            .editor
+            .as_ref()
+            .filter(|draft| draft.config.id == source_id)
+            .map(|draft| draft.config.clone())
+            .or_else(|| self.registry.get(source_id).cloned())
+            .ok_or_else(|| "Источник или черновик подключения не найден.".to_owned())?;
+        if config.auth_mode != model::AuthMode::OAuth2Refresh {
+            return Err("Для Google-авторизации выберите OAuth 2.0.".to_owned());
+        }
+        let scope = if config.oauth_scope.trim().is_empty() {
+            oauth::DEFAULT_ANALYTICS_SCOPE
+        } else {
+            config.oauth_scope.trim()
+        };
+        let client_secret = if config.auth_secret_ref.is_empty() {
+            None
+        } else {
+            let stored_secret =
+                crate::app::voice::key_store::load_source_secret(&config.auth_secret_ref)?;
+            oauth::client_secret_from_stored_secret(&stored_secret)
+        };
+        let (url, receiver) =
+            oauth::begin_authorization(&config.oauth_client_id, scope, client_secret)?;
+        self.oauth_receivers.insert(source_id.to_owned(), receiver);
+        self.oauth_status.insert(
+            source_id.to_owned(),
+            OAuthAuthorizationStatus {
+                pending: true,
+                properties_pending: false,
+                ..OAuthAuthorizationStatus::default()
+            },
+        );
+        self.pending_browser_url = Some(url);
+        self.ui.view.open = true;
+        self.ui.view.selected_source = Some(source_id.to_owned());
+        if let Some(draft) = self
+            .ui
+            .editor
+            .as_mut()
+            .filter(|draft| draft.config.id == source_id)
+        {
+            draft.oauth_authorization_in_flight = true;
+            draft.error = None;
+            draft.notice = Some("Ожидаем подтверждение Google в браузере (до 5 минут).".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Извлекает адрес, который нужно открыть в системном браузере.
+    pub(super) fn take_pending_browser_url(&mut self) -> Option<String> {
+        self.pending_browser_url.take()
+    }
+
+    /// Возвращает текущий результат Google-авторизации без доступа к токенам.
+    pub(super) fn oauth_authorization_status(
+        &self,
+        source_id: &str,
+    ) -> Option<&OAuthAuthorizationStatus> {
+        self.oauth_status.get(source_id)
+    }
+
+    fn poll_oauth_authorizations(&mut self) {
+        let mut events = Vec::new();
+        let mut disconnected = Vec::new();
+        for (source_id, receiver) in &self.oauth_receivers {
+            loop {
+                match receiver.try_recv() {
+                    Ok(event) => {
+                        let terminal =
+                            matches!(&event, OAuthEvent::Properties(_) | OAuthEvent::Failure(_));
+                        events.push((source_id.clone(), event));
+                        if terminal {
+                            break;
+                        }
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected.push(source_id.clone());
+                        break;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                }
+            }
+        }
+        for (source_id, event) in events {
+            match event {
+                OAuthEvent::Authorized {
+                    refresh_token,
+                    client_secret,
+                } => {
+                    if let Err(error) =
+                        self.store_oauth_refresh_token(&source_id, &refresh_token, client_secret)
+                    {
+                        self.oauth_receivers.remove(&source_id);
+                        self.set_oauth_error(&source_id, error);
+                    }
+                }
+                OAuthEvent::Properties(result) => {
+                    self.oauth_receivers.remove(&source_id);
+                    let (properties, property_error) = match result {
+                        Ok(properties) => (properties, None),
+                        Err(error) => (Vec::new(), Some(error)),
+                    };
+                    if let Some(status) = self.oauth_status.get_mut(&source_id) {
+                        status.properties_pending = false;
+                        status.properties = properties;
+                        status.property_error = property_error;
+                    }
+                    if let Some(draft) = self
+                        .ui
+                        .editor
+                        .as_mut()
+                        .filter(|draft| draft.config.id == source_id)
+                    {
+                        if let Some(error) = self
+                            .oauth_status
+                            .get(&source_id)
+                            .and_then(|status| status.property_error.as_ref())
+                        {
+                            draft.notice = None;
+                            draft.error = Some(format!(
+                                "Google подключён, но ресурсы GA4 не найдены: {error}"
+                            ));
+                        } else {
+                            draft.error = None;
+                            draft.notice =
+                                Some("Google подключён; выберите ресурс GA4.".to_owned());
+                        }
+                    }
+                }
+                OAuthEvent::Failure(error) => {
+                    self.oauth_receivers.remove(&source_id);
+                    self.set_oauth_error(&source_id, error);
+                }
+            }
+        }
+        for source_id in disconnected {
+            if self.oauth_receivers.remove(&source_id).is_some() {
+                let authorized = self
+                    .oauth_status
+                    .get(&source_id)
+                    .is_some_and(|status| status.authorized);
+                if authorized {
+                    if let Some(status) = self.oauth_status.get_mut(&source_id) {
+                        status.properties_pending = false;
+                        status.property_error =
+                            Some("Не удалось завершить поиск ресурсов GA4.".to_owned());
+                    }
+                } else {
+                    self.set_oauth_error(
+                        &source_id,
+                        "Google OAuth callback завершился неожиданно.".to_owned(),
+                    );
+                }
+            }
+        }
+    }
+
+    fn set_oauth_error(&mut self, source_id: &str, error: String) {
+        if let Some(draft) = self
+            .ui
+            .editor
+            .as_mut()
+            .filter(|draft| draft.config.id == source_id)
+        {
+            draft.oauth_authorization_in_flight = false;
+            draft.notice = None;
+            draft.error = Some(error.clone());
+        }
+        self.oauth_status.insert(
+            source_id.to_owned(),
+            OAuthAuthorizationStatus {
+                error: Some(error),
+                ..OAuthAuthorizationStatus::default()
+            },
+        );
+    }
+
+    fn store_oauth_refresh_token(
+        &mut self,
+        source_id: &str,
+        refresh_token: &str,
+        client_secret: Option<String>,
+    ) -> Result<(), String> {
+        let draft_ref = self
+            .ui
+            .editor
+            .as_ref()
+            .filter(|draft| draft.config.id == source_id)
+            .map(|draft| draft.config.auth_secret_ref.clone());
+        let source_ref = self
+            .registry
+            .get(source_id)
+            .map(|source| source.auth_secret_ref.clone());
+        if draft_ref.is_none() && source_ref.is_none() {
+            return Err("Источник был закрыт до завершения авторизации.".to_owned());
+        }
+        let secret_ref = draft_ref
+            .or(source_ref)
+            .filter(|reference| !reference.is_empty())
+            .unwrap_or_else(|| format!("source:{source_id}"));
+        let secret = serde_json::json!({
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+        })
+        .to_string();
+        crate::app::voice::key_store::save_source_secret(&secret_ref, &secret)?;
+        if let Some(draft) = self
+            .ui
+            .editor
+            .as_mut()
+            .filter(|draft| draft.config.id == source_id)
+        {
+            draft.config.auth_secret_ref = secret_ref.clone();
+            draft.config.auth_token.clear();
+            draft.oauth_authorization_in_flight = false;
+            draft.error = None;
+            draft.notice = Some("Google подключён; ищем ресурсы GA4.".to_owned());
+        }
+        if let Some(mut source) = self.registry.get(source_id).cloned() {
+            source.auth_secret_ref = secret_ref;
+            source.auth_token.clear();
+            self.registry.update_source(source);
+        }
+        let status = self.oauth_status.entry(source_id.to_owned()).or_default();
+        status.pending = false;
+        status.authorized = true;
+        status.properties_pending = true;
+        status.error = None;
+        Ok(())
+    }
+
     /// Проверяет соединение черновика в фоне.
     pub fn test_draft(&mut self) {
         let Some(draft) = self.ui.editor.as_mut() else {
             return;
         };
+        if draft.oauth_authorization_in_flight {
+            draft.error = Some("Дождитесь завершения авторизации Google.".to_owned());
+            return;
+        }
         if draft.config.url.trim().is_empty() {
             draft.error = Some("Укажите адрес источника".to_owned());
+            return;
+        }
+        if draft.config.auth_mode == model::AuthMode::OAuth2Refresh
+            && draft.config.oauth_client_id.trim().is_empty()
+        {
+            draft.error = Some("Укажите OAuth client ID".to_owned());
+            return;
+        }
+        if draft.config.auth_mode == model::AuthMode::OAuth2Refresh
+            && draft.config.auth_secret_ref.is_empty()
+            && draft.config.auth_token.trim().is_empty()
+        {
+            draft.error = Some("Сначала войдите через Google.".to_owned());
+            return;
+        }
+        if model::url_contains_secret_query(&draft.config.url) {
+            draft.error = Some(
+                "Уберите секрет из URL и используйте поле авторизации: значение будет замаскировано и сохранено отдельно."
+                    .to_owned(),
+            );
             return;
         }
         draft.error = None;
@@ -160,10 +447,44 @@ impl SourcesState {
     }
 
     /// Сохраняет черновик и сразу запускает актуализацию всего источника.
-    pub fn save_draft(&mut self) {
-        let Some(draft) = self.ui.editor.take() else {
-            return;
+    pub fn save_draft(&mut self) -> Result<(), String> {
+        let Some(mut draft) = self.ui.editor.take() else {
+            return Ok(());
         };
+        if model::url_contains_secret_query(&draft.config.url) {
+            self.ui.editor = Some(draft);
+            return Err(
+                "Уберите секрет из URL и используйте отдельное поле авторизации.".to_owned(),
+            );
+        }
+        if draft.config.auth_mode == model::AuthMode::OAuth2Refresh
+            && draft.config.oauth_client_id.trim().is_empty()
+        {
+            self.ui.editor = Some(draft);
+            return Err("Укажите OAuth client ID.".to_owned());
+        }
+        if !draft.config.auth_token.trim().is_empty() {
+            let secret_ref = if draft.config.auth_secret_ref.is_empty() {
+                format!("source:{}", draft.config.id)
+            } else {
+                draft.config.auth_secret_ref.clone()
+            };
+            if let Err(error) = crate::app::voice::key_store::save_source_secret(
+                &secret_ref,
+                &draft.config.auth_token,
+            ) {
+                self.ui.editor = Some(draft);
+                return Err(error);
+            }
+            draft.config.auth_secret_ref = secret_ref;
+            draft.config.auth_token.clear();
+        }
+        if draft.config.auth_mode != model::AuthMode::None
+            && draft.config.auth_secret_ref.is_empty()
+        {
+            self.ui.editor = Some(draft);
+            return Err("Введите секрет в поле авторизации.".to_owned());
+        }
         let source_id = draft.config.id.clone();
         if draft.is_new {
             self.registry.add_source(draft.config);
@@ -173,6 +494,7 @@ impl SourcesState {
         self.ui.view.selected_source = Some(source_id.clone());
         self.ui.view.selected_metric = None;
         self.refresh_source(&source_id, false);
+        Ok(())
     }
 
     /// Обновляет все текущие значения источника или заново получает их список.
@@ -181,6 +503,12 @@ impl SourcesState {
             return;
         };
         if source.deleted || !source.enabled {
+            return;
+        }
+        if source.auth_mode == model::AuthMode::OAuth2Refresh
+            && source.auth_secret_ref.is_empty()
+            && source.auth_token.trim().is_empty()
+        {
             return;
         }
         let purpose = if discover || source.metrics.is_empty() {
@@ -220,6 +548,7 @@ impl SourcesState {
     /// Обрабатывает ответы worker-ов и планирует периодические обновления.
     pub fn tick(&mut self) -> Vec<BoundValueUpdate> {
         let mut updates = std::mem::take(&mut self.pending_updates);
+        self.poll_oauth_authorizations();
         for outcome in self.service.poll() {
             let is_draft_test = outcome.purpose() == FetchPurpose::Test
                 && self
@@ -245,6 +574,11 @@ impl SourcesState {
             .sources()
             .iter()
             .filter(|source| source.enabled && !source.deleted)
+            .filter(|source| {
+                source.auth_mode != model::AuthMode::OAuth2Refresh
+                    || !source.auth_secret_ref.is_empty()
+                    || !source.auth_token.trim().is_empty()
+            })
             .filter(|source| {
                 refresh_all
                     || (source.refresh_mode == RefreshMode::Interval
@@ -305,5 +639,50 @@ mod tests {
         let updates = state.tick();
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].value, MetricValue::Number(42.0));
+    }
+
+    #[test]
+    fn test_draft_waits_for_google_authorization_to_finish() {
+        let mut state = SourcesState::new();
+        let mut draft = SourceDraft::new();
+        draft.oauth_authorization_in_flight = true;
+        state.ui.editor = Some(draft);
+
+        state.test_draft();
+
+        let draft = state.ui.editor.as_ref().expect("source draft");
+        assert_eq!(
+            draft.error.as_deref(),
+            Some("Дождитесь завершения авторизации Google.")
+        );
+        assert!(!draft.test_in_flight);
+    }
+
+    #[test]
+    fn oauth_property_result_completes_after_authorization() {
+        let mut state = SourcesState::new();
+        let source_id = "ga4".to_owned();
+        state.oauth_status.insert(
+            source_id.clone(),
+            OAuthAuthorizationStatus {
+                authorized: true,
+                properties_pending: true,
+                ..OAuthAuthorizationStatus::default()
+            },
+        );
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.oauth_receivers.insert(source_id.clone(), receiver);
+        sender
+            .send(OAuthEvent::Properties(Ok(Vec::new())))
+            .expect("send property result");
+
+        state.poll_oauth_authorizations();
+
+        let status = state
+            .oauth_authorization_status(&source_id)
+            .expect("authorization status");
+        assert!(status.authorized);
+        assert!(!status.properties_pending);
+        assert!(status.property_error.is_none());
     }
 }

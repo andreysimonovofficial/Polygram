@@ -1,10 +1,10 @@
 //! Маршрутизация MCP-команд и операции над универсальными источниками.
 
-use serde_json::{json, Value as JsonValue};
+use serde_json::{Value as JsonValue, json};
 
 use super::{descriptions, metrics, objects, state};
-use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::PolygramApp;
+use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
 use std::io::Write;
 
@@ -97,6 +97,9 @@ pub fn execute(
                 .ok_or_else(|| format!("Source not found: {source_id}"))?;
             Ok(state::source_json(app, source))
         }
+        "authorize_source" => authorize_source(app, &params),
+        "get_google_oauth_status" => get_google_oauth_status(app, &params),
+        "request_secret" => request_secret(app, &params),
         "create_object" => objects::create(app, &params),
         "rename_object" => objects::rename(app, &params),
         "move_object" => objects::move_object(app, &params),
@@ -370,13 +373,115 @@ fn add_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, St
     let mut config = SourceConfig::new();
     configure_source(&mut config, params, true)?;
     let source_id = config.id.clone();
+    let needs_google_authorization = config.auth_mode == AuthMode::OAuth2Refresh
+        && config.auth_secret_ref.is_empty()
+        && config.auth_token.is_empty();
     app.sources.registry_mut().add_source(config);
-    app.sources.refresh_source(&source_id, true);
-    if !app.sources.is_in_flight(&source_id) {
-        return Err("Source refresh could not be started".to_owned());
+    if !needs_google_authorization {
+        app.sources.refresh_source(&source_id, true);
+        if !app.sources.is_in_flight(&source_id) {
+            return Err("Source refresh could not be started".to_owned());
+        }
     }
     persistence::save_now_result(app)?;
-    Ok(json!({ "source_id": source_id, "started": true }))
+    Ok(json!({
+        "source_id": source_id,
+        "started": !needs_google_authorization,
+        "authorization_required": needs_google_authorization
+    }))
+}
+
+fn authorize_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    let source_id = required_str(params, "source_id")?;
+    app.sources.start_google_authorization(source_id)?;
+    Ok(json!({
+        "source_id": source_id,
+        "authorization_started": true,
+        "status": "pending"
+    }))
+}
+
+fn get_google_oauth_status(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    let source_id = required_str(params, "source_id")?;
+    let Some(status) = app.sources.oauth_authorization_status(source_id) else {
+        return Ok(json!({
+            "source_id": source_id,
+            "status": "not_started"
+        }));
+    };
+    Ok(json!({
+        "source_id": source_id,
+        "status": if status.pending {
+            "pending"
+        } else if status.error.is_some() {
+            "failed"
+        } else if status.properties_pending {
+            "properties_pending"
+        } else {
+            "authorized"
+        },
+        "authorized": status.authorized,
+        "properties_pending": status.properties_pending,
+        "error": status.error,
+        "properties_error": status.property_error,
+        "properties": status.properties
+    }))
+}
+
+fn request_secret(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    let target_id = params
+        .get("target_id")
+        .and_then(JsonValue::as_str)
+        .unwrap_or(crate::app::sidebar::model::AGENT_ROOT_ID);
+    if target_id != crate::app::sidebar::model::AGENT_ROOT_ID
+        && !app
+            .canvas
+            .objects
+            .iter()
+            .any(|object| object.id == target_id)
+    {
+        return Err(format!("Chat target not found: {target_id}"));
+    }
+    let title = required_str(params, "title")?.trim();
+    if title.is_empty() {
+        return Err("Secret prompt title must not be empty".to_owned());
+    }
+    let secret_ref = crate::app::id::unique_id("source_secret");
+    let provider = format!("source:{secret_ref}");
+    let mut result = app.actions.request_secret(target_id, &secret_ref)?;
+    let action_id = result["action_id"]
+        .as_str()
+        .ok_or_else(|| "Secret request did not return an action ID".to_owned())?
+        .to_owned();
+    let event_id = format!("{action_id}:prompt");
+    let inserted = app.sidebar.append_widget_message_once(
+        target_id,
+        crate::app::sidebar::state::MessageRole::Agent,
+        format!(
+            "{title}\nВведите значение в защищённом поле ниже — не отправляйте его сообщением."
+        ),
+        event_id.clone(),
+        vec![crate::app::sidebar::state::ChatWidget::Secret {
+            title: title.to_owned(),
+            provider,
+            configured: false,
+        }],
+    );
+    if !inserted {
+        app.actions.cancel_secret_request(&action_id);
+        return Err("Could not display the secure secret-entry form".to_owned());
+    }
+    if let Err(error) = persistence::save_now_result(app) {
+        app.actions.cancel_secret_request(&action_id);
+        if let Some(messages) = app.sidebar.chats.get_mut(target_id) {
+            messages.retain(|message| message.event_id.as_deref() != Some(&event_id));
+        }
+        return Err(error);
+    }
+    if let Some(object) = result.as_object_mut() {
+        object.insert("secret_ref".to_owned(), json!(secret_ref));
+    }
+    Ok(result)
 }
 
 fn update_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
@@ -486,6 +591,12 @@ fn configure_source(
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err("Source URL must start with http:// or https://".to_owned());
         }
+        if crate::app::sources::model::url_contains_secret_query(url) {
+            return Err(
+                "Do not put credentials in the URL. Call request_secret and use auth_mode=query with auth_secret_ref."
+                    .to_owned(),
+            );
+        }
         config.url = url.to_owned();
     }
     if let Some(method) = optional_str(params, "method")? {
@@ -507,20 +618,56 @@ fn configure_source(
             "none" => AuthMode::None,
             "bearer" => AuthMode::Bearer,
             "header" => AuthMode::Header,
+            "query" => AuthMode::Query,
+            "oauth2_refresh" => AuthMode::OAuth2Refresh,
             other => return Err(format!("Unsupported authorization mode: {other}")),
         };
     }
     if let Some(header) = optional_str(params, "auth_header")? {
         config.auth_header = header;
     }
-    if let Some(token) = optional_str(params, "auth_token")? {
-        config.auth_token = token;
+    if params.get("auth_token").is_some() {
+        return Err(
+            "Do not send secrets to this tool; call request_secret and pass auth_secret_ref."
+                .to_owned(),
+        );
+    }
+    if let Some(query) = optional_str(params, "auth_query")? {
+        config.auth_query = query;
+    }
+    if let Some(client_id) = optional_str(params, "oauth_client_id")? {
+        config.oauth_client_id = client_id.trim().to_owned();
+    }
+    if let Some(scope) = optional_str(params, "oauth_scope")? {
+        config.oauth_scope = scope.trim().to_owned();
+    }
+    if let Some(secret_ref) = optional_str(params, "auth_secret_ref")? {
+        config.auth_secret_ref = secret_ref;
     }
     if config.auth_mode == AuthMode::Header && config.auth_header.trim().is_empty() {
         return Err("auth_header is required for header authorization".to_owned());
     }
-    if config.auth_mode != AuthMode::None && config.auth_token.is_empty() {
-        return Err("auth_token is required for the selected authorization mode".to_owned());
+    if config.auth_mode == AuthMode::Query && config.auth_query.trim().is_empty() {
+        return Err("auth_query is required for query authorization".to_owned());
+    }
+    if config.auth_mode == AuthMode::OAuth2Refresh {
+        if config.oauth_client_id.trim().is_empty() {
+            return Err(
+                "oauth_client_id is required for OAuth 2.0 refresh authorization".to_owned(),
+            );
+        }
+    }
+    if config.auth_mode != AuthMode::None
+        && config.auth_mode != AuthMode::OAuth2Refresh
+        && config.auth_token.is_empty()
+        && config.auth_secret_ref.is_empty()
+    {
+        return Err("Call request_secret and pass auth_secret_ref for authorization.".to_owned());
+    }
+    if !config.auth_secret_ref.is_empty()
+        && !crate::app::voice::key_store::has_source_secret(&config.auth_secret_ref)
+    {
+        return Err("The referenced secret is not saved. Call request_secret first.".to_owned());
     }
     if let Some(mode) = optional_str(params, "refresh_mode")? {
         config.refresh_mode = match mode.as_str() {

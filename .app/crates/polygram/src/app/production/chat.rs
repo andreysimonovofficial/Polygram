@@ -33,13 +33,19 @@ impl PolygramApp {
                     .secret_inputs
                     .remove(&input_id)
                     .unwrap_or_default();
-                match self.voice.save_provider_secret(&provider, &secret) {
+                let source_ref = provider.strip_prefix("source:");
+                let saved = if let Some(secret_ref) = source_ref {
+                    crate::app::voice::key_store::save_source_secret(secret_ref, &secret)
+                        .and_then(|()| self.actions.complete_secret(&target_id, secret_ref))
+                } else {
+                    self.voice.save_provider_secret(&provider, &secret)
+                };
+                match saved {
                     Ok(()) => {
+                        self.sidebar.mark_secret_configured(&target_id, &provider);
                         self.append_agent_chat(
                             &target_id,
-                            format!(
-                                "Секрет провайдера {provider} сохранён. Значение не записывается в историю."
-                            ),
+                            "Секрет сохранён в системном хранилище. Его значение не попало в чат.",
                             "secret-saved",
                             Vec::new(),
                         );

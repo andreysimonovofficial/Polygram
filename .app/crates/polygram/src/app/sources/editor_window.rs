@@ -2,8 +2,8 @@
 
 use egui::{CornerRadius, Margin, Rect, Stroke, StrokeKind, Vec2};
 
-use super::model::{AuthMode, HttpMethod, RefreshMode};
-use crate::app::{design, PolygramApp};
+use super::model::{AuthMode, HttpMethod, RefreshMode, url_contains_secret_query};
+use crate::app::{PolygramApp, design};
 
 /// Отображает редактируемый черновик источника поверх главного окна.
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
@@ -17,7 +17,18 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         .as_ref()
         .map(|draft| draft.is_new)
         .unwrap_or(false);
+    let editor_id = app
+        .sources
+        .ui
+        .editor
+        .as_ref()
+        .map(|draft| draft.config.id.clone());
+    let oauth_status = editor_id
+        .as_deref()
+        .and_then(|source_id| app.sources.oauth_authorization_status(source_id))
+        .cloned();
     let mut test = false;
+    let mut authorize = false;
     let mut save = false;
     let mut cancel = false;
     let window_id = egui::Id::new("source_editor_window");
@@ -134,6 +145,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                         ui.add_space(12.0);
 
                         design::field_label(ui, theme, "Endpoint URL");
+                        let hide_url_secret = url_contains_secret_query(&draft.config.url);
                         design::input_frame(theme, false, false).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 egui::ComboBox::from_id_salt("source_http_method")
@@ -161,6 +173,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                 ui.add(
                                     egui::TextEdit::singleline(&mut draft.config.url)
                                         .frame(egui::Frame::NONE)
+                                        .password(hide_url_secret)
                                         .font(egui::TextStyle::Monospace)
                                         .hint_text("https://api.example.com/v1/metrics")
                                         .desired_width(f32::INFINITY),
@@ -185,6 +198,8 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                 AuthMode::None => "Без авторизации",
                                 AuthMode::Bearer => "Bearer Token",
                                 AuthMode::Header => "API Key (Header)",
+                                AuthMode::Query => "API Key (query-параметр)",
+                                AuthMode::OAuth2Refresh => "Google OAuth 2.0",
                             })
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(
@@ -202,9 +217,98 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                     AuthMode::Header,
                                     "API Key (Header)",
                                 );
+                                ui.selectable_value(
+                                    &mut draft.config.auth_mode,
+                                    AuthMode::Query,
+                                    "API Key (query-параметр)",
+                                );
+                                ui.selectable_value(
+                                    &mut draft.config.auth_mode,
+                                    AuthMode::OAuth2Refresh,
+                                    "Google OAuth 2.0",
+                                );
                             });
                         if draft.config.auth_mode != AuthMode::None {
                             ui.add_space(10.0);
+                            if draft.config.auth_mode == AuthMode::OAuth2Refresh {
+                                design::field_label(ui, theme, "OAuth client ID (Desktop app)");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.config.oauth_client_id)
+                                        .desired_width(f32::INFINITY),
+                                );
+                                ui.add_space(8.0);
+                                design::field_label(ui, theme, "OAuth scope (если нужен)");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.config.oauth_scope)
+                                        .hint_text(
+                                            "https://www.googleapis.com/auth/analytics.readonly",
+                                        )
+                                        .desired_width(f32::INFINITY),
+                                );
+                                ui.add_space(8.0);
+                                design::field_label(ui, theme, "OAuth secret клиента (Desktop app)");
+                                let secret_saved = !draft.config.auth_secret_ref.is_empty();
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.oauth_client_secret_input)
+                                        .password(true)
+                                        .hint_text(if secret_saved {
+                                            "•••••••••••· сохранён в хранилище Windows"
+                                        } else {
+                                            "Вставьте client_secret из Google Cloud Console"
+                                        })
+                                        .desired_width(f32::INFINITY),
+                                );
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    if design::secondary_button(
+                                        ui,
+                                        theme,
+                                        if secret_saved {
+                                            "Заменить секрет"
+                                        } else {
+                                            "Сохранить секрет"
+                                        },
+                                    )
+                                    .clicked()
+                                    {
+                                        let secret = draft.oauth_client_secret_input.trim();
+                                        if secret.is_empty() {
+                                            draft.error = Some("Введите client_secret".to_owned());
+                                        } else {
+                                            let secret_json =
+                                                serde_json::json!({ "client_secret": secret })
+                                                    .to_string();
+                                            let source_id = draft.config.id.clone();
+                                            let reference = format!("source:{source_id}");
+                                            match crate::app::voice::key_store::save_source_secret(
+                                                &reference,
+                                                &secret_json,
+                                            ) {
+                                                Ok(()) => {
+                                                    draft.config.auth_secret_ref = reference;
+                                                    draft.oauth_client_secret_input.clear();
+                                                    draft.error = None;
+                                                    draft.notice =
+                                                        Some("client_secret сохранён в хранилище Windows.".to_owned());
+                                                }
+                                                Err(error) => {
+                                                    draft.error =
+                                                        Some(format!("Не удалось сохранить секрет: {error}"));
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if secret_saved
+                                        && design::secondary_button(ui, theme, "Удалить").clicked()
+                                    {
+                                        draft.config.auth_secret_ref = String::new();
+                                        draft.oauth_client_secret_input.clear();
+                                        draft.error = None;
+                                        draft.notice = Some("client_secret удалён.".to_owned());
+                                    }
+                                });
+                                ui.add_space(8.0);
+                            }
                             if draft.config.auth_mode == AuthMode::Header {
                                 design::field_label(ui, theme, "Название заголовка");
                                 ui.add(
@@ -213,13 +317,141 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                                 );
                                 ui.add_space(10.0);
                             }
-                            design::field_label(ui, theme, "Токен");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut draft.config.auth_token)
-                                    .password(true)
-                                    .hint_text("Вставьте токен…")
-                                    .desired_width(f32::INFINITY),
-                            );
+                            if draft.config.auth_mode == AuthMode::Query {
+                                design::field_label(ui, theme, "Имя query-параметра");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.config.auth_query)
+                                        .hint_text("key")
+                                        .desired_width(f32::INFINITY),
+                                );
+                                ui.add_space(10.0);
+                            }
+                            if draft.config.auth_mode == AuthMode::OAuth2Refresh {
+                                design::muted(
+                                    ui,
+                                    theme,
+                                    "Нужен OAuth Client ID типа Desktop app. Если Google потребует client_secret, введите его выше и сохраните; токен сохранится защищённо.",
+                                );
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_enabled_ui(
+                                        !draft.oauth_authorization_in_flight
+                                            && !draft.config.oauth_client_id.trim().is_empty(),
+                                        |ui| {
+                                            if design::secondary_button(
+                                                ui,
+                                                theme,
+                                                if draft.oauth_authorization_in_flight {
+                                                    "Ожидаем Google…"
+                                                } else {
+                                                    "Войти через Google"
+                                                },
+                                            )
+                                            .clicked()
+                                            {
+                                                authorize = true;
+                                            }
+                                        },
+                                    );
+                                    if draft.oauth_authorization_in_flight {
+                                        ui.spinner();
+                                    } else if !draft.config.auth_secret_ref.is_empty() {
+                                        design::muted(ui, theme, "Google-аккаунт подключён");
+                                    }
+                                });
+                                if let Some(status) = &oauth_status {
+                                    if status.properties_pending {
+                                        ui.horizontal(|ui| {
+                                            ui.spinner();
+                                            design::muted(
+                                                ui,
+                                                theme,
+                                                "Google подключён; ищем ресурсы GA4…",
+                                            );
+                                        });
+                                    } else if let Some(error) = &status.property_error {
+                                        ui.add_space(6.0);
+                                        design::muted(
+                                            ui,
+                                            theme,
+                                            format!("Не удалось найти ресурсы GA4: {error}"),
+                                        );
+                                    } else if !status.properties.is_empty() {
+                                        ui.add_space(8.0);
+                                        design::field_label(ui, theme, "Ресурс GA4");
+                                        let selected_text = draft
+                                            .oauth_property_choice
+                                            .as_deref()
+                                            .and_then(|selected| {
+                                                status.properties.iter().find(|property| {
+                                                    property.property_id == selected
+                                                })
+                                            })
+                                            .map(|property| {
+                                                format!(
+                                                    "{} · {}",
+                                                    property.display_name, property.property_id
+                                                )
+                                            })
+                                            .unwrap_or_else(|| "Выберите ресурс".to_owned());
+                                        egui::ComboBox::from_id_salt("source_ga4_property")
+                                            .selected_text(selected_text)
+                                            .show_ui(ui, |ui| {
+                                                for property in &status.properties {
+                                                    let label = format!(
+                                                        "{} · {}",
+                                                        property.display_name, property.property_id
+                                                    );
+                                                    if ui
+                                                        .selectable_label(
+                                                            draft.oauth_property_choice.as_deref()
+                                                                == Some(property.property_id.as_str()),
+                                                            label,
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        draft.oauth_property_choice =
+                                                            Some(property.property_id.clone());
+                                                        draft.config.method = HttpMethod::Post;
+                                                        draft.config.url = format!(
+                                                            "https://analyticsdata.googleapis.com/v1beta/properties/{}:runReport",
+                                                            property.property_id
+                                                        );
+                                                        if draft.config.body.trim().is_empty() {
+                                                            draft.config.body = serde_json::json!({
+                                                                "dateRanges": [{
+                                                                    "startDate": "28daysAgo",
+                                                                    "endDate": "today"
+                                                                }],
+                                                                "metrics": [
+                                                                    {"name": "sessions"},
+                                                                    {"name": "totalUsers"},
+                                                                    {"name": "screenPageViews"}
+                                                                ]
+                                                            })
+                                                            .to_string();
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                    } else if !status.pending && status.error.is_none() {
+                                        ui.add_space(6.0);
+                                        design::muted(ui, theme, "Ресурсы GA4 не найдены.");
+                                    }
+                                }
+                            } else {
+                                design::field_label(ui, theme, "Токен");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.config.auth_token)
+                                        .password(true)
+                                        .hint_text(if draft.config.auth_secret_ref.is_empty() {
+                                            "Вставьте токен…"
+                                        } else {
+                                            "•••••••••••• · сохранён в хранилище Windows"
+                                        })
+                                        .desired_width(f32::INFINITY),
+                                );
+                            }
                         }
                     });
                     ui.add_space(12.0);
@@ -345,8 +577,27 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     if test {
         app.sources.test_draft();
     }
+    if authorize {
+        let source_id = app
+            .sources
+            .ui
+            .editor
+            .as_ref()
+            .map(|draft| draft.config.id.clone());
+        if let Some(source_id) = source_id {
+            if let Err(error) = app.sources.start_google_authorization(&source_id) {
+                if let Some(draft) = app.sources.ui.editor.as_mut() {
+                    draft.error = Some(error);
+                }
+            }
+        }
+    }
     if save {
-        app.sources.save_draft();
+        if let Err(error) = app.sources.save_draft() {
+            if let Some(draft) = app.sources.ui.editor.as_mut() {
+                draft.error = Some(error);
+            }
+        }
     }
     if cancel {
         app.sources.ui.editor = None;

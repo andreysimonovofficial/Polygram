@@ -7,6 +7,10 @@ use serde_json::Value as JsonValue;
 
 use crate::app::id::unique_id;
 
+fn default_auth_query() -> String {
+    "key".to_owned()
+}
+
 /// Способ HTTP-запроса к универсальному источнику.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +28,8 @@ pub enum AuthMode {
     None,
     Bearer,
     Header,
+    Query,
+    OAuth2Refresh,
 }
 
 /// Периодичность обновления всех показателей одного источника.
@@ -163,7 +169,7 @@ impl ExternalMetric {
 }
 
 /// Настройки одного универсального источника и все его внешние показатели.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct SourceConfig {
     pub id: String,
     pub name: String,
@@ -173,7 +179,16 @@ pub struct SourceConfig {
     pub body: String,
     pub auth_mode: AuthMode,
     pub auth_header: String,
+    #[serde(default = "default_auth_query")]
+    pub auth_query: String,
+    #[serde(default)]
+    pub auth_secret_ref: String,
+    #[serde(default, skip_serializing)]
     pub auth_token: String,
+    #[serde(default)]
+    pub oauth_client_id: String,
+    #[serde(default)]
+    pub oauth_scope: String,
     pub refresh_mode: RefreshMode,
     pub refresh_interval_secs: u64,
     /// Зарезервировано для поведения после MVP; значения пока могут быть бессрочными.
@@ -185,6 +200,36 @@ pub struct SourceConfig {
     pub last_sync: Option<DateTime<Utc>>,
     pub last_attempt: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+}
+
+impl std::fmt::Debug for SourceConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SourceConfig")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("icon", &self.icon)
+            .field("url", &redact_url_secrets(&self.url))
+            .field("method", &self.method)
+            .field("has_body", &!self.body.trim().is_empty())
+            .field("auth_mode", &self.auth_mode)
+            .field("auth_header", &self.auth_header)
+            .field("auth_query", &self.auth_query)
+            .field("auth_secret_ref", &self.auth_secret_ref)
+            .field("has_auth_token", &!self.auth_token.is_empty())
+            .field("oauth_client_id", &self.oauth_client_id)
+            .field("oauth_scope", &self.oauth_scope)
+            .field("refresh_mode", &self.refresh_mode)
+            .field("refresh_interval_secs", &self.refresh_interval_secs)
+            .field("ttl_seconds", &self.ttl_seconds)
+            .field("enabled", &self.enabled)
+            .field("deleted", &self.deleted)
+            .field("metrics", &self.metrics)
+            .field("last_sync", &self.last_sync)
+            .field("last_attempt", &self.last_attempt)
+            .field("last_error", &self.last_error)
+            .finish()
+    }
 }
 
 impl SourceConfig {
@@ -199,7 +244,11 @@ impl SourceConfig {
             body: String::new(),
             auth_mode: AuthMode::None,
             auth_header: "X-Token".to_owned(),
+            auth_query: "key".to_owned(),
+            auth_secret_ref: String::new(),
             auth_token: String::new(),
+            oauth_client_id: String::new(),
+            oauth_scope: "https://www.googleapis.com/auth/analytics.readonly".to_owned(),
             refresh_mode: RefreshMode::Manual,
             refresh_interval_secs: 300,
             ttl_seconds: None,
@@ -257,6 +306,85 @@ impl SourceConfig {
     }
 }
 
+pub fn url_contains_secret_query(url: &str) -> bool {
+    let query = url
+        .split_once('?')
+        .map(|(_, query)| query)
+        .unwrap_or_default()
+        .split('#')
+        .next()
+        .unwrap_or_default();
+    query.split('&').any(|pair| {
+        is_sensitive_query_parameter(pair)
+            && pair
+                .split_once('=')
+                .is_some_and(|(_, value)| !value.is_empty())
+    })
+}
+
+fn is_sensitive_query_parameter(pair: &str) -> bool {
+    let name = pair
+        .split_once('=')
+        .map(|(name, _)| name)
+        .unwrap_or(pair)
+        .replace("%5F", "_")
+        .replace("%5f", "_")
+        .replace("%2D", "-")
+        .replace("%2d", "-")
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "key"
+            | "api_key"
+            | "api-key"
+            | "apikey"
+            | "access_key"
+            | "access-key"
+            | "access_token"
+            | "client_secret"
+            | "client-secret"
+            | "private_key"
+            | "private-key"
+            | "secret_key"
+            | "secret-key"
+            | "auth"
+            | "auth_token"
+            | "auth-token"
+            | "token"
+            | "secret"
+            | "password"
+            | "credential"
+    )
+}
+
+pub fn redact_url_secrets(url: &str) -> String {
+    let Some((base, query_and_fragment)) = url.split_once('?') else {
+        return url.to_owned();
+    };
+    let (query, fragment) = query_and_fragment
+        .split_once('#')
+        .map(|(query, fragment)| (query, Some(fragment)))
+        .unwrap_or((query_and_fragment, None));
+    let redacted = query
+        .split('&')
+        .map(|pair| {
+            if is_sensitive_query_parameter(pair) {
+                format!(
+                    "{}=••••",
+                    pair.split_once('=').map(|(name, _)| name).unwrap_or(pair)
+                )
+            } else {
+                pair.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("&");
+    match fragment {
+        Some(fragment) => format!("{base}?{redacted}#{fragment}"),
+        None => format!("{base}?{redacted}"),
+    }
+}
+
 impl Default for SourceConfig {
     fn default() -> Self {
         Self::new()
@@ -275,6 +403,29 @@ impl SourceRegistry {
     /// Подключения API в порядке их добавления, включая отключённые записи истории.
     pub fn sources(&self) -> &[SourceConfig] {
         &self.sources
+    }
+
+    pub(crate) fn migrate_legacy_secrets(&mut self) {
+        for source in &mut self.sources {
+            if source.auth_token.trim().is_empty() || !source.auth_secret_ref.is_empty() {
+                continue;
+            }
+            let secret_ref = format!("source:{}", source.id);
+            match crate::app::voice::key_store::save_source_secret(&secret_ref, &source.auth_token)
+            {
+                Ok(()) => {
+                    source.auth_secret_ref = secret_ref;
+                    source.auth_token.clear();
+                }
+                Err(error) => {
+                    let message = format!(
+                        "Не удалось перенести старый секрет подключения в системное хранилище: {error}"
+                    );
+                    eprintln!("{message}");
+                    source.last_error = Some(message);
+                }
+            }
+        }
     }
 
     /// Монотонный номер изменения для автосохранения.
@@ -598,6 +749,23 @@ pub fn coerce_metric_value(value: &MetricValue, target: MetricKind) -> MetricVal
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn source_urls_hide_embedded_credentials() {
+        let url = "https://example.test/events?project=polygram&key=secret-value";
+        assert!(url_contains_secret_query(url));
+        assert_eq!(
+            redact_url_secrets(url),
+            "https://example.test/events?project=polygram&key=••••"
+        );
+        assert!(!url_contains_secret_query(
+            "https://example.test/events?project=polygram"
+        ));
+        assert_eq!(
+            redact_url_secrets("https://example.test/events?client_secret=private"),
+            "https://example.test/events?client_secret=••••"
+        );
+    }
 
     #[test]
     fn source_preserves_custom_metric_and_history_on_refresh() {

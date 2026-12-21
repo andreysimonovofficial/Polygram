@@ -54,6 +54,32 @@ class ConfirmationBridge(FakeBridge):
             return {"status": "completed", "deleted": True}
         return super().call(method, params)
 
+class SecretBridge(FakeBridge):
+    def __init__(self):
+        super().__init__()
+        self.polls = 0
+
+    def call(self, method, params=None):
+        self.calls.append((method, params))
+        if method == "request_secret":
+            return {
+                "confirmation_required": True,
+                "action_id": "secret-action",
+                "secret_ref": "source_secret-1",
+                "status": "pending",
+                "message": "Введите секрет в Polygram.",
+            }
+        if method == "get_action_result":
+            self.polls += 1
+            if self.polls == 1:
+                return {"status": "pending"}
+            return {
+                "status": "completed",
+                "secret_ref": "source_secret-1",
+                "saved": True,
+            }
+        return super().call(method, params)
+
 
 class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -102,6 +128,22 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["result"]["deleted"])
         self.assertEqual(bridge.polls, 2)
 
+    async def test_secret_request_waits_for_form_and_returns_only_reference(self):
+        bridge = SecretBridge()
+        executor = GeminiToolExecutor(
+            bridge,
+            FakeStatus(),
+            source_node_id="agent-poly",
+        )
+        result = await executor.execute("request_secret", {"title": "Google API"})
+        self.assertEqual(result["result"]["status"], "completed")
+        self.assertEqual(result["result"]["secret_ref"], "source_secret-1")
+        self.assertEqual(
+            bridge.calls[0],
+            ("request_secret", {"title": "Google API", "target_id": "agent-poly"}),
+        )
+        self.assertEqual(bridge.polls, 2)
+
     async def test_tour_route_and_detailed_focus_share_the_live_workspace(self):
         bridge = WorkspaceBridge()
         executor = GeminiToolExecutor(bridge, FakeStatus())
@@ -137,6 +179,21 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("direction", focus_properties)
         self.assertIn("entry_id", focus_properties)
         self.assertIn("bind_source_metric", by_name)
+        self.assertIn("request_secret", by_name)
+        self.assertIn("authorize_source", by_name)
+        self.assertIn("get_google_oauth_status", by_name)
+        self.assertNotIn(
+            "auth_token",
+            by_name["add_source"]["parameters"]["properties"],
+        )
+        self.assertIn(
+            "auth_secret_ref",
+            by_name["add_source"]["parameters"]["properties"],
+        )
+        auth_mode = by_name["add_source"]["parameters"]["properties"]["auth_mode"]
+        self.assertIn("oauth2_refresh", auth_mode["enum"])
+        self.assertIn("oauth_scope", by_name["add_source"]["parameters"]["properties"])
+        self.assertIn("events:report", by_name["add_source"]["description"])
         self.assertIn("set_description", by_name)
         self.assertIn("apply_template", by_name)
         self.assertIn("control_execution", by_name)
@@ -150,7 +207,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
             ["request", "result"],
         )
         names[0]["name"] = "changed"
-        self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "apply_template")
+        self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "fix_task")
 
 
 if __name__ == "__main__":

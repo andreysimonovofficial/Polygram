@@ -24,6 +24,43 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
     app.sources = SourcesState::new();
     app.sync_canvas_from_engine();
 
+    let embedded_key_error = commands::execute(
+        &mut app,
+        "add_source",
+        json!({
+            "name": "Небезопасный источник",
+            "url": "https://example.test/events:report?key=private-value",
+        }),
+    )
+    .expect_err("raw URL credentials must be rejected");
+    assert!(!embedded_key_error.contains("private-value"));
+    let direct_key_error = commands::execute(
+        &mut app,
+        "add_source",
+        json!({
+            "name": "Небезопасный источник",
+            "url": "https://example.test/events:report",
+            "auth_mode": "query",
+            "auth_token": "private-value",
+        }),
+    )
+    .expect_err("raw MCP secrets must be rejected");
+    assert!(!direct_key_error.contains("private-value"));
+    let missing_oauth_client_id = commands::execute(
+        &mut app,
+        "add_source",
+        json!({
+            "name": "GA4",
+            "url": "https://analyticsdata.googleapis.com/v1beta/properties/123:runReport",
+            "method": "post",
+            "auth_mode": "oauth2_refresh",
+            "oauth_scope": "https://www.googleapis.com/auth/analytics.readonly",
+            "auth_secret_ref": "unavailable-secret",
+        }),
+    )
+    .expect_err("OAuth refresh requires a client ID");
+    assert!(missing_oauth_client_id.contains("oauth_client_id"));
+
     call(
         &mut app,
         "create_object",
@@ -77,6 +114,38 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
                 .expect("write source response");
         }
     });
+    let prompt = call(
+        &mut app,
+        "request_secret",
+        json!({ "title": "YouTube API" }),
+    );
+    let secret_ref = prompt["secret_ref"]
+        .as_str()
+        .expect("secret reference")
+        .to_owned();
+    let action_id = prompt["action_id"].as_str().expect("action id").to_owned();
+    let secret_provider = format!("source:{secret_ref}");
+    app.sidebar.secret_inputs.insert(
+        format!("secret:agent-poly:{secret_provider}"),
+        "do-not-expose".to_owned(),
+    );
+    app.execute_chat_action(crate::app::sidebar::state::ChatAction {
+        id: format!("secret:agent-poly:{secret_provider}"),
+        label: "Сохранить ключ".to_owned(),
+        kind: crate::app::sidebar::state::ChatActionKind::SaveSecret {
+            target_id: "agent-poly".to_owned(),
+            provider: secret_provider,
+        },
+    });
+    let secret_result = call(
+        &mut app,
+        "get_action_result",
+        json!({ "action_id": action_id }),
+    );
+    assert_eq!(secret_result["status"], "completed");
+    assert_eq!(secret_result["secret_ref"], secret_ref);
+    assert!(!secret_result.to_string().contains("do-not-expose"));
+
     let added = call(
         &mut app,
         "add_source",
@@ -85,7 +154,7 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
             "url": format!("http://{address}/metrics"),
             "auth_mode": "header",
             "auth_header": "X-Token",
-            "auth_token": "do-not-expose",
+            "auth_secret_ref": secret_ref,
         }),
     );
     let source_id = added["source_id"].as_str().expect("source id").to_owned();
@@ -110,8 +179,12 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
         }),
     );
     assert_eq!(bound["value"], json!({ "kind": "Number", "value": 42.0 }));
-    wait_for_source(&mut app, &source_id);
     server.join().expect("join source server");
+    app.tick_sources();
+    assert_eq!(
+        call(&mut app, "get_source", json!({ "source_id": source_id }))["last_error"],
+        JsonValue::Null
+    );
 
     let workspace = call(&mut app, "get_workspace", json!({}));
     assert_eq!(workspace["objects"].as_array().map(Vec::len), Some(3));
@@ -129,6 +202,13 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
         saved["sources"]["registry"]["sources"][0]["metrics"][0]["bindings"][0]["object"],
         "youtube"
     );
+    assert!(!std::fs::read_to_string(&workspace_path)
+        .expect("read saved workspace")
+        .contains("do-not-expose"));
+    crate::app::voice::key_store::delete_source_secret(
+        &secret_result["secret_ref"].as_str().unwrap(),
+    )
+    .expect("remove test secret");
 
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove MCP test directory");
@@ -558,6 +638,37 @@ fn mcp_route_reports_reply_error_instead_of_fake_reply_queued() {
 
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove reply-error MCP test directory");
+}
+
+#[test]
+fn google_oauth_source_can_be_created_before_user_consent() {
+    let mut app = PolygramApp::new();
+    app.sources = SourcesState::new();
+
+    let result = commands::execute(
+        &mut app,
+        "add_source",
+        json!({
+            "name": "GA4",
+            "url": "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
+            "method": "get",
+            "auth_mode": "oauth2_refresh",
+            "oauth_client_id": "desktop-client.apps.googleusercontent.com",
+            "oauth_scope": "https://www.googleapis.com/auth/analytics.readonly",
+        }),
+    )
+    .expect("create an OAuth source before consent");
+
+    assert_eq!(result["authorization_required"], true);
+    assert_eq!(result["started"], false);
+    let source_id = result["source_id"].as_str().expect("source id");
+    let status = commands::execute(
+        &mut app,
+        "get_google_oauth_status",
+        json!({"source_id": source_id}),
+    )
+    .expect("read OAuth status");
+    assert_eq!(status["status"], "not_started");
 }
 
 fn call(app: &mut PolygramApp, method: &str, params: JsonValue) -> JsonValue {

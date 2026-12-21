@@ -285,6 +285,23 @@ impl SidebarState {
         self.select_target(AGENT_ROOT_ID.to_owned());
     }
 
+    pub fn mark_secret_configured(&mut self, target_id: &str, provider: &str) {
+        if let Some(messages) = self.chats.get_mut(target_id) {
+            for widget in messages.iter_mut().flat_map(|message| &mut message.widgets) {
+                if let ChatWidget::Secret {
+                    provider: widget_provider,
+                    configured,
+                    ..
+                } = widget
+                {
+                    if widget_provider == provider {
+                        *configured = true;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn open_settings(&mut self, target_id: String) {
         self.settings_target = Some(target_id);
     }

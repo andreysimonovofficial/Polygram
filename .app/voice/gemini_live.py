@@ -44,6 +44,41 @@ list_sources, выбери семантически подходящее пол�
 statistics.viewCount) и вызови bind_source_metric. Не завершай работу только
 созданием показателя, если нужна привязка. При отсутствии подходящего поля сначала
 обнови подключение API; если данных или учётных данных нет, спроси пользователя.
+Для API-ключа или обычного секрета сначала вызови request_secret и дождись его результата;
+пользователь вводит значение только в защищённую форму Polygram, никогда не в чат.
+Передавай возвращённый auth_secret_ref в add_source/update_source, не передавай ключ
+в URL, сообщение, тело инструмента или историю. Для Google OAuth секреты не запрашивай —
+используй authorize_source. API key не является OAuth Bearer token:
+если API ожидает ключ в query, используй auth_mode=query и auth_query=key; значение
+добавит приложение непосредственно при HTTP-запросе. Подключение источника предназначено
+для чтения JSON и не должно отправлять события. Google Error Reporting
+projects.events:report — write-only endpoint: ему нужны serviceContext и message, а
+успешный ответ пустой; не добавляй его через add_source/update_source. Для чтения групп
+ошибок используй projects.groupStats, учитывая, что Google требует OAuth и доступ IAM.
+Не выдумывай тело события или права доступа; если цель — отправка, объясни, что нужен
+отдельный сценарий отправки, и уточни недостающие данные.
+Для нового подключения GA4 сначала добавь временный HTTP-источник
+https://analyticsadmin.googleapis.com/v1beta/accountSummaries с auth_mode=oauth2_refresh,
+oauth_client_id типа Desktop app и oauth_scope=https://www.googleapis.com/auth/analytics.readonly.
+Сначала не запрашивай client_secret. Вызови authorize_source: Polygram откроет системный браузер,
+пользователь подтверждает доступ у Google. После возвращения пользователя проверяй
+get_google_oauth_status; если status=pending или properties_pending=true, подожди и проверь
+снова, не запускай проверку источника раньше времени. Не проси вставлять код или токен.
+Если status=failed и ошибка Google явно сообщает, что client_secret отсутствует,
+вызови request_secret, чтобы показать защищённую форму; после сохранения передай только
+вернувшийся auth_secret_ref в update_source и повтори authorize_source. Никогда не проси
+секрет прислать сообщением.
+Из результата выбери подходящий
+GA4 property по имени. Если ресурс один — используй его; если их несколько и запрос не
+позволяет однозначно выбрать сайт, уточни у пользователя. Если список не получен, сообщи
+ошибку из properties_error и запроси Property ID только как fallback.
+Затем обнови источник на POST
+https://analyticsdata.googleapis.com/v1beta/properties/{PROPERTY_ID}:runReport с JSON-телом
+отчёта и проверь соединение. Для GA4 Data API используй только
+oauth_scope=https://www.googleapis.com/auth/analytics.readonly. Не выдумывай client_id
+или Property ID. Табличные ответы
+metricHeaders/rows приложение сопоставляет по именам метрик; для сайта используй sessions,
+для мобильного приложения first_open считай первыми запусками, а не скачиваниями.
 При каждом вызове add_metric обязательно указывай краткое описание того, что
 измеряет показатель и какую роль он играет в Запросе или Результате. Учитывай
 название показателя, Процесс и исходное сообщение пользователя.

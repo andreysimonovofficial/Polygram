@@ -29,12 +29,19 @@ _ENTRY_ID = {"entry_id": {"type": "STRING", "description": "Стабильный
 _SOURCE_ID = {"source_id": {"type": "STRING", "description": "ID подключения API из list_sources."}}
 _SOURCE_FIELDS = {
     "name": {"type": "STRING"},
-    "url": {"type": "STRING", "description": "Полный HTTP/JSON URL, включая параметры."},
+    "url": {"type": "STRING", "description": "HTTP/JSON URL без секретов и ключей в query-параметрах."},
     "method": {"type": "STRING", "enum": ["get", "post"]},
     "body": {"type": "STRING", "description": "JSON-тело POST строкой."},
-    "auth_mode": {"type": "STRING", "enum": ["none", "bearer", "header"]},
+    "auth_mode": {
+        "type": "STRING",
+        "enum": ["none", "bearer", "header", "query", "oauth2_refresh"],
+        "description": "API key используй с query/header. Для Google OAuth используй oauth2_refresh, OAuth client ID и отдельное согласие через authorize_source; refresh token Поли сохранит сама.",
+    },
     "auth_header": {"type": "STRING"},
-    "auth_token": {"type": "STRING", "description": "Секрет не произносить и не показывать пользователю."},
+    "auth_query": {"type": "STRING", "description": "Имя query-параметра для режима query, например key."},
+    "oauth_client_id": {"type": "STRING", "description": "OAuth client ID; не секрет."},
+    "oauth_scope": {"type": "STRING", "description": "OAuth scope, например https://www.googleapis.com/auth/analytics.readonly."},
+    "auth_secret_ref": {"type": "STRING", "description": "Ссылка, возвращённая инструментом request_secret; не секрет."},
     "refresh_mode": {"type": "STRING", "enum": ["manual", "interval"]},
     "refresh_interval_secs": {"type": "INTEGER"},
     "icon": {"type": "STRING"},
@@ -207,8 +214,36 @@ _DECLARATIONS = [
     ),
     _tool("list_sources", "Найти подключения API по URL и прочитать доступные внешние поля и привязки без секретов."),
     _tool("get_source", "Прочитать одно подключение API и его внешние показатели без секрета.", _SOURCE_ID, ["source_id"]),
-    _tool("add_source", "Добавить HTTP/JSON-подключение API и начать получение полей.", _SOURCE_FIELDS, ["name", "url"]),
-    _tool("update_source", "Изменить настройки существующего подключения API.", {**_SOURCE_ID, **_SOURCE_FIELDS, "refresh": {"type": "BOOLEAN"}}, ["source_id"]),
+    _tool(
+        "authorize_source",
+        "Открыть системный браузер для OAuth 2.0 PKCE. Пользователь сам подтверждает Google-доступ; refresh token Polygram сохранит в Credential Manager. Если Google явно вернул ошибку об отсутствующем client_secret, запроси его только через request_secret, передай auth_secret_ref в update_source и повтори авторизацию.",
+        _SOURCE_ID,
+        ["source_id"],
+    ),
+    _tool(
+        "get_google_oauth_status",
+        "Проверить завершение Google OAuth и получить список доступных GA4 ресурсов без токенов. При ошибке об отсутствующем client_secret запроси его только защищённой формой request_secret; никогда не проси вставлять секрет в чат. Если найдено несколько ресурсов, выбери подходящий по названию и запросу пользователя; при неоднозначности спроси.",
+        _SOURCE_ID,
+        ["source_id"],
+    ),
+    _tool(
+        "request_secret",
+        "Показать защищённую форму для API-ключа или другого секрета и сохранить его в хранилище Windows. Никогда не проси пользователя присылать ключ сообщением. Для Google oauth2_refresh не запрашивай секрет: используй authorize_source.",
+        {"title": {"type": "STRING", "description": "Для какого подключения нужен секрет."}},
+        ["title"],
+    ),
+    _tool(
+        "add_source",
+        "Добавить HTTP/JSON-источник для чтения данных; endpoint должен возвращать JSON. Для GA4 сначала добавь источник с auth_mode=oauth2_refresh, OAuth client ID и scope analytics.readonly, затем вызови authorize_source и проверь get_google_oauth_status. Только если Google явно требует client_secret, запроси его через request_secret, установи вернувшийся auth_secret_ref через update_source и повтори авторизацию. Никогда не проси секрет сообщением. Google Admin API вернёт доступные ресурсы; выбери нужный, затем настрой POST runReport. Не используй write-only endpoint: Google Error Reporting events:report отправляет событие, требует serviceContext и message и возвращает пустой ответ, поэтому не подходит для источника показателей.",
+        _SOURCE_FIELDS,
+        ["name", "url"],
+    ),
+    _tool(
+        "update_source",
+        "Изменить HTTP/JSON-источник для чтения данных; endpoint должен возвращать JSON. Для GA4 используй POST runReport и scope analytics.readonly; если Google явно требует client_secret, запроси его только через request_secret, установи возвращённый auth_secret_ref и повтори authorize_source. Не проси секрет сообщением. Не используй write-only endpoint: Google Error Reporting events:report отправляет событие, требует serviceContext и message и возвращает пустой ответ, поэтому не подходит для источника показателей.",
+        {**_SOURCE_ID, **_SOURCE_FIELDS, "refresh": {"type": "BOOLEAN"}},
+        ["source_id"],
+    ),
     _tool("refresh_source", "Обновить подключение API и при необходимости заново получить список полей.", {**_SOURCE_ID, "discover": {"type": "BOOLEAN"}}, ["source_id"]),
     _tool(
         "bind_source_metric",
@@ -261,6 +296,8 @@ class GeminiToolExecutor:
             if name == "send_message":
                 params["source_id"] = self.source_node_id
                 params["hop"] = self.hop + 1
+            if name == "request_secret":
+                params["target_id"] = self.source_node_id
             if name == "get_tour":
                 result = await asyncio.to_thread(self._build_tour, params)
             else:
@@ -287,7 +324,10 @@ class GeminiToolExecutor:
         action_id = request["action_id"]
         self.status.update(
             state="executing",
-            response="Нужно ваше подтверждение в окне Polygram. Действие пока не выполнено.",
+            response=request.get(
+                "message",
+                "Нужно ваше подтверждение в окне Polygram. Действие пока не выполнено.",
+            ),
         )
         deadline = time.monotonic() + 120.0
         while time.monotonic() < deadline:

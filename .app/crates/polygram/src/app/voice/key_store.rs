@@ -133,6 +133,59 @@ pub fn delete_litellm() -> Result<(), String> {
     }
 }
 
+pub(crate) fn load_source_secret(reference: &str) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        entry_named(&format!("SOURCE_SECRET:{reference}"))?
+            .get_password()
+            .map_err(|error| format!("Не удалось прочитать секрет подключения: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = reference;
+        Err("Системное хранилище секретов поддерживается только на Windows".to_owned())
+    }
+}
+
+pub(crate) fn save_source_secret(reference: &str, secret: &str) -> Result<(), String> {
+    if reference.trim().is_empty() {
+        return Err("Не задан идентификатор секрета подключения.".to_owned());
+    }
+    if secret.trim().is_empty() {
+        return Err("Введите секрет перед сохранением.".to_owned());
+    }
+    #[cfg(windows)]
+    {
+        entry_named(&format!("SOURCE_SECRET:{reference}"))?
+            .set_password(secret.trim())
+            .map_err(|error| format!("Не удалось сохранить секрет подключения: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (reference, secret);
+        Err("Системное хранилище секретов поддерживается только на Windows".to_owned())
+    }
+}
+
+pub(crate) fn has_source_secret(reference: &str) -> bool {
+    load_source_secret(reference).is_ok()
+}
+
+pub(crate) fn delete_source_secret(reference: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        match entry_named(&format!("SOURCE_SECRET:{reference}"))?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(format!("Не удалось удалить секрет подключения: {error}")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = reference;
+        Err("Системное хранилище секретов поддерживается только на Windows".to_owned())
+    }
+}
+
 impl super::VoiceState {
     /// Сохранить введённый ключ только в системном менеджере учётных данных.
     pub(super) fn save_gemini_key(&mut self) {

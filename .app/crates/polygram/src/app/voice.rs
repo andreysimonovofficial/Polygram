@@ -4,7 +4,7 @@
 mod app_bridge;
 mod config;
 mod inbox;
-mod key_store;
+pub(crate) mod key_store;
 mod models;
 mod panel;
 mod process;

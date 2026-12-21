@@ -9,6 +9,9 @@ pub struct SourceDraft {
     pub test_in_flight: bool,
     pub notice: Option<String>,
     pub error: Option<String>,
+    pub oauth_authorization_in_flight: bool,
+    pub oauth_property_choice: Option<String>,
+    pub oauth_client_secret_input: String,
 }
 
 impl SourceDraft {
@@ -20,6 +23,9 @@ impl SourceDraft {
             test_in_flight: false,
             notice: None,
             error: None,
+            oauth_authorization_in_flight: false,
+            oauth_property_choice: None,
+            oauth_client_secret_input: String::new(),
         }
     }
 
@@ -31,6 +37,9 @@ impl SourceDraft {
             test_in_flight: false,
             notice: None,
             error: None,
+            oauth_authorization_in_flight: false,
+            oauth_property_choice: None,
+            oauth_client_secret_input: String::new(),
         }
     }
 
