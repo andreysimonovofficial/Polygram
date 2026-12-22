@@ -683,6 +683,36 @@ mod tests {
     }
 
     #[test]
+    fn new_session_button_is_shown_only_for_poly() {
+        use super::state::MessageRole;
+
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_new_session");
+        add_test_objects(&mut app);
+        for target in ["agent-poly", "205"] {
+            app.sidebar.append_message_once(
+                target,
+                MessageRole::User,
+                "Запрос".to_owned(),
+                format!("ask-{target}"),
+            );
+        }
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        app.sidebar.select_poly();
+        let text = frame_text(&mut app, &context, input());
+        assert!(text.contains("Новая сессия"), "{text}");
+        app.selected_objects = vec!["205".to_owned()];
+        app.sidebar.select_target("205".to_owned());
+        let text = frame_text(&mut app, &context, input());
+        assert!(
+            text.contains("Сессии: 1") && !text.contains("Новая сессия"),
+            "{text}"
+        );
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove new session directory");
+    }
+
+    #[test]
     fn sessions_and_archive_live_inside_the_chat_and_not_in_the_tree() {
         use super::{sessions::SessionStatus, state::MessageRole};
 

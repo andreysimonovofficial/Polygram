@@ -395,7 +395,8 @@ impl SidebarState {
     }
 
     /// Добавляет сохраняемое сообщение с универсальными виджетами ровно один раз.
-    /// Сообщение пользователя открывает новую сессию, сообщение агента — уведомление.
+    /// Сообщение пользователя открывает новую сессию сотрудника или продолжает сессию Поли,
+    /// сообщение агента — уведомление.
     pub fn append_widget_message_once(
         &mut self,
         target_id: &str,
@@ -522,6 +523,7 @@ impl SidebarState {
                     agent_widgets,
                 );
         };
+        self.close_cycle(AGENT_ROOT_ID, &session_id, event_id);
         changed
             | self.complete_session(
                 AGENT_ROOT_ID,

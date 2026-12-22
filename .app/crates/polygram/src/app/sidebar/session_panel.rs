@@ -6,7 +6,8 @@ use egui::{
 use polygram_canvas::Theme;
 
 use super::{
-    sessions::{ChatSession, SessionLink, SessionStatus},
+    model::AGENT_ROOT_ID,
+    sessions::{ChatSession, SessionLink, SessionStatus, NEW_TITLE},
     state::SidebarState,
     style, text,
 };
@@ -83,6 +84,10 @@ pub fn render_bar(
                     if ui.small_button(label).clicked() {
                         state.session_list_open = !state.session_list_open;
                         state.session_query.clear();
+                    }
+                    // Новую сессию вручную начинают только у Поли.
+                    if target_id == AGENT_ROOT_ID && ui.small_button(NEW_TITLE).clicked() {
+                        state.start_poly_session();
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         render_summary(ui, &session, paused, style::TEXT);

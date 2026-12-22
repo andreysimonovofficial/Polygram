@@ -64,7 +64,15 @@ pub fn show(
                 .map(|session| (session.id.clone(), session.status));
             let list_open = state.session_list_open && shown.is_some();
             // Ход текущей работы не относится к открытой прошлой сессии.
+            // У Поли запрос может идти в другой сессии, чем открытая.
+            let other_poly_session = target.kind == SidebarTargetKind::Poly
+                && target_text_active
+                && !voice_data.working
+                && shown
+                    .as_ref()
+                    .is_some_and(|(_, status)| *status != SessionStatus::Running);
             let agent_active = agent_active
+                && !other_poly_session
                 && (!state.viewed_sessions.contains_key(&target.id)
                     || shown
                         .as_ref()

@@ -264,3 +264,79 @@ fn empty_answer_still_closes_the_cycle_and_repeated_event_changes_nothing() {
         SessionStatus::Done
     );
 }
+
+fn poly_turn(state: &mut SidebarState, id: &str, text: &str) {
+    assert!(state.append_voice_turn(id, text, "Ответ", ""));
+}
+
+#[test]
+fn poly_session_continues_until_the_user_starts_a_new_one() {
+    let mut state = SidebarState::default();
+    poly_turn(&mut state, "t1", "Первый");
+    ask(&mut state, AGENT_ROOT_ID, "Второй");
+    assert_eq!(state.chat_sessions(AGENT_ROOT_ID).len(), 1);
+    assert_eq!(state.chat_sessions(AGENT_ROOT_ID)[0].title, "Первый");
+
+    state.start_poly_session();
+    state.start_poly_session();
+    let sessions = state.chat_sessions(AGENT_ROOT_ID);
+    assert_eq!(sessions.len(), 2, "пустая сессия не размножается");
+    assert_eq!(sessions[1].title, NEW_TITLE);
+    assert_eq!(sessions[1].status, SessionStatus::Done);
+
+    poly_turn(&mut state, "t2", "Другая тема");
+    assert_eq!(state.chat_sessions(AGENT_ROOT_ID).len(), 2);
+    let shown = state.shown_session(AGENT_ROOT_ID).unwrap();
+    assert_eq!(shown.title, "Другая тема");
+    assert_eq!(shown.initiator, SessionInitiator::Voice);
+}
+
+#[test]
+fn writing_in_an_opened_poly_session_continues_it_and_returns_it_from_archive() {
+    let mut state = SidebarState::default();
+    poly_turn(&mut state, "t1", "Первый");
+    let first = state.shown_session(AGENT_ROOT_ID).unwrap().id.clone();
+    state.start_poly_session();
+    poly_turn(&mut state, "t2", "Второй");
+    let second = state.shown_session(AGENT_ROOT_ID).unwrap().id.clone();
+    assert!(state.session(AGENT_ROOT_ID, &first).unwrap().archived);
+
+    state.view_session(AGENT_ROOT_ID, &first);
+    poly_turn(&mut state, "t3", "Продолжаем");
+    assert_eq!(state.chat_sessions(AGENT_ROOT_ID).len(), 2);
+    assert_eq!(state.shown_session(AGENT_ROOT_ID).unwrap().id, first);
+    assert!(!state.session(AGENT_ROOT_ID, &first).unwrap().archived);
+    assert!(state.session(AGENT_ROOT_ID, &second).unwrap().archived);
+    assert_eq!(
+        state.session_of_event(AGENT_ROOT_ID, "t3:agent"),
+        Some(first)
+    );
+}
+
+#[test]
+fn employees_and_notices_never_start_a_poly_session() {
+    let mut state = SidebarState::default();
+    poly_turn(&mut state, "t1", "Первый");
+    let route = |state: &mut SidebarState| {
+        state.append_routed_message_once(
+            AGENT_ROOT_ID,
+            "205",
+            "Процесс",
+            "Отчёт".to_owned(),
+            "route".to_owned(),
+            Vec::new(),
+            1,
+        )
+    };
+    assert!(route(&mut state));
+    state.append_message_once(
+        AGENT_ROOT_ID,
+        MessageRole::Agent,
+        "Результат подтверждён".to_owned(),
+        "notice".to_owned(),
+    );
+    let sessions = state.chat_sessions(AGENT_ROOT_ID);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].status, SessionStatus::Done);
+    assert_eq!(state.chats[AGENT_ROOT_ID].len(), 4);
+}

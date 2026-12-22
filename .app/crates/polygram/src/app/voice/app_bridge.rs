@@ -55,6 +55,19 @@ pub(super) fn fixed_task_params_from_response(response: &str) -> Option<serde_js
     }))
 }
 
+/// Продолженная сессия Поли стоит в истории последней, иначе лимит отрезал бы её
+/// сообщения более поздними из других сессий. У сотрудников порядок не меняется.
+fn session_last<'a>(
+    target_id: &str,
+    session_id: Option<&str>,
+    mut messages: Vec<&'a SidebarMessage>,
+) -> Vec<&'a SidebarMessage> {
+    if target_id == AGENT_ROOT_ID {
+        messages.sort_by_key(|message| message.session_id.as_deref() == session_id);
+    }
+    messages
+}
+
 impl PolygramApp {
     /// Принимает финальные сообщения и удаляет JSON только после durable-сохранения.
     pub(crate) fn tick_voice(&mut self) {
@@ -101,10 +114,14 @@ impl PolygramApp {
                     } else {
                         (event.error.clone(), SessionStatus::Error)
                     };
-                    changed |= match self
+                    let session_id = self
                         .sidebar
-                        .session_by_cycle(&event.target_id, &event.event_id)
-                    {
+                        .session_by_cycle(&event.target_id, &event.event_id);
+                    if let Some(session_id) = &session_id {
+                        self.sidebar
+                            .close_cycle(&event.target_id, session_id, &event.event_id);
+                    }
+                    changed |= match session_id {
                         Some(session_id) => self.sidebar.complete_session(
                             &event.target_id,
                             &session_id,
@@ -195,7 +212,7 @@ impl PolygramApp {
         })?;
         let text = message_prompt_text(&messages[trigger_index]);
         let limit = self.voice.node_context_messages();
-        let history = messages
+        let previous = messages
             .iter()
             .enumerate()
             .filter(|(index, message)| {
@@ -203,6 +220,10 @@ impl PolygramApp {
                     || (*index > trigger_index && message.role == MessageRole::Agent)
             })
             .map(|(_, message)| message)
+            .collect();
+        let session_id = messages[trigger_index].session_id.as_deref();
+        let history = session_last(target_id, session_id, previous)
+            .into_iter()
             .rev()
             .take(limit)
             .map(|message| TextHistoryMessage {
@@ -356,6 +377,8 @@ impl PolygramApp {
         match self.voice.start_text_request(spec) {
             Ok(()) => Ok(true),
             Err(error) => {
+                self.sidebar
+                    .close_cycle(target_id, &session_id, &request_id);
                 self.sidebar.complete_session(
                     target_id,
                     &session_id,
@@ -372,14 +395,17 @@ impl PolygramApp {
     /// История узла ограничивается настройкой; текущее входящее не дублируется.
     fn node_text_history(&self, target_id: &str, skip_last: bool) -> Vec<TextHistoryMessage> {
         let limit = self.voice.node_context_messages();
-        let messages = self.sidebar.chats.get(target_id);
-        let length = messages
-            .map(Vec::len)
-            .unwrap_or_default()
-            .saturating_sub(usize::from(skip_last));
-        messages
+        let messages = self
+            .sidebar
+            .chats
+            .get(target_id)
+            .map_or(&[][..], Vec::as_slice);
+        let session_id = messages
+            .last()
+            .and_then(|message| message.session_id.as_deref());
+        let length = messages.len().saturating_sub(usize::from(skip_last));
+        session_last(target_id, session_id, messages[..length].iter().collect())
             .into_iter()
-            .flat_map(|messages| messages[..length].iter())
             .rev()
             .take(limit)
             .map(|message| TextHistoryMessage {

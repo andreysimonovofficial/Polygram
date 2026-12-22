@@ -530,7 +530,7 @@ fn queued_answers_close_their_own_sessions_and_archive_the_previous_one() {
 }
 
 #[test]
-fn every_voice_turn_is_a_finished_session() {
+fn voice_turns_continue_one_finished_poly_session() {
     use super::super::sidebar::sessions::{SessionInitiator, SessionStatus};
 
     let (mut app, directory) = crate::app::test_support::test_app("voice_sessions_turn");
@@ -538,13 +538,66 @@ fn every_voice_turn_is_a_finished_session() {
         .append_voice_turn("live:1", "Создай отдел", "Готово", "");
     app.sidebar.append_voice_turn("live:2", "Прервано", "", "");
     let sessions = app.sidebar.chat_sessions("agent-poly");
-    assert_eq!(sessions.len(), 2);
-    assert!(sessions.iter().all(|session| {
-        session.initiator == SessionInitiator::Voice && session.status == SessionStatus::Done
-    }));
-    assert!(sessions[0].archived && !sessions[1].archived);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].initiator, SessionInitiator::Voice);
+    assert_eq!(sessions[0].status, SessionStatus::Done);
+    assert!(!sessions[0].archived);
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove voice turn directory");
+}
+
+#[test]
+fn poly_session_stays_running_until_every_queued_answer_and_keeps_its_memory() {
+    use super::super::sidebar::sessions::SessionStatus;
+    use crate::app::sidebar::model::{SidebarTarget, AGENT_ROOT_ID};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_sessions_poly");
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "busy".to_owned(),
+        "206".to_owned(),
+        directory.join("busy.result.json"),
+    ));
+    app.voice.set_node_context_messages(2);
+    app.sidebar.append_voice_turn("a", "Тема А", "Ответ А", "");
+    let first = app.sidebar.chat_sessions(AGENT_ROOT_ID)[0].id.clone();
+    app.sidebar.start_poly_session();
+    app.sidebar.append_voice_turn("b", "Тема Б", "Ответ Б", "");
+    app.sidebar.view_session(AGENT_ROOT_ID, &first);
+    for text in ["Раз", "Два"] {
+        app.sidebar.composer = text.to_owned();
+        app.submit_sidebar_text(&SidebarTarget::poly());
+    }
+    // Продолженная сессия помнит свои сообщения, а не более поздние из другой.
+    for _ in 0..2 {
+        let history = &app.voice.pending_text_requests[0].history;
+        let texts: Vec<&str> = history.iter().map(|item| item.text.as_str()).collect();
+        assert_eq!(texts, ["Тема А", "Ответ А"]);
+        app.refresh_queued_text_requests();
+    }
+
+    let requests: Vec<String> = app
+        .voice
+        .pending_text_requests
+        .iter()
+        .map(|spec| spec.request_id.clone())
+        .collect();
+    assert_eq!(requests.len(), 2);
+    for (request, expected) in requests
+        .iter()
+        .zip([SessionStatus::Running, SessionStatus::Done])
+    {
+        assert!(app.sidebar.append_voice_turn(request, "", "Готово", ""));
+        let session = app.sidebar.session(AGENT_ROOT_ID, &first).unwrap();
+        assert_eq!(session.status, expected);
+    }
+    assert_eq!(app.sidebar.chat_sessions(AGENT_ROOT_ID).len(), 2);
+    let own = app.sidebar.chats[AGENT_ROOT_ID]
+        .iter()
+        .filter(|message| message.session_id.as_deref() == Some(&first))
+        .count();
+    assert_eq!(own, 6);
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove poly sessions directory");
 }
 
 #[test]

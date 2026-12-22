@@ -7,7 +7,7 @@ use polygram_core::{Direction, EntryIx, Hierarchy, NodeKind, ObjectGeom, StatusC
 use super::id::unique_id;
 use super::persistence;
 use super::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
-use super::sidebar::sessions::{SessionLink, SessionStatus};
+use super::sidebar::sessions::SessionLink;
 use super::sidebar::state::{ChatWidget, NodeEntityKind};
 use super::PolygramApp;
 
@@ -184,11 +184,6 @@ impl PolygramApp {
                     session_id: source_session,
                 },
             );
-        }
-        if target.kind == SidebarTargetKind::Poly {
-            // Поли только получает сообщение: ответ не запускается.
-            self.sidebar
-                .finish_session(target_id, &session_id, SessionStatus::Done);
         }
         let mut reply_queued = false;
         let mut reply_error: Option<String> = None;

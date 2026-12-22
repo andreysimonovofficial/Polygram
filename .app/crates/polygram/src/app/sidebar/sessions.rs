@@ -1,4 +1,6 @@
-//! Сессии внутри чата: один цикл генерации результата — одна сессия.
+//! Сессии внутри чата. У сотрудника (Отдела или Процесса) одна генерация всего
+//! результата — одна сессия. У Поли новую сессию вручную начинает пользователь,
+//! а сообщения продолжают открытую.
 //!
 //! Сообщения чата хранятся прежней плоской лентой, а каждое сообщение ссылается
 //! на свою сессию. Поэтому память агента о прошлых циклах не меняется.
@@ -20,6 +22,8 @@ use crate::app::id::unique_id;
 const TITLE_LIMIT: usize = 60;
 const TIME_FORMAT: &str = "%d.%m.%Y %H:%M";
 pub const LEGACY_TITLE: &str = "История до сессий";
+/// Название сессии Поли до первого сообщения пользователя.
+pub const NEW_TITLE: &str = "Новая сессия";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,6 +89,9 @@ pub struct ChatSession {
     /// Запрос к модели или `run_id` производства, который завершит сессию.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
+    /// Запросы к модели без ответа: в сессии Поли их может быть несколько.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_cycles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SessionLink>,
     #[serde(default)]
@@ -170,7 +177,74 @@ impl SidebarState {
             .find(|session| session.id == session_id)
     }
 
-    /// Начинает новый цикл. Прежние сессии при этом не меняются.
+    /// Пользователь вручную начинает новую сессию Поли; пустая используется повторно.
+    pub fn start_poly_session(&mut self) {
+        let empty = self
+            .chat_sessions(AGENT_ROOT_ID)
+            .last()
+            .is_some_and(|session| {
+                !self.chats.get(AGENT_ROOT_ID).is_some_and(|messages| {
+                    messages
+                        .iter()
+                        .any(|message| message.session_id.as_deref() == Some(&session.id))
+                })
+            });
+        if !empty {
+            self.push_session(
+                AGENT_ROOT_ID,
+                SessionInitiator::User,
+                NEW_TITLE.to_owned(),
+                SessionStatus::Done,
+            );
+        }
+        self.viewed_sessions.remove(AGENT_ROOT_ID);
+        self.session_list_open = false;
+        self.session_query.clear();
+    }
+
+    /// Сообщение пользователя продолжает открытую сессию Поли и делает её текущей
+    /// (последней в списке). Сообщения сотрудников и уведомления попадают в текущую.
+    fn continue_poly_session(
+        &mut self,
+        initiator: SessionInitiator,
+        text: &str,
+        widgets: &[ChatWidget],
+    ) -> String {
+        if self.chat_sessions(AGENT_ROOT_ID).is_empty() {
+            self.start_poly_session();
+        }
+        let from_user = matches!(initiator, SessionInitiator::User | SessionInitiator::Voice);
+        let shown = if from_user {
+            self.shown_session(AGENT_ROOT_ID)
+        } else {
+            self.chat_sessions(AGENT_ROOT_ID).last()
+        };
+        let id = shown.map(|session| session.id.clone()).unwrap_or_default();
+        let Some(sessions) = self.sessions.get_mut(AGENT_ROOT_ID) else {
+            return id;
+        };
+        if let Some(index) = sessions.iter().position(|session| session.id == id) {
+            let mut session = sessions.remove(index);
+            session.archived = false;
+            if from_user {
+                session.status = SessionStatus::Running;
+                session.finished = None;
+                if session.title == NEW_TITLE {
+                    session.title = session_title(text, widgets);
+                    session.initiator = initiator;
+                }
+            }
+            sessions.push(session);
+        }
+        if from_user {
+            self.viewed_sessions.remove(AGENT_ROOT_ID);
+            self.session_list_open = false;
+        }
+        id
+    }
+
+    /// Начинает новый цикл сотрудника. Прежние сессии при этом не меняются.
+    /// У Поли продолжает её сессию.
     pub(super) fn begin_session(
         &mut self,
         target_id: &str,
@@ -178,8 +252,10 @@ impl SidebarState {
         text: &str,
         widgets: &[ChatWidget],
     ) -> String {
-        let human =
-            target_id != AGENT_ROOT_ID && self.node_entity(target_id) == NodeEntityKind::Human;
+        if target_id == AGENT_ROOT_ID {
+            return self.continue_poly_session(initiator, text, widgets);
+        }
+        let human = self.node_entity(target_id) == NodeEntityKind::Human;
         let status = match initiator {
             SessionInitiator::System => SessionStatus::Done,
             SessionInitiator::User | SessionInitiator::Node { .. } if human => {
@@ -192,6 +268,16 @@ impl SidebarState {
             self.viewed_sessions.remove(target_id);
             self.session_list_open = false;
         }
+        self.push_session(target_id, initiator, session_title(text, widgets), status)
+    }
+
+    fn push_session(
+        &mut self,
+        target_id: &str,
+        initiator: SessionInitiator,
+        title: String,
+        status: SessionStatus,
+    ) -> String {
         let id = unique_id("session");
         let now = now_label();
         self.sessions
@@ -199,12 +285,13 @@ impl SidebarState {
             .or_default()
             .push(ChatSession {
                 id: id.clone(),
-                title: session_title(text, widgets),
+                title,
                 initiator,
                 status,
                 finished: (!status.is_open()).then(|| now.clone()),
                 started: now,
                 cycle_id: None,
+                open_cycles: Vec::new(),
                 source: None,
                 archived: false,
                 keep: false,
@@ -268,7 +355,10 @@ impl SidebarState {
         self.chat_sessions(target_id)
             .iter()
             .rev()
-            .find(|session| session.cycle_id.as_deref() == Some(cycle_id))
+            .find(|session| {
+                session.cycle_id.as_deref() == Some(cycle_id)
+                    || session.open_cycles.iter().any(|id| id == cycle_id)
+            })
             .map(|session| session.id.clone())
     }
 
@@ -286,10 +376,22 @@ impl SidebarState {
     pub fn bind_cycle(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.cycle_id = Some(cycle_id.to_owned());
+            session.open_cycles.push(cycle_id.to_owned());
         }
     }
 
+    /// Запрос к модели получил ответ или ошибку.
+    pub fn close_cycle(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.open_cycles.retain(|id| id != cycle_id);
+        }
+    }
+
+    /// Ссылка на исходную сессию; у долгой сессии Поли единственного источника нет.
     pub fn link_session(&mut self, target_id: &str, session_id: &str, source: SessionLink) {
+        if target_id == AGENT_ROOT_ID {
+            return;
+        }
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.source = Some(source);
         }
@@ -350,7 +452,11 @@ impl SidebarState {
         let open = self
             .session(target_id, session_id)
             .is_some_and(|session| session.status.is_open());
-        if inserted || open {
+        // Пока в сессии Поли есть запрос без ответа, она остаётся в процессе.
+        let answered = self
+            .session(target_id, session_id)
+            .is_some_and(|session| session.open_cycles.is_empty());
+        if answered && (inserted || open) {
             self.finish_session(target_id, session_id, status);
         }
         inserted || open
@@ -403,7 +509,8 @@ impl SidebarState {
         if let (false, Some(id), Some(sessions)) =
             (used, session_id, self.sessions.get_mut(target_id))
         {
-            sessions.retain(|session| session.id != id);
+            // Сессию Поли создаёт пользователь, поэтому пустой она не удаляется.
+            sessions.retain(|session| target_id == AGENT_ROOT_ID || session.id != id);
         }
     }
 
@@ -445,6 +552,7 @@ impl SidebarState {
                         started: String::new(),
                         finished: None,
                         cycle_id: None,
+                        open_cycles: Vec::new(),
                         source: None,
                         archived: !waiting,
                         keep: false,
@@ -473,6 +581,9 @@ impl SidebarState {
             })
             .collect();
         for (target_id, session_id) in &interrupted {
+            if let Some(session) = self.session_mut(target_id, session_id) {
+                session.open_cycles.clear();
+            }
             self.complete_session(
                 target_id,
                 session_id,
