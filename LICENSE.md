@@ -24,4 +24,6 @@ d) sell, resell, sublicense, rent, lease, publish as a hosted service, or otherw
 e) remove, obscure, or alter any copyright, license, trademark, or attribution notice in the Work.
 
 4. Commercial License, Royalties, and Licensing Terms
-Any Commercial Use, production deployment, monetization, or creation of a Competing Product based on the Work, its Specifications, or Generated Applications requires a separate written Commercial
+Any Commercial Use, production deployment, monetization, or creation of a Competing Product based on the Work, its Specifications, or Generated Applications requires a separate written Commercial License Agreement with the Licensor.
+4.1. Royalty Threshold. Royalties for Commercial Use, including a commercial fork of the Work, become payable only after You have received more than US $1,000,000 (one million US dollars), or the equivalent in other currencies, in total cumulative gross revenue from that Commercial Use over all time (the "Royalty Threshold"). The Royalty Threshold is a lifetime total, not an annual one. No royalties are due or accrue on revenue received up to and including the Royalty Threshold.
+4.2. The Royalty Threshold affects only the payment of royalties. All other terms of this License, including the requirement of a separate written Commercial License Agreement, apply regardless of the amount of revenue.
