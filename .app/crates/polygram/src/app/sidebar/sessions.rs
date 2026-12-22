@@ -79,6 +79,9 @@ pub struct SessionLink {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ChatSession {
     pub id: String,
+    /// Номер в чате. Хранится, потому что продолженная сессия Поли меняет место в списке.
+    #[serde(default)]
+    pub number: u32,
     pub title: String,
     pub initiator: SessionInitiator,
     pub status: SessionStatus,
@@ -99,6 +102,12 @@ pub struct ChatSession {
     /// Возвращена из архива вручную: автоматически больше не архивируется.
     #[serde(default)]
     pub keep: bool,
+}
+
+impl ChatSession {
+    pub fn label(&self) -> String {
+        format!("Сессия {}", self.number)
+    }
 }
 
 pub(super) fn now_label() -> String {
@@ -280,22 +289,21 @@ impl SidebarState {
     ) -> String {
         let id = unique_id("session");
         let now = now_label();
-        self.sessions
-            .entry(target_id.to_owned())
-            .or_default()
-            .push(ChatSession {
-                id: id.clone(),
-                title,
-                initiator,
-                status,
-                finished: (!status.is_open()).then(|| now.clone()),
-                started: now,
-                cycle_id: None,
-                open_cycles: Vec::new(),
-                source: None,
-                archived: false,
-                keep: false,
-            });
+        let sessions = self.sessions.entry(target_id.to_owned()).or_default();
+        sessions.push(ChatSession {
+            id: id.clone(),
+            number: last_number(sessions) + 1,
+            title,
+            initiator,
+            status,
+            finished: (!status.is_open()).then(|| now.clone()),
+            started: now,
+            cycle_id: None,
+            open_cycles: Vec::new(),
+            source: None,
+            archived: false,
+            keep: false,
+        });
         id
     }
 
@@ -541,6 +549,7 @@ impl SidebarState {
                     0,
                     ChatSession {
                         id,
+                        number: 0,
                         title: LEGACY_TITLE.to_owned(),
                         initiator: SessionInitiator::Legacy,
                         // Неотвеченный вопрос человеку не должен потеряться в архиве.
@@ -561,6 +570,17 @@ impl SidebarState {
             }
         }
         !targets.is_empty()
+    }
+
+    /// Нумерует сессии из файлов, где номеров ещё не было.
+    pub(super) fn number_sessions(&mut self) {
+        for sessions in self.sessions.values_mut() {
+            let mut last = last_number(sessions);
+            for session in sessions.iter_mut().filter(|session| session.number == 0) {
+                last += 1;
+                session.number = last;
+            }
+        }
     }
 
     /// После перезапуска запросы к моделям не продолжаются. Производственные шаги
@@ -596,6 +616,14 @@ impl SidebarState {
         }
         !interrupted.is_empty()
     }
+}
+
+fn last_number(sessions: &[ChatSession]) -> u32 {
+    sessions
+        .iter()
+        .map(|session| session.number)
+        .max()
+        .unwrap_or_default()
 }
 
 fn has_unassigned(messages: &[SidebarMessage]) -> bool {

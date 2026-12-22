@@ -19,6 +19,8 @@ pub(crate) struct SupervisorChild {
     pub name: String,
     pub kind: NodeKind,
     pub status: String,
+    /// Внутри есть Процесс не на паузе с неудовлетворённым Запросом.
+    pub waiting: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,6 +47,7 @@ impl PolygramApp {
                 name: object.name.clone(),
                 kind: object.kind,
                 status: self.object_status(object, &objects),
+                waiting: self.object_waits(object, &objects),
             })
             .collect()
     }
@@ -55,11 +58,7 @@ impl PolygramApp {
         if source_id == AGENT_ROOT_ID {
             return objects
                 .iter()
-                .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
-                .filter_map(|object| {
-                    let target = SidebarTarget::resolve(&objects, Some(&object.id));
-                    (target.id == object.id).then_some(target)
-                })
+                .filter_map(SidebarTarget::from_object)
                 .collect();
         }
         let Some(source) = objects.iter().find(|object| {
@@ -97,10 +96,7 @@ impl PolygramApp {
         objects
             .iter()
             .filter(|object| ids.contains(&object.id))
-            .filter_map(|object| {
-                let target = SidebarTarget::resolve(&objects, Some(&object.id));
-                (target.id == object.id).then_some(target)
-            })
+            .filter_map(SidebarTarget::from_object)
             .collect()
     }
 
@@ -346,6 +342,18 @@ impl PolygramApp {
              Обычный ответ без передачи возвращай текстом. Не запускай цепочку передач без необходимости.",
         );
         Some(prompt)
+    }
+
+    /// Ожидание по правилу основателя: Запрос не удовлетворён, а Процесс не на паузе.
+    fn object_waits(&self, child: &ObjectGeom, objects: &[ObjectGeom]) -> bool {
+        objects.iter().any(|object| {
+            object.kind == NodeKind::Process
+                && object.requests.iter().any(|entry| {
+                    self.engine.values().status[entry.ix as usize] == StatusCode::Expected
+                })
+                && object_is_within(objects, object, &child.id)
+                && !self.is_object_paused(&object.id)
+        })
     }
 
     fn object_status(&self, child: &ObjectGeom, objects: &[ObjectGeom]) -> String {
@@ -689,6 +697,32 @@ mod tests {
         assert!(children
             .iter()
             .all(|child| child.status != "Нет показателей"));
+        let waiting = |app: &PolygramApp| -> Vec<bool> {
+            app.supervisor_children("1")
+                .iter()
+                .map(|child| child.waiting)
+                .collect()
+        };
+        assert_eq!(
+            waiting(&app),
+            [false, false],
+            "Запрос Упаковки удовлетворён"
+        );
+        app.apply_cmd(Command::AddMetricEntry {
+            object: "206".to_owned(),
+            dir: Direction::Request,
+            id: Some("box".to_owned()),
+            metric_def: "crystal".to_owned(),
+            name: "Коробки".to_owned(),
+            value: MetricValue::Null,
+            required: MetricValue::Number(5.0),
+            max: None,
+            fact: MetricValue::Null,
+        });
+        assert_eq!(waiting(&app), [false, true]);
+        // На паузе Процесс серый, а не ожидающий.
+        app.production.pause_for_tests("206");
+        assert_eq!(waiting(&app), [false, false]);
 
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove supervisor test directory");

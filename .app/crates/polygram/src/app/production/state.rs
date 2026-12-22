@@ -49,6 +49,12 @@ impl Default for ProductionState {
 }
 
 impl ProductionState {
+    /// Пауза узла без исполняемого шаблона: нужна только тестам других модулей.
+    #[cfg(test)]
+    pub(crate) fn pause_for_tests(&mut self, object_id: &str) {
+        self.data.paused.insert(object_id.to_owned());
+    }
+
     pub(crate) fn snapshot(&self) -> ProductionSnapshot {
         let mut snapshot = self.data.clone();
         snapshot.active_runs = self

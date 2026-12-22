@@ -57,17 +57,7 @@ impl Evidence {
     }
 }
 
-pub fn render(ui: &mut Ui, evidence: Option<&Evidence>) {
-    let Some(evidence) = evidence else {
-        ui.label(
-            RichText::new("Доказательство появится после завершения шага.")
-                .font(style::regular(12.0))
-                .italics()
-                .line_height(Some(17.4))
-                .color(style::TEXT_MUTED),
-        );
-        return;
-    };
+pub fn render(ui: &mut Ui, evidence: &Evidence) {
     match evidence {
         Evidence::Text { title, body } => render_text(ui, title, body),
         Evidence::Image { title, alt, source } => {
@@ -389,7 +379,7 @@ mod tests {
                 ..Default::default()
             };
             let mut output = context.run_ui(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| render(ui, Some(&evidence)));
+                egui::CentralPanel::default().show(ctx, |ui| render(ui, &evidence));
             });
             output.textures_delta.clear();
         }

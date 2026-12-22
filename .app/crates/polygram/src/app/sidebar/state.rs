@@ -198,6 +198,7 @@ pub struct SidebarSnapshot {
     pub selected_process: Option<String>,
     #[serde(default = "default_expanded")]
     pub expanded: BTreeSet<String>,
+    /// Блоков «Выполнение» и «Доказательство» больше нет; поля оставлены для downgrade.
     #[serde(default = "default_true")]
     pub execution_open: bool,
     #[serde(default = "default_true")]
@@ -249,8 +250,6 @@ pub struct SidebarState {
     pub selected_tree: Option<String>,
     pub expanded: BTreeSet<String>,
     pub query: String,
-    pub execution_open: bool,
-    pub proof_open: bool,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
     pub sessions: BTreeMap<String, Vec<ChatSession>>,
     pub viewed_sessions: BTreeMap<String, String>,
@@ -264,8 +263,12 @@ pub struct SidebarState {
     pub composer: String,
     /// Локальные файлы, выбранные для следующего сообщения.
     pub pending_attachments: Vec<ChatWidget>,
-    /// Если задано, composer отправляет сообщение от текущего Отдела дочернему узлу.
+    /// Если задано, composer отправляет сообщение от текущего узла разрешённому получателю.
     pub outgoing_target: Option<String>,
+    /// Выделенная строка списка получателей под «@».
+    pub mention_index: usize,
+    /// Позиция «@», список для которого закрыли без выбора.
+    pub mention_closed: Option<usize>,
     /// Сообщение, для которого открыт выбор разрешённого получателя.
     pub forward_message: Option<(String, usize)>,
     /// Временный ввод нового секрета; никогда не входит в снимок.
@@ -287,8 +290,6 @@ impl Default for SidebarState {
             selected_tree: default_selected_tree(),
             expanded: default_expanded(),
             query: String::new(),
-            execution_open: true,
-            proof_open: true,
             chats: BTreeMap::new(),
             sessions: BTreeMap::new(),
             viewed_sessions: BTreeMap::new(),
@@ -301,6 +302,8 @@ impl Default for SidebarState {
             composer: String::new(),
             pending_attachments: Vec::new(),
             outgoing_target: None,
+            mention_index: 0,
+            mention_closed: None,
             forward_message: None,
             secret_inputs: BTreeMap::new(),
             image_cache: super::chat_image::ImageCache::default(),
@@ -322,6 +325,8 @@ impl SidebarState {
         self.composer.clear();
         self.pending_attachments.clear();
         self.outgoing_target = None;
+        self.mention_index = 0;
+        self.mention_closed = None;
         self.forward_message = None;
         self.session_list_open = false;
         self.session_query.clear();
@@ -654,8 +659,8 @@ impl SidebarState {
             selected_tree: self.selected_tree.clone(),
             selected_process: self.selected_tree.clone().filter(|id| id != AGENT_ROOT_ID),
             expanded: self.expanded.clone(),
-            execution_open: self.execution_open,
-            proof_open: self.proof_open,
+            execution_open: true,
+            proof_open: true,
             descriptions: BTreeMap::new(),
             chats: self.chats.clone(),
             sessions: self.sessions.clone(),
@@ -677,8 +682,6 @@ impl SidebarState {
             .or(snapshot.selected_process)
             .or_else(default_selected_tree);
         self.expanded = snapshot.expanded;
-        self.execution_open = snapshot.execution_open;
-        self.proof_open = snapshot.proof_open;
         self.chats = snapshot.chats;
         self.sessions = snapshot.sessions;
         self.viewed_sessions = snapshot.viewed_sessions;
@@ -692,11 +695,15 @@ impl SidebarState {
         self.composer.clear();
         self.pending_attachments.clear();
         self.outgoing_target = None;
+        self.mention_index = 0;
+        self.mention_closed = None;
         self.forward_message = None;
         self.settings_target = None;
         self.evidence.clear();
         self.pending_replies.clear();
-        self.migrate_legacy_messages()
+        let migrated = self.migrate_legacy_messages();
+        self.number_sessions();
+        migrated
     }
 }
 

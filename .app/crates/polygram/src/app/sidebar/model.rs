@@ -41,27 +41,26 @@ impl SidebarTarget {
         let Some(object) = objects.iter().find(|object| object.id == id) else {
             return Self::poly();
         };
-        match object.kind {
-            NodeKind::Process => Self {
-                id: object.id.clone(),
-                name: object.name.clone(),
-                description: object.description.clone(),
-                kind: SidebarTargetKind::Process,
-                icon_name: "book-up",
-            },
-            NodeKind::Department => Self {
-                id: object.id.clone(),
-                name: object.name.clone(),
-                description: object.description.clone(),
-                kind: SidebarTargetKind::Department,
-                icon_name: if object.parent.is_none() {
-                    "building"
-                } else {
-                    "network"
-                },
-            },
-            _ => Self::poly(),
-        }
+        Self::from_object(object).unwrap_or_else(Self::poly)
+    }
+
+    /// Отдел или Процесс карты; у остальных объектов чата нет.
+    pub fn from_object(object: &ObjectGeom) -> Option<Self> {
+        let (kind, icon_name) = match object.kind {
+            NodeKind::Process => (SidebarTargetKind::Process, "book-up"),
+            NodeKind::Department if object.parent.is_none() => {
+                (SidebarTargetKind::Department, "building")
+            }
+            NodeKind::Department => (SidebarTargetKind::Department, "network"),
+            _ => return None,
+        };
+        Some(Self {
+            id: object.id.clone(),
+            name: object.name.clone(),
+            description: object.description.clone(),
+            kind,
+            icon_name,
+        })
     }
 
     pub fn settings_title(&self) -> &'static str {
@@ -69,14 +68,6 @@ impl SidebarTarget {
             SidebarTargetKind::Poly => "Настройки Поли",
             SidebarTargetKind::Department => "Настройки Отдела",
             SidebarTargetKind::Process => "Настройки Процесса",
-        }
-    }
-
-    pub fn chat_title(&self) -> &'static str {
-        match self.kind {
-            SidebarTargetKind::Poly => "ЧАТ С ПОЛИ",
-            SidebarTargetKind::Department => "ЧАТ С ОТДЕЛОМ",
-            SidebarTargetKind::Process => "ЧАТ С АГЕНТОМ",
         }
     }
 

@@ -6,8 +6,6 @@ use egui_lucide::Lucide;
 pub const BG: Color32 = Color32::from_rgb(0x1A, 0x1A, 0x1A);
 pub const INPUT_BG: Color32 = Color32::from_rgb(0x22, 0x22, 0x22);
 pub const HOVER_BG: Color32 = Color32::from_rgb(0x25, 0x25, 0x25);
-pub const STEP_HOVER_BG: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
-pub const LOG_BG: Color32 = Color32::from_rgb(0x17, 0x17, 0x17);
 pub const PROOF_BG: Color32 = Color32::from_rgb(0x11, 0x11, 0x11);
 pub const EDIT_BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 pub const EDIT_BORDER: Color32 = Color32::from_rgb(0x3F, 0x3F, 0x46);
@@ -76,8 +74,6 @@ mod tests {
             "building",
             "network",
             "bot",
-            "brain",
-            "circle-check",
             "chevron-down",
             "chevron-right",
             "settings",

@@ -1,12 +1,14 @@
 //! Правая часть Sidebar для выбранной Поли, Отдела или Процесса.
 
 use egui::{
-    containers::Panel, CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, RichText, Sense,
-    Stroke, TextEdit, Ui, Vec2,
+    containers::Panel, CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, Response,
+    RichText, Sense, Stroke, TextEdit, Ui, Vec2,
 };
 
+use polygram_canvas::Theme;
+
 use super::{
-    chat, execution,
+    chat, composer, evidence,
     model::{SidebarTarget, SidebarTargetKind},
     session_panel,
     sessions::SessionStatus,
@@ -15,27 +17,25 @@ use super::{
 };
 use crate::app::{node_agents::SupervisorChild, voice};
 
-pub const COMPOSER_HEIGHT: f32 = 145.0;
-
 /// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
     ui: &mut Ui,
     state: &mut SidebarState,
     target: &SidebarTarget,
-    log_lines: &[execution::ExecutionLine],
     voice_data: &voice::VoicePanelData,
     supervisor_children: &[SupervisorChild],
+    recipients: &[SidebarTarget],
     target_text_active: bool,
     paused: bool,
-) -> chat::ComposerAction {
+) -> composer::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
         || target_text_active
         || (target.kind == SidebarTargetKind::Poly && voice_data.working);
     if !state.pinned && !state.process_preview {
-        return chat::ComposerAction::default();
+        return composer::ComposerAction::default();
     }
     let current_evidence = state.current_evidence(&target.id).cloned();
-    let mut action = chat::ComposerAction::default();
+    let mut action = composer::ComposerAction::default();
     let available_width = ui.available_width().max(0.0);
     let panel_id = ui
         .scope_id()
@@ -55,8 +55,8 @@ pub fn show(
         .show(ui, |ui| {
             render_header(ui, state, target);
             action.description_save = render_description(ui, state, target);
-            render_chat_header(ui, state, target);
             action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
+            render_waiting(ui, supervisor_children);
             let shown = state
                 .shown_session(&target.id)
                 .map(|session| (session.id.clone(), session.status));
@@ -75,9 +75,15 @@ pub fn show(
                     || shown
                         .as_ref()
                         .is_some_and(|(_, status)| *status == SessionStatus::Running));
+            // Производственный шаг идёт без запроса к модели, но это та же работа сессии.
+            let working = agent_active
+                || !paused
+                    && shown
+                        .as_ref()
+                        .is_some_and(|(_, status)| *status == SessionStatus::Running);
             let human = target.kind != SidebarTargetKind::Poly
                 && state.node_entity(&target.id) == super::state::NodeEntityKind::Human;
-            let composer_height = chat::composer_height(ui, voice_data, human);
+            let composer_height = composer::composer_height(ui, state, voice_data, human);
             let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
@@ -98,83 +104,35 @@ pub fn show(
                                 bottom: 12,
                             })
                             .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = 10.0;
+                                ui.spacing_mut().item_spacing.y = 4.0;
                                 if list_open {
                                     session_panel::render_list(ui, state, &target.id, paused);
                                     return;
                                 }
-                                if !supervisor_children.is_empty() {
-                                    ui.label(
-                                        RichText::new("ДЕТИ ОТДЕЛА")
-                                            .font(style::semibold(11.0))
-                                            .color(style::TEXT_DIM),
-                                    );
-                                    for child in supervisor_children {
-                                        ui.horizontal_wrapped(|ui| {
-                                            let kind = match child.kind {
-                                                polygram_core::NodeKind::Department => "Отдел",
-                                                _ => "Процесс",
-                                            };
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "{kind} «{}»: {}",
-                                                    child.name, child.status
-                                                ))
-                                                .font(style::regular(11.5))
-                                                .color(style::TEXT_SECONDARY),
-                                            );
-                                            let action_label = match child.kind {
-                                                polygram_core::NodeKind::Process => {
-                                                    "Написать процессу"
-                                                }
-                                                _ => "Написать отделу",
-                                            };
-                                            if ui.small_button(action_label).clicked() {
-                                                action.write_to_child = Some(child.id.clone());
-                                            }
-                                        });
+                                action.widget_actions =
+                                    chat::render_messages(ui, state, &target.id, recipients);
+                                if working {
+                                    if let Some(evidence) = &current_evidence {
+                                        evidence::render(ui, evidence);
                                     }
-                                    ui.add_space(4.0);
-                                }
-                                if let Some(outgoing) = state.outgoing_target.as_deref() {
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Сообщение от этого Отдела → #{outgoing}"
-                                            ))
-                                            .font(style::medium(11.5))
-                                            .color(style::GREEN),
-                                        );
-                                        if ui.small_button("Отмена").clicked() {
-                                            action.clear_outgoing = true;
-                                        }
-                                    });
-                                }
-                                if human
+                                    if target.kind == SidebarTargetKind::Poly {
+                                        render_live_line(ui, "Поли работает…")
+                                            .on_hover_text(&voice_data.status_title);
+                                    } else {
+                                        render_live_line(ui, "Агент работает…");
+                                    }
+                                } else if human
                                     && shown.as_ref().is_some_and(|(_, status)| {
                                         *status == SessionStatus::AwaitingHuman
                                     })
                                 {
-                                    ui.label(
-                                        RichText::new("Ожидает ответа человека")
-                                            .font(style::medium(11.5))
-                                            .color(style::TEXT_DIM),
-                                    );
+                                    render_live_line(ui, "Ожидает ответа человека");
                                 }
-                                if agent_active {
-                                    execution::render(
-                                        ui,
-                                        state,
-                                        log_lines,
-                                        current_evidence.as_ref(),
-                                    );
-                                }
-                                action.widget_actions =
-                                    chat::render_messages(ui, state, &target.id);
                             });
                     });
             });
-            let composer_action = chat::render_composer(ui, state, target, voice_data);
+            let composer_action =
+                composer::render_composer(ui, state, target, recipients, voice_data);
             action.send = composer_action.send;
             action.attach_files = composer_action.attach_files;
             action.human_reply = composer_action.human_reply;
@@ -403,33 +361,77 @@ fn render_description(
     saved
 }
 
-fn render_chat_header(ui: &mut Ui, state: &SidebarState, target: &SidebarTarget) {
+/// Единственная живая строка статуса под перепиской.
+fn render_live_line(ui: &mut Ui, value: &str) -> Response {
+    ui.label(
+        RichText::new(value)
+            .font(style::regular(12.5))
+            .color(style::TEXT_MUTED),
+    )
+}
+
+/// Одна красная строка, если кто-то из прямых детей ждёт. Остальные состояния в чат не выводятся.
+fn render_waiting(ui: &mut Ui, children: &[SupervisorChild]) {
+    let Some(line) = waiting_line(children) else {
+        return;
+    };
     Frame::new()
         .inner_margin(Margin {
             left: 16,
-            top: 10,
+            top: 0,
             right: 16,
             bottom: 8,
         })
         .show(ui, |ui| {
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::hover());
-            let title = if target.kind == SidebarTargetKind::Poly {
-                target.chat_title().to_owned()
-            } else {
-                format!(
-                    "{} · {}",
-                    target.chat_title(),
-                    state.node_entity(&target.id).title().to_uppercase()
-                )
-            };
-            text::paint_single_line(ui, rect, &title, style::semibold(11.0), style::TEXT_DIM);
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
+            text::paint_single_line(
+                ui,
+                rect,
+                &line,
+                style::regular(12.5),
+                Theme::dark().status_deficit,
+            );
+            response.on_hover_text(line);
         });
+}
+
+fn waiting_line(children: &[SupervisorChild]) -> Option<String> {
+    let names: Vec<String> = children
+        .iter()
+        .filter(|child| child.waiting)
+        .map(|child| format!("«{}»", child.name))
+        .collect();
+    match names.len() {
+        0 => None,
+        1 => Some(format!("{} ждёт", names[0])),
+        _ => Some(format!("{} ждут", names.join(", "))),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_line_names_only_waiting_children() {
+        let child = |name: &str, waiting| SupervisorChild {
+            id: name.to_owned(),
+            name: name.to_owned(),
+            kind: polygram_core::NodeKind::Process,
+            status: String::new(),
+            waiting,
+        };
+        assert_eq!(waiting_line(&[child("Касса", false)]), None);
+        assert_eq!(
+            waiting_line(&[child("Склад", true), child("Касса", false)]).as_deref(),
+            Some("«Склад» ждёт")
+        );
+        assert_eq!(
+            waiting_line(&[child("Склад", true), child("Касса", true)]).as_deref(),
+            Some("«Склад», «Касса» ждут")
+        );
+    }
 
     #[test]
     fn saved_panel_width_is_clamped_to_available_window() {
@@ -449,7 +451,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &[], &voice_data, &[], false, false);
+                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, false);
                     });
                 });
             });

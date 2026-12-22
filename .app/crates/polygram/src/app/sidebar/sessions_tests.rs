@@ -340,3 +340,40 @@ fn employees_and_notices_never_start_a_poly_session() {
     assert_eq!(sessions[0].status, SessionStatus::Done);
     assert_eq!(state.chats[AGENT_ROOT_ID].len(), 4);
 }
+
+#[test]
+fn session_number_is_stable_and_old_files_are_numbered_in_order() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, AGENT_ROOT_ID, "Первый");
+    answer(&mut state, AGENT_ROOT_ID, &first, SessionStatus::Done);
+    state.start_poly_session();
+    let second = ask(&mut state, AGENT_ROOT_ID, "Второй");
+    answer(&mut state, AGENT_ROOT_ID, &second, SessionStatus::Done);
+    // Продолженная сессия переходит в конец списка, но остаётся «Сессией 1».
+    state.view_session(AGENT_ROOT_ID, &first);
+    ask(&mut state, AGENT_ROOT_ID, "Ещё");
+    let numbers = |state: &SidebarState| -> Vec<u32> {
+        state
+            .chat_sessions(AGENT_ROOT_ID)
+            .iter()
+            .map(|session| session.number)
+            .collect()
+    };
+    assert_eq!(numbers(&state), [2, 1]);
+    assert_eq!(
+        state.session(AGENT_ROOT_ID, &first).unwrap().label(),
+        "Сессия 1"
+    );
+    let restored = roundtrip(&state);
+    assert_eq!(numbers(&restored), [2, 1]);
+
+    let mut snapshot = state.snapshot();
+    for session in snapshot.sessions.get_mut(AGENT_ROOT_ID).unwrap() {
+        session.number = 0;
+    }
+    let mut old = SidebarState::default();
+    assert!(!old.restore(snapshot));
+    assert_eq!(numbers(&old), [1, 2]);
+    old.start_poly_session();
+    assert_eq!(numbers(&old), [1, 2, 3]);
+}

@@ -1,34 +1,26 @@
-//! Сообщения выбранного чата и нижнее поле ввода из референса.
+//! Сообщения выбранного чата: переписка, вложения и действия по наведению.
 
 use egui::{
-    Align, CornerRadius, CursorIcon, FontId, Frame, Key, Label, Layout, Margin, Rect, Response,
-    RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    Align, CornerRadius, FontId, Frame, Label, Layout, Margin, Rect, RichText, Sense, Stroke, Ui,
+    Vec2,
 };
 
 use super::{
+    composer,
     model::{SidebarTarget, SidebarTargetKind},
     state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
-use crate::app::voice::VoicePanelData;
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ComposerAction {
-    pub send: bool,
-    pub attach_files: bool,
-    pub human_reply: bool,
-    pub talk: bool,
-    pub pause: bool,
-    pub single_cycle: bool,
-    pub write_to_child: Option<String>,
-    pub clear_outgoing: bool,
-    pub description_save: Option<(String, String)>,
-    pub widget_actions: Vec<ChatAction>,
-    /// Переход в исходную сессию другого чата.
-    pub open_session: Option<super::sessions::SessionLink>,
-}
+/// Место под время и действия есть всегда, чтобы переписка не прыгала при наведении.
+const META_HEIGHT: f32 = 22.0;
 
-pub fn render_messages(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Vec<ChatAction> {
+pub fn render_messages(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target_id: &str,
+    recipients: &[SidebarTarget],
+) -> Vec<ChatAction> {
     let mut actions = Vec::new();
     let shown = state
         .shown_session(target_id)
@@ -44,7 +36,15 @@ pub fn render_messages(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -
         .map(|(index, message)| (index, message.clone()))
         .collect();
     for (message_index, message) in &messages {
-        render_message(ui, state, target_id, message, *message_index, &mut actions);
+        render_message(
+            ui,
+            state,
+            target_id,
+            recipients,
+            message,
+            *message_index,
+            &mut actions,
+        );
     }
     actions
 }
@@ -85,6 +85,7 @@ fn render_message(
     ui: &mut Ui,
     state: &mut SidebarState,
     target_id: &str,
+    recipients: &[SidebarTarget],
     message: &SidebarMessage,
     message_index: usize,
     actions: &mut Vec<ChatAction>,
@@ -92,7 +93,7 @@ fn render_message(
     let user = message.role == MessageRole::User;
     let mut bubble_rect = Rect::NOTHING;
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = 0.0;
         let layout = if user {
             Layout::right_to_left(Align::Min)
         } else {
@@ -125,7 +126,7 @@ fn render_message(
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         if let Some(source_name) = message.source_name.as_deref() {
                             ui.label(
-                                RichText::new(format!("От узла «{source_name}»"))
+                                RichText::new(source_name)
                                     .font(style::medium(10.5))
                                     .color(style::TEXT_DIM),
                             );
@@ -155,28 +156,93 @@ fn render_message(
                 });
             bubble_rect = response.response.rect;
         });
-        ui.with_layout(layout, |ui| {
-            // Старые сообщения хранят вместо времени слово «сейчас».
-            if message.time != "сейчас" {
-                ui.label(
-                    RichText::new(&message.time)
-                        .font(style::mono(10.0))
-                        .color(style::TEXT_DIM),
-                );
-            }
-            if ui.small_button("Передать").clicked() {
-                actions.push(ChatAction {
-                    id: format!("forward:{target_id}:{message_index}"),
-                    label: "Передать".to_owned(),
-                    kind: ChatActionKind::ForwardMessage {
-                        source_id: target_id.to_owned(),
-                        message_index,
-                    },
-                });
-            }
-        });
+        let (meta, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), META_HEIGHT), Sense::hover());
+        let area = Rect::from_min_max(egui::pos2(meta.left(), bubble_rect.top()), meta.max);
+        if ui.rect_contains_pointer(area) {
+            render_meta(
+                ui,
+                state,
+                target_id,
+                recipients,
+                message,
+                message_index,
+                meta,
+                actions,
+            );
+        }
     });
     bubble_rect
+}
+
+/// Время и действия сообщения; видны, только пока на него наведён курсор.
+fn render_meta(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target_id: &str,
+    recipients: &[SidebarTarget],
+    message: &SidebarMessage,
+    message_index: usize,
+    rect: Rect,
+    actions: &mut Vec<ChatAction>,
+) {
+    let user = message.role == MessageRole::User;
+    // Ответить узлу-отправителю можно, только если иерархия и связи это разрешают.
+    let sender = message
+        .source_id
+        .as_deref()
+        .and_then(|id| recipients.iter().find(|recipient| recipient.id == id));
+    let layout = if user {
+        Layout::right_to_left(Align::Center)
+    } else {
+        Layout::left_to_right(Align::Center)
+    };
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+    // Справа налево порядок обратный, чтобы время всегда стояло первым.
+    let order = if user { [2, 1, 0] } else { [0, 1, 2] };
+    for item in order {
+        match (item, sender) {
+            // Старые сообщения хранят вместо времени слово «сейчас».
+            (0, _) if message.time != "сейчас" => {
+                ui.label(
+                    RichText::new(short_time(&message.time))
+                        .font(style::mono(10.0))
+                        .color(style::TEXT_DIM),
+                )
+                .on_hover_text(&message.time);
+            }
+            (1, _) => {
+                if ui.small_button("Передать").clicked() {
+                    actions.push(ChatAction {
+                        id: format!("forward:{target_id}:{message_index}"),
+                        label: "Передать".to_owned(),
+                        kind: ChatActionKind::ForwardMessage {
+                            source_id: target_id.to_owned(),
+                            message_index,
+                        },
+                    });
+                }
+            }
+            (2, Some(sender)) => {
+                let label = if sender.kind == SidebarTargetKind::Department {
+                    "Написать отделу"
+                } else {
+                    "Написать процессу"
+                };
+                if ui.small_button(label).clicked() {
+                    state.outgoing_target = Some(sender.id.clone());
+                    let input = composer::input_id(target_id);
+                    ui.memory_mut(|memory| memory.request_focus(input));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// «22.12.2026 18:20» → «18:20»; полная дата видна при наведении на время.
+fn short_time(time: &str) -> &str {
+    time.split_once(' ').map_or(time, |(_, clock)| clock)
 }
 
 fn widget_instance_id(
@@ -279,29 +345,7 @@ fn render_widget_content(
             path,
             open_label,
         } => {
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(title)
-                    .font(style::medium(11.5))
-                    .color(style::TEXT),
-            );
-            let wrapped_path =
-                wrap_text_to_width(ui, path, style::mono(10.0), ui.available_width());
-            ui.add(
-                Label::new(
-                    RichText::new(wrapped_path)
-                        .font(style::mono(10.0))
-                        .color(style::TEXT_DIM),
-                )
-                .wrap(),
-            );
-            if chat_action_button(ui, open_label).clicked() {
-                actions.push(ChatAction {
-                    id: format!("open:{path}"),
-                    label: open_label.clone(),
-                    kind: ChatActionKind::OpenPath { path: path.clone() },
-                });
-            }
+            render_file(ui, title, path, open_label, actions);
         }
         ChatWidget::Secret {
             title,
@@ -358,6 +402,39 @@ fn render_widget_content(
     }
 }
 
+/// Файл одной строкой; полный путь виден при наведении на название.
+fn render_file(
+    ui: &mut Ui,
+    title: &str,
+    path: &str,
+    open_label: &str,
+    actions: &mut Vec<ChatAction>,
+) {
+    ui.add_space(6.0);
+    let size = Vec2::new(ui.available_width(), 26.0);
+    let row = ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        if ui.small_button(open_label).clicked() {
+            actions.push(ChatAction {
+                id: format!("open:{path}"),
+                label: open_label.to_owned(),
+                kind: ChatActionKind::OpenPath {
+                    path: path.to_owned(),
+                },
+            });
+        }
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width().max(0.0), 26.0),
+            Sense::hover(),
+        );
+        text::paint_single_line(ui, rect, title, style::medium(12.0), style::TEXT);
+        response.on_hover_text(path);
+    });
+    ui.painter().line_segment(
+        [row.response.rect.left_top(), row.response.rect.right_top()],
+        Stroke::new(1.0, style::CHIP_BORDER),
+    );
+}
+
 fn chat_action_button(ui: &mut Ui, label: &str) -> egui::Response {
     let text_width = ui.fonts_mut(|fonts| {
         fonts
@@ -412,366 +489,9 @@ fn render_cached_image(
     }
 }
 
-/// Возвращает высоту composer с полными кнопками, перенесёнными по строкам.
-pub fn composer_height(ui: &mut Ui, voice_data: &VoicePanelData, human: bool) -> f32 {
-    let available = (ui.available_width() - 48.0).max(0.0);
-    let [pause, talk, send] = footer_widths(ui, voice_data, human);
-    let rows = footer_row_count(available, pause, talk, send);
-    super::process::COMPOSER_HEIGHT + (rows.saturating_sub(1) as f32) * 36.0
-}
-
-fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, human: bool) -> [f32; 3] {
-    let talk_label = if human {
-        "Ответ человека"
-    } else if voice_data.button_status == "Выключена" {
-        "Разговор"
-    } else {
-        &voice_data.button_status
-    };
-    [
-        text_width(ui, "Пауза", style::medium(12.0)) + 37.0,
-        text_width(ui, talk_label, style::medium(12.0)) + 37.0,
-        text_width(ui, "Отправить", style::medium(12.0)) + 37.0,
-    ]
-}
-
-fn footer_row_count(width: f32, pause: f32, talk: f32, send: f32) -> usize {
-    const GAP: f32 = 8.0;
-    const OUTER: f32 = 4.0;
-    let available = (width - OUTER).max(0.0);
-    let mut rows = 1;
-    let mut line_width = 0.0;
-    for button_width in [pause, talk, send] {
-        let needed = if line_width > 0.0 {
-            line_width + GAP + button_width
-        } else {
-            button_width
-        };
-        if line_width > 0.0 && needed > available {
-            rows += 1;
-            line_width = button_width;
-        } else {
-            line_width = needed;
-        }
-    }
-    rows
-}
-
-fn footer_height_for(ui: &mut Ui, voice_data: &VoicePanelData, human: bool) -> f32 {
-    let [pause, talk, send] = footer_widths(ui, voice_data, human);
-    let rows = footer_row_count(ui.available_width(), pause, talk, send);
-    rows as f32 * 28.0 + rows.saturating_sub(1) as f32 * 8.0
-}
-
-/// Возвращает действия composer наружу, где Поли получает реальный текстовый запрос.
-pub fn render_composer(
-    ui: &mut Ui,
-    state: &mut SidebarState,
-    target: &SidebarTarget,
-    voice_data: &VoicePanelData,
-) -> ComposerAction {
-    let human = target.kind != SidebarTargetKind::Poly
-        && state.node_entity(&target.id) == super::state::NodeEntityKind::Human;
-    let outgoing = state.outgoing_target.is_some();
-    let mut attach_files = false;
-    let wrap = Frame::new()
-        .fill(style::BG)
-        .inner_margin(Margin {
-            left: 14,
-            top: 10,
-            right: 14,
-            bottom: 24,
-        })
-        .show(ui, |ui| {
-            let mut send = false;
-            let composer = Frame::new()
-                .fill(style::INPUT_BG)
-                .stroke(Stroke::new(1.0, style::BORDER))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin {
-                    left: 10,
-                    top: 8,
-                    right: 10,
-                    bottom: 8,
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    if target.kind != SidebarTargetKind::Poly {
-                        ui.horizontal(|ui| {
-                            if !state.pending_attachments.is_empty() {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Вложений: {}",
-                                        state.pending_attachments.len()
-                                    ))
-                                    .font(style::regular(11.0))
-                                    .color(style::TEXT_DIM),
-                                );
-                                if ui.small_button("Очистить").clicked() {
-                                    state.pending_attachments.clear();
-                                }
-                            }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.small_button("Файл").clicked() {
-                                    attach_files = true;
-                                }
-                            });
-                        });
-                    }
-                    let input = ui.add_sized(
-                        Vec2::new(ui.available_width(), 44.0),
-                        TextEdit::multiline(&mut state.composer)
-                            .id(egui::Id::new((
-                                "workspace_composer_input",
-                                target.id.as_str(),
-                            )))
-                            .frame(Frame::NONE)
-                            .font(style::regular(12.5))
-                            .text_color(style::TEXT)
-                            .desired_width(ui.available_width())
-                            .hint_text(
-                                RichText::new(if outgoing {
-                                    "Сообщение дочернему узлу от этого Отдела...".to_owned()
-                                } else if human {
-                                    "Написать человеку...".to_owned()
-                                } else {
-                                    target.composer_hint()
-                                })
-                                .font(style::regular(12.5))
-                                .color(style::TEXT_DIM),
-                            ),
-                    );
-                    send |= input.has_focus()
-                        && ui
-                            .input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
-                    let footer_height = footer_height_for(ui, voice_data, human);
-                    let (footer, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), footer_height),
-                        Sense::hover(),
-                    );
-                    let actions = render_footer(ui, footer, voice_data, human);
-                    send |= actions.send;
-                    (input, actions)
-                });
-            if composer.inner.0.has_focus() {
-                ui.painter().rect_stroke(
-                    composer.response.rect,
-                    CornerRadius::same(6),
-                    Stroke::new(1.0, style::BORDER_FOCUS),
-                    StrokeKind::Inside,
-                );
-            }
-            (send, composer.inner.1)
-        });
-    ui.painter().line_segment(
-        [
-            wrap.response.rect.left_top(),
-            wrap.response.rect.right_top(),
-        ],
-        Stroke::new(1.0, style::SECTION_BORDER),
-    );
-    let mut action = wrap.inner.1;
-    action.send = wrap.inner.0;
-    action.attach_files = attach_files;
-    action.widget_actions = Vec::new();
-    action
-}
-
-fn render_footer(
-    ui: &mut Ui,
-    rect: Rect,
-    voice_data: &VoicePanelData,
-    human: bool,
-) -> ComposerAction {
-    let talk_label = if human {
-        "Ответ человека".to_owned()
-    } else if voice_data.button_status == "Выключена" {
-        "Разговор".to_owned()
-    } else {
-        voice_data.button_status.clone()
-    };
-    let [pause_width, talk_width, send_width] = footer_widths(ui, voice_data, human);
-    let rows = footer_row_count(rect.width(), pause_width, talk_width, send_width);
-    if rows > 1 {
-        let mut action = ComposerAction::default();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-            for (id, label, icon, width) in [
-                ("pause", "Пауза", "pause", pause_width),
-                (
-                    "talk",
-                    talk_label.as_str(),
-                    if human { "user" } else { "mic" },
-                    talk_width,
-                ),
-                ("send", "Отправить", "send-horizontal", send_width),
-            ] {
-                let (button_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
-                let response = secondary_button(ui, button_rect, id, label, icon);
-                match id {
-                    "pause" => {
-                        action.pause |= response.clicked();
-                        action.single_cycle |= response.secondary_clicked();
-                    }
-                    "talk" => {
-                        if human {
-                            action.human_reply |= response.clicked();
-                        } else {
-                            action.talk |= response.clicked();
-                        }
-                    }
-                    "send" => action.send |= response.clicked(),
-                    _ => {}
-                }
-            }
-        });
-        return action;
-    }
-    let [pause_rect, talk_rect, send_rect] =
-        footer_button_rects(rect, pause_width, talk_width, send_width);
-
-    let pause = secondary_button(ui, pause_rect, "pause", "Пауза", "pause")
-        .on_hover_text("Пауза или продолжение. ПКМ на паузе — один цикл");
-    let talk = secondary_button(
-        ui,
-        talk_rect,
-        "talk",
-        &talk_label,
-        if human { "user" } else { "mic" },
-    );
-    let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
-    ComposerAction {
-        send: send.clicked(),
-        attach_files: false,
-        human_reply: human && talk.clicked(),
-        talk: !human && talk.clicked(),
-        pause: pause.clicked(),
-        single_cycle: pause.secondary_clicked(),
-        write_to_child: None,
-        clear_outgoing: false,
-        description_save: None,
-        widget_actions: Vec::new(),
-        open_session: None,
-    }
-}
-
-/// Сохраняет промежутки 8 px, сжимая сами кнопки при недостатке ширины.
-fn footer_button_rects(rect: Rect, pause: f32, talk: f32, send: f32) -> [Rect; 3] {
-    const GAP: f32 = 8.0;
-    const OUTER: f32 = 4.0;
-    let total = pause + talk + send;
-    let available = (rect.width() - OUTER - GAP * 2.0).max(0.0);
-    let pause_width = pause.max(28.0);
-    let talk_width = talk.max(28.0);
-    let send_width = send.max(28.0);
-    let used = pause_width + talk_width + send_width + GAP * 2.0;
-    let mut x = if total <= available {
-        rect.right() - used
-    } else {
-        rect.left() + OUTER
-    };
-    let pause_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(pause_width, 28.0));
-    x = pause_rect.right() + GAP;
-    let talk_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(talk_width, 28.0));
-    x = talk_rect.right() + GAP;
-    let send_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(send_width, 28.0));
-    [pause_rect, talk_rect, send_rect]
-}
-
-fn secondary_button(ui: &mut Ui, rect: Rect, id: &str, label: &str, icon: &str) -> Response {
-    let response = ui.interact(
-        rect,
-        egui::Id::new(("workspace_composer_button", id)),
-        Sense::click(),
-    );
-    let hovered = response.hovered();
-    if hovered {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    let content_color = if hovered {
-        style::TEXT
-    } else {
-        style::TEXT_SECONDARY
-    };
-    ui.painter().rect_filled(
-        rect,
-        CornerRadius::same(4),
-        if hovered {
-            style::PAUSE_HOVER_BG
-        } else {
-            style::PAUSE_BG
-        },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(
-            1.0,
-            if hovered {
-                style::BORDER_HOVER
-            } else {
-                style::BORDER
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    let icon_rect = Rect::from_center_size(
-        egui::pos2(rect.left() + 16.0, rect.center().y),
-        Vec2::splat(12.0),
-    );
-    if icon == "pause" {
-        for x in [icon_rect.left() + 2.0, icon_rect.right() - 4.0] {
-            ui.painter().rect_filled(
-                Rect::from_min_size(egui::pos2(x, icon_rect.top() + 1.0), Vec2::new(2.5, 10.0)),
-                CornerRadius::same(1),
-                content_color,
-            );
-        }
-    } else {
-        style::paint_icon(ui, icon_rect, icon, content_color);
-    }
-    text::paint_single_line(
-        ui,
-        Rect::from_min_max(
-            egui::pos2(icon_rect.right() + 5.0, rect.top()),
-            rect.max - Vec2::new(10.0, 0.0),
-        ),
-        label,
-        style::medium(12.0),
-        content_color,
-    );
-    response
-}
-
-fn text_width(ui: &mut Ui, value: &str, font: FontId) -> f32 {
-    ui.fonts_mut(|fonts| {
-        fonts
-            .layout_no_wrap(value.to_owned(), font, style::TEXT)
-            .size()
-            .x
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn narrow_footer_wraps_whole_buttons_without_shrinking() {
-        let rows = footer_row_count(200.0, 90.0, 100.0, 95.0);
-        assert_eq!(rows, 3);
-        assert_eq!(footer_row_count(500.0, 70.0, 90.0, 90.0), 1);
-    }
-
-    #[test]
-    fn wide_footer_keeps_buttons_right_aligned() {
-        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(500.0, 28.0));
-        let [pause, talk, send] = footer_button_rects(rect, 70.0, 90.0, 90.0);
-        assert_eq!(send.right(), rect.right());
-        assert_eq!(talk.left() - pause.right(), 8.0);
-        assert_eq!(send.left() - talk.right(), 8.0);
-    }
 
     #[test]
     fn chat_action_buttons_stay_horizontal_without_text_wrap() {
@@ -790,98 +510,6 @@ mod tests {
         assert!(rectangles[0].right() <= rectangles[1].left());
         assert_eq!(rectangles[0].height(), 34.0);
         assert!(rectangles.iter().all(|rect| rect.width() >= 96.0));
-    }
-
-    #[test]
-    fn composer_buttons_keep_full_size_at_multiple_widths() {
-        for width in [280.0, 400.0, 640.0] {
-            let context = egui::Context::default();
-            let mut state = SidebarState::default();
-            let target = SidebarTarget::poly();
-            let voice_data = crate::app::voice::VoicePanelData {
-                working: false,
-                status_title: String::new(),
-                button_status: "Начать разговор".to_owned(),
-            };
-            let mut clip = Rect::NOTHING;
-            let mut output = context.run_ui(egui::RawInput::default(), |context| {
-                egui::CentralPanel::default().show(context, |ui| {
-                    ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
-                        clip = ui.clip_rect();
-                        let _ = render_composer(ui, &mut state, &target, &voice_data);
-                    });
-                });
-            });
-            output.textures_delta.clear();
-            for id in ["pause", "talk", "send"] {
-                let response = context
-                    .read_response(egui::Id::new(("workspace_composer_button", id)))
-                    .unwrap_or_else(|| panic!("missing {id} at width {width}"));
-                assert!(
-                    response.rect.width() >= 60.0,
-                    "{id} too narrow at {width}: {:?}",
-                    response.rect
-                );
-                assert_eq!(response.rect.height(), 28.0);
-                assert!(
-                    response.rect.right() <= clip.right() + 0.1,
-                    "{id} escaped right at {width}: {:?} / {clip:?}",
-                    response.rect
-                );
-                assert!(
-                    response.rect.bottom() <= clip.bottom() + 0.1,
-                    "{id} escaped bottom at {width}: {:?} / {clip:?}",
-                    response.rect
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn composer_input_stays_inside_sidebar_at_multiple_widths() {
-        let mut previous_input_width = 0.0;
-        for width in [280.0, 400.0, 640.0] {
-            let context = egui::Context::default();
-            let mut state = SidebarState::default();
-            let target = SidebarTarget::poly();
-            let voice_data = crate::app::voice::VoicePanelData {
-                working: false,
-                status_title: String::new(),
-                button_status: "Начать разговор".to_owned(),
-            };
-            let mut clip = Rect::NOTHING;
-            let mut output = context.run_ui(egui::RawInput::default(), |context| {
-                egui::CentralPanel::default().show(context, |ui| {
-                    ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
-                        clip = ui.clip_rect();
-                        let _ = render_composer(ui, &mut state, &target, &voice_data);
-                    });
-                });
-            });
-            output.textures_delta.clear();
-            let input = context
-                .read_response(egui::Id::new((
-                    "workspace_composer_input",
-                    target.id.as_str(),
-                )))
-                .expect("composer input response");
-            assert!(
-                input.rect.left() >= clip.left() - 0.1,
-                "input escaped left at {width}: {:?} / {clip:?}",
-                input.rect
-            );
-            assert!(
-                input.rect.right() <= clip.right() + 0.1,
-                "input escaped right at {width}: {:?} / {clip:?}",
-                input.rect
-            );
-            assert!(
-                input.rect.width() > previous_input_width,
-                "input did not grow with sidebar width {width}: {:?}",
-                input.rect
-            );
-            previous_input_width = input.rect.width();
-        }
     }
 
     #[test]
@@ -924,8 +552,15 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
                         clip = ui.clip_rect();
-                        bubble =
-                            render_message(ui, &mut state, "agent-poly", &message, 0, &mut actions);
+                        bubble = render_message(
+                            ui,
+                            &mut state,
+                            "agent-poly",
+                            &[],
+                            &message,
+                            0,
+                            &mut actions,
+                        );
                     });
                 });
             });
@@ -998,8 +633,15 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
                         clip = ui.clip_rect();
-                        bubble =
-                            render_message(ui, &mut state, "agent-poly", &message, 0, &mut actions);
+                        bubble = render_message(
+                            ui,
+                            &mut state,
+                            "agent-poly",
+                            &[],
+                            &message,
+                            0,
+                            &mut actions,
+                        );
                     });
                 });
             });
