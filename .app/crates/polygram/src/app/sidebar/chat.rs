@@ -24,15 +24,27 @@ pub struct ComposerAction {
     pub clear_outgoing: bool,
     pub description_save: Option<(String, String)>,
     pub widget_actions: Vec<ChatAction>,
+    /// Переход в исходную сессию другого чата.
+    pub open_session: Option<super::sessions::SessionLink>,
 }
 
 pub fn render_messages(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Vec<ChatAction> {
     let mut actions = Vec::new();
-    let Some(messages) = state.chats.get(target_id).cloned() else {
-        return actions;
-    };
-    for (message_index, message) in messages.iter().enumerate() {
-        render_message(ui, state, target_id, message, message_index, &mut actions);
+    let shown = state
+        .shown_session(target_id)
+        .map(|session| session.id.clone());
+    // Номер остаётся номером в полной ленте: по нему работает «Передать».
+    let messages: Vec<(usize, SidebarMessage)> = state
+        .chats
+        .get(target_id)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, message)| message.session_id == shown)
+        .map(|(index, message)| (index, message.clone()))
+        .collect();
+    for (message_index, message) in &messages {
+        render_message(ui, state, target_id, message, *message_index, &mut actions);
     }
     actions
 }
@@ -144,11 +156,14 @@ fn render_message(
             bubble_rect = response.response.rect;
         });
         ui.with_layout(layout, |ui| {
-            ui.label(
-                RichText::new(&message.time)
-                    .font(style::mono(10.0))
-                    .color(style::TEXT_DIM),
-            );
+            // Старые сообщения хранят вместо времени слово «сейчас».
+            if message.time != "сейчас" {
+                ui.label(
+                    RichText::new(&message.time)
+                        .font(style::mono(10.0))
+                        .color(style::TEXT_DIM),
+                );
+            }
             if ui.small_button("Передать").clicked() {
                 actions.push(ChatAction {
                     id: format!("forward:{target_id}:{message_index}"),
@@ -637,6 +652,7 @@ fn render_footer(
         clear_outgoing: false,
         description_save: None,
         widget_actions: Vec::new(),
+        open_session: None,
     }
 }
 
@@ -878,6 +894,7 @@ mod tests {
             source_id: None,
             source_name: None,
             hop: 0,
+            session_id: None,
             widgets: vec![ChatWidget::Actions {
                 actions: vec![
                     ChatAction {
@@ -969,6 +986,7 @@ mod tests {
             source_id: None,
             source_name: None,
             hop: 0,
+            session_id: None,
         };
         for width in [260.0, 400.0, 640.0] {
             let context = egui::Context::default();

@@ -359,7 +359,9 @@ impl WorkspaceSnapshot {
                 format!("команда миграции описания №{}: {error}", index + 1)
             })?;
         }
-        app.sidebar.restore(view.sidebar);
+        let sessions_migrated = app.sidebar.restore(view.sidebar);
+        let active_production = app.production.active_process_ids();
+        let sessions_interrupted = app.sidebar.interrupt_running_sessions(&active_production);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
         app.dialogs.show_metrics_screen = view.show_metrics_screen;
@@ -382,7 +384,7 @@ impl WorkspaceSnapshot {
             .insert(Direction::Result, view.result_section_open);
         app.prev_camera_zoom = app.canvas.camera.zoom;
         app.prev_camera_offset = app.canvas.camera.offset;
-        if had_legacy_descriptions {
+        if had_legacy_descriptions || sessions_migrated || sessions_interrupted {
             save_now_result(app)?;
         }
         Ok(())
@@ -435,7 +437,19 @@ pub fn load() -> Option<WorkspaceSnapshot> {
     if let Err(error) = backups.capture(&path, BackupKind::Startup) {
         eprintln!("Резервная копия при запуске не создана: {error}");
     }
-    load_with_fallback(&path, &backups)
+    let snapshot = load_with_fallback(&path, &backups)?;
+    backup_before_migration(&path, &mut backups, &snapshot);
+    Some(snapshot)
+}
+
+/// Прежняя переписка раскладывается по сессиям только после отдельной копии карты.
+fn backup_before_migration(path: &Path, backups: &mut BackupStore, snapshot: &WorkspaceSnapshot) {
+    if !snapshot.view.sidebar.needs_session_migration() {
+        return;
+    }
+    if let Err(error) = backups.capture(path, BackupKind::BeforeMigration) {
+        eprintln!("Копия перед переносом переписки в сессии не создана: {error}");
+    }
 }
 
 fn load_with_fallback(path: &Path, backups: &BackupStore) -> Option<WorkspaceSnapshot> {
@@ -909,5 +923,42 @@ mod tests {
         std::fs::write(&path, data).expect("write snapshot");
         assert!(read_snapshot(&path).is_err());
         std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn legacy_chat_is_backed_up_before_it_becomes_sessions() {
+        let (mut app, directory) = crate::app::test_support::test_app("sessions_migration");
+        app.sidebar.append_message_once(
+            "agent-poly",
+            crate::app::sidebar::state::MessageRole::Agent,
+            "Старое".to_owned(),
+            "old".to_owned(),
+        );
+        app.sidebar.sessions.clear();
+        for message in app.sidebar.chats.get_mut("agent-poly").unwrap() {
+            message.session_id = None;
+        }
+        save_now_result(&mut app).unwrap();
+        let path = app.persistence.path.clone();
+        let mut backups = BackupStore::in_root(&directory.join("migration"), &path);
+        let snapshot = read_snapshot(&path).unwrap();
+        backup_before_migration(&path, &mut backups, &snapshot);
+        let copies = backups.list();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(copies[0].kind, BackupKind::BeforeMigration);
+        assert!(read_snapshot(&copies[0].path)
+            .unwrap()
+            .view
+            .sidebar
+            .needs_session_migration());
+
+        restore(&mut app, snapshot).unwrap();
+        let saved = read_snapshot(&path).unwrap();
+        assert!(!saved.view.sidebar.needs_session_migration());
+        assert_eq!(saved.view.sidebar.chats["agent-poly"][0].text, "Старое");
+        backup_before_migration(&path, &mut backups, &saved);
+        assert_eq!(backups.list().len(), 1, "повторной копии нет");
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

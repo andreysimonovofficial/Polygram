@@ -81,6 +81,10 @@ impl ProductionState {
         self.tour = None;
     }
 
+    pub(crate) fn active_process_ids(&self) -> BTreeSet<String> {
+        self.workers.keys().cloned().collect()
+    }
+
     pub(crate) fn stop_workers(&mut self) {
         for run in self.workers.values_mut() {
             if let Some(child) = run.child.as_mut() {

@@ -6,6 +6,8 @@ mod evidence;
 mod execution;
 pub(crate) mod model;
 mod process;
+mod session_panel;
+pub(crate) mod sessions;
 mod settings;
 pub(crate) mod state;
 pub(crate) mod style;
@@ -64,6 +66,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         Vec::new()
     };
     let target_text_active = app.voice.text_target_active(&target.id);
+    let paused = app.is_object_paused(&target.id);
     let action = process::show(
         ui,
         &mut app.sidebar,
@@ -72,7 +75,11 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         &voice_data,
         &supervisor_children,
         target_text_active,
+        paused,
     );
+    if let Some(link) = action.open_session {
+        open_linked_session(app, published, &link);
+    }
     for widget_action in action.widget_actions {
         app.execute_chat_action(widget_action);
     }
@@ -122,6 +129,23 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.toggle_gemini_live();
     }
     render_forward_picker(app, &ctx);
+}
+
+/// Переход к исходной сессии: выбирает её узел тем же путём, что и клик в дереве.
+fn open_linked_session(app: &mut PolygramApp, published: &Published, link: &sessions::SessionLink) {
+    if link.target_id == model::AGENT_ROOT_ID {
+        app.selected_objects.clear();
+        app.sidebar.select_poly();
+    } else {
+        app.selected_objects = vec![link.target_id.clone()];
+        app.sidebar.select_target(link.target_id.clone());
+        app.focus_object(link.target_id.clone());
+        app.sidebar.expanded.extend(model::ancestor_ids(
+            &published.geometry.objects,
+            &link.target_id,
+        ));
+    }
+    app.sidebar.view_session(&link.target_id, &link.session_id);
 }
 
 fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) {
@@ -201,6 +225,12 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
     app.sidebar
         .chats
+        .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
+    app.sidebar
+        .sessions
+        .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
+    app.sidebar
+        .viewed_sessions
         .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
     app.sidebar
         .node_configs
@@ -633,5 +663,124 @@ mod tests {
         output.textures_delta.clear();
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
+    }
+
+    fn text_top(output: &egui::FullOutput, label: &str) -> Option<f32> {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos.y),
+                _ => None,
+            })
+    }
+
+    fn frame_text(app: &mut PolygramApp, context: &egui::Context, input: egui::RawInput) -> String {
+        let mut output = run_frame(app, context, input);
+        let text = rendered_text(&output);
+        output.textures_delta.clear();
+        text
+    }
+
+    #[test]
+    fn sessions_and_archive_live_inside_the_chat_and_not_in_the_tree() {
+        use super::{sessions::SessionStatus, state::MessageRole};
+
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_sessions");
+        add_test_objects(&mut app);
+        app.selected_objects = vec!["205".to_owned()];
+        for (index, title) in ["Осмотр", "Расчёт"].into_iter().enumerate() {
+            let event = format!("ask-{index}");
+            app.sidebar.append_message_once(
+                "205",
+                MessageRole::User,
+                title.to_owned(),
+                event.clone(),
+            );
+            let id = app.sidebar.session_of_event("205", &event).unwrap();
+            app.sidebar.complete_session(
+                "205",
+                &id,
+                format!("Итог {title}"),
+                format!("answer-{index}"),
+                Vec::new(),
+                SessionStatus::Done,
+            );
+        }
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let text = frame_text(&mut app, &context, input());
+        assert!(
+            text.contains("Итог Расчёт") && text.contains("Сессии: 2"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("Осмотр"),
+            "видна только открытая сессия: {text}"
+        );
+
+        app.sidebar.session_list_open = true;
+        let text = frame_text(&mut app, &context, input());
+        assert!(
+            text.contains("Архив: 1") && !text.contains("Осмотр"),
+            "{text}"
+        );
+
+        app.sidebar.session_query = "осмо".to_owned();
+        let mut text = String::new();
+        let mut offset = f32::MAX;
+        // Раскрытие архива анимируется, поэтому нужны несколько кадров.
+        for frame in 0..30 {
+            let mut raw = input();
+            raw.time = Some(1.0 + f64::from(frame) * 0.1);
+            let mut output = run_frame(&mut app, &context, raw);
+            text = rendered_text(&output);
+            let top = |label: &str| text_top(&output, label);
+            if let (Some(archive), Some(restore)) = (top("Архив: 1"), top("Вернуть")) {
+                offset = restore - archive;
+            }
+            output.textures_delta.clear();
+        }
+        assert!(
+            text.contains("Осмотр") && text.contains("Вернуть"),
+            "{text}"
+        );
+        assert!(
+            offset > 0.0 && offset < 60.0,
+            "строка архива сразу под заголовком: {offset}"
+        );
+
+        let first = app.sidebar.chat_sessions("205")[0].id.clone();
+        app.sidebar.view_session("205", &first);
+        let text = frame_text(&mut app, &context, input());
+        assert!(
+            text.contains("Итог Осмотр") && !text.contains("Итог Расчёт"),
+            "{text}"
+        );
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove sessions Sidebar test directory");
+    }
+
+    #[test]
+    fn session_colors_follow_the_status_priority() {
+        use super::{session_panel::status_view, sessions::SessionStatus};
+
+        let theme = polygram_canvas::Theme::dark();
+        let running = Some(("В процессе", theme.status_running));
+        let paused_view = Some(("На паузе", theme.text_dim));
+        let waiting = Some(("Ожидает", theme.status_deficit));
+        let error = Some(("Ошибка", theme.status_deficit));
+        for (status, paused, expected) in [
+            (SessionStatus::Running, false, running),
+            (SessionStatus::Running, true, paused_view),
+            (SessionStatus::AwaitingHuman, false, waiting),
+            (SessionStatus::AwaitingHuman, true, paused_view),
+            (SessionStatus::Error, false, error),
+            (SessionStatus::Error, true, error),
+            (SessionStatus::Done, false, None),
+            (SessionStatus::Done, true, None),
+        ] {
+            assert_eq!(status_view(status, paused), expected, "{status:?} {paused}");
+        }
     }
 }

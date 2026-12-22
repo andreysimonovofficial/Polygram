@@ -2,6 +2,7 @@ use crate::app::id::unique_id;
 use crate::app::node_agents::message_attachment_lines;
 use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
+use crate::app::sidebar::sessions::SessionStatus;
 use crate::app::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
 use crate::app::PolygramApp;
 use serde_json::json;
@@ -95,17 +96,30 @@ impl PolygramApp {
                         widgets,
                     );
                 } else {
-                    let text = if event.error.is_empty() {
-                        event.response.clone()
+                    let (text, status) = if event.error.is_empty() {
+                        (event.response.clone(), SessionStatus::Done)
                     } else {
-                        event.error.clone()
+                        (event.error.clone(), SessionStatus::Error)
                     };
-                    changed |= self.sidebar.append_message_once(
-                        &event.target_id,
-                        MessageRole::Agent,
-                        text,
-                        event.event_id.clone(),
-                    );
+                    changed |= match self
+                        .sidebar
+                        .session_by_cycle(&event.target_id, &event.event_id)
+                    {
+                        Some(session_id) => self.sidebar.complete_session(
+                            &event.target_id,
+                            &session_id,
+                            text,
+                            event.event_id.clone(),
+                            Vec::new(),
+                            status,
+                        ),
+                        None => self.sidebar.append_message_once(
+                            &event.target_id,
+                            MessageRole::Agent,
+                            text,
+                            event.event_id.clone(),
+                        ),
+                    };
                 }
             }
             if changed {
@@ -267,13 +281,24 @@ impl PolygramApp {
             return;
         }
         let attachments = std::mem::take(&mut self.sidebar.pending_attachments);
-        self.sidebar.append_widget_message_once(
-            &target.id,
-            MessageRole::Agent,
-            text,
-            unique_id("human-reply"),
-            attachments,
-        );
+        let event_id = unique_id("human-reply");
+        match self.sidebar.awaiting_session(&target.id) {
+            Some(session_id) => self.sidebar.complete_session(
+                &target.id,
+                &session_id,
+                text,
+                event_id,
+                attachments,
+                SessionStatus::Done,
+            ),
+            None => self.sidebar.append_widget_message_once(
+                &target.id,
+                MessageRole::Agent,
+                text,
+                event_id,
+                attachments,
+            ),
+        };
         self.sidebar.composer.clear();
         persistence::save_now(self);
     }
@@ -308,6 +333,8 @@ impl PolygramApp {
         let history = self.node_text_history(target_id, true);
         let text = message_prompt_text(&incoming);
         let request_id = unique_id("poly_text");
+        let session_id = incoming.session_id.clone().unwrap_or_default();
+        self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         let config = if target.kind == SidebarTargetKind::Poly {
             self.voice.text_config()
         } else {
@@ -329,11 +356,13 @@ impl PolygramApp {
         match self.voice.start_text_request(spec) {
             Ok(()) => Ok(true),
             Err(error) => {
-                self.sidebar.append_message_once(
+                self.sidebar.complete_session(
                     target_id,
-                    MessageRole::Agent,
+                    &session_id,
                     format!("Не удалось выполнить поручение: {error}"),
                     format!("{request_id}:agent"),
+                    Vec::new(),
+                    SessionStatus::Error,
                 );
                 Err(error)
             }

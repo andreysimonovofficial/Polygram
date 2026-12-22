@@ -8,6 +8,8 @@ use egui::{
 use super::{
     chat, execution,
     model::{SidebarTarget, SidebarTargetKind},
+    session_panel,
+    sessions::SessionStatus,
     state::SidebarState,
     style, text,
 };
@@ -24,6 +26,7 @@ pub fn show(
     voice_data: &voice::VoicePanelData,
     supervisor_children: &[SupervisorChild],
     target_text_active: bool,
+    paused: bool,
 ) -> chat::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
         || target_text_active
@@ -55,15 +58,31 @@ pub fn show(
                 action.description_save = render_description(ui, state, target);
             }
             render_chat_header(ui, state, target);
+            action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
+            let shown = state
+                .shown_session(&target.id)
+                .map(|session| (session.id.clone(), session.status));
+            let list_open = state.session_list_open && shown.is_some();
+            // Ход текущей работы не относится к открытой прошлой сессии.
+            let agent_active = agent_active
+                && (!state.viewed_sessions.contains_key(&target.id)
+                    || shown
+                        .as_ref()
+                        .is_some_and(|(_, status)| *status == SessionStatus::Running));
             let human = target.kind != SidebarTargetKind::Poly
                 && state.node_entity(&target.id) == super::state::NodeEntityKind::Human;
             let composer_height = chat::composer_height(ui, voice_data, human);
             let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
-                    .id_salt(("workspace_process_chat_scroll", &target.id))
+                    .id_salt((
+                        "workspace_process_chat_scroll",
+                        &target.id,
+                        list_open,
+                        shown.as_ref().map(|(id, _)| id.as_str()),
+                    ))
                     .auto_shrink([false, false])
-                    .stick_to_bottom(true)
+                    .stick_to_bottom(!list_open)
                     .show(ui, |ui| {
                         Frame::new()
                             .inner_margin(Margin {
@@ -74,6 +93,10 @@ pub fn show(
                             })
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 10.0;
+                                if list_open {
+                                    session_panel::render_list(ui, state, &target.id, paused);
+                                    return;
+                                }
                                 if !supervisor_children.is_empty() {
                                     ui.label(
                                         RichText::new("ДЕТИ ОТДЕЛА")
@@ -121,7 +144,11 @@ pub fn show(
                                         }
                                     });
                                 }
-                                if state.awaiting_human_reply(&target.id) {
+                                if human
+                                    && shown.as_ref().is_some_and(|(_, status)| {
+                                        *status == SessionStatus::AwaitingHuman
+                                    })
+                                {
                                     ui.label(
                                         RichText::new("Ожидает ответа человека")
                                             .font(style::medium(11.5))
@@ -415,7 +442,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &[], &voice_data, &[], false);
+                        let _ = show(ui, &mut state, &target, &[], &voice_data, &[], false, false);
                     });
                 });
             });

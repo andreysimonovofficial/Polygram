@@ -7,7 +7,11 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{evidence::Evidence, model::AGENT_ROOT_ID};
+use super::{
+    evidence::Evidence,
+    model::AGENT_ROOT_ID,
+    sessions::{now_label, ChatSession, SessionInitiator, SessionStatus},
+};
 
 fn default_true() -> bool {
     true
@@ -144,12 +148,32 @@ pub struct SidebarMessage {
     /// Число межузловых передач ограничивает автоматические цепочки.
     #[serde(default)]
     pub hop: u8,
+    /// Сессия чата, которой принадлежит сообщение; пусто только в старых файлах.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
+impl SidebarMessage {
+    pub(super) fn new(role: MessageRole, text: String, session_id: &str) -> Self {
+        Self {
+            role,
+            text: text.trim().to_owned(),
+            time: now_label(),
+            event_id: None,
+            widgets: Vec::new(),
+            source_id: None,
+            source_name: None,
+            hop: 0,
+            session_id: Some(session_id.to_owned()),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 struct PendingReply {
     target_id: String,
     target_name: String,
+    session_id: String,
     due: Instant,
 }
 
@@ -182,6 +206,10 @@ pub struct SidebarSnapshot {
     #[serde(default, skip_serializing)]
     pub descriptions: BTreeMap<String, String>,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
+    /// Сессии каждого чата в порядке начала.
+    pub sessions: BTreeMap<String, Vec<ChatSession>>,
+    /// Открытые прошлые сессии; без записи чат показывает самую новую.
+    pub viewed_sessions: BTreeMap<String, String>,
     /// Сущность и собственная модель каждого Отдела/Процесса.
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
 }
@@ -201,6 +229,8 @@ impl Default for SidebarSnapshot {
             proof_open: true,
             descriptions: BTreeMap::new(),
             chats: BTreeMap::new(),
+            sessions: BTreeMap::new(),
+            viewed_sessions: BTreeMap::new(),
             node_configs: BTreeMap::new(),
         }
     }
@@ -219,6 +249,11 @@ pub struct SidebarState {
     pub execution_open: bool,
     pub proof_open: bool,
     pub chats: BTreeMap<String, Vec<SidebarMessage>>,
+    pub sessions: BTreeMap<String, Vec<ChatSession>>,
+    pub viewed_sessions: BTreeMap<String, String>,
+    /// Вместо сообщений показан список сессий текущего чата.
+    pub session_list_open: bool,
+    pub session_query: String,
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     pub editing_description: bool,
     pub description_input: String,
@@ -251,6 +286,10 @@ impl Default for SidebarState {
             execution_open: true,
             proof_open: true,
             chats: BTreeMap::new(),
+            sessions: BTreeMap::new(),
+            viewed_sessions: BTreeMap::new(),
+            session_list_open: false,
+            session_query: String::new(),
             node_configs: BTreeMap::new(),
             editing_description: false,
             description_input: String::new(),
@@ -279,6 +318,8 @@ impl SidebarState {
         self.pending_attachments.clear();
         self.outgoing_target = None;
         self.forward_message = None;
+        self.session_list_open = false;
+        self.session_query.clear();
     }
 
     pub fn select_poly(&mut self) {
@@ -326,12 +367,7 @@ impl SidebarState {
     }
 
     pub fn awaiting_human_reply(&self, target_id: &str) -> bool {
-        self.node_entity(target_id) == NodeEntityKind::Human
-            && self
-                .chats
-                .get(target_id)
-                .and_then(|messages| messages.last())
-                .is_some_and(|message| message.role == MessageRole::User)
+        self.awaiting_session(target_id).is_some()
     }
 
     pub fn begin_description_edit(&mut self, current_text: &str) {
@@ -355,30 +391,11 @@ impl SidebarState {
         text: String,
         event_id: String,
     ) -> bool {
-        if text.trim().is_empty() {
-            return false;
-        }
-        let messages = self.chats.entry(target_id.to_owned()).or_default();
-        if messages
-            .iter()
-            .any(|message| message.event_id.as_deref() == Some(event_id.as_str()))
-        {
-            return false;
-        }
-        messages.push(SidebarMessage {
-            role,
-            text: text.trim().to_owned(),
-            time: "сейчас".to_owned(),
-            event_id: Some(event_id),
-            widgets: Vec::new(),
-            source_id: None,
-            source_name: None,
-            hop: 0,
-        });
-        true
+        self.append_widget_message_once(target_id, role, text, event_id, Vec::new())
     }
 
     /// Добавляет сохраняемое сообщение с универсальными виджетами ровно один раз.
+    /// Сообщение пользователя открывает новую сессию, сообщение агента — уведомление.
     pub fn append_widget_message_once(
         &mut self,
         target_id: &str,
@@ -387,27 +404,43 @@ impl SidebarState {
         event_id: String,
         widgets: Vec<ChatWidget>,
     ) -> bool {
-        if text.trim().is_empty() && widgets.is_empty() {
+        if self.is_empty_or_known(target_id, &text, &event_id, &widgets) {
             return false;
         }
-        let messages = self.chats.entry(target_id.to_owned()).or_default();
-        if messages
-            .iter()
-            .any(|message| message.event_id.as_deref() == Some(event_id.as_str()))
-        {
-            return false;
-        }
-        messages.push(SidebarMessage {
-            role,
-            text: text.trim().to_owned(),
-            time: "сейчас".to_owned(),
-            event_id: Some(event_id),
-            widgets,
-            source_id: None,
-            source_name: None,
-            hop: 0,
-        });
+        let session_id = match role {
+            MessageRole::User => {
+                self.begin_session(target_id, SessionInitiator::User, &text, &widgets)
+            }
+            MessageRole::Agent => self.notice_session(target_id, &text),
+        };
+        let mut message = SidebarMessage::new(role, text, &session_id);
+        message.event_id = Some(event_id);
+        message.widgets = widgets;
+        self.push_message(target_id, message);
         true
+    }
+
+    /// Пустое сообщение или уже записанное событие не добавляется.
+    pub(super) fn is_empty_or_known(
+        &self,
+        target_id: &str,
+        text: &str,
+        event_id: &str,
+        widgets: &[ChatWidget],
+    ) -> bool {
+        (text.trim().is_empty() && widgets.is_empty())
+            || self.chats.get(target_id).is_some_and(|messages| {
+                messages
+                    .iter()
+                    .any(|message| message.event_id.as_deref() == Some(event_id))
+            })
+    }
+
+    pub(super) fn push_message(&mut self, target_id: &str, message: SidebarMessage) {
+        self.chats
+            .entry(target_id.to_owned())
+            .or_default()
+            .push(message);
     }
 
     /// Добавляет входящее сообщение другого узла вместе с разрешёнными вложениями.
@@ -421,26 +454,20 @@ impl SidebarState {
         widgets: Vec<ChatWidget>,
         hop: u8,
     ) -> bool {
-        if text.trim().is_empty() && widgets.is_empty() {
+        if self.is_empty_or_known(target_id, &text, &event_id, &widgets) {
             return false;
         }
-        let messages = self.chats.entry(target_id.to_owned()).or_default();
-        if messages
-            .iter()
-            .any(|message| message.event_id.as_deref() == Some(event_id.as_str()))
-        {
-            return false;
-        }
-        messages.push(SidebarMessage {
-            role: MessageRole::User,
-            text: text.trim().to_owned(),
-            time: "сейчас".to_owned(),
-            event_id: Some(event_id),
-            widgets,
-            source_id: Some(source_id.to_owned()),
-            source_name: Some(source_name.to_owned()),
-            hop,
-        });
+        let initiator = SessionInitiator::Node {
+            name: source_name.to_owned(),
+        };
+        let session_id = self.begin_session(target_id, initiator, &text, &widgets);
+        let mut message = SidebarMessage::new(MessageRole::User, text, &session_id);
+        message.event_id = Some(event_id);
+        message.widgets = widgets;
+        message.source_id = Some(source_id.to_owned());
+        message.source_name = Some(source_name.to_owned());
+        message.hop = hop;
+        self.push_message(target_id, message);
         true
     }
 
@@ -463,25 +490,47 @@ impl SidebarState {
         error: &str,
         agent_widgets: Vec<ChatWidget>,
     ) -> bool {
-        let mut changed = self.append_message_once(
-            AGENT_ROOT_ID,
-            MessageRole::User,
-            heard.to_owned(),
-            format!("{event_id}:user"),
-        );
-        let agent_text = if error.trim().is_empty() {
-            response.to_owned()
+        let user_event = format!("{event_id}:user");
+        let mut changed = false;
+        if !self.is_empty_or_known(AGENT_ROOT_ID, heard, &user_event, &[]) {
+            let session_id = self.begin_session(AGENT_ROOT_ID, SessionInitiator::Voice, heard, &[]);
+            let mut message = SidebarMessage::new(MessageRole::User, heard.to_owned(), &session_id);
+            message.event_id = Some(user_event.clone());
+            self.push_message(AGENT_ROOT_ID, message);
+            changed = true;
+        }
+        let (agent_text, status) = if error.trim().is_empty() {
+            (response.to_owned(), SessionStatus::Done)
         } else {
-            format!("Не удалось выполнить поручение: {error}")
+            (
+                format!("Не удалось выполнить поручение: {error}"),
+                SessionStatus::Error,
+            )
         };
-        changed |= self.append_widget_message_once(
-            AGENT_ROOT_ID,
-            MessageRole::Agent,
-            agent_text,
-            format!("{event_id}:agent"),
-            agent_widgets,
-        );
+        // Текстовый запрос узнаётся по request_id, голосовая реплика — по своему событию.
+        let session_id = self
+            .session_by_cycle(AGENT_ROOT_ID, event_id)
+            .or_else(|| self.session_of_event(AGENT_ROOT_ID, &user_event));
+        let agent_event = format!("{event_id}:agent");
+        let Some(session_id) = session_id else {
+            return changed
+                | self.append_widget_message_once(
+                    AGENT_ROOT_ID,
+                    MessageRole::Agent,
+                    agent_text,
+                    agent_event,
+                    agent_widgets,
+                );
+        };
         changed
+            | self.complete_session(
+                AGENT_ROOT_ID,
+                &session_id,
+                agent_text,
+                agent_event,
+                agent_widgets,
+                status,
+            )
     }
 
     /// Добавить сообщение и краткую локальную активность агента на 250 мс.
@@ -490,24 +539,17 @@ impl SidebarState {
         if text.is_empty() {
             return false;
         }
-        self.chats
-            .entry(target_id.to_owned())
-            .or_default()
-            .push(SidebarMessage {
-                role: MessageRole::User,
-                text,
-                time: "сейчас".to_owned(),
-                event_id: None,
-                widgets: Vec::new(),
-                source_id: None,
-                source_name: None,
-                hop: 0,
-            });
+        let session_id = self.begin_session(target_id, SessionInitiator::User, &text, &[]);
+        self.push_message(
+            target_id,
+            SidebarMessage::new(MessageRole::User, text, &session_id),
+        );
         self.composer.clear();
         self.evidence.remove(target_id);
         self.pending_replies.push_back(PendingReply {
             target_id: target_id.to_owned(),
             target_name: target_name.to_owned(),
+            session_id,
             due: Instant::now() + Duration::from_millis(250),
         });
         true
@@ -525,19 +567,14 @@ impl SidebarState {
             let Some(pending) = self.pending_replies.pop_front() else {
                 break;
             };
-            self.chats
-                .entry(pending.target_id)
-                .or_default()
-                .push(SidebarMessage {
-                    role: MessageRole::Agent,
-                    text: format!("Запрос для «{}» сохранён в чате.", pending.target_name),
-                    time: "сейчас".to_owned(),
-                    event_id: None,
-                    widgets: Vec::new(),
-                    source_id: None,
-                    source_name: None,
-                    hop: 0,
-                });
+            self.complete_session(
+                &pending.target_id,
+                &pending.session_id,
+                format!("Запрос для «{}» сохранён в чате.", pending.target_name),
+                format!("{}:reply", pending.session_id),
+                Vec::new(),
+                SessionStatus::Done,
+            );
             changed = true;
         }
         changed
@@ -614,11 +651,14 @@ impl SidebarState {
             proof_open: self.proof_open,
             descriptions: BTreeMap::new(),
             chats: self.chats.clone(),
+            sessions: self.sessions.clone(),
+            viewed_sessions: self.viewed_sessions.clone(),
             node_configs: self.node_configs.clone(),
         }
     }
 
-    pub fn restore(&mut self, snapshot: SidebarSnapshot) {
+    /// Возвращает `true`, если прежняя переписка только что разложена по сессиям.
+    pub fn restore(&mut self, snapshot: SidebarSnapshot) -> bool {
         self.pinned = snapshot.pinned;
         self.tree_width = snapshot.tree_width.clamp(160.0, 640.0);
         self.process_width = snapshot.process_width.clamp(320.0, 720.0);
@@ -632,6 +672,10 @@ impl SidebarState {
         self.execution_open = snapshot.execution_open;
         self.proof_open = snapshot.proof_open;
         self.chats = snapshot.chats;
+        self.sessions = snapshot.sessions;
+        self.viewed_sessions = snapshot.viewed_sessions;
+        self.session_list_open = false;
+        self.session_query.clear();
         self.node_configs = snapshot.node_configs;
         self.query.clear();
         self.editing_description = false;
@@ -643,6 +687,7 @@ impl SidebarState {
         self.settings_target = None;
         self.evidence.clear();
         self.pending_replies.clear();
+        self.migrate_legacy_messages()
     }
 }
 
@@ -826,12 +871,15 @@ mod tests {
             2,
         ));
         assert!(state.awaiting_human_reply("205"));
-        state.append_message_once(
+        let waiting = state.awaiting_session("205").expect("ждущая сессия");
+        assert!(state.complete_session(
             "205",
-            MessageRole::Agent,
+            &waiting,
             "Ручной ответ".to_owned(),
             "human-1".to_owned(),
-        );
+            Vec::new(),
+            SessionStatus::Done,
+        ));
         assert!(!state.awaiting_human_reply("205"));
 
         let snapshot: SidebarSnapshot =

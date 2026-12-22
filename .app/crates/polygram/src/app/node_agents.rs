@@ -7,6 +7,7 @@ use polygram_core::{Direction, EntryIx, Hierarchy, NodeKind, ObjectGeom, StatusC
 use super::id::unique_id;
 use super::persistence;
 use super::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
+use super::sidebar::sessions::{SessionLink, SessionStatus};
 use super::sidebar::state::{ChatWidget, NodeEntityKind};
 use super::PolygramApp;
 
@@ -169,6 +170,26 @@ impl PolygramApp {
         if !inserted {
             return Err("Сообщение с таким event_id уже существует или пусто.".to_owned());
         }
+        let session_id = self
+            .sidebar
+            .session_of_event(target_id, &event_id)
+            .unwrap_or_default();
+        // Агент передаёт задачу внутри своего идущего цикла — на него и ссылаемся.
+        if let Some(source_session) = self.sidebar.running_request_session(source_id) {
+            self.sidebar.link_session(
+                target_id,
+                &session_id,
+                SessionLink {
+                    target_id: source_id.to_owned(),
+                    session_id: source_session,
+                },
+            );
+        }
+        if target.kind == SidebarTargetKind::Poly {
+            // Поли только получает сообщение: ответ не запускается.
+            self.sidebar
+                .finish_session(target_id, &session_id, SessionStatus::Done);
+        }
         let mut reply_queued = false;
         let mut reply_error: Option<String> = None;
         if target.kind != SidebarTargetKind::Poly
@@ -211,6 +232,20 @@ impl PolygramApp {
             hop,
             None,
         )?;
+        if let (Some(source_session), Some(session_id)) = (
+            message.session_id,
+            self.sidebar.session_of_event(target_id, &result.event_id),
+        ) {
+            self.sidebar.link_session(
+                target_id,
+                &session_id,
+                SessionLink {
+                    target_id: source_id.to_owned(),
+                    session_id: source_session,
+                },
+            );
+            persistence::save_now(self);
+        }
         self.sidebar.forward_message = None;
         Ok(result)
     }

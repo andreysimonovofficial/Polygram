@@ -1,0 +1,266 @@
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::app::sidebar::state::{NodeAgentConfig, SidebarSnapshot};
+
+fn ask(state: &mut SidebarState, target: &str, text: &str) -> String {
+    let event = unique_id("ask");
+    assert!(state.append_message_once(target, MessageRole::User, text.to_owned(), event.clone()));
+    state.session_of_event(target, &event).expect("session")
+}
+
+fn answer(state: &mut SidebarState, target: &str, session: &str, status: SessionStatus) {
+    assert!(state.complete_session(
+        target,
+        session,
+        "Ответ".to_owned(),
+        unique_id("answer"),
+        Vec::new(),
+        status
+    ));
+}
+
+fn make_human(state: &mut SidebarState, target: &str) {
+    state.set_node_config(
+        target,
+        NodeAgentConfig {
+            entity: NodeEntityKind::Human,
+            model: String::new(),
+        },
+    );
+}
+
+fn roundtrip(state: &SidebarState) -> SidebarState {
+    let json = serde_json::to_string(&state.snapshot()).expect("snapshot JSON");
+    let snapshot: SidebarSnapshot = serde_json::from_str(&json).expect("snapshot");
+    let mut restored = SidebarState::default();
+    assert!(!restored.restore(snapshot), "повторная миграция не нужна");
+    restored
+}
+
+#[test]
+fn every_request_opens_its_own_session_with_title_time_and_initiator() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "  Создай\n процесс  ");
+    assert_eq!(
+        state.session("205", &first).unwrap().status,
+        SessionStatus::Running
+    );
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    let second = ask(&mut state, "205", &"длинный запрос ".repeat(20));
+    assert_ne!(first, second);
+
+    let session = state.session("205", &first).unwrap();
+    assert_eq!(session.title, "Создай процесс");
+    assert_eq!(session.initiator, SessionInitiator::User);
+    assert!(!session.started.is_empty() && session.finished.is_some());
+    let long = &state.session("205", &second).unwrap().title;
+    assert!(long.ends_with('…') && long.chars().count() <= TITLE_LIMIT + 1);
+    let of_first = state.chats["205"]
+        .iter()
+        .filter(|message| message.session_id.as_deref() == Some(&first))
+        .count();
+    assert_eq!(of_first, 2);
+}
+
+#[test]
+fn done_session_is_archived_only_after_the_next_one_finishes() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "Первый");
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    let second = ask(&mut state, "205", "Второй");
+    assert!(!state.session("205", &first).unwrap().archived);
+    answer(&mut state, "205", &second, SessionStatus::Done);
+    assert!(state.session("205", &first).unwrap().archived);
+    assert!(!state.session("205", &second).unwrap().archived);
+    assert_eq!(state.chats["205"].len(), 4, "сообщения не удаляются");
+}
+
+#[test]
+fn errors_and_waiting_sessions_are_never_archived_automatically() {
+    let mut state = SidebarState::default();
+    let failed = ask(&mut state, "205", "Сломается");
+    answer(&mut state, "205", &failed, SessionStatus::Error);
+    make_human(&mut state, "205");
+    let waiting = ask(&mut state, "205", "Вопрос человеку");
+    let last = ask(&mut state, "205", "Второй вопрос");
+    answer(&mut state, "205", &last, SessionStatus::Done);
+    assert!(!state.session("205", &failed).unwrap().archived);
+    assert!(!state.session("205", &waiting).unwrap().archived);
+    assert_eq!(
+        state.session("205", &waiting).unwrap().status,
+        SessionStatus::AwaitingHuman
+    );
+}
+
+#[test]
+fn restored_session_stays_out_of_archive() {
+    let mut state = SidebarState::default();
+    for text in ["Первый", "Второй"] {
+        let id = ask(&mut state, "205", text);
+        answer(&mut state, "205", &id, SessionStatus::Done);
+    }
+    let first = state.chat_sessions("205")[0].id.clone();
+    state.restore_session("205", &first);
+    let third = ask(&mut state, "205", "Третий");
+    answer(&mut state, "205", &third, SessionStatus::Done);
+    assert!(!state.session("205", &first).unwrap().archived);
+    assert!(state.chat_sessions("205")[1].archived);
+}
+
+#[test]
+fn writing_from_an_old_session_opens_a_new_one_and_keeps_the_old_untouched() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "Первый");
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    let second = ask(&mut state, "205", "Второй");
+    answer(&mut state, "205", &second, SessionStatus::Done);
+    state.view_session("205", &first);
+    assert_eq!(state.shown_session("205").unwrap().id, first);
+    let before = state.session("205", &first).cloned();
+    let third = ask(&mut state, "205", "Третий");
+    assert_eq!(state.shown_session("205").unwrap().id, third);
+    assert_eq!(state.session("205", &first).cloned(), before);
+}
+
+#[test]
+fn another_agent_does_not_interrupt_reading_an_old_session() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "Первый");
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    let second = ask(&mut state, "205", "Второй");
+    answer(&mut state, "205", &second, SessionStatus::Done);
+    state.view_session("205", &first);
+    state.append_routed_message_once(
+        "205",
+        "1",
+        "Отдел",
+        "Задача".to_owned(),
+        "route".to_owned(),
+        Vec::new(),
+        1,
+    );
+    assert_eq!(state.shown_session("205").unwrap().id, first);
+    assert_eq!(
+        state.chat_sessions("205")[2].initiator,
+        SessionInitiator::Node {
+            name: "Отдел".to_owned()
+        }
+    );
+}
+
+#[test]
+fn notices_share_a_service_session_and_never_enter_finished_cycles() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "Первый");
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    for id in ["n1", "n2"] {
+        state.append_message_once("205", MessageRole::Agent, "Пауза".to_owned(), id.to_owned());
+    }
+    assert_eq!(state.chat_sessions("205").len(), 2);
+    let service = &state.chat_sessions("205")[1];
+    assert_eq!(service.initiator, SessionInitiator::System);
+    assert_eq!(service.status, SessionStatus::Done);
+    assert!(!state.session("205", &first).unwrap().archived);
+    assert_eq!(
+        state.session_of_event("205", "n2"),
+        Some(service.id.clone())
+    );
+
+    state.remove_message("205", "n1");
+    assert_eq!(state.chat_sessions("205").len(), 2);
+    state.remove_message("205", "n2");
+    assert_eq!(state.chat_sessions("205").len(), 1);
+}
+
+#[test]
+fn production_session_links_to_the_producer_cycle() {
+    let mut state = SidebarState::default();
+    state.begin_production_session("mine", "run-000001", None);
+    let mined = state.running_production_session("mine").unwrap();
+    state.finish_session("mine", &mined, SessionStatus::Done);
+    state.begin_production_session("pack", "run-000001", Some("mine"));
+    let packed = state.running_production_session("pack").unwrap();
+    let session = state.session("pack", &packed).unwrap();
+    assert_eq!(session.initiator, SessionInitiator::Production);
+    assert_eq!(session.source.as_ref().unwrap().session_id, mined);
+}
+
+#[test]
+fn sessions_archive_and_view_survive_restart_and_running_becomes_error() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "Первый");
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    let second = ask(&mut state, "205", "Второй");
+    answer(&mut state, "205", &second, SessionStatus::Done);
+    let hanging = ask(&mut state, "205", "Прерванный");
+    state.view_session("205", &first);
+    state.begin_production_session("alive", "run-1", None);
+    state.begin_production_session("dead", "run-2", None);
+
+    let mut restored = roundtrip(&state);
+    assert!(restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()])));
+    assert!(restored.session("205", &first).unwrap().archived);
+    assert_eq!(restored.shown_session("205").unwrap().id, first);
+    let interrupted = restored.session("205", &hanging).unwrap();
+    assert_eq!(interrupted.status, SessionStatus::Error);
+    assert!(interrupted.finished.is_some());
+    assert!(restored.running_production_session("alive").is_some());
+    assert!(restored.running_production_session("dead").is_none());
+    assert!(!restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()])));
+}
+
+#[test]
+fn legacy_chat_moves_to_one_archived_session_without_losing_messages() {
+    let json = r#"{"chats":{
+        "agent-poly":[{"role":"user","text":"Старый вопрос","time":"сейчас"},
+                      {"role":"agent","text":"Старый ответ","time":"сейчас"}],
+        "205":[{"role":"user","text":"Ждёт ответа","time":"сейчас"}]},
+        "node_configs":{"205":{"entity":"human","model":""}}}"#;
+    let snapshot: SidebarSnapshot = serde_json::from_str(json).unwrap();
+    assert!(snapshot.needs_session_migration());
+    let mut state = SidebarState::default();
+    assert!(state.restore(snapshot));
+
+    let legacy = &state.chat_sessions(AGENT_ROOT_ID)[0];
+    assert_eq!(legacy.title, LEGACY_TITLE);
+    assert!(legacy.archived);
+    let messages = &state.chats[AGENT_ROOT_ID];
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].text, "Старый вопрос");
+    assert!(messages
+        .iter()
+        .all(|message| message.session_id.as_deref() == Some(legacy.id.as_str())));
+    // Неотвеченный вопрос человеку остаётся на виду.
+    assert!(!state.chat_sessions("205")[0].archived);
+    assert!(state.awaiting_human_reply("205"));
+    assert!(!state.snapshot().needs_session_migration());
+    roundtrip(&state);
+}
+
+#[test]
+fn empty_answer_still_closes_the_cycle_and_repeated_event_changes_nothing() {
+    let mut state = SidebarState::default();
+    let id = ask(&mut state, "205", "Запрос");
+    let finish = |state: &mut SidebarState, text: &str, status| {
+        state.complete_session(
+            "205",
+            &id,
+            text.to_owned(),
+            "same-event".to_owned(),
+            Vec::new(),
+            status,
+        )
+    };
+    assert!(finish(&mut state, "", SessionStatus::Done));
+    assert_eq!(
+        state.session("205", &id).unwrap().status,
+        SessionStatus::Done
+    );
+    assert!(finish(&mut state, "Поздний ответ", SessionStatus::Done));
+    assert!(!finish(&mut state, "Поздний ответ", SessionStatus::Error));
+    assert_eq!(
+        state.session("205", &id).unwrap().status,
+        SessionStatus::Done
+    );
+}

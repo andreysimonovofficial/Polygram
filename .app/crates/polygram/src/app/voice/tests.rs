@@ -467,3 +467,139 @@ fn node_models_inherit_application_type_and_node_with_provider_override() {
     state.set_node_context_messages(35);
     assert_eq!(state.node_context_messages(), 35);
 }
+
+#[test]
+fn queued_answers_close_their_own_sessions_and_archive_the_previous_one() {
+    use super::super::sidebar::sessions::SessionStatus;
+    use crate::app::sidebar::model::SidebarTarget;
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_sessions_queue");
+    app.apply_cmd(Command::AddObject {
+        id: Some("205".to_owned()),
+        name: "Процесс".to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: None,
+        parent: None,
+        direction: None,
+        icon: None,
+        description: None,
+    });
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "busy".to_owned(),
+        "206".to_owned(),
+        directory.join("busy.result.json"),
+    ));
+    let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("205"));
+    for text in ["Первый запрос", "Второй запрос"] {
+        app.sidebar.composer = text.to_owned();
+        app.submit_sidebar_text(&target);
+    }
+    let requests: Vec<String> = app
+        .voice
+        .pending_text_requests
+        .iter()
+        .map(|spec| spec.request_id.clone())
+        .collect();
+    assert_eq!(requests.len(), 2);
+    for (request, error) in requests.iter().zip(["", "сбой модели"]) {
+        app.voice.queue_event(super::protocol::VoiceMessageEvent {
+            event_id: request.clone(),
+            target_id: "205".to_owned(),
+            last_heard: String::new(),
+            response: "Ответ".to_owned(),
+            error: error.to_owned(),
+            path: std::path::PathBuf::new(),
+        });
+    }
+    app.tick_voice();
+
+    let sessions = app.sidebar.chat_sessions("205");
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0].title, "Первый запрос");
+    assert_eq!(sessions[0].status, SessionStatus::Done);
+    assert!(sessions[0].archived);
+    assert_eq!(sessions[1].status, SessionStatus::Error);
+    let messages = &app.sidebar.chats["205"];
+    assert_eq!(messages[2].session_id.as_ref(), Some(&sessions[0].id));
+    assert_eq!(messages[3].session_id.as_ref(), Some(&sessions[1].id));
+
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove sessions queue directory");
+}
+
+#[test]
+fn every_voice_turn_is_a_finished_session() {
+    use super::super::sidebar::sessions::{SessionInitiator, SessionStatus};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_sessions_turn");
+    app.sidebar
+        .append_voice_turn("live:1", "Создай отдел", "Готово", "");
+    app.sidebar.append_voice_turn("live:2", "Прервано", "", "");
+    let sessions = app.sidebar.chat_sessions("agent-poly");
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions.iter().all(|session| {
+        session.initiator == SessionInitiator::Voice && session.status == SessionStatus::Done
+    }));
+    assert!(sessions[0].archived && !sessions[1].archived);
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove voice turn directory");
+}
+
+#[test]
+fn agent_handoff_links_sessions_and_memory_spans_them() {
+    use crate::app::sidebar::{model::SidebarTarget, sessions::SessionStatus};
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_sessions_handoff");
+    for (id, kind, parent) in [
+        ("1", NodeKind::Department, None),
+        ("205", NodeKind::Process, Some("1".to_owned())),
+    ] {
+        app.apply_cmd(Command::AddObject {
+            id: Some(id.to_owned()),
+            name: format!("Узел {id}"),
+            kind,
+            author: None,
+            at: None,
+            parent,
+            direction: None,
+            icon: None,
+            description: None,
+        });
+    }
+    // Занятый запрос удерживает очередь, поэтому внешние процессы не запускаются.
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "busy".to_owned(),
+        "206".to_owned(),
+        directory.join("busy.result.json"),
+    ));
+    let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("1"));
+    for text in ["Первый запрос", "Второй запрос"] {
+        app.sidebar.composer = text.to_owned();
+        app.submit_sidebar_text(&target);
+    }
+    let history = &app.voice.pending_text_requests.back().unwrap().history;
+    assert!(
+        history
+            .iter()
+            .any(|message| message.text.contains("Первый запрос")),
+        "агент помнит прошлую сессию своего узла"
+    );
+
+    let routed = app
+        .route_node_message("1", "205", "Сделай часть".to_owned(), Vec::new(), 1, None)
+        .expect("route to child");
+    let id = app
+        .sidebar
+        .session_of_event("205", &routed.event_id)
+        .unwrap();
+    let session = app.sidebar.session("205", &id).unwrap();
+    assert_eq!(session.status, SessionStatus::Running);
+    let source = session.source.as_ref().expect("ссылка на исходную сессию");
+    assert_eq!(source.target_id, "1");
+    assert!(app.sidebar.session("1", &source.session_id).is_some());
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove handoff directory");
+}

@@ -105,6 +105,8 @@ pub struct Theme {
     pub status_warning: Color32,
     /// Цвет точки статуса «В процессе / Ожидается» (красный).
     pub status_deficit: Color32,
+    /// Единственный голубой: идёт работа (запущенная сессия).
+    pub status_running: Color32,
 
     // ========== Заливка фона отдела по агрегированному статусу ==========
     /// Заливка фона отдела со статусом «Ок».
@@ -167,6 +169,7 @@ impl Theme {
             status_ok: Color32::from_rgb(76, 175, 80),
             status_warning: Color32::from_rgb(0xFB, 0xBF, 0x24),
             status_deficit: Color32::from_rgb(0xF8, 0x71, 0x71),
+            status_running: Color32::from_rgb(0x38, 0xBD, 0xF8),
 
             status_fill_ok: Color32::from_rgb(15, 80, 25),
             status_fill_surplus: Color32::from_rgb(90, 70, 0),
@@ -372,6 +375,7 @@ mod tests {
             status_ok,
             status_warning,
             status_deficit,
+            status_running,
             status_fill_ok,
             status_fill_surplus,
             status_fill_inprogress,

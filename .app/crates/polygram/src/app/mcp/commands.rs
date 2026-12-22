@@ -473,9 +473,7 @@ fn request_secret(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     }
     if let Err(error) = persistence::save_now_result(app) {
         app.actions.cancel_secret_request(&action_id);
-        if let Some(messages) = app.sidebar.chats.get_mut(target_id) {
-            messages.retain(|message| message.event_id.as_deref() != Some(&event_id));
-        }
+        app.sidebar.remove_message(target_id, &event_id);
         return Err(error);
     }
     if let Some(object) = result.as_object_mut() {

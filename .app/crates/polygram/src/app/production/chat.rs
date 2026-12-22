@@ -3,6 +3,7 @@
 use super::{control::ProductionControl, open_path::open_path};
 use crate::app::{
     persistence,
+    sidebar::sessions::SessionStatus,
     sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole},
     PolygramApp,
 };
@@ -105,6 +106,48 @@ impl PolygramApp {
         );
     }
 
+    /// Сообщение текущего производственного цикла Процесса.
+    pub(super) fn append_cycle_chat(
+        &mut self,
+        process_id: &str,
+        text: String,
+        event_prefix: &str,
+        widgets: Vec<ChatWidget>,
+    ) {
+        let Some(session_id) = self.sidebar.running_production_session(process_id) else {
+            self.append_agent_chat(process_id, text, event_prefix, widgets);
+            return;
+        };
+        let event_id = crate::app::id::unique_id(&format!("{event_prefix}-{process_id}"));
+        self.sidebar
+            .append_to_session(process_id, &session_id, text, event_id, widgets);
+        self.reveal_chat();
+    }
+
+    /// Последнее сообщение цикла: закрывает сессию и запускает автоархивацию.
+    pub(super) fn finish_cycle_chat(
+        &mut self,
+        process_id: &str,
+        text: String,
+        event_prefix: &str,
+        widgets: Vec<ChatWidget>,
+        status: SessionStatus,
+    ) {
+        let session_id = self.sidebar.running_production_session(process_id);
+        self.append_cycle_chat(process_id, text, event_prefix, widgets);
+        if let Some(session_id) = session_id {
+            self.sidebar.finish_session(process_id, &session_id, status);
+        }
+    }
+
+    fn reveal_chat(&mut self) {
+        if !self.sidebar.pinned {
+            self.sidebar.pinned = true;
+            self.sidebar.tree_preview = false;
+            self.sidebar.process_preview = true;
+        }
+    }
+
     pub(crate) fn append_agent_chat(
         &mut self,
         target_id: &str,
@@ -120,11 +163,7 @@ impl PolygramApp {
             event_id,
             widgets,
         );
-        if !self.sidebar.pinned {
-            self.sidebar.pinned = true;
-            self.sidebar.tree_preview = false;
-            self.sidebar.process_preview = true;
-        }
+        self.reveal_chat();
     }
 }
 

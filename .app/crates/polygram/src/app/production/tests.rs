@@ -481,3 +481,46 @@ fn invalid_generated_image_never_becomes_result_file() {
     assert!(!destination.exists());
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn every_production_step_is_a_session_linked_to_its_producer() {
+    use crate::app::sidebar::sessions::{SessionInitiator, SessionStatus};
+
+    let (mut app, directory) = test_app("crystal_sessions");
+    let result = app.apply_template("crystal_production").unwrap();
+    let (enterprise, mining, packaging, _storage) = crystal_ids(&result);
+    app.set_enterprise_folder(&enterprise, directory.join("sessions-output"))
+        .unwrap();
+    app.production.media_stub = true;
+    app.control_production(&enterprise, ProductionControl::PauseToggle)
+        .unwrap();
+    app.tick_production();
+    app.production.media_stub_failure = Some(packaging.clone());
+    app.tick_production();
+
+    let cycles = |app: &PolygramApp, id: &str| {
+        app.sidebar
+            .chat_sessions(id)
+            .iter()
+            .filter(|session| session.initiator == SessionInitiator::Production)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let mined = cycles(&app, &mining);
+    assert!(mined.len() >= 2, "каждый цикл Добычи — своя сессия");
+    assert!(mined
+        .iter()
+        .all(|session| session.status == SessionStatus::Done));
+    assert!(mined[0].archived && !mined.last().unwrap().archived);
+
+    let packed = cycles(&app, &packaging);
+    let failed = packed.last().unwrap();
+    assert_eq!(failed.status, SessionStatus::Error);
+    assert!(!failed.archived);
+    let source = failed.source.as_ref().expect("ссылка на цикл Добычи");
+    assert_eq!(source.target_id, mining);
+    assert!(mined.iter().any(|session| session.id == source.session_id));
+    assert!(app.sidebar.running_production_session(&packaging).is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

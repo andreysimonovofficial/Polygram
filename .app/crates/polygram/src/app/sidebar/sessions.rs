@@ -1,0 +1,503 @@
+//! Сессии внутри чата: один цикл генерации результата — одна сессия.
+//!
+//! Сообщения чата хранятся прежней плоской лентой, а каждое сообщение ссылается
+//! на свою сессию. Поэтому память агента о прошлых циклах не меняется.
+//! Решение описано в `docs/DECISIONS/ADR-007-chat-sessions.md`.
+
+use std::collections::BTreeSet;
+
+use chrono::Local;
+use serde::{Deserialize, Serialize};
+
+use super::{
+    model::AGENT_ROOT_ID,
+    state::{
+        ChatWidget, MessageRole, NodeEntityKind, SidebarMessage, SidebarSnapshot, SidebarState,
+    },
+};
+use crate::app::id::unique_id;
+
+const TITLE_LIMIT: usize = 60;
+const TIME_FORMAT: &str = "%d.%m.%Y %H:%M";
+pub const LEGACY_TITLE: &str = "История до сессий";
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionStatus {
+    Running,
+    AwaitingHuman,
+    Done,
+    Error,
+}
+
+impl SessionStatus {
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Running | Self::AwaitingHuman)
+    }
+}
+
+/// Кто начал цикл.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionInitiator {
+    User,
+    Voice,
+    Node {
+        name: String,
+    },
+    Production,
+    /// Служебные уведомления вне цикла.
+    System,
+    /// Переписка, существовавшая до появления сессий.
+    Legacy,
+}
+
+impl SessionInitiator {
+    pub fn title(&self) -> String {
+        match self {
+            Self::User => "Вы".to_owned(),
+            Self::Voice => "Вы, голосом".to_owned(),
+            Self::Node { name } => format!("Узел «{name}»"),
+            Self::Production => "Производство".to_owned(),
+            Self::System => "Система".to_owned(),
+            Self::Legacy => "Прежняя переписка".to_owned(),
+        }
+    }
+}
+
+/// Сессия другого чата, из которой пришла задача.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SessionLink {
+    pub target_id: String,
+    pub session_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ChatSession {
+    pub id: String,
+    pub title: String,
+    pub initiator: SessionInitiator,
+    pub status: SessionStatus,
+    #[serde(default)]
+    pub started: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<String>,
+    /// Запрос к модели или `run_id` производства, который завершит сессию.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SessionLink>,
+    #[serde(default)]
+    pub archived: bool,
+    /// Возвращена из архива вручную: автоматически больше не архивируется.
+    #[serde(default)]
+    pub keep: bool,
+}
+
+pub(super) fn now_label() -> String {
+    Local::now().format(TIME_FORMAT).to_string()
+}
+
+fn session_title(text: &str, widgets: &[ChatWidget]) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.is_empty() {
+        return widgets
+            .iter()
+            .find_map(|widget| match widget {
+                ChatWidget::Image { title, .. }
+                | ChatWidget::Comparison { title, .. }
+                | ChatWidget::File { title, .. } => Some(title.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "Без названия".to_owned());
+    }
+    if words.chars().count() <= TITLE_LIMIT {
+        return words;
+    }
+    let mut title: String = words.chars().take(TITLE_LIMIT).collect();
+    title.truncate(title.trim_end().len());
+    title.push('…');
+    title
+}
+
+impl SidebarState {
+    pub fn chat_sessions(&self, target_id: &str) -> &[ChatSession] {
+        self.sessions.get(target_id).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn session(&self, target_id: &str, session_id: &str) -> Option<&ChatSession> {
+        self.chat_sessions(target_id)
+            .iter()
+            .find(|session| session.id == session_id)
+    }
+
+    /// Открытая сессия чата: выбранная человеком или самая новая.
+    pub fn shown_session(&self, target_id: &str) -> Option<&ChatSession> {
+        self.viewed_sessions
+            .get(target_id)
+            .and_then(|id| self.session(target_id, id))
+            .or_else(|| self.chat_sessions(target_id).last())
+    }
+
+    /// Открывает сессию; самая новая открывается в режиме слежения за новыми циклами.
+    pub fn view_session(&mut self, target_id: &str, session_id: &str) {
+        let newest = self
+            .chat_sessions(target_id)
+            .last()
+            .is_some_and(|session| session.id == session_id);
+        if newest {
+            self.viewed_sessions.remove(target_id);
+        } else {
+            self.viewed_sessions
+                .insert(target_id.to_owned(), session_id.to_owned());
+        }
+        self.session_list_open = false;
+        self.session_query.clear();
+    }
+
+    /// Возвращает сессию из архива навсегда: ничего не удаляется.
+    pub fn restore_session(&mut self, target_id: &str, session_id: &str) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.archived = false;
+            session.keep = true;
+        }
+    }
+
+    fn session_mut(&mut self, target_id: &str, session_id: &str) -> Option<&mut ChatSession> {
+        self.sessions
+            .get_mut(target_id)?
+            .iter_mut()
+            .find(|session| session.id == session_id)
+    }
+
+    /// Начинает новый цикл. Прежние сессии при этом не меняются.
+    pub(super) fn begin_session(
+        &mut self,
+        target_id: &str,
+        initiator: SessionInitiator,
+        text: &str,
+        widgets: &[ChatWidget],
+    ) -> String {
+        let human =
+            target_id != AGENT_ROOT_ID && self.node_entity(target_id) == NodeEntityKind::Human;
+        let status = match initiator {
+            SessionInitiator::System => SessionStatus::Done,
+            SessionInitiator::User | SessionInitiator::Node { .. } if human => {
+                SessionStatus::AwaitingHuman
+            }
+            _ => SessionStatus::Running,
+        };
+        // Собственный запрос человека сразу показывается; чужой цикл не сбивает чтение.
+        if matches!(initiator, SessionInitiator::User | SessionInitiator::Voice) {
+            self.viewed_sessions.remove(target_id);
+            self.session_list_open = false;
+        }
+        let id = unique_id("session");
+        let now = now_label();
+        self.sessions
+            .entry(target_id.to_owned())
+            .or_default()
+            .push(ChatSession {
+                id: id.clone(),
+                title: session_title(text, widgets),
+                initiator,
+                status,
+                finished: (!status.is_open()).then(|| now.clone()),
+                started: now,
+                cycle_id: None,
+                source: None,
+                archived: false,
+                keep: false,
+            });
+        id
+    }
+
+    /// Начинает производственный цикл; у Процесса одновременно идёт только один.
+    pub fn begin_production_session(
+        &mut self,
+        target_id: &str,
+        run_id: &str,
+        producer: Option<&str>,
+    ) {
+        let id = self.begin_session(
+            target_id,
+            SessionInitiator::Production,
+            &format!("Цикл {run_id}"),
+            &[],
+        );
+        let source = producer.and_then(|producer| {
+            let session = self.chat_sessions(producer).iter().rev().find(|session| {
+                session.initiator == SessionInitiator::Production
+                    && session.cycle_id.as_deref() == Some(run_id)
+            })?;
+            Some(SessionLink {
+                target_id: producer.to_owned(),
+                session_id: session.id.clone(),
+            })
+        });
+        if let Some(session) = self.session_mut(target_id, &id) {
+            session.cycle_id = Some(run_id.to_owned());
+            session.source = source;
+        }
+    }
+
+    pub fn running_production_session(&self, target_id: &str) -> Option<String> {
+        self.chat_sessions(target_id)
+            .iter()
+            .rev()
+            .find(|session| {
+                session.initiator == SessionInitiator::Production
+                    && session.status == SessionStatus::Running
+            })
+            .map(|session| session.id.clone())
+    }
+
+    /// Идущий запрос узла к модели: очередь общая, поэтому работает самый ранний.
+    pub fn running_request_session(&self, target_id: &str) -> Option<String> {
+        self.chat_sessions(target_id)
+            .iter()
+            .find(|session| {
+                session.status == SessionStatus::Running
+                    && session.initiator != SessionInitiator::Production
+                    && session.cycle_id.is_some()
+            })
+            .map(|session| session.id.clone())
+    }
+
+    pub fn session_by_cycle(&self, target_id: &str, cycle_id: &str) -> Option<String> {
+        self.chat_sessions(target_id)
+            .iter()
+            .rev()
+            .find(|session| session.cycle_id.as_deref() == Some(cycle_id))
+            .map(|session| session.id.clone())
+    }
+
+    /// Сессия сообщения с данным `event_id`.
+    pub fn session_of_event(&self, target_id: &str, event_id: &str) -> Option<String> {
+        self.chats
+            .get(target_id)?
+            .iter()
+            .rev()
+            .find(|message| message.event_id.as_deref() == Some(event_id))?
+            .session_id
+            .clone()
+    }
+
+    pub fn bind_cycle(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.cycle_id = Some(cycle_id.to_owned());
+        }
+    }
+
+    pub fn link_session(&mut self, target_id: &str, session_id: &str, source: SessionLink) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.source = Some(source);
+        }
+    }
+
+    /// Завершает цикл и убирает в архив успешно законченные сессии, начатые раньше него.
+    pub fn finish_session(&mut self, target_id: &str, session_id: &str, status: SessionStatus) {
+        let Some(sessions) = self.sessions.get_mut(target_id) else {
+            return;
+        };
+        let Some(index) = sessions.iter().position(|session| session.id == session_id) else {
+            return;
+        };
+        sessions[index].status = status;
+        sessions[index].finished = Some(now_label());
+        for session in &mut sessions[..index] {
+            if session.status == SessionStatus::Done && !session.keep {
+                session.archived = true;
+            }
+        }
+    }
+
+    /// Куда попадает уведомление без явной сессии: в идущий цикл или в служебную сессию.
+    pub(super) fn notice_session(&mut self, target_id: &str, text: &str) -> String {
+        let running = self.running_request_session(target_id).or_else(|| {
+            self.chat_sessions(target_id)
+                .iter()
+                .find(|session| session.status == SessionStatus::Running)
+                .map(|session| session.id.clone())
+        });
+        if let Some(id) = running {
+            return id;
+        }
+        if let Some(last) = self
+            .sessions
+            .get_mut(target_id)
+            .and_then(|sessions| sessions.last_mut())
+            .filter(|session| session.initiator == SessionInitiator::System && !session.archived)
+        {
+            last.finished = Some(now_label());
+            return last.id.clone();
+        }
+        self.begin_session(target_id, SessionInitiator::System, text, &[])
+    }
+
+    /// Добавляет ответ агента в известную сессию ровно один раз и завершает её.
+    pub fn complete_session(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        text: String,
+        event_id: String,
+        widgets: Vec<ChatWidget>,
+        status: SessionStatus,
+    ) -> bool {
+        let inserted = self.append_to_session(target_id, session_id, text, event_id, widgets);
+        // Пустой ответ тоже завершает цикл; повторное событие уже закрытую сессию не меняет.
+        let open = self
+            .session(target_id, session_id)
+            .is_some_and(|session| session.status.is_open());
+        if inserted || open {
+            self.finish_session(target_id, session_id, status);
+        }
+        inserted || open
+    }
+
+    /// Добавляет сообщение агента в конкретную сессию, не завершая её.
+    pub fn append_to_session(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        text: String,
+        event_id: String,
+        widgets: Vec<ChatWidget>,
+    ) -> bool {
+        if self.is_empty_or_known(target_id, &text, &event_id, &widgets) {
+            return false;
+        }
+        let mut message = SidebarMessage::new(MessageRole::Agent, text, session_id);
+        message.event_id = Some(event_id);
+        message.widgets = widgets;
+        self.push_message(target_id, message);
+        true
+    }
+
+    /// Ответ человека закрывает открытую ожидающую сессию, иначе самую раннюю из них.
+    pub fn awaiting_session(&self, target_id: &str) -> Option<String> {
+        if self.node_entity(target_id) != NodeEntityKind::Human {
+            return None;
+        }
+        self.shown_session(target_id)
+            .filter(|session| session.status == SessionStatus::AwaitingHuman)
+            .or_else(|| {
+                self.chat_sessions(target_id)
+                    .iter()
+                    .find(|session| session.status == SessionStatus::AwaitingHuman)
+            })
+            .map(|session| session.id.clone())
+    }
+
+    /// Убирает неудавшееся сообщение и служебную сессию, если она осталась пустой.
+    pub fn remove_message(&mut self, target_id: &str, event_id: &str) {
+        let session_id = self.session_of_event(target_id, event_id);
+        let Some(messages) = self.chats.get_mut(target_id) else {
+            return;
+        };
+        messages.retain(|message| message.event_id.as_deref() != Some(event_id));
+        let used = messages
+            .iter()
+            .any(|message| message.session_id == session_id);
+        if let (false, Some(id), Some(sessions)) =
+            (used, session_id, self.sessions.get_mut(target_id))
+        {
+            sessions.retain(|session| session.id != id);
+        }
+    }
+
+    /// Собирает прежние сообщения без сессии в архивную «Историю до сессий».
+    pub(super) fn migrate_legacy_messages(&mut self) -> bool {
+        let targets: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|(_, messages)| has_unassigned(messages))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for target_id in &targets {
+            let human =
+                target_id != AGENT_ROOT_ID && self.node_entity(target_id) == NodeEntityKind::Human;
+            let id = format!("legacy-{target_id}");
+            let mut waiting = false;
+            if let Some(messages) = self.chats.get_mut(target_id) {
+                for message in messages
+                    .iter_mut()
+                    .filter(|message| message.session_id.is_none())
+                {
+                    message.session_id = Some(id.clone());
+                    waiting = human && message.role == MessageRole::User;
+                }
+            }
+            if self.session(target_id, &id).is_none() {
+                self.sessions.entry(target_id.clone()).or_default().insert(
+                    0,
+                    ChatSession {
+                        id,
+                        title: LEGACY_TITLE.to_owned(),
+                        initiator: SessionInitiator::Legacy,
+                        // Неотвеченный вопрос человеку не должен потеряться в архиве.
+                        status: if waiting {
+                            SessionStatus::AwaitingHuman
+                        } else {
+                            SessionStatus::Done
+                        },
+                        started: String::new(),
+                        finished: None,
+                        cycle_id: None,
+                        source: None,
+                        archived: !waiting,
+                        keep: false,
+                    },
+                );
+            }
+        }
+        !targets.is_empty()
+    }
+
+    /// После перезапуска запросы к моделям не продолжаются. Производственные шаги
+    /// из `active_production` закрывает планировщик: их результат мог успеть записаться.
+    pub fn interrupt_running_sessions(&mut self, active_production: &BTreeSet<String>) -> bool {
+        let interrupted: Vec<(String, String)> = self
+            .sessions
+            .iter()
+            .flat_map(|(target_id, sessions)| {
+                sessions
+                    .iter()
+                    .filter(|session| {
+                        session.status == SessionStatus::Running
+                            && !(session.initiator == SessionInitiator::Production
+                                && active_production.contains(target_id))
+                    })
+                    .map(|session| (target_id.clone(), session.id.clone()))
+            })
+            .collect();
+        for (target_id, session_id) in &interrupted {
+            self.complete_session(
+                target_id,
+                session_id,
+                "Цикл прерван: Polygram был закрыт до результата. Автоматического повтора не было."
+                    .to_owned(),
+                format!("{session_id}:interrupted"),
+                Vec::new(),
+                SessionStatus::Error,
+            );
+        }
+        !interrupted.is_empty()
+    }
+}
+
+fn has_unassigned(messages: &[SidebarMessage]) -> bool {
+    messages.iter().any(|message| message.session_id.is_none())
+}
+
+impl SidebarSnapshot {
+    /// В снимке есть переписка, ещё не разложенная по сессиям.
+    pub fn needs_session_migration(&self) -> bool {
+        self.chats.values().any(|messages| has_unassigned(messages))
+    }
+}
+
+#[cfg(test)]
+#[path = "sessions_tests.rs"]
+mod tests;

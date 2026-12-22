@@ -10,7 +10,11 @@ use super::{
     state::ActiveRun,
     worker,
 };
-use crate::app::{sidebar::state::ChatWidget, voice::MediaConfig, PolygramApp};
+use crate::app::{
+    sidebar::{sessions::SessionStatus, state::ChatWidget},
+    voice::MediaConfig,
+    PolygramApp,
+};
 
 impl PolygramApp {
     pub(super) fn start_process_run(&mut self, process_id: &str, config: &MediaConfig) -> bool {
@@ -25,7 +29,9 @@ impl PolygramApp {
                     && artifact.status == ArtifactStatus::Available
             })
         });
-        if binding.input_process.is_some() && input_index.is_none() {
+        if binding.input_process.is_some()
+            && (input_index.is_none() || binding.input_result_entry.is_none())
+        {
             return false;
         }
         let input = input_index.map(|index| self.production.data.artifacts[index].clone());
@@ -57,6 +63,11 @@ impl PolygramApp {
         let Some(parent) = output_path.parent() else {
             return false;
         };
+        self.sidebar.begin_production_session(
+            process_id,
+            &run_id,
+            binding.input_process.as_deref(),
+        );
         if let Err(error) = std::fs::create_dir_all(parent) {
             self.fail_process(
                 process_id,
@@ -67,18 +78,19 @@ impl PolygramApp {
         }
 
         if input.is_some() {
-            let Some(input_process) = binding.input_process.as_deref() else {
-                return false;
-            };
-            let Some(entry) = binding.input_result_entry.as_deref() else {
+            let (Some(input_process), Some(entry)) = (
+                binding.input_process.as_deref(),
+                binding.input_result_entry.as_deref(),
+            ) else {
                 return false;
             };
             if let Err(error) = self.adjust_result_fact(input_process, entry, -1.0) {
-                self.append_agent_chat(
+                self.finish_cycle_chat(
                     process_id,
                     format!("Шаг не начат: {error}"),
                     "production-input-error",
                     Vec::new(),
+                    SessionStatus::Error,
                 );
                 return true;
             }
@@ -96,7 +108,7 @@ impl PolygramApp {
                 in_process: true,
             },
         );
-        self.append_agent_chat(
+        self.append_cycle_chat(
             process_id,
             match binding.kind {
                 ProductionKind::CrystalMining => {

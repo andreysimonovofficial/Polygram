@@ -9,6 +9,7 @@ use super::{
     model::{ActiveRunRecord, Artifact, ArtifactStage, ArtifactStatus},
 };
 use crate::app::{
+    sidebar::sessions::SessionStatus,
     sidebar::state::{ChatAction, ChatActionKind, ChatWidget},
     PolygramApp,
 };
@@ -79,11 +80,12 @@ impl PolygramApp {
                 after_path: path,
             }
         };
-        self.append_agent_chat(
+        self.finish_cycle_chat(
             &record.process_id,
             "Преобразование завершено. Результат увеличен на 1.".to_owned(),
             "production-evidence",
             vec![widget],
+            SessionStatus::Done,
         );
         self.production.data.last_errors.remove(&record.process_id);
         self.focus_and_select(&record.process_id);
@@ -125,7 +127,7 @@ impl PolygramApp {
             path: output_path.to_path_buf(),
             status: ArtifactStatus::Available,
         });
-        self.append_agent_chat(
+        self.finish_cycle_chat(
             process_id,
             "Упакованный кристалл сохранён на Складе. Исходный кристалл отдельно не складируется."
                 .to_owned(),
@@ -135,6 +137,7 @@ impl PolygramApp {
                 path: output_path.to_string_lossy().into_owned(),
                 open_label: "Открыть".to_owned(),
             }],
+            SessionStatus::Done,
         );
         self.production.data.last_errors.remove(process_id);
         self.append_agent_chat(
@@ -178,7 +181,7 @@ impl PolygramApp {
                 },
             );
         }
-        self.append_agent_chat(
+        self.finish_cycle_chat(
             process_id,
             format!("Ошибка: {error}\nИзрасходованный вход не возвращён. Автоматического повтора не было."),
             "production-error",
@@ -191,6 +194,7 @@ impl PolygramApp {
                     },
                 }],
             }],
+            SessionStatus::Error,
         );
         self.append_agent_chat(
             "agent-poly",
