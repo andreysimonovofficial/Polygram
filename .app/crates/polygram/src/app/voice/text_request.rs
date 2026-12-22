@@ -27,6 +27,8 @@ pub(crate) struct TextRequestSpec {
     pub config: MediaConfig,
     /// `None` сохраняет общий системный промпт Поли.
     pub system_instruction: Option<String>,
+    /// Описание Поли дополняет её общий промпт; у других узлов пусто.
+    pub poly_description: String,
     /// Входящее, для которого строится ответ; по нему очередь обновляет контекст.
     pub trigger_event_id: Option<String>,
     pub hop: u8,
@@ -43,6 +45,7 @@ struct TextRequestPayload<'a> {
     base_url: &'a str,
     history: &'a [TextHistoryMessage],
     system_instruction: Option<&'a str>,
+    poly_description: &'a str,
     hop: u8,
 }
 
@@ -73,6 +76,7 @@ impl TextRequest {
             history,
             config,
             system_instruction,
+            poly_description,
             trigger_event_id: _,
             hop,
         } = spec;
@@ -107,6 +111,7 @@ impl TextRequest {
             base_url: &config.base_url,
             history: &history,
             system_instruction: system_instruction.as_deref(),
+            poly_description: &poly_description,
             hop,
         };
         let data = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;

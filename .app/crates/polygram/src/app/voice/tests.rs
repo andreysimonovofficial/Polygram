@@ -168,6 +168,7 @@ fn queued_node_request_starts_after_previous_and_keeps_target() {
             history: Vec::new(),
             config: app.voice.text_config(),
             system_instruction: Some("Второй узел".to_owned()),
+            poly_description: String::new(),
             trigger_event_id: None,
             hop: 0,
         })
@@ -598,6 +599,49 @@ fn poly_session_stays_running_until_every_queued_answer_and_keeps_its_memory() {
     assert_eq!(own, 6);
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove poly sessions directory");
+}
+
+#[test]
+fn poly_description_reaches_only_poly_requests_and_refreshes_in_the_queue() {
+    use crate::app::sidebar::model::{SidebarTarget, AGENT_ROOT_ID};
+    use polygram_core::{Command, NodeKind};
+
+    let (mut app, directory) = crate::app::test_support::test_app("voice_poly_description");
+    app.apply_cmd(Command::AddObject {
+        id: Some("205".to_owned()),
+        name: "Процесс".to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: None,
+        parent: None,
+        direction: None,
+        icon: None,
+        description: None,
+    });
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "busy".to_owned(),
+        "206".to_owned(),
+        directory.join("busy.result.json"),
+    ));
+    app.sidebar.poly_description = "Контекст Поли".to_owned();
+    for target in [AGENT_ROOT_ID, "205"] {
+        app.sidebar.composer = "Запрос".to_owned();
+        let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some(target));
+        app.submit_sidebar_text(&target);
+    }
+    let descriptions = |app: &crate::app::PolygramApp| -> Vec<String> {
+        app.voice
+            .pending_text_requests
+            .iter()
+            .map(|spec| spec.poly_description.clone())
+            .collect()
+    };
+    assert_eq!(descriptions(&app), ["Контекст Поли", ""]);
+    app.sidebar.poly_description = "Новый контекст".to_owned();
+    app.refresh_queued_text_requests();
+    assert_eq!(descriptions(&app), ["Новый контекст", ""]);
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove poly description directory");
 }
 
 #[test]

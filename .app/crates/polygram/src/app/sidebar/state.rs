@@ -212,6 +212,8 @@ pub struct SidebarSnapshot {
     pub viewed_sessions: BTreeMap<String, String>,
     /// Сущность и собственная модель каждого Отдела/Процесса.
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
+    /// Описание Поли — её дополнительный контекст; у Отделов и Процессов оно хранится в Engine.
+    pub poly_description: String,
 }
 
 impl Default for SidebarSnapshot {
@@ -232,6 +234,7 @@ impl Default for SidebarSnapshot {
             sessions: BTreeMap::new(),
             viewed_sessions: BTreeMap::new(),
             node_configs: BTreeMap::new(),
+            poly_description: String::new(),
         }
     }
 }
@@ -255,6 +258,7 @@ pub struct SidebarState {
     pub session_list_open: bool,
     pub session_query: String,
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
+    pub poly_description: String,
     pub editing_description: bool,
     pub description_input: String,
     pub composer: String,
@@ -291,6 +295,7 @@ impl Default for SidebarState {
             session_list_open: false,
             session_query: String::new(),
             node_configs: BTreeMap::new(),
+            poly_description: String::new(),
             editing_description: false,
             description_input: String::new(),
             composer: String::new(),
@@ -656,6 +661,7 @@ impl SidebarState {
             sessions: self.sessions.clone(),
             viewed_sessions: self.viewed_sessions.clone(),
             node_configs: self.node_configs.clone(),
+            poly_description: self.poly_description.clone(),
         }
     }
 
@@ -679,6 +685,7 @@ impl SidebarState {
         self.session_list_open = false;
         self.session_query.clear();
         self.node_configs = snapshot.node_configs;
+        self.poly_description = snapshot.poly_description;
         self.query.clear();
         self.editing_description = false;
         self.description_input.clear();

@@ -112,6 +112,14 @@ object_id, direction и entry_id этого шага, затем произне�
 """
 
 
+def poly_instruction(description):
+    """Дополняет промпт Поли её описанием; без описания промпт не меняется."""
+    description = (description or "").strip()
+    if not description:
+        return SYSTEM_INSTRUCTION
+    return f"{SYSTEM_INSTRUCTION.rstrip()}\n\nОПИСАНИЕ ПОЛИ:\n{description}\n"
+
+
 async def run_gemini_live(bridge, status, speech_enabled=True):
     """Запускает устойчивый Live-сеанс и восстанавливает его при обрывах.
 
@@ -206,7 +214,7 @@ class GeminiLiveSession:
         resumption = {} if self.resumption_handle is None else {"handle": self.resumption_handle}
         return {
             "response_modalities": ["AUDIO"],
-            "system_instruction": SYSTEM_INSTRUCTION,
+            "system_instruction": poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION")),
             "speech_config": {"language_code": "ru-RU"},
             "input_audio_transcription": {
                 "custom_vocabulary": ["Polygram", "Полиграм", "Поли"]

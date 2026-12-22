@@ -54,10 +54,13 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         }
     }
 
-    let target = model::SidebarTarget::resolve(
+    let mut target = model::SidebarTarget::resolve(
         &published.geometry.objects,
         app.sidebar.selected_tree.as_deref(),
     );
+    if target.kind == model::SidebarTargetKind::Poly {
+        target.description.clone_from(&app.sidebar.poly_description);
+    }
     let voice_data = app.voice.panel_data();
     let log_lines = selected_log_lines(app, &target, &voice_data);
     let supervisor_children = if target.kind == model::SidebarTargetKind::Department {
@@ -109,19 +112,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.submit_human_reply(&target);
     }
     if let Some((object_id, description)) = action.description_save {
-        match app.engine.apply(
-            Scope::Root,
-            Command::SetObjectDescription {
-                object: object_id,
-                description,
-            },
-        ) {
-            Ok(_) => {
-                app.sync_canvas_from_engine();
-                persistence::save_now(app);
-            }
-            Err(error) => eprintln!("Не удалось сохранить описание объекта: {error}"),
-        }
+        save_description(app, object_id, description);
     }
     if action.talk {
         app.sidebar.select_poly();
@@ -129,6 +120,28 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.toggle_gemini_live();
     }
     render_forward_picker(app, &ctx);
+}
+
+/// Описание Отдела и Процесса принадлежит Engine, описание Поли — Sidebar: на карте её нет.
+fn save_description(app: &mut PolygramApp, object_id: String, description: String) {
+    if object_id == model::AGENT_ROOT_ID {
+        app.sidebar.poly_description = description;
+        persistence::save_now(app);
+        return;
+    }
+    match app.engine.apply(
+        Scope::Root,
+        Command::SetObjectDescription {
+            object: object_id,
+            description,
+        },
+    ) {
+        Ok(_) => {
+            app.sync_canvas_from_engine();
+            persistence::save_now(app);
+        }
+        Err(error) => eprintln!("Не удалось сохранить описание объекта: {error}"),
+    }
 }
 
 /// Переход к исходной сессии: выбирает её узел тем же путём, что и клик в дереве.
@@ -680,6 +693,70 @@ mod tests {
         let text = rendered_text(&output);
         output.textures_delta.clear();
         text
+    }
+
+    #[test]
+    fn every_chat_shows_the_sessions_bar_and_the_description_field() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_every_chat");
+        add_test_objects(&mut app);
+        app.apply_cmd(Command::AddObject {
+            id: Some("901".to_owned()),
+            name: "Пустой отдел".to_owned(),
+            kind: NodeKind::Department,
+            author: None,
+            at: None,
+            parent: None,
+            direction: None,
+            icon: None,
+            description: None,
+        });
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        for (target, hint) in [
+            (model::AGENT_ROOT_ID, "Добавьте краткое описание Поли."),
+            ("901", "Добавьте краткое описание Отдела."),
+            ("205", "Добавьте краткое описание Процесса."),
+        ] {
+            app.selected_objects = if target == model::AGENT_ROOT_ID {
+                Vec::new()
+            } else {
+                vec![target.to_owned()]
+            };
+            app.sidebar.select_target(target.to_owned());
+            for list_open in [false, true] {
+                app.sidebar.session_list_open = list_open;
+                let text = frame_text(&mut app, &context, input());
+                assert!(text.contains("ОПИСАНИЕ"), "{target}: {text}");
+                assert!(text.contains(hint), "{target}: {text}");
+                assert!(text.contains("Сессий пока нет"), "{target}: {text}");
+                assert_eq!(text.contains("Сессии: 0"), !list_open, "{target}: {text}");
+            }
+        }
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove every chat directory");
+    }
+
+    #[test]
+    fn poly_description_is_saved_with_the_map_and_shown_in_her_chat() {
+        let (mut app, directory) = crate::app::test_support::test_app("sidebar_poly_description");
+        assert!(app.sidebar.poly_description.is_empty());
+        super::save_description(
+            &mut app,
+            model::AGENT_ROOT_ID.to_owned(),
+            "Говори о кристаллах".to_owned(),
+        );
+        app.sidebar.select_poly();
+        let context = egui::Context::default();
+        context.set_pixels_per_point(1.0);
+        let text = frame_text(&mut app, &context, input());
+        assert!(text.contains("Говори о кристаллах"), "{text}");
+
+        let json = serde_json::to_string(&app.sidebar.snapshot()).expect("snapshot JSON");
+        let mut restored = super::SidebarState::default();
+        restored.restore(serde_json::from_str(&json).expect("snapshot"));
+        assert_eq!(restored.poly_description, "Говори о кристаллах");
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove poly description directory");
     }
 
     #[test]

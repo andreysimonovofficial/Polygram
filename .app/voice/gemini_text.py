@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from bridge import PolygramBridge
-from gemini_live import SYSTEM_INSTRUCTION, safe_error
+from gemini_live import SYSTEM_INSTRUCTION, poly_instruction, safe_error
 from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from status import VoiceStatus, write_json_atomic
 
@@ -198,6 +198,8 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
             options["system_instruction"] = request["system_instruction"]
             options["source_node_id"] = target_id
             options["hop"] = int(request.get("hop") or 0)
+        elif request.get("poly_description"):
+            options["system_instruction"] = poly_instruction(request["poly_description"])
         selected_runner = run_litellm_text if request.get("provider") == "litellm" and runner is run_gemini_text else runner
         if selected_runner is run_gemini_text:
             options.pop("base_url", None)

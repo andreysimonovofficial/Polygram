@@ -193,6 +193,15 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         declarations = config["tools"][0]["function_declarations"]
         self.assertIn("get_tour", {item["name"] for item in declarations})
 
+    def test_poly_description_extends_live_prompt_only_when_set(self):
+        with patch.dict(os.environ, {"POLYGRAM_POLY_DESCRIPTION": " "}, clear=False):
+            base = self.live.connection_config()["system_instruction"]
+        with patch.dict(os.environ, {"POLYGRAM_POLY_DESCRIPTION": "Говори о кристаллах"}, clear=False):
+            extended = self.live.connection_config()["system_instruction"]
+        self.assertNotIn("ОПИСАНИЕ ПОЛИ", base)
+        self.assertTrue(extended.startswith(base.rstrip()))
+        self.assertIn("Говори о кристаллах", extended)
+
     def test_diagnostic_error_does_not_expose_api_key(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):
             self.assertNotIn("secret-key", safe_error(RuntimeError("bad secret-key")))

@@ -8,7 +8,7 @@ use super::text_request::{TextRequest, TextRequestSpec};
 use super::VoiceMessageEvent;
 
 impl VoiceState {
-    pub(super) fn start(&mut self) {
+    pub(super) fn start(&mut self, poly_description: &str) {
         if self.active() {
             return;
         }
@@ -73,7 +73,8 @@ impl VoiceState {
         if self.mode == VoiceMode::GeminiLive {
             command
                 .env("GEMINI_API_KEY", &self.gemini_key)
-                .env("POLYGRAM_GEMINI_LIVE_MODEL", self.live_model());
+                .env("POLYGRAM_GEMINI_LIVE_MODEL", self.live_model())
+                .env("POLYGRAM_POLY_DESCRIPTION", poly_description);
         }
         #[cfg(windows)]
         {

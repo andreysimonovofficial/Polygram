@@ -196,6 +196,11 @@ impl PolygramApp {
                 spec.text.clone_from(text);
                 spec.history.clone_from(history);
                 spec.system_instruction.clone_from(system_instruction);
+                spec.poly_description = if spec.target_id == AGENT_ROOT_ID {
+                    self.sidebar.poly_description.clone()
+                } else {
+                    String::new()
+                };
             }
         }
     }
@@ -371,6 +376,11 @@ impl PolygramApp {
             history,
             config,
             system_instruction,
+            poly_description: if target.kind == SidebarTargetKind::Poly {
+                self.sidebar.poly_description.clone()
+            } else {
+                String::new()
+            },
             trigger_event_id: incoming.event_id.clone(),
             hop,
         };
@@ -464,7 +474,7 @@ impl PolygramApp {
             self.voice.stop();
         } else {
             self.voice.set_mode(VoiceMode::GeminiLive);
-            self.voice.start();
+            self.voice.start(&self.sidebar.poly_description);
         }
     }
 

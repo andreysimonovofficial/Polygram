@@ -219,6 +219,29 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(result.read_text(encoding="utf-8"))["response"], "Готово")
 
+    def test_poly_description_extends_prompt_without_node_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = root / "poly.request.json"
+            result = root / "poly.result.json"
+            calls = []
+
+            async def runner(bridge, status, text, history, **options):
+                calls.append(options)
+                return "Готово"
+
+            for description in ("Говори о кристаллах", ""):
+                request.write_text(json.dumps({
+                    "request_id": "poly", "target_id": "agent-poly", "text": "Ответь",
+                    "history": [], "system_instruction": None, "poly_description": description,
+                }), encoding="utf-8")
+                with patch("gemini_text.PolygramBridge", return_value=object()):
+                    self.assertEqual(run_text_request(request, result, runner=runner), 0)
+            self.assertEqual(list(calls[0]), ["system_instruction"])
+            self.assertIn("Ты — Поли", calls[0]["system_instruction"])
+            self.assertIn("ОПИСАНИЕ ПОЛИ:\nГовори о кристаллах", calls[0]["system_instruction"])
+            self.assertEqual(calls[1], {})
+
     def test_litellm_request_preserves_provider_and_target(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

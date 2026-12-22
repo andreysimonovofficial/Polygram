@@ -54,15 +54,13 @@ pub fn show(
         )
         .show(ui, |ui| {
             render_header(ui, state, target);
-            if target.kind != SidebarTargetKind::Poly {
-                action.description_save = render_description(ui, state, target);
-            }
+            action.description_save = render_description(ui, state, target);
             render_chat_header(ui, state, target);
             action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
             let shown = state
                 .shown_session(&target.id)
                 .map(|session| (session.id.clone(), session.status));
-            let list_open = state.session_list_open && shown.is_some();
+            let list_open = state.session_list_open;
             // Ход текущей работы не относится к открытой прошлой сессии.
             // У Поли запрос может идти в другой сессии, чем открытая.
             let other_poly_session = target.kind == SidebarTargetKind::Poly
@@ -379,7 +377,8 @@ fn render_description(
             } else {
                 let placeholder = match target.kind {
                     SidebarTargetKind::Department => "Добавьте краткое описание Отдела.",
-                    _ => "Добавьте краткое описание Процесса.",
+                    SidebarTargetKind::Process => "Добавьте краткое описание Процесса.",
+                    SidebarTargetKind::Poly => "Добавьте краткое описание Поли.",
                 };
                 let (value, color) = if target.description.is_empty() {
                     (placeholder, style::TEXT_DIM)

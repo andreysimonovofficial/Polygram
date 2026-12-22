@@ -12,6 +12,8 @@ use super::{
     style, text,
 };
 
+const NO_SESSIONS: &str = "Сессий пока нет";
+
 /// Подпись и цвет по приоритету: ошибка → пауза → ожидает → в процессе.
 /// Завершённая сессия не индицируется: других цветов и статусов правила не задают.
 pub fn status_view(status: SessionStatus, paused: bool) -> Option<(&'static str, Color32)> {
@@ -55,14 +57,15 @@ fn details(session: &ChatSession, paused: bool) -> String {
     parts.join(" · ")
 }
 
-/// Строка текущей сессии под заголовком чата. Возвращает переход в исходную сессию.
+/// Строка сессий под заголовком каждого чата, даже если сессий ещё нет.
+/// Возвращает переход в исходную сессию.
 pub fn render_bar(
     ui: &mut Ui,
     state: &mut SidebarState,
     target_id: &str,
     paused: bool,
 ) -> Option<SessionLink> {
-    let session = state.shown_session(target_id).cloned()?;
+    let session = state.shown_session(target_id).cloned();
     let count = state.chat_sessions(target_id).len();
     let mut open_source = None;
     Frame::new()
@@ -90,11 +93,19 @@ pub fn render_bar(
                         state.start_poly_session();
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        render_summary(ui, &session, paused, style::TEXT);
+                        if let Some(session) = &session {
+                            render_summary(ui, session, paused, style::TEXT);
+                        } else {
+                            ui.label(
+                                RichText::new(NO_SESSIONS)
+                                    .font(style::regular(12.0))
+                                    .color(style::TEXT_DIM),
+                            );
+                        }
                     });
                 });
             });
-            if let Some(source) = &session.source {
+            if let Some(source) = session.as_ref().and_then(|session| session.source.as_ref()) {
                 if let Some(origin) = state.session(&source.target_id, &source.session_id) {
                     let title = format!("Из сессии «{}»", origin.title);
                     if ui
@@ -136,6 +147,10 @@ fn render_summary(ui: &mut Ui, session: &ChatSession, paused: bool, color: Color
 
 /// Список сессий только этого чата: новые сверху, архив свёрнут внизу.
 pub fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str, paused: bool) {
+    if state.chat_sessions(target_id).is_empty() {
+        ui.label(RichText::new(NO_SESSIONS).color(style::TEXT_DIM));
+        return;
+    }
     ui.add(
         TextEdit::singleline(&mut state.session_query)
             .id(egui::Id::new(("session_search", target_id)))
