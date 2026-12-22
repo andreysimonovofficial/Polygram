@@ -25,12 +25,12 @@ e) remove, obscure, or alter any copyright, license, trademark, or attribution n
 
 4. Commercial License, Royalties, and Licensing Terms
 Any Commercial Use, production deployment, monetization, or creation of a Competing Product based on the Work, its Specifications, or Generated Applications requires a separate written Commercial License Agreement with the Licensor.
-4.1. Royalty Threshold. Royalties for Commercial Use, including a commercial fork of the Work or a commercial Competing Product based on the Work, are payable to the Licensor and become payable only after You have received more than US $1,000,000 (one million US dollars), or the equivalent in other currencies, in total cumulative gross revenue from that Commercial Use over all time (the "Royalty Threshold"). The Royalty Threshold is a lifetime total, not an annual one. No royalties are due or accrue on revenue received up to and including the Royalty Threshold.
+4.1. Royalty Rate and Threshold. Royalties for Commercial Use, including a commercial fork of the Work or a commercial Competing Product based on the Work, are payable to the Licensor and become payable only after You have received more than US $1,000,000 (one million US dollars), or the equivalent in other currencies, in total cumulative gross revenue from that Commercial Use over all time (the "Royalty Threshold"). The Royalty Threshold is a lifetime total, not an annual one. No royalties are due or accrue on revenue received up to and including the Royalty Threshold. The royalty rate is 1% (one percent) of the gross revenue from that Commercial Use received above the Royalty Threshold.
 4.2. The Royalty Threshold affects only the payment of royalties. All other terms of this License, including the requirement of a separate written Commercial License Agreement, apply regardless of the amount of revenue.
 4.3. Contact. Commercial licenses are available exclusively from:
 Сімонов Андрій Юрійович (Andrii Simonov)
 Email: andreysimonovofficial@gmail.com
-Contact the Licensor to request pricing and terms for a commercial license or a License Key. Use of the Work under a commercial license is governed by the terms of that separate agreement, not by this License, subject to the Royalty Threshold in Section 4.1.
+Contact the Licensor to request pricing and terms for a commercial license or a License Key. Use of the Work under a commercial license is governed by the terms of that separate agreement, not by this License, subject to the royalty rate and the Royalty Threshold in Section 4.1.
 
 5. No Warranty; Limitation of Liability
 The Work is provided "AS IS", without warranty of any kind, express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, title, or non-infringement.
