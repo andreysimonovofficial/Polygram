@@ -45,7 +45,9 @@ function Start-Tunnel {
 # Возвращает только процессы, запущенные этим сценарием: сверяет номер, путь и время старта.
 function Get-OwnProcess {
     if (-not (Test-Path $PidFile)) { return }
-    foreach ($item in @(Get-Content $PidFile -Raw | ConvertFrom-Json)) {
+    # PowerShell 5.1 отдаёт массив из JSON одним объектом, поэтому сначала присваиваем, потом перебираем.
+    $items = Get-Content $PidFile -Raw | ConvertFrom-Json
+    foreach ($item in $items) {
         $process = Get-Process -Id $item.id -ErrorAction SilentlyContinue
         if ($process -and $process.Path -eq $item.path -and "$($process.StartTime.Ticks)" -eq $item.started) { $process }
     }
@@ -124,6 +126,10 @@ function Disable-Remote {
         Where-Object { $_.CommandLine -like "*$PSCommandPath*" -and $_.CommandLine -match '\srun\s*$' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Stop-Own
+    # Проверяем по факту: сообщать «выключен» можно, только если процессов не осталось.
+    $left = @(Get-CimInstance Win32_Process -Filter "Name='polygram-mcp.exe' or Name='cloudflared.exe'" |
+        Where-Object { $_.CommandLine -like '*--remote-gateway*' -or $_.CommandLine -like "*$Config*" })
+    foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force }
     'Удалённый доступ выключен.'
 }
 
