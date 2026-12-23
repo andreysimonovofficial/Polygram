@@ -1,4 +1,4 @@
-# Собирает выпуск Polygram одной командой:
+﻿# Собирает выпуск Polygram одной командой:
 #   .app\installer\release.ps1 -Version 0.1.5
 # Ничего не публикует: готовые файлы остаются в папке Output.
 param(
@@ -53,7 +53,8 @@ if ($env:POLYGRAM_VOICE_ROOT) {
 $PythonHome = ((Get-Content -LiteralPath "$Venv\pyvenv.cfg") -match '^home = ')[0].Substring(7)
 Copy-Item "$PythonHome\python.exe", "$PythonHome\*.dll", "$PythonHome\LICENSE.txt" $PythonTarget
 function Copy-Tree($From, $To, $Skip) {
-    $global:PSNativeCommandUseErrorActionPreference = $false
+    # У robocopy коды 0–7 означают успех.
+    $PSNativeCommandUseErrorActionPreference = $false
     robocopy $From $To /E /NFL /NDL /NJH /NJS /NP /MT:8 /XD @Skip __pycache__ /XF *.pyc | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Не скопирована папка $From" }
     $global:LASTEXITCODE = 0

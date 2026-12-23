@@ -1,4 +1,4 @@
-; Установщик Polygram. Собирается через release.ps1.
+﻿; Установщик Polygram. Собирается через release.ps1.
 ; AppId менять нельзя: по нему Windows понимает, что это обновление, а не вторая программа.
 #ifndef AppVersion
   #error Запускайте release.ps1
