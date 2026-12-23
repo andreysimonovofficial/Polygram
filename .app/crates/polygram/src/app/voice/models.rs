@@ -9,6 +9,8 @@ use std::{
 
 use serde::Deserialize;
 
+use crate::app::paths;
+
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -74,11 +76,11 @@ impl ModelCatalog {
             self.error = "Добавьте GEMINI_API_KEY, чтобы получить список моделей.".to_owned();
             return;
         }
-        let python = PathBuf::from("voice/.venv/Scripts/python.exe");
-        let script = PathBuf::from("voice/gemini_models.py");
+        let python = paths::python();
+        let script = paths::voice_script("gemini_models.py");
         if !python.exists() || !script.exists() {
             self.loading = false;
-            self.error = "Сначала выполните voice\\setup.ps1".to_owned();
+            self.error = paths::voice_missing();
             return;
         }
         let log = std::fs::create_dir_all("logs").and_then(|_| {
@@ -236,7 +238,7 @@ fn terminate(child: &mut Child) {
         return;
     }
     let pid = child.id().to_string();
-    let result = Command::new("taskkill")
+    let result = paths::hidden_command("taskkill")
         .args(["/PID", &pid, "/T", "/F"])
         .status();
     if result.is_err() {

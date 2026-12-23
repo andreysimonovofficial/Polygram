@@ -33,15 +33,18 @@ pub enum BackupKind {
     BeforeRestore,
     /// Состояние перед миграцией формата.
     BeforeMigration,
+    /// Состояние перед установкой новой версии.
+    BeforeUpdate,
 }
 
 impl BackupKind {
-    const ALL: [BackupKind; 5] = [
+    const ALL: [BackupKind; 6] = [
         BackupKind::Startup,
         BackupKind::BeforeSave,
         BackupKind::Manual,
         BackupKind::BeforeRestore,
         BackupKind::BeforeMigration,
+        BackupKind::BeforeUpdate,
     ];
 
     /// Короткое имя в названии файла.
@@ -52,6 +55,7 @@ impl BackupKind {
             BackupKind::Manual => "manual",
             BackupKind::BeforeRestore => "pre-restore",
             BackupKind::BeforeMigration => "pre-migration",
+            BackupKind::BeforeUpdate => "pre-update",
         }
     }
 
@@ -63,6 +67,7 @@ impl BackupKind {
             BackupKind::Manual => "Вручную",
             BackupKind::BeforeRestore => "Перед восстановлением",
             BackupKind::BeforeMigration => "Перед миграцией",
+            BackupKind::BeforeUpdate => "Перед обновлением",
         }
     }
 
@@ -74,6 +79,7 @@ impl BackupKind {
             BackupKind::Manual => None,
             BackupKind::BeforeRestore => Some(50),
             BackupKind::BeforeMigration => Some(50),
+            BackupKind::BeforeUpdate => Some(50),
         }
     }
 

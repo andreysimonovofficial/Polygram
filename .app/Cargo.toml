@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/canvas", "crates/polygram", "crates/mcp"]
+members = ["crates/core", "crates/canvas", "crates/polygram", "crates/mcp", "crates/release"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.5"
 edition = "2021"
 license = "UNLICENSED"
 

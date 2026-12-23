@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::app::paths;
+
 use super::config::{ModelProvider, VoiceMode};
 use super::protocol::VoiceStatus;
 use super::state::VoiceState;
@@ -12,10 +14,10 @@ impl VoiceState {
         if self.active() {
             return;
         }
-        let python = PathBuf::from("voice/.venv/Scripts/python.exe");
-        let script = PathBuf::from("voice/polygram_voice.py");
+        let python = paths::python();
+        let script = paths::voice_script("polygram_voice.py");
         if !python.exists() || !script.exists() {
-            self.fail("Сначала выполните voice\\setup.ps1".to_owned());
+            self.fail(paths::voice_missing());
             return;
         }
         if self.mode == VoiceMode::GeminiLive && self.voice_provider == ModelProvider::LiteLlm {
@@ -24,9 +26,9 @@ impl VoiceState {
         }
         match self.mode {
             VoiceMode::Local => {
-                let model = PathBuf::from("voice/models/vosk-model-small-ru-0.22");
+                let model = paths::voice_model();
                 if !model.exists() {
-                    self.fail("Сначала выполните voice\\setup.ps1".to_owned());
+                    self.fail(paths::voice_missing());
                     return;
                 }
             }
@@ -107,7 +109,7 @@ impl VoiceState {
     pub(super) fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let pid = child.id().to_string();
-            let result = Command::new("taskkill")
+            let result = paths::hidden_command("taskkill")
                 .args(["/PID", &pid, "/T", "/F"])
                 .status();
             if result.is_err() {

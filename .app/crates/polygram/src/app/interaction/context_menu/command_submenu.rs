@@ -39,6 +39,7 @@ pub(super) fn render_command_submenu(
                 ("Подключения", egui_lucide::Lucide::Database),
                 ("Лог", egui_lucide::Lucide::FileText),
                 ("Резервные копии", egui_lucide::Lucide::ArchiveRestore),
+                ("Обновления", egui_lucide::Lucide::Download),
             ],
         )
     };
@@ -137,6 +138,8 @@ pub(super) fn render_command_submenu(
                         actions.submenu_settings_sources = true;
                     } else if *item == "Резервные копии" {
                         actions.submenu_settings_backups = true;
+                    } else if *item == "Обновления" {
+                        actions.submenu_settings_updates = true;
                     }
                 }
                 if is_hovered {

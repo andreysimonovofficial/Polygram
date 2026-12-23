@@ -8,6 +8,7 @@ use std::{
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::app::paths;
 use crate::app::voice::{MediaConfig, ModelProvider};
 
 pub struct SpawnedWorker {
@@ -33,12 +34,11 @@ pub fn spawn(
     input_path: Option<&Path>,
     output_path: &Path,
 ) -> Result<SpawnedWorker, String> {
-    let python = PathBuf::from("voice/.venv/Scripts/python.exe");
-    let script = PathBuf::from("voice/crystal_worker.py");
+    let python = paths::python();
+    let script = paths::voice_script("crystal_worker.py");
     if !python.exists() || !script.exists() {
         return Err(
-            "Сначала выполните voice\\setup.ps1 с установленным Python-процессом Polygram."
-                .to_owned(),
+            paths::voice_missing(),
         );
     }
     let directory = PathBuf::from("logs/poly-media").join(format!("{process_id}-{run_id}"));
@@ -127,7 +127,7 @@ pub fn terminate(child: &mut Child) {
     }
     let pid = child.id().to_string();
     #[cfg(windows)]
-    let _ = Command::new("taskkill")
+    let _ = paths::hidden_command("taskkill")
         .args(["/PID", &pid, "/T", "/F"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

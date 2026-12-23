@@ -14,6 +14,31 @@ pub struct Connection {
     pub token: String,
 }
 
+/// Установленный мост подключается только к установленному Polygram:
+/// его данные лежат в папке пользователя. Из репозитория пути прежние.
+fn default_paths() -> Vec<PathBuf> {
+    let installed = std::env::current_exe()
+        .ok()
+        .and_then(|path| Some(path.parent()?.join("installed.txt").is_file()))
+        .unwrap_or(false);
+    if installed {
+        let data = std::env::var_os("POLYGRAM_DATA_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
+                Some(home.join("Polygram").join("Данные"))
+            });
+        return data
+            .map(|data| data.join("logs/mcp-connection.json"))
+            .into_iter()
+            .collect();
+    }
+    vec![
+        PathBuf::from("logs/mcp-connection.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../logs/mcp-connection.json"),
+    ]
+}
+
 /// Клиент локального канала управления живым приложением.
 #[derive(Clone)]
 pub struct BridgeClient {
@@ -26,10 +51,7 @@ impl BridgeClient {
     pub fn discover() -> Result<Self, String> {
         let paths = match std::env::var_os("POLYGRAM_MCP_CONNECTION") {
             Some(path) => vec![PathBuf::from(path)],
-            None => vec![
-                PathBuf::from("logs/mcp-connection.json"),
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../logs/mcp-connection.json"),
-            ],
+            None => default_paths(),
         };
         let mut attempts = Vec::new();
         for path in paths {

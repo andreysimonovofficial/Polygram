@@ -1,0 +1,12 @@
+[package]
+name = "polygram-release"
+description = "Подпись выпусков Polygram для автообновления"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+ring = "0.17"
+serde_json = "1"
+sha2 = "0.11"

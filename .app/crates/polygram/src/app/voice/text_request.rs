@@ -8,6 +8,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::paths;
+
 use super::{MediaConfig, ModelProvider, VoiceMessageEvent};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
@@ -89,10 +91,10 @@ impl TextRequest {
         if config.provider == ModelProvider::LiteLlm && config.base_url.trim().is_empty() {
             return Err("Укажите адрес LiteLLM в настройках Поли.".to_owned());
         }
-        let python = PathBuf::from("voice/.venv/Scripts/python.exe");
-        let script = PathBuf::from("voice/polygram_voice.py");
+        let python = paths::python();
+        let script = paths::voice_script("polygram_voice.py");
         if !python.exists() || !script.exists() {
-            return Err("Сначала выполните voice\\setup.ps1".to_owned());
+            return Err(paths::voice_missing());
         }
         std::fs::create_dir_all(&directory)
             .map_err(|error| format!("Не удалось создать папку запросов Поли: {error}"))?;
@@ -276,7 +278,7 @@ fn terminate_child(child: &mut Child) {
         return;
     }
     let pid = child.id().to_string();
-    let result = Command::new("taskkill")
+    let result = paths::hidden_command("taskkill")
         .args(["/PID", &pid, "/T", "/F"])
         .status();
     if result.is_err() {

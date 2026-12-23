@@ -1,6 +1,8 @@
 //! Оболочка egui Polygram: главное окно и холст.
 //! Точка входа приложения: отрисовывает фон и точечную сетку холста в CentralPanel.
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 
 use app::PolygramApp;
@@ -18,6 +20,14 @@ fn load_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    if let Err(error) = app::prepare_paths() {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Polygram")
+            .set_description(error)
+            .show();
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])

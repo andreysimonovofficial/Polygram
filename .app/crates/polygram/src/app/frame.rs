@@ -1,7 +1,7 @@
 use polygram_canvas::register_inter_fonts;
 
 use crate::app::{
-    actions, backups_window, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources,
+    actions, backups_window, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources, updates,
     PolygramApp,
 };
 
@@ -28,6 +28,8 @@ impl eframe::App for PolygramApp {
         }
         self.tick_voice();
         self.tick_production();
+        self.tick_updates(ui.ctx());
+        updates::window::render_notification(self, ui.ctx());
         let published = self.published();
 
         sidebar::render(self, ui, &published);
@@ -48,6 +50,7 @@ impl eframe::App for PolygramApp {
         sidebar::render_settings(self, ui.ctx(), &published);
         search::render(self, ui.ctx());
         backups_window::render(self, ui.ctx());
+        updates::window::render(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
         persistence::autosave(self);
         ui.ctx()

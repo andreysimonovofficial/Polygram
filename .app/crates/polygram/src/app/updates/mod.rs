@@ -1,0 +1,278 @@
+//! Автообновление установленного Polygram.
+//!
+//! Проверка и загрузка идут в фоне. Перезапуск происходит только по кнопке,
+//! поэтому работающее производство обновление само не прерывает.
+
+mod download;
+mod manifest;
+pub(crate) mod window;
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::app::backups::BackupKind;
+use crate::app::log::LogCategory;
+use crate::app::{paths, persistence, PolygramApp};
+use manifest::Release;
+
+/// Номер запущенной версии.
+pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+const RETRY_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const SETTINGS_FILE: &str = "updates.json";
+const DOWNLOAD_DIR: &str = "updates";
+
+/// Настройки обновления; хранятся отдельно от карты.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    automatic: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { automatic: true }
+    }
+}
+
+/// Что известно о новой версии.
+#[derive(Clone, Debug, PartialEq)]
+enum Stage {
+    /// Новой версии нет.
+    Current,
+    /// Новая версия есть, установщик ещё не скачан.
+    Available(Release),
+    /// Установщик скачивается.
+    Downloading(Release),
+    /// Установщик скачан и проверен.
+    Ready(Release, PathBuf),
+}
+
+enum Event {
+    Checked(Result<Option<Release>, String>),
+    Downloaded(Result<PathBuf, String>),
+}
+
+/// Состояние автообновления.
+pub struct UpdateState {
+    enabled: bool,
+    settings: Settings,
+    settings_path: PathBuf,
+    directory: PathBuf,
+    stage: Stage,
+    receiver: Option<Receiver<Event>>,
+    checking: bool,
+    last_check_failed: bool,
+    next_check: Instant,
+    /// Пользователь нажал «Обновить» до конца загрузки.
+    install_requested: bool,
+    /// Версия, уведомление о которой закрыто до следующего запуска.
+    dismissed: Option<String>,
+    error: Option<String>,
+    pub(crate) window_open: bool,
+}
+
+impl Default for UpdateState {
+    fn default() -> Self {
+        let state = Self::in_directory(paths::install_dir().is_some(), Path::new(""));
+        if state.enabled {
+            download::prune(&state.directory, CURRENT_VERSION);
+        }
+        state
+    }
+}
+
+impl UpdateState {
+    fn in_directory(enabled: bool, root: &Path) -> Self {
+        let settings_path = root.join(SETTINGS_FILE);
+        let settings = std::fs::read(&settings_path)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
+        Self {
+            enabled,
+            settings,
+            settings_path,
+            directory: root.join(DOWNLOAD_DIR),
+            stage: Stage::Current,
+            receiver: None,
+            checking: false,
+            last_check_failed: false,
+            next_check: Instant::now(),
+            install_requested: false,
+            dismissed: None,
+            error: None,
+            window_open: false,
+        }
+    }
+
+    fn set_automatic(&mut self, automatic: bool) {
+        self.settings.automatic = automatic;
+        let saved = serde_json::to_vec(&self.settings)
+            .map_err(|error| error.to_string())
+            .and_then(|data| std::fs::write(&self.settings_path, data).map_err(|error| error.to_string()));
+        if let Err(error) = saved {
+            self.error = Some(format!("Настройка не сохранена: {error}"));
+        }
+    }
+
+    /// Просит проверить новую версию при ближайшем кадре.
+    fn check_now(&mut self) {
+        self.next_check = Instant::now();
+        self.error = None;
+    }
+
+    fn run(&mut self, ctx: &egui::Context, work: impl FnOnce() -> Event + Send + 'static) {
+        let (sender, receiver) = channel();
+        let ctx = ctx.clone();
+        self.receiver = Some(receiver);
+        std::thread::spawn(move || {
+            let _ = sender.send(work());
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_download(&mut self, ctx: &egui::Context, release: Release) {
+        let directory = self.directory.clone();
+        self.error = None;
+        self.stage = Stage::Downloading(release.clone());
+        self.run(ctx, move || Event::Downloaded(download::fetch(&release, &directory)));
+    }
+
+    /// Применяет ответ фонового потока. Ошибка проверки на экран не выводится.
+    fn accept(&mut self, event: Event, now: Instant) -> Option<String> {
+        match event {
+            Event::Checked(Ok(found)) => {
+                self.checking = false;
+                self.last_check_failed = false;
+                self.next_check = now + CHECK_INTERVAL;
+                match (found, &self.stage) {
+                    // Тот же проверенный установщик повторно не скачивается.
+                    (Some(release), Stage::Ready(ready, _)) if *ready == release => {}
+                    (Some(release), _) => self.stage = Stage::Available(release),
+                    (None, _) => self.stage = Stage::Current,
+                }
+                None
+            }
+            Event::Checked(Err(error)) => {
+                self.checking = false;
+                self.last_check_failed = true;
+                self.next_check = now + RETRY_INTERVAL;
+                Some(format!("Проверка обновления не удалась: {error}"))
+            }
+            Event::Downloaded(result) => {
+                let Stage::Downloading(release) = self.stage.clone() else {
+                    return None;
+                };
+                match result {
+                    Ok(path) => {
+                        self.stage = Stage::Ready(release, path);
+                        None
+                    }
+                    Err(error) => {
+                        self.stage = Stage::Available(release);
+                        // Автозагрузка повторится после следующей проверки.
+                        self.next_check = now + RETRY_INTERVAL;
+                        if std::mem::take(&mut self.install_requested) {
+                            self.error = Some(format!("Не удалось скачать обновление: {error}"));
+                        }
+                        Some(format!("Загрузка обновления не удалась: {error}"))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Версия для уведомления. При автообновлении оно ждёт конца загрузки.
+    fn notification(&self) -> Option<&Release> {
+        let release = match &self.stage {
+            Stage::Current => return None,
+            Stage::Available(release) | Stage::Ready(release, _) => release,
+            Stage::Downloading(release) if self.install_requested || !self.settings.automatic => release,
+            Stage::Downloading(_) => return None,
+        };
+        (self.dismissed.as_deref() != Some(release.version.as_str())).then_some(release)
+    }
+}
+
+impl PolygramApp {
+    /// Проверяет, скачивает и по просьбе пользователя ставит новую версию.
+    pub(crate) fn tick_updates(&mut self, ctx: &egui::Context) {
+        if !self.updates.enabled {
+            return;
+        }
+        let event = self
+            .updates
+            .receiver
+            .as_ref()
+            .and_then(|receiver| receiver.try_recv().ok());
+        if let Some(event) = event {
+            self.updates.receiver = None;
+            let checked = matches!(event, Event::Checked(_));
+            if let Some(problem) = self.updates.accept(event, Instant::now()) {
+                self.log_event(LogCategory::Network, "update_error", None, problem, None, None, true);
+            }
+            if let Stage::Available(release) = self.updates.stage.clone() {
+                if checked && self.updates.settings.automatic {
+                    self.updates.start_download(ctx, release);
+                }
+            }
+        }
+        if self.updates.receiver.is_none() && Instant::now() >= self.updates.next_check {
+            self.updates.checking = true;
+            self.updates
+                .run(ctx, || Event::Checked(download::check(CURRENT_VERSION)));
+        }
+        if self.updates.install_requested && matches!(self.updates.stage, Stage::Ready(..)) {
+            self.updates.install_requested = false;
+            self.install_update_with(ctx, spawn_installer);
+        }
+    }
+
+    /// Кнопка «Обновить»: ставит скачанную версию или сначала докачивает её.
+    pub(crate) fn request_update(&mut self, ctx: &egui::Context) {
+        self.updates.install_requested = true;
+        self.updates.error = None;
+        if let Stage::Available(release) = self.updates.stage.clone() {
+            self.updates.start_download(ctx, release);
+        }
+    }
+
+    /// Проверенный установщик запускается только после сохранения карты и её копии.
+    fn install_update_with(
+        &mut self,
+        ctx: &egui::Context,
+        spawn: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) {
+        let Stage::Ready(release, path) = self.updates.stage.clone() else {
+            return;
+        };
+        if let Err(error) = download::verify_file(&path, &release) {
+            let _ = std::fs::remove_file(&path);
+            self.updates.stage = Stage::Available(release);
+            self.updates.error = Some(format!("Обновление отменено: {error}"));
+            return;
+        }
+        let result = persistence::backup_now(self, BackupKind::BeforeUpdate)
+            .map_err(|error| format!("карта не сохранена: {error}"))
+            .and_then(|_| spawn(&path).map_err(|error| format!("установщик не запустился: {error}")));
+        match result {
+            Ok(()) => Self::close_application(ctx),
+            Err(error) => self.updates.error = Some(format!("Обновление отменено, {error}")),
+        }
+    }
+}
+
+/// Установщик сам дождётся закрытия Polygram и запустит новую версию.
+fn spawn_installer(path: &Path) -> std::io::Result<()> {
+    std::process::Command::new(path)
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/POLYGRAMUPDATE=1"])
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests;
