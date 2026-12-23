@@ -7,21 +7,41 @@
 # Диспетчер
 
 - `get_workspace` → [[Санитизированное состояние MCP.md]]; `get_execution_status` → production.
-- `send_message` проверяет agent-poly или существующий объект, требует text, дедуплицирует event_id и сохраняет.
+- `fix_task` записывает задачу в чеклист основателя.
+- `send_message` требует text. С `source_id` сообщение проходит маршрут [[Агенты узлов.md]] `route_node_message` с `hop` и `widgets`; ответ содержит фактические `reply_queued` и `reply_error`. Без `source_id` работает прежний вариант: сообщение в чат Поли или существующего объекта с дедупликацией event_id.
+- `configure_node` и `configure_node_models` настраивают сущность и модели узлов.
+- `request_secret`, `authorize_source`, `get_google_oauth_status` обслуживают защищённые подключения.
 - `apply_template`, `control_execution`, `configure_model`, `set_enterprise_folder` делегируются профильным контурам.
 - list/get_source используют sanitized source_json.
 - create/rename/move/set_icon/focus/delete объектов → [[Команды объектов MCP.md]]; set_description → [[Описания объектов MCP.md]].
 - add/update/delete/connect/disconnect метрик → [[Команды показателей MCP.md]].
-- add/update/refresh/bind/delete источников обрабатываются здесь; delete_source требует [[Подтверждение рискованных действий.md]].
+- add/update/refresh/bind/delete подключений API обрабатываются здесь; delete_source требует [[Подтверждение рискованных действий.md]].
 - `get_action_result`, `save_workspace`; прочее имя — ошибка.
 
 `configure_model` принимает capability text/image/video/voice и provider gemini/litellm, выбирает model и необязательный base_url, сохраняет без автоматического выбора.
 
+`configure_node` меняет у Отдела или Процесса сущность (`agent`/`human`) и собственную модель и возвращает действующую модель, провайдера и её источник: `node`, `node_type` или `application`. `configure_node_models` задаёт модели по умолчанию для Отделов и Процессов и число сообщений контекста от 1 до 200.
+
 `control_execution` отдельно обрабатывает select_folder; остальные start/pause_toggle/single_cycle/retry сохраняют и возвращают accepted/control_applied=true, production_completed=false и фактический status. Сообщение прямо не подтверждает генерацию.
 
-# Источники
+# Фиксация задачи
 
-`add_source` применяет configure_source(creating=true), добавляет, запускает Discover и сохраняет только при успешном старте.
+`fix_task` требует непустой title. Путь файла берётся из настроек голоса `notes_path`; отсутствующий файл начинается с заголовка «Общий чеклист задач». Запись — пункт `- [ ] **название**` со строками «Запись», а также «Цель», «Требуемый результат» и «Ограничения», если они переданы.
+
+- Без `append` пункт с тем же названием заменяется, новый добавляется в конец.
+- С `append=true` к найденному пункту добавляется строка «Дополнение»; если пункта нет, он создаётся.
+
+Файл записывается с принудительной синхронизацией на диск. При реальном изменении голосовой модуль получает отметку `mark_notes_changed`. Тот же обработчик доступен другим частям приложения.
+
+# Защищённый ввод и Google
+
+`request_secret` проверяет чат-получатель и название, создаёт ссылку `source_secret…`, ожидающее действие и сообщение с полем секрета в чате. Возвращается `secret_ref`, но не значение. Если форму не удалось показать или сохранить, запрос отменяется.
+
+`authorize_source` запускает вход через [[Авторизация Google OAuth.md]]. `get_google_oauth_status` возвращает `not_started`, `pending`, `properties_pending`, `authorized` или `failed`, тексты ошибок и найденные ресурсы GA4.
+
+# Подключения API
+
+`add_source` применяет configure_source(creating=true), добавляет, запускает Discover и сохраняет только при успешном старте. Для входа через Google без сохранённого секрета Discover не запускается: возвращаются `started=false` и `authorization_required=true`.
 
 `update_source` запрещает deleted/disabled, изменяет клон, по refresh=true по умолчанию запускает Discover и возвращает фактический started.
 
@@ -29,11 +49,11 @@
 
 `bind_source_metric` проверяет source/external metric и Engine entry, добавляет binding, вызывает tick_sources и refresh(false), сохраняет. Возвращает binding, текущее value и refresh_started.
 
-`configure_source` валидирует непустое имя, http/https URL, get/post, JSON body, none/bearer/header, обязательные auth_header/token, manual/interval, положительный refresh_interval_secs, icon. При создании name/url обязательны, при обновлении меняются только переданные поля.
+`configure_source` валидирует непустое имя, http/https URL, get/post, JSON body, none/bearer/header/query/oauth2_refresh, обязательные auth_header, auth_query или oauth_client_id для своих режимов, manual/interval, положительный refresh_interval_secs, icon. При создании name/url обязательны, при обновлении меняются только переданные поля. Ключи в адресе и аргумент `auth_token` отклоняются без повторения значения в ошибке; для bearer/header/query нужна ссылка `auth_secret_ref` на уже сохранённый секрет.
 
 Helpers `required_str`, `optional_str`, `optional_u64`, `optional_bool` различают отсутствие/null и неверный тип аргумента.
 
-Теги: #API #JSON #MCP #Код #Команда #Модуль #Обновление #Привязка
+Теги: #API #JSON #MCP #Безопасность #Задача #Код #Команда #Модуль #Обновление #Привязка
 
 [[Санитизированное состояние MCP.md]]
 [[Команды объектов MCP.md]]
@@ -41,3 +61,6 @@ Helpers `required_str`, `optional_str`, `optional_u64`, `optional_bool` разл
 [[Описания объектов MCP.md]]
 [[Подтверждение рискованных действий.md]]
 [[Проверка MCP приложения.md]]
+[[Агенты узлов.md]]
+[[Авторизация Google OAuth.md]]
+[[Хранение ключей Поли.md]]

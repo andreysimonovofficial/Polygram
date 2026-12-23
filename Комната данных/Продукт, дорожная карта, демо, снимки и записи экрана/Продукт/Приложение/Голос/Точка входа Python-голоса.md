@@ -26,7 +26,7 @@ KeyboardInterrupt переводит state stopped. Другое исключе�
 
 # listen
 
-Загружает Vosk model small ru 0.22 и KaldiRecognizer 16 кГц; отсутствие модели требует setup.ps1. Используются неограниченная queue, флаги muted и armed.
+Через [[Загрузка модели распознавания.md]] загружает Vosk model small ru 0.22 и KaldiRecognizer 16 кГц; отсутствие модели требует setup.ps1. Используются неограниченная queue, флаги muted и armed.
 
 Callback при не-muted обновляет [[Громкость PCM16.md]] и добавляет bytes. Вложенный `execute` печатает команду, status executing, вызывает agent, затем muted=true на время ответа. После `speak_agent_reply` сохраняет event; в finally очищает audio queue, Reset recognizer и muted=false. Armed сбрасывается, state listening; once=true завершает после команды.
 
@@ -45,4 +45,5 @@ RawInputStream работает 16000/4000/int16/1. Завершённые Vosk-
 [[Локальный MCP-мост Python.md]]
 [[Локальный синтез речи Windows.md]]
 [[События и статусы Python-голоса.md]]
+[[Загрузка модели распознавания.md]]
 [[Запуск локальной Поли.md]]

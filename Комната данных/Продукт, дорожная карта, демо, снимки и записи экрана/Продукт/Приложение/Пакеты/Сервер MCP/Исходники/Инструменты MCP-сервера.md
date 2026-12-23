@@ -8,8 +8,9 @@
 
 Все структуры поддерживают Debug/Deserialize/Serialize/JsonSchema:
 
-- `CreateObjectArgs`: name, kind, id?, parent_id?, at?;
-- `AddMetricArgs`: object_id, name, direction, kind?, unit?, id?;
+- `CreateObjectArgs`: name, kind, id?, parent_id?, at?, обязательные icon (имя Lucide) и description;
+- `AddMetricArgs`: object_id, name, direction, kind?, unit?, id?, обязательное description;
+- `FixTaskArgs`: title, text?, append?, goal?, result?, constraints?;
 - `ConnectMetricsArgs`: from_object/from_entry/to_object/to_entry;
 - `ApplyTemplateArgs`: template_id;
 - `ControlExecutionArgs`: object_id/action;
@@ -31,20 +32,25 @@
 
 # Инструменты
 
-`#[tool_router]` объявляет 23 вызова:
+`#[tool_router]` объявляет 27 вызовов:
 - чтение get_workspace, get_execution_status, list_sources, get_source, get_action_result;
+- задачи fix_task — запись в общий Markdown-чеклист основателя;
 - производство apply_template, control_execution, set_enterprise_folder, configure_model;
 - объекты create_object, rename_object, move_object, set_object_icon, set_description, focus_object, delete_objects;
 - метрики add_metric, update_metric, delete_metric, connect_metrics, disconnect_metrics;
-- источники add_source, update_source, refresh_source, bind_source_metric, delete_source.
+- подключения API (в описаниях для агента слово «источник» заменено на «подключение API», имена инструментов прежние) add_source, update_source, refresh_source, bind_source_metric, delete_source.
 
 Все сериализуют args в #JSON и вызывают одноимённую UI-команду [[Команды MCP приложения.md]]. add_source и refresh_source дополнительно ждут исход через `source_refresh_result`; update_source ждёт только при refresh=true по умолчанию.
+
+`fix_task` всегда возвращает результат записи одной командой и ничего не ждёт. Вызовы configure_node, send_message, request_secret, authorize_source и get_google_oauth_status доступны Поли через [[Инструменты Gemini.md]], но этим сервером не объявлены.
+
+Поля `AddSourceArgs`/`UpdateSourceArgs` всё ещё содержат `auth_token`, однако приложение отклоняет секрет в аргументах; актуальные правила описаны в [[Команды MCP приложения.md]].
 
 `source_refresh_result` извлекает source_id из успешного результата и вызывает wait_for_source; без ID возвращает исходный ответ, ошибку пробрасывает как tool error.
 
 `tool_result` всегда формирует CallToolResult: success с pretty #JSON либо error с текстом. `pretty` использует serde_json pretty с fallback to_string.
 
-`ServerHandler::get_info` объявляет name=polygram, crate version, tools capability и инструкции: читать живую карту, не назначать ID без необходимости, дожидаться источников, проверять результат, не сообщать удаление до get_action_result, задавать один точный вопрос при неоднозначности и обращаться за credentials/платным разрешением.
+`ServerHandler::get_info` объявляет name=polygram, crate version, tools capability и инструкции: читать живую карту, не назначать ID без необходимости, дожидаться подключений API, проверять результат, не сообщать удаление до get_action_result, задавать один точный вопрос при неоднозначности и обращаться за credentials/платным разрешением.
 
 `run()` создаёт PolygramMcp на `rmcp::transport::stdio`, ждёт завершения service и не пишет служебные сообщения в stdout.
 
@@ -56,3 +62,4 @@
 [[Команды показателей MCP.md]]
 [[Удалённый MCP-шлюз.md]]
 [[Настройки сервера MCP.md]]
+[[Инструменты Gemini.md]]
