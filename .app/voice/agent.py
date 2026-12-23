@@ -52,6 +52,7 @@ class VoiceAgent:
     def __init__(self, bridge):
         self.bridge = bridge
         self.last_tour_step = None
+        self.last_enterprise_id = None
 
     def execute(self, utterance):
         """Выполняет одно поручение, не требуя облачной модели или платного API."""

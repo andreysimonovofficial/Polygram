@@ -125,6 +125,12 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertTrue(reply.changed)
         self.assertEqual(reply.text, "Готово.")
 
+    def test_status_question_on_empty_map_is_answered(self):
+        bridge = FakeBridge()
+        reply = VoiceAgent(bridge).execute("Поли, какой статус")
+        self.assertTrue(reply.text)
+        self.assertIn(("get_execution_status", {}), bridge.calls)
+
     def test_reads_process_count(self):
         self.agent.execute("создай процесс YouTube")
         self.assertEqual(self.agent.execute("сколько процессов на карте").text, "На карте 1 процессов.")
