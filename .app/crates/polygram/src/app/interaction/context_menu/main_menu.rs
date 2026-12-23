@@ -178,8 +178,6 @@ pub(super) fn render_main_menu(
                             actions.add_metric_request = true;
                         } else if *item == "Добавить в Результат" {
                             actions.add_metric_result = true;
-                        } else if *item == "Показатели" {
-                            actions.open_metrics = true;
                         } else if *item == "Настроить иконку" {
                             actions.open_cover_modal = true;
                         } else if *item == "Удалить" {

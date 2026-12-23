@@ -19,7 +19,6 @@ pub(super) struct MenuActions {
     pub restart_application: bool,
     pub add_metric_request: bool,
     pub add_metric_result: bool,
-    pub open_metrics: bool,
 }
 
 pub(super) struct MainMenuOutput {

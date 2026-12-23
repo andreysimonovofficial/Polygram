@@ -1,7 +1,6 @@
 //! Взаимодействие с пользователем: контекстное меню, диалоги показателей.
 
 pub mod add_metric;
-pub mod container_menu;
 pub mod cover_modal;
 pub mod create_process;
 pub mod metric_menu;

@@ -10,7 +10,6 @@ pub(super) fn menu_items(app: &PolygramApp) -> Vec<MenuItem> {
                 items.push(("Настроить иконку", egui_lucide::Lucide::Image));
                 items.push(("Добавить в Запрос", egui_lucide::Lucide::Plus));
                 items.push(("Добавить в Результат", egui_lucide::Lucide::Plus));
-                items.push(("Показатели", egui_lucide::Lucide::Settings));
                 items.push(("Переименовать", egui_lucide::Lucide::Pencil));
                 items.push(("Удалить", egui_lucide::Lucide::Trash));
             } else if obj.kind == polygram_core::types::NodeKind::Department {

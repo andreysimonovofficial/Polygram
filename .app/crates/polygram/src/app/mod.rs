@@ -119,7 +119,6 @@ pub struct PolygramApp {
     prev_place_object_open: bool,
     prev_rename_target: bool,
     prev_edit_target: bool,
-    prev_metrics_screen: bool,
     cached_geometry: Option<Geometry>,
     sources: sources::SourcesState,
     /// Последняя геометрия обычного окна для восстановления после Full Screen.
@@ -181,7 +180,6 @@ impl PolygramApp {
             prev_place_object_open: false,
             prev_rename_target: false,
             prev_edit_target: false,
-            prev_metrics_screen: false,
             cached_geometry: None,
             sources: sources::SourcesState::new(),
             window: persistence::NativeWindowSnapshot::default(),

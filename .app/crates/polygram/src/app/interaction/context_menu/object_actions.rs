@@ -1,15 +1,7 @@
-use polygram_core::runtime::Published;
-
-use super::super::container_menu;
 use super::state::MenuActions;
 use crate::app::PolygramApp;
 
-pub(super) fn apply_primary(
-    app: &mut PolygramApp,
-    published: &Published,
-    theme: polygram_canvas::Theme,
-    actions: &MenuActions,
-) {
+pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
     if actions.rename {
         if let Some(id) = &app.right_click_object {
             let current_name = app
@@ -63,13 +55,6 @@ pub(super) fn apply_primary(
                 polygram_core::types::Direction::Result,
                 count,
             );
-        }
-        app.right_click = None;
-    }
-    if actions.open_metrics {
-        if let Some(id) = &app.right_click_object {
-            app.dialogs.container_menu_target = Some(id.clone());
-            container_menu::handle_container_menu_dialog(app, published, theme);
         }
         app.right_click = None;
     }

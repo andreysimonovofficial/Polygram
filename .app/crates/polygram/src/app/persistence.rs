@@ -105,6 +105,18 @@ fn default_notes_path() -> String {
     "Основатель - Задачи.md".to_owned()
 }
 
+/// Поля удалённого окна «Показатели». Всегда пишутся пустыми: без них прежние
+/// версии Polygram не прочитают рабочий файл. Убрать, когда такие версии уйдут.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct LegacyMetricsScreen {
+    show_metrics_screen: bool,
+    metrics_target_object: Option<String>,
+    metrics_tab_chat: bool,
+    request_section_open: bool,
+    result_section_open: bool,
+}
+
 /// Видимое состояние рабочего пространства, восстанавливаемое после запуска.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ViewSnapshot {
@@ -146,11 +158,8 @@ pub struct ViewSnapshot {
     #[serde(default)]
     pub native_window: NativeWindowSnapshot,
     pub log_panel_open: bool,
-    pub show_metrics_screen: bool,
-    pub metrics_target_object: Option<String>,
-    pub metrics_tab_chat: bool,
-    pub request_section_open: bool,
-    pub result_section_open: bool,
+    #[serde(flatten)]
+    legacy_metrics_screen: LegacyMetricsScreen,
 }
 
 impl Default for ViewSnapshot {
@@ -176,11 +185,7 @@ impl Default for ViewSnapshot {
             voice_notes_path: default_notes_path(),
             native_window: NativeWindowSnapshot::default(),
             log_panel_open: false,
-            show_metrics_screen: false,
-            metrics_target_object: None,
-            metrics_tab_chat: false,
-            request_section_open: false,
-            result_section_open: false,
+            legacy_metrics_screen: LegacyMetricsScreen::default(),
         }
     }
 }
@@ -236,22 +241,7 @@ impl WorkspaceSnapshot {
                 voice_notes_path: app.voice.notes_path().to_string_lossy().to_string(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
-                show_metrics_screen: app.dialogs.show_metrics_screen,
-                metrics_target_object: app.dialogs.metrics_target_object.clone(),
-                metrics_tab_chat: app.dialogs.container_menu_tab
-                    == super::dialogs::ContainerMenuTab::Chat,
-                request_section_open: app
-                    .dialogs
-                    .container_menu_section_open
-                    .get(&Direction::Request)
-                    .copied()
-                    .unwrap_or(false),
-                result_section_open: app
-                    .dialogs
-                    .container_menu_section_open
-                    .get(&Direction::Result)
-                    .copied()
-                    .unwrap_or(false),
+                legacy_metrics_screen: LegacyMetricsScreen::default(),
             },
         }
     }
@@ -364,24 +354,6 @@ impl WorkspaceSnapshot {
         let sessions_interrupted = app.sidebar.interrupt_running_sessions(&active_production);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
-        app.dialogs.show_metrics_screen = view.show_metrics_screen;
-        app.dialogs.metrics_target_object = view
-            .metrics_target_object
-            .filter(|id| app.canvas.objects.iter().any(|object| object.id == *id));
-        if app.dialogs.metrics_target_object.is_none() {
-            app.dialogs.show_metrics_screen = false;
-        }
-        app.dialogs.container_menu_tab = if view.metrics_tab_chat {
-            super::dialogs::ContainerMenuTab::Chat
-        } else {
-            super::dialogs::ContainerMenuTab::Metrics
-        };
-        app.dialogs
-            .container_menu_section_open
-            .insert(Direction::Request, view.request_section_open);
-        app.dialogs
-            .container_menu_section_open
-            .insert(Direction::Result, view.result_section_open);
         app.prev_camera_zoom = app.canvas.camera.zoom;
         app.prev_camera_offset = app.canvas.camera.offset;
         if had_legacy_descriptions || sessions_migrated || sessions_interrupted {
@@ -718,8 +690,6 @@ mod tests {
         original.canvas.camera.zoom = 1.75;
         original.canvas.camera.offset = egui::vec2(120.0, -40.0);
         original.selected_objects = vec!["process".to_owned()];
-        original.dialogs.show_metrics_screen = true;
-        original.dialogs.metrics_target_object = Some("process".to_owned());
         original.sources.open();
         original.sources.ui.view.window_position = Some([30.0, 50.0]);
         original.sources.ui.view.window_size = Some([900.0, 550.0]);
@@ -741,7 +711,18 @@ mod tests {
             size: [1510.0, 920.0],
             maximized: true,
         };
-        let snapshot = WorkspaceSnapshot::capture(&original);
+        // Прежние версии требуют эти поля, а файлы от них приходят с открытым окном.
+        let mut file = serde_json::to_value(WorkspaceSnapshot::capture(&original))
+            .expect("serialize workspace");
+        assert_eq!(file["view"]["show_metrics_screen"], false);
+        assert!(file["view"]["metrics_target_object"].is_null());
+        for key in ["metrics_tab_chat", "request_section_open", "result_section_open"] {
+            assert_eq!(file["view"][key], false);
+        }
+        file["view"]["show_metrics_screen"] = true.into();
+        file["view"]["metrics_target_object"] = "process".into();
+        let snapshot: WorkspaceSnapshot =
+            serde_json::from_value(file).expect("read previous version file");
         drop(original);
 
         let mut restored = PolygramApp::new();
@@ -760,7 +741,6 @@ mod tests {
         assert_eq!(restored.canvas.camera.zoom, 1.75);
         assert_eq!(restored.canvas.camera.offset, egui::vec2(120.0, -40.0));
         assert_eq!(restored.selected_objects, vec!["process".to_owned()]);
-        assert!(restored.dialogs.show_metrics_screen);
         assert!(restored.sources.ui.view.open);
         assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
         assert_eq!(restored.voice.mode(), VoiceMode::Local);

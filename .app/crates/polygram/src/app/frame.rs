@@ -30,21 +30,6 @@ impl eframe::App for PolygramApp {
         self.tick_production();
         let published = self.published();
 
-        if self.dialogs.show_metrics_screen {
-            interaction::container_menu::render_metrics_screen(
-                self,
-                ui,
-                &published,
-                self.canvas.theme,
-            );
-            sources::window::render(self, ui.ctx(), &published);
-            sidebar::render_settings(self, ui.ctx(), &published);
-            persistence::autosave(self);
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(500));
-            return;
-        }
-
         sidebar::render(self, ui, &published);
         egui::CentralPanel::default().show(ui, |ui| {
             self.handle_canvas_panel(ui, &published);

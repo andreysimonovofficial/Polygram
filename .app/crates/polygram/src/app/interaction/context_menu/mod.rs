@@ -45,7 +45,7 @@ pub fn context_menu(
     creation_actions::apply_submenu_create(app, published, &actions);
     session_actions::apply_settings(app, &actions);
     creation_actions::apply_main_create(app, published, &actions);
-    object_actions::apply_primary(app, published, theme, &actions);
+    object_actions::apply_primary(app, &actions);
     close::update_close_flag(app, ctx, &output.item_rects, &mut actions);
     object_actions::apply_secondary(app, &actions);
     close::finish(app, &output, &actions);
