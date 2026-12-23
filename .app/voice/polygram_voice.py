@@ -100,14 +100,16 @@ def speak_agent_reply(agent, reply, status, speech_enabled):
 def listen(agent, status, once=False, speech_enabled=True):
     """Слушает микрофон только локально и сообщает каждое состояние в Polygram."""
     import sounddevice
-    from vosk import KaldiRecognizer, Model, SetLogLevel
+    from vosk import KaldiRecognizer, SetLogLevel
+
+    from vosk_model import load_model
 
     SetLogLevel(-1)
     status.update(state="loading_model")
     model_path = Path(__file__).resolve().parent / "models" / "vosk-model-small-ru-0.22"
     if not model_path.exists():
         raise RuntimeError("Сначала выполните voice\\setup.ps1 для установки русской модели.")
-    model = Model(str(model_path))
+    model = load_model(model_path)
     recognizer = KaldiRecognizer(model, 16000)
     audio = queue.Queue()
     muted = False

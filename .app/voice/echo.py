@@ -46,10 +46,12 @@ class EchoGate:
         if not model_path.exists():
             return
         try:
-            from vosk import KaldiRecognizer, Model, SetLogLevel
+            from vosk import KaldiRecognizer, SetLogLevel
+
+            from vosk_model import load_model
 
             SetLogLevel(-1)
-            self.recognizer = KaldiRecognizer(Model(str(model_path)), 16000)
+            self.recognizer = KaldiRecognizer(load_model(model_path), 16000)
         except Exception:
             self.recognizer = None
 
