@@ -9,7 +9,7 @@ use super::{
     state::NodeEntityKind,
     style,
 };
-use crate::app::{design, persistence, voice, PolygramApp};
+use crate::app::{design, mcp, persistence, voice, PolygramApp};
 
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
     let Some(target_id) = app.sidebar.settings_target.clone() else {
@@ -82,6 +82,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                                     voice::ModelProvider::LiteLlm,
                                     &node_models_refs,
                                 );
+                                mcp::agent::render(ui, &mut app.agent_access, &app.canvas.theme);
                                 node_settings_changed |= voice::render_settings(
                                     ui,
                                     &mut app.voice,

@@ -23,6 +23,7 @@ impl eframe::App for PolygramApp {
         }
 
         self.tick_mcp();
+        self.agent_access.tick(ui.ctx());
         self.tick_sources();
         if let Some(url) = self.sources.take_pending_browser_url() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(url));

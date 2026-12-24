@@ -133,6 +133,28 @@ pub fn delete_litellm() -> Result<(), String> {
     }
 }
 
+/// Ключ, по которому агент находит этот Polygram через интернет.
+pub(crate) fn load_agent_key() -> Option<String> {
+    #[cfg(windows)]
+    return entry_named("AGENT_ACCESS_KEY").ok()?.get_password().ok();
+    #[cfg(not(windows))]
+    None
+}
+
+pub(crate) fn save_agent_key(key: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        entry_named("AGENT_ACCESS_KEY")?
+            .set_password(key)
+            .map_err(|error| format!("Не удалось сохранить ключ агента: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = key;
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
+}
+
 pub(crate) fn load_source_secret(reference: &str) -> Result<String, String> {
     #[cfg(windows)]
     {

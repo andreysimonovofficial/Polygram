@@ -1,5 +1,6 @@
 //! Локальный защищённый канал MCP с исполнением команд только в UI-потоке.
 
+pub(crate) mod agent;
 pub(crate) mod commands;
 mod descriptions;
 mod metrics;
@@ -78,6 +79,7 @@ impl PolygramApp {
     pub fn enable_mcp(&mut self, ctx: &egui::Context) -> Result<(), String> {
         if self.mcp.is_none() {
             self.mcp = Some(McpState::start(ctx)?);
+            self.agent_access = agent::AgentAccess::load(ctx);
         }
         Ok(())
     }
