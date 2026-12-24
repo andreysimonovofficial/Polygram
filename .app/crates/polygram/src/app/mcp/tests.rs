@@ -282,6 +282,32 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     assert_eq!(process["results"][0]["name"], "Просмотры видео");
     assert_eq!(process["results"][0]["value"]["value"], 42.0);
 
+    // Так MCP-клиент присылает правку одного поля: остальные приходят пустыми.
+    call(
+        &mut app,
+        "update_metric",
+        json!({ "object_id": object_id, "entry_id": "Просмотры", "name": null, "unit": null, "value": null, "required": null, "fact": null, "max": 90, "clear": null }),
+    );
+    let (_, entry_ix) = app.engine.find_entry(object_id, "Просмотры").unwrap();
+    assert_eq!(app.engine.values().value[entry_ix.idx()], MetricValue::Number(42.0));
+    assert_eq!(app.engine.values().max[entry_ix.idx()], Some(MetricValue::Number(90.0)));
+    call(
+        &mut app,
+        "update_metric",
+        json!({ "object_id": object_id, "entry_id": "Просмотры", "clear": ["max"] }),
+    );
+    assert_eq!(app.engine.values().value[entry_ix.idx()], MetricValue::Number(42.0));
+    assert_eq!(app.engine.values().max[entry_ix.idx()], None);
+    let workspace = call(&mut app, "get_workspace", json!({}));
+    assert!(workspace.to_string().contains("Просмотры видео"));
+    for wrong in [
+        json!({ "object_id": object_id, "entry_id": "Просмотры", "clear": ["name"] }),
+        json!({ "object_id": object_id, "entry_id": "Просмотры", "value": 1, "clear": ["value"] }),
+        json!({ "object_id": object_id, "entry_id": "Просмотры", "value": null }),
+    ] {
+        assert!(commands::execute(&mut app, "update_metric", wrong).is_err());
+    }
+
     call(
         &mut app,
         "focus_object",

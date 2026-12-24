@@ -250,6 +250,8 @@ pub struct UpdateMetricArgs {
     pub required: Option<JsonValue>,
     pub fact: Option<JsonValue>,
     pub max: Option<JsonValue>,
+    /// Какие значения очистить: value, required, fact или max. Непереданные поля не меняются.
+    pub clear: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -520,7 +522,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Изменить название, единицу или значения конкретной записи без изменения её ID."
+        description = "Изменить название, единицу или значения конкретной записи без изменения её ID. Передавай только изменяемые поля: остальные сохраняются. Очистка значения — только через clear."
     )]
     fn update_metric(
         &self,

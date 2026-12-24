@@ -118,6 +118,8 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     }))
 }
 
+/// Меняет только переданные поля. Пустое (`null`) поле значит «не менять»: MCP-клиенты
+/// присылают так все незаполненные аргументы. Очистка — только явным списком `clear`.
 pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let object_id = required_str(params, "object_id")?;
     let entry_id = required_str(params, "entry_id")?;
@@ -148,9 +150,18 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             unit,
         });
     }
+    let cleared = cleared_fields(params)?;
+    let field = |key: &str| -> Result<Option<MetricValue>, String> {
+        let given = params.get(key).is_some_and(|value| !value.is_null());
+        match (given, cleared.contains(&key)) {
+            (true, true) => Err(format!("Field is both set and cleared: {key}")),
+            (true, false) => parse_metric_value(params, key, definition.kind).map(Some),
+            (false, true) => Ok(Some(MetricValue::Null)),
+            (false, false) => Ok(None),
+        }
+    };
     for (key, required) in [("value", false), ("required", true)] {
-        if params.get(key).is_some() {
-            let value = parse_metric_value(params, key, definition.kind)?;
+        if let Some(value) = field(key)? {
             commands.push(if required {
                 Command::SetRequired {
                     object: object_id.to_owned(),
@@ -166,19 +177,15 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             });
         }
     }
-    if params.get("fact").is_some() {
+    if let Some(fact) = field("fact")? {
         commands.push(Command::SetFact {
             object: object_id.to_owned(),
             entry: entry_id.to_owned(),
-            fact: parse_metric_value(params, "fact", definition.kind)?,
+            fact,
         });
     }
-    if let Some(max) = params.get("max") {
-        let max = if max.is_null() {
-            None
-        } else {
-            Some(parse_metric_value(params, "max", definition.kind)?)
-        };
+    if let Some(max) = field("max")? {
+        let max = (max != MetricValue::Null).then_some(max);
         commands.push(Command::SetMax {
             object: object_id.to_owned(),
             entry: entry_id.to_owned(),
@@ -288,6 +295,22 @@ fn apply_batch(
             ))
         }
     }
+}
+
+fn cleared_fields(params: &JsonValue) -> Result<Vec<&str>, String> {
+    let Some(list) = params.get("clear").filter(|list| !list.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let error = || "clear must list only value, required, fact or max".to_owned();
+    list.as_array()
+        .ok_or_else(error)?
+        .iter()
+        .map(|name| {
+            name.as_str()
+                .filter(|name| ["value", "required", "fact", "max"].contains(name))
+                .ok_or_else(error)
+        })
+        .collect()
 }
 
 fn parse_direction(value: &str) -> Result<Direction, String> {

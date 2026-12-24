@@ -180,7 +180,7 @@ _DECLARATIONS = [
     ),
     _tool(
         "update_metric",
-        "Изменить название, единицу или значения конкретного показателя; ID и привязки сохраняются.",
+        "Изменить название, единицу или значения конкретного показателя; ID, привязки и непереданные поля сохраняются. Очистка значения — через clear.",
         {
             **_OBJECT_ID,
             **_ENTRY_ID,
@@ -190,6 +190,7 @@ _DECLARATIONS = [
             "required": {},
             "fact": {},
             "max": {},
+            "clear": {"type": "ARRAY", "items": {"type": "STRING", "enum": ["value", "required", "fact", "max"]}},
         },
         ["object_id", "entry_id"],
     ),
