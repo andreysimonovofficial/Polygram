@@ -13,6 +13,7 @@ pub(crate) fn render_notification(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let waiting = app.updates.install_requested;
     let error = app.updates.error.clone();
+    let automatic = app.updates.installs_itself();
     let mut update = false;
     let mut close = false;
     egui::Area::new(egui::Id::new("update_notification"))
@@ -32,6 +33,9 @@ pub(crate) fn render_notification(app: &mut PolygramApp, ctx: &egui::Context) {
                     design::label(ui, &theme, format!("Polygram {}", release.version));
                     if let Some(error) = error {
                         design::muted(ui, &theme, error);
+                    }
+                    if automatic {
+                        design::muted(ui, &theme, "Установится сама, когда Polygram освободится.");
                     }
                     ui.add_space(10.0);
                     if waiting {

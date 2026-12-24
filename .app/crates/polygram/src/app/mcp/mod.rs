@@ -88,6 +88,7 @@ impl PolygramApp {
             return;
         };
         while let Ok(request) = state.receiver.try_recv() {
+            self.updates.note_activity();
             let result = commands::execute(self, &request.method, request.params);
             let _ = request.response.send(result);
         }

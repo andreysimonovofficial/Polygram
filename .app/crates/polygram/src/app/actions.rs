@@ -72,6 +72,11 @@ impl ActionState {
         }))
     }
 
+    /// Человек ещё не ответил на окно подтверждения.
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some() || self.pending_secret.is_some()
+    }
+
     pub fn request_secret(
         &mut self,
         target_id: &str,

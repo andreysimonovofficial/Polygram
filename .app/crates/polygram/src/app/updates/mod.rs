@@ -1,7 +1,7 @@
 //! Автообновление установленного Polygram.
 //!
-//! Проверка и загрузка идут в фоне. Перезапуск происходит только по кнопке,
-//! поэтому работающее производство обновление само не прерывает.
+//! Проверка и загрузка идут в фоне. Скачанная версия ставится сама, когда Polygram
+//! свободен: работу человека, агента и производства обновление не прерывает.
 
 mod download;
 mod manifest;
@@ -20,21 +20,30 @@ use manifest::Release;
 
 /// Номер запущенной версии.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
-const RETRY_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const CHECK_INTERVAL: Duration = Duration::from_secs(60);
+/// После сбоя загрузки пауза дольше: установщик весит десятки мегабайт.
+const RETRY_DOWNLOAD_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Сколько должно быть тихо перед установкой без кнопки.
+const QUIET_INTERVAL: Duration = Duration::from_secs(10);
 const SETTINGS_FILE: &str = "updates.json";
 const DOWNLOAD_DIR: &str = "updates";
 
 /// Настройки обновления; хранятся отдельно от карты.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
     automatic: bool,
+    /// Версия, которую уже ставили без кнопки. Вторая попытка — только по кнопке,
+    /// иначе неудачная установка перезапускала бы Polygram по кругу.
+    attempted: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { automatic: true }
+        Self {
+            automatic: true,
+            attempted: None,
+        }
     }
 }
 
@@ -67,6 +76,8 @@ pub struct UpdateState {
     checking: bool,
     last_check_failed: bool,
     next_check: Instant,
+    /// Последнее действие человека или агента.
+    last_activity: Instant,
     /// Пользователь нажал «Обновить» до конца загрузки.
     install_requested: bool,
     /// Версия, уведомление о которой закрыто до следующего запуска.
@@ -102,6 +113,7 @@ impl UpdateState {
             checking: false,
             last_check_failed: false,
             next_check: Instant::now(),
+            last_activity: Instant::now(),
             install_requested: false,
             dismissed: None,
             error: None,
@@ -111,12 +123,28 @@ impl UpdateState {
 
     fn set_automatic(&mut self, automatic: bool) {
         self.settings.automatic = automatic;
+        self.save_settings();
+    }
+
+    fn save_settings(&mut self) {
         let saved = serde_json::to_vec(&self.settings)
             .map_err(|error| error.to_string())
             .and_then(|data| std::fs::write(&self.settings_path, data).map_err(|error| error.to_string()));
         if let Err(error) = saved {
             self.error = Some(format!("Настройка не сохранена: {error}"));
         }
+    }
+
+    /// Откладывает установку без кнопки: в Polygram кто-то работает.
+    pub(crate) fn note_activity(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    /// Скачанную версию можно поставить без кнопки, если её ещё не пробовали ставить.
+    fn installs_itself(&self) -> bool {
+        self.settings.automatic
+            && matches!(&self.stage, Stage::Ready(release, _)
+                if self.settings.attempted.as_ref() != Some(&release.version))
     }
 
     /// Просит проверить новую версию при ближайшем кадре.
@@ -159,9 +187,10 @@ impl UpdateState {
             }
             Event::Checked(Err(error)) => {
                 self.checking = false;
-                self.last_check_failed = true;
-                self.next_check = now + RETRY_INTERVAL;
-                Some(format!("Проверка обновления не удалась: {error}"))
+                self.next_check = now + CHECK_INTERVAL;
+                // Без сети проверка падает каждую минуту: в журнал идёт только первый сбой.
+                let repeated = std::mem::replace(&mut self.last_check_failed, true);
+                (!repeated).then(|| format!("Проверка обновления не удалась: {error}"))
             }
             Event::Downloaded(result) => {
                 let Stage::Downloading(release) = self.stage.clone() else {
@@ -175,7 +204,7 @@ impl UpdateState {
                     Err(error) => {
                         self.stage = Stage::Available(release);
                         // Автозагрузка повторится после следующей проверки.
-                        self.next_check = now + RETRY_INTERVAL;
+                        self.next_check = now + RETRY_DOWNLOAD_INTERVAL;
                         if std::mem::take(&mut self.install_requested) {
                             self.error = Some(format!("Не удалось скачать обновление: {error}"));
                         }
@@ -204,6 +233,9 @@ impl PolygramApp {
         if !self.updates.enabled {
             return;
         }
+        if ctx.input(|input| !input.events.is_empty() || input.pointer.any_down()) {
+            self.updates.note_activity();
+        }
         let event = self
             .updates
             .receiver
@@ -229,7 +261,47 @@ impl PolygramApp {
         if self.updates.install_requested && matches!(self.updates.stage, Stage::Ready(..)) {
             self.updates.install_requested = false;
             self.install_update_with(ctx, spawn_installer);
+        } else {
+            self.install_when_free(ctx, spawn_installer);
         }
+    }
+
+    /// Ставит скачанную версию без кнопки, если ничего не выполняется.
+    fn install_when_free(
+        &mut self,
+        ctx: &egui::Context,
+        spawn: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) {
+        if !self.updates.installs_itself() || self.is_working() {
+            return;
+        }
+        if let Stage::Ready(release, _) = &self.updates.stage {
+            self.updates.settings.attempted = Some(release.version.clone());
+            self.updates.save_settings();
+        }
+        self.install_update_with(ctx, spawn);
+    }
+
+    /// Идёт работа, которую перезапуск прервал бы или потерял.
+    fn is_working(&self) -> bool {
+        let dialogs = &self.dialogs;
+        self.updates.last_activity.elapsed() < QUIET_INTERVAL
+            || !self.production.active_process_ids().is_empty()
+            || self.voice.active()
+            || self.voice.text_request_active()
+            || self.actions.waiting()
+            || self.rename_target.is_some()
+            || self.sidebar.settings_target.is_some()
+            || self.sidebar.editing_description
+            || !self.sidebar.composer.trim().is_empty()
+            || !self.sidebar.pending_attachments.is_empty()
+            || dialogs.rename_target.is_some()
+            || dialogs.edit_target.is_some()
+            || dialogs.place_object_confirm.is_some()
+            || dialogs.add_metric_target.is_some()
+            || dialogs.metric_edit.is_some()
+            || dialogs.delete_confirm.is_some()
+            || dialogs.cover_modal_open
     }
 
     /// Кнопка «Обновить»: ставит скачанную версию или сначала докачивает её.

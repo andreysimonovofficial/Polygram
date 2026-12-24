@@ -44,7 +44,9 @@ fn offline_check_is_silent_and_retried() {
     let now = Instant::now();
     assert!(state.accept(Event::Checked(Err("нет сети".into())), now).is_some());
     assert!(state.error.is_none() && state.notification().is_none());
-    assert_eq!(state.next_check, now + RETRY_INTERVAL);
+    assert_eq!(state.next_check, now + Duration::from_secs(60));
+    let repeated = state.accept(Event::Checked(Err("нет сети".into())), now);
+    assert!(repeated.is_none(), "журнал не заполняется одинаковыми записями");
 }
 
 #[test]
@@ -94,6 +96,53 @@ fn update_saves_map_and_copy_before_installer_and_closes() {
         .commands
         .contains(&egui::ViewportCommand::Close));
     assert!(app.persistence.backups.list().iter().any(|copy| copy.kind == BackupKind::BeforeUpdate));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Возвращает, запустился ли установщик без нажатия кнопки.
+fn installs_without_button(app: &mut PolygramApp) -> bool {
+    let mut started = false;
+    run_ui(
+        &egui::Context::default(),
+        viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]),
+        |ctx| {
+            app.install_when_free(ctx, |_| {
+                started = true;
+                Ok(())
+            })
+        },
+    );
+    started
+}
+
+#[test]
+fn downloaded_version_installs_itself_once_and_only_when_free() {
+    let (mut app, directory) = test_app("update_automatic");
+    app.updates = UpdateState::in_directory(true, &directory);
+    let installer = directory.join("setup.exe");
+    std::fs::write(&installer, b"installer").unwrap();
+    app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer.clone());
+    assert!(!installs_without_button(&mut app), "человек только что работал");
+
+    let quiet = Instant::now().checked_sub(QUIET_INTERVAL).unwrap();
+    app.updates.last_activity = quiet;
+    app.sidebar.composer = "недописанное сообщение".into();
+    assert!(!installs_without_button(&mut app), "черновик не теряется");
+    app.sidebar.composer.clear();
+    app.updates.settings.automatic = false;
+    assert!(!installs_without_button(&mut app), "автообновление выключено");
+    app.updates.settings.automatic = true;
+
+    assert!(installs_without_button(&mut app));
+    assert!(app.persistence.backups.list().iter().any(|copy| copy.kind == BackupKind::BeforeUpdate));
+    // Установка не удалась, и открылась прежняя версия: по кругу она не ставится.
+    app.updates = UpdateState::in_directory(true, &directory);
+    app.updates.last_activity = quiet;
+    app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer.clone());
+    assert!(!installs_without_button(&mut app));
+    app.updates.stage = Stage::Ready(release("9.0.1", b"installer"), installer);
+    assert!(installs_without_button(&mut app), "следующая версия ставится сама");
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
