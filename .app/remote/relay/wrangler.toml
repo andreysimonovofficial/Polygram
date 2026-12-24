@@ -1,0 +1,24 @@
+# Связь агентов с Polygram через интернет: ADR-012.
+# Публикация из папки .app: npx wrangler deploy --config remote/relay/wrangler.toml
+name = "polygram-agent-relay"
+main = "index.js"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "agent.polygram.id", custom_domain = true }]
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "LINK"
+class_name = "Link"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Link"]
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1002"
+simple = { limit = 600, period = 60 }
