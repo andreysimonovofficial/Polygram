@@ -267,9 +267,10 @@ impl PolygramApp {
 }
 
 /// Установщик сам дождётся закрытия Polygram и запустит новую версию.
+/// /SILENT оставляет на экране только окно с полосой загрузки.
 fn spawn_installer(path: &Path) -> std::io::Result<()> {
     std::process::Command::new(path)
-        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/POLYGRAMUPDATE=1"])
+        .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/POLYGRAMUPDATE=1"])
         .spawn()
         .map(|_| ())
 }
