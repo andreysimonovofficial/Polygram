@@ -322,7 +322,6 @@ fn poly_settings_use_branded_modal_and_contain_gemini_key() {
         "target={:?}, text={text}",
         app.sidebar.settings_target
     );
-    assert!(text.contains("GEMINI_API_KEY"), "text={text}");
     for expected in [
         "Модели по способностям",
         "Текст",
@@ -360,6 +359,28 @@ fn poly_settings_use_branded_modal_and_contain_gemini_key() {
         "missing fullscreen modal backdrop: {backdrop_rects:?}"
     );
     output.textures_delta.clear();
+
+    // Поле ключа Gemini ниже видимой части: до него доходят прокруткой.
+    let mut text = String::new();
+    for step in 1..=10 {
+        let mut scroll = input();
+        scroll.time = Some(10.0 + f64::from(step));
+        scroll.events = vec![
+            egui::Event::PointerMoved(egui::pos2(640.0, 400.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -400.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::default(),
+            },
+        ];
+        text = frame_text(&mut app, &context, scroll);
+        if text.contains("GEMINI_API_KEY") {
+            break;
+        }
+    }
+    assert!(text.contains("GEMINI_API_KEY"), "text={text}");
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
 }
