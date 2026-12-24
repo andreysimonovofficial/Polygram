@@ -46,6 +46,14 @@ fn agent_builds_structure_binds_source_and_saves_workspace() {
     )
     .expect_err("raw MCP secrets must be rejected");
     assert!(!direct_key_error.contains("private-value"));
+    // Мост присылает незаполненные поля как null: они не мешают и доходят до проверки адреса.
+    let empty_fields = commands::execute(
+        &mut app,
+        "add_source",
+        json!({ "name": "Пустые поля", "url": "ftp://example.test", "method": null, "auth_token": null }),
+    )
+    .expect_err("unsupported URL scheme");
+    assert!(empty_fields.contains("http://"), "{empty_fields}");
     let missing_oauth_client_id = commands::execute(
         &mut app,
         "add_source",

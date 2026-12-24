@@ -577,6 +577,12 @@ fn configure_source(
     params: &JsonValue,
     creating: bool,
 ) -> Result<(), String> {
+    // Мост передаёт незаполненные поля как null: это «не менять», а не пустое значение.
+    let mut params = params.clone();
+    if let Some(fields) = params.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
+    let params = &params;
     if creating || params.get("name").is_some() {
         let name = required_str(params, "name")?.trim();
         if name.is_empty() {

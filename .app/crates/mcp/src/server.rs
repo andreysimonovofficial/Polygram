@@ -150,16 +150,24 @@ pub struct AddSourceArgs {
     pub method: Option<String>,
     /// JSON-тело POST-запроса строкой.
     pub body: Option<String>,
-    /// Авторизация: none, bearer или header; по умолчанию none.
+    /// Авторизация: none, bearer, header или query; по умолчанию none.
     pub auth_mode: Option<String>,
     /// Название заголовка для auth_mode=header.
     pub auth_header: Option<String>,
-    /// Секрет передаётся только в локальное приложение и не возвращается инструментами чтения.
-    pub auth_token: Option<String>,
+    /// Название параметра адреса для auth_mode=query.
+    pub auth_query: Option<String>,
+    /// Ссылка secret_ref из request_secret. Сам ключ сюда не передаётся.
+    pub auth_secret_ref: Option<String>,
     /// Режим: manual или interval; по умолчанию manual.
     pub refresh_mode: Option<String>,
     pub refresh_interval_secs: Option<u64>,
     pub icon: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct RequestSecretArgs {
+    /// Что ввести, например «Ключ YouTube Data API».
+    pub title: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -171,7 +179,9 @@ pub struct UpdateSourceArgs {
     pub body: Option<String>,
     pub auth_mode: Option<String>,
     pub auth_header: Option<String>,
-    pub auth_token: Option<String>,
+    pub auth_query: Option<String>,
+    /// Ссылка secret_ref из request_secret. Сам ключ сюда не передаётся.
+    pub auth_secret_ref: Option<String>,
     pub refresh_mode: Option<String>,
     pub refresh_interval_secs: Option<u64>,
     pub icon: Option<String>,
@@ -269,7 +279,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Зафиксировать задачу в общем Markdown-чеклисте основателя с целью, требуемым результатом и известными ограничениями."
+        description = "Зафиксировать задачу в общем Markdown-чеклисте человека с целью, требуемым результатом и известными ограничениями."
     )]
     fn fix_task(
         &self,
@@ -403,6 +413,19 @@ impl PolygramMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let result = self.call("add_source", serde_json::to_value(args).unwrap_or_default());
         source_refresh_result(self, result)
+    }
+
+    #[tool(
+        description = "Попросить человека ввести ключ API в защищённое поле Polygram. Возвращает secret_ref для auth_secret_ref и action_id: дождись ввода через get_action_result. Ключ агенту не показывается."
+    )]
+    fn request_secret(
+        &self,
+        Parameters(args): Parameters<RequestSecretArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "request_secret",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(
@@ -591,7 +614,7 @@ impl ServerHandler for PolygramMcp {
         info.server_info = implementation;
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.instructions = Some(
-            "Исполняй поручения основателя до готового результата. Если цель или объект неоднозначны, задай один точный вопрос и не выбирай наугад. Сначала изучи живую карту и подключения API; используй существующие объекты и создавай только недостающие. Не назначай ID новых объектов без необходимости: приложение выдаёт системные ID. Для внешнего значения найди подключение API по URL, дождись полей, выбери подходящее по смыслу поле, привяжи его и проверь результат. Переименование, перемещение, изменение показателей, навигация, подключения API и связи сохраняются сразу. Удаление объектов, показателей и подключений API требует модального подтверждения: после delete_* дождись решения через get_action_result и сообщай только фактический исход. Обращайся к основателю за недоступными учётными данными, разрешением на платное действие или при критической неоднозначности."
+            "Исполняй поручения человека до готового результата. Если цель или объект неоднозначны, задай один точный вопрос и не выбирай наугад. Сначала изучи живую карту и подключения API; используй существующие объекты и создавай только недостающие. Не назначай ID новых объектов без необходимости: приложение выдаёт системные ID. Для внешнего значения найди подключение API по URL, дождись полей, выбери подходящее по смыслу поле, привяжи его и проверь результат. Переименование, перемещение, изменение показателей, навигация, подключения API и связи сохраняются сразу. Удаление объектов, показателей и подключений API требует модального подтверждения: после delete_* дождись решения через get_action_result и сообщай только фактический исход. Обращайся к человеку за недоступными учётными данными, разрешением на платное действие или при критической неоднозначности."
                 .to_owned(),
         );
         info
