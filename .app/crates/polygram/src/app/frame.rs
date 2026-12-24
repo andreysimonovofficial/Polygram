@@ -11,6 +11,7 @@ impl eframe::App for PolygramApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        crate::graphics::frame_started(ui.ctx());
         if !self.image_loaders_installed {
             egui_extras::loaders::install_image_loaders(ui.ctx());
             self.image_loaders_installed = true;

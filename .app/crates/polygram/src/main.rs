@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod graphics;
 
 use app::PolygramApp;
 
@@ -37,15 +38,11 @@ fn main() -> eframe::Result {
             .with_icon(load_icon()),
         ..Default::default()
     };
-    eframe::run_native(
-        "Polygram",
-        options,
-        Box::new(|cc| {
-            let mut app = PolygramApp::new();
-            if let Err(error) = app.enable_mcp(&cc.egui_ctx) {
-                eprintln!("Не удалось запустить локальный MCP-канал: {error}");
-            }
-            Ok(Box::new(app))
-        }),
-    )
+    graphics::run(options, |cc| {
+        let mut app = PolygramApp::new();
+        if let Err(error) = app.enable_mcp(&cc.egui_ctx) {
+            eprintln!("Не удалось запустить локальный MCP-канал: {error}");
+        }
+        Box::new(app)
+    })
 }
