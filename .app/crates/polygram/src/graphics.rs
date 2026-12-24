@@ -21,10 +21,11 @@ const ARGUMENT: &str = "--graphics=";
 const LOG: &str = "logs/graphics.log";
 /// Способ, который сработал после сбоя: следующий запуск начинается сразу с него.
 const CHOICE: &str = "logs/graphics.txt";
+const REMOTE_CHOICE: &str = "logs/graphics-remote.txt";
 
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 
-/// Способ рисования окна, от самого совместимого к запасным.
+/// Способ рисования окна.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     /// OpenGL: работает и там, где DirectX 12 и Vulkan зависают.
@@ -36,7 +37,14 @@ enum Mode {
 }
 
 impl Mode {
+    /// Порядок на обычном экране: от самого совместимого к запасным.
     const ALL: [Self; 3] = [Self::OpenGl, Self::DirectX, Self::Software];
+    /// Через удалённый рабочий стол показ OpenGL не подтверждён, а DirectX проверен.
+    const REMOTE: [Self; 3] = [Self::DirectX, Self::OpenGl, Self::Software];
+
+    fn order(remote: bool) -> [Self; 3] {
+        if remote { Self::REMOTE } else { Self::ALL }
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -50,9 +58,10 @@ impl Mode {
         Self::ALL.into_iter().find(|mode| mode.name() == name)
     }
 
-    fn next(self) -> Option<Self> {
-        let index = Self::ALL.iter().position(|mode| *mode == self)?;
-        Self::ALL.get(index + 1).copied()
+    fn next(self, remote: bool) -> Option<Self> {
+        let order = Self::order(remote);
+        let index = order.iter().position(|mode| *mode == self)?;
+        order.get(index + 1).copied()
     }
 
     fn apply(self, options: &mut eframe::NativeOptions) {
@@ -132,7 +141,31 @@ pub fn run(
 }
 
 fn starting_mode() -> Mode {
-    argument(std::env::args()).or_else(|| saved(Path::new(CHOICE))).unwrap_or(Mode::OpenGl)
+    let remote = remote_session();
+    argument(std::env::args())
+        .or_else(|| saved(choice_path(remote)))
+        .unwrap_or(Mode::order(remote)[0])
+}
+
+/// Выбор хранится отдельно: в удалённом сеансе может работать другой способ.
+fn choice_path(remote: bool) -> &'static Path {
+    Path::new(if remote { REMOTE_CHOICE } else { CHOICE })
+}
+
+/// Открыт ли Polygram через удалённый рабочий стол Windows.
+fn remote_session() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetSystemMetrics(index: i32) -> i32;
+        }
+        const SM_REMOTESESSION: i32 = 0x1000;
+        // SAFETY: функция только читает системный признак, условий у неё нет.
+        unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 fn argument(arguments: impl Iterator<Item = String>) -> Option<Mode> {
@@ -146,8 +179,9 @@ fn saved(path: &Path) -> Option<Mode> {
     (version == env!("CARGO_PKG_VERSION")).then(|| Mode::parse(name))?
 }
 
-fn save(path: &Path, mode: Mode) {
-    if saved(path).unwrap_or(Mode::OpenGl) != mode {
+fn save(remote: bool, mode: Mode) {
+    let path = choice_path(remote);
+    if saved(path).unwrap_or(Mode::order(remote)[0]) != mode {
         let _ = std::fs::create_dir_all("logs");
         let _ = std::fs::write(path, format!("{} {}", env!("CARGO_PKG_VERSION"), mode.name()));
     }
@@ -158,7 +192,7 @@ fn watch(mode: Mode) {
         let started = Instant::now();
         while started.elapsed() < FIRST_FRAME_TIMEOUT {
             if window_works() {
-                save(Path::new(CHOICE), mode);
+                save(remote_session(), mode);
                 return;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -170,7 +204,7 @@ fn watch(mode: Mode) {
 /// Запускает Polygram со следующим способом или объясняет, что способов не осталось.
 fn fall_back(mode: Mode, reason: &str) {
     note(&format!("{}: {reason}", mode.name()));
-    let Some(next) = mode.next() else {
+    let Some(next) = mode.next(remote_session()) else {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title("Polygram")
@@ -241,9 +275,19 @@ mod tests {
 
     #[test]
     fn modes_go_from_opengl_to_software_and_stop() {
-        assert_eq!(Mode::OpenGl.next(), Some(Mode::DirectX));
-        assert_eq!(Mode::DirectX.next(), Some(Mode::Software));
-        assert_eq!(Mode::Software.next(), None);
+        assert_eq!(Mode::order(false)[0], Mode::OpenGl);
+        assert_eq!(Mode::OpenGl.next(false), Some(Mode::DirectX));
+        assert_eq!(Mode::DirectX.next(false), Some(Mode::Software));
+        assert_eq!(Mode::Software.next(false), None);
+    }
+
+    #[test]
+    fn remote_desktop_starts_with_directx_and_tries_every_mode() {
+        assert_eq!(Mode::order(true)[0], Mode::DirectX);
+        assert_eq!(Mode::DirectX.next(true), Some(Mode::OpenGl));
+        assert_eq!(Mode::OpenGl.next(true), Some(Mode::Software));
+        assert_eq!(Mode::Software.next(true), None);
+        assert_ne!(choice_path(true), choice_path(false));
     }
 
     #[test]
