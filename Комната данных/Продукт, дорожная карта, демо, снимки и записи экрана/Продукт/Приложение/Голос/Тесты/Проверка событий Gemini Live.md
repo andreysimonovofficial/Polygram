@@ -2,7 +2,7 @@
 
 Исходный файл: `.app/voice/test_gemini_live.py`.
 
-Восемь тестов моделируют ответы [[Двунаправленный сеанс Gemini Live.md]] без облака и микрофона.
+Десять тестов моделируют ответы [[Двунаправленный сеанс Gemini Live.md]] без облака и микрофона.
 
 FakeStatus хранит updates/state/heard/response; FakeAudio — played/cleared/assistant_text; FakeBridge возвращает saved=true; FakeSession собирает FunctionResponse.
 
@@ -14,6 +14,8 @@ FakeStatus хранит updates/state/heard/response; FakeAudio — played/clear
 6. `test_diagnostic_error_does_not_expose_api_key`: safe_error не оставляет secret-key в тексте RuntimeError.
 7. `test_successful_creation_turn_is_saved_with_short_reply`: после подтверждённого создания в чат и status сохраняется «Готово.» вместо длинной фразы.
 8. `test_poly_description_extends_live_prompt_only_when_set`: пробелы вместо описания инструкцию не меняют, непустой текст добавляется в конец.
+9. `test_tour_goes_on_after_a_story_and_waits_after_a_question`: после рассказа экскурсия продолжается сама, после вопроса ждёт ответа, а обычный ответ её не запускает.
+10. `test_call_to_a_node_speaks_for_that_node`: звонок Процессу использует его инструкцию, правила звонка и его id как отправителя.
 
 Теги: #API #Gemini #Python #Аудио #Голос #Код #Тест #Экскурсия
 

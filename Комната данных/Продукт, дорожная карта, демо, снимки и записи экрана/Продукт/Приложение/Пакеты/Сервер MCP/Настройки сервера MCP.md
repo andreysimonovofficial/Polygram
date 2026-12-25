@@ -13,7 +13,8 @@
 - `schemars = 1` — #JSON Schema аргументов;
 - `serde = 1` с derive и `serde_json = 1` — модели/значения;
 - `subtle = 2.6` — сравнение токена за постоянное время;
-- `tokio = 1` с macros/rt-multi-thread/net/signal — async server;
+- `tokio = 1` с macros/rt-multi-thread/net/signal, вводом-выводом, sync и time — async server;
+- `tokio-tungstenite = 0.30` с native-tls и `futures-util = 0.3` — связь [[Мост агента через интернет.md]];
 - `axum = 0.8` — удалённый HTTP router;
 - `ureq = 2.12` с json — синхронный [[Мост к живому приложению.md]].
 
@@ -24,3 +25,4 @@
 [[Мост к живому приложению.md]]
 [[Удалённый MCP-шлюз.md]]
 [[Инструменты MCP-сервера.md]]
+[[Мост агента через интернет.md]]

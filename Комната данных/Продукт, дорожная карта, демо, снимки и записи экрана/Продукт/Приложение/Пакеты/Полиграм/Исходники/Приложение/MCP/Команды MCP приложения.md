@@ -7,7 +7,7 @@
 # Диспетчер
 
 - `get_workspace` → [[Санитизированное состояние MCP.md]]; `get_execution_status` → production.
-- `fix_task` записывает задачу в чеклист основателя.
+- `fix_task` записывает задачу в To-Do пользователя, Отдела или Процесса.
 - `send_message` требует text. С `source_id` сообщение проходит маршрут [[Агенты узлов.md]] `route_node_message` с `hop` и `widgets`; ответ содержит фактические `reply_queued` и `reply_error`. Без `source_id` работает прежний вариант: сообщение в чат Поли или существующего объекта с дедупликацией event_id.
 - `configure_node` и `configure_node_models` настраивают сущность и модели узлов.
 - `request_secret`, `authorize_source`, `get_google_oauth_status` обслуживают защищённые подключения.
@@ -20,18 +20,19 @@
 
 `configure_model` принимает capability text/image/video/voice и provider gemini/litellm, выбирает model и необязательный base_url, сохраняет без автоматического выбора.
 
-`configure_node` меняет у Отдела или Процесса сущность (`agent`/`human`) и собственную модель и возвращает действующую модель, провайдера и её источник: `node`, `node_type` или `application`. `configure_node_models` задаёт модели по умолчанию для Отделов и Процессов и число сообщений контекста от 1 до 200.
+`configure_node` меняет у Отдела или Процесса исполнителя (`me` — пользователь, `agent` — агент, `human` — другой человек), собственную модель и признак `accepts_calls` (принимает ли узел звонки) и возвращает действующую модель, провайдера и её источник: `node`, `node_type` или `application`. `configure_node_models` задаёт модели по умолчанию для Отделов и Процессов и число сообщений контекста от 1 до 200.
 
 `control_execution` отдельно обрабатывает select_folder; остальные start/pause_toggle/single_cycle/retry сохраняют и возвращают accepted/control_applied=true, production_completed=false и фактический status. Сообщение прямо не подтверждает генерацию.
 
 # Фиксация задачи
 
-`fix_task` требует непустой title. Путь файла берётся из настроек голоса `notes_path`; отсутствующий файл начинается с заголовка «Общий чеклист задач». Запись — пункт `- [ ] **название**` со строками «Запись», а также «Цель», «Требуемый результат» и «Ограничения», если они переданы.
+`fix_task` требует непустой title и записывает задачу прямо в Polygram, в [[Задачи To-Do.md]]. Без `object_id` она попадает в To-Do пользователя «Я», с `object_id` — в To-Do существующего Отдела или Процесса; неизвестный объект даёт ошибку. Подробности складываются из text, цели, требуемого результата и ограничений, если они переданы.
 
-- Без `append` пункт с тем же названием заменяется, новый добавляется в конец.
-- С `append=true` к найденному пункту добавляется строка «Дополнение»; если пункта нет, он создаётся.
+- Без `append` подробности открытой задачи с тем же названием заменяются, новая задача добавляется в конец.
+- С `append=true` новые подробности дописываются к найденной задаче; если её нет, она создаётся.
+- `done=true` отмечает задачу выполненной, `done=false` снова открывает её.
 
-Файл записывается с принудительной синхронизацией на диск. При реальном изменении голосовой модуль получает отметку `mark_notes_changed`. Тот же обработчик доступен другим частям приложения.
+Рабочее пространство сохраняется сразу, голосовой модуль получает отметку `mark_notes_changed`. Ответ возвращает владельца `object_id` и признак `done`; файла и пути больше нет. Тот же обработчик доступен другим частям приложения.
 
 # Защищённый ввод и Google
 
@@ -49,7 +50,7 @@
 
 `bind_source_metric` проверяет source/external metric и Engine entry, добавляет binding, вызывает tick_sources и refresh(false), сохраняет. Возвращает binding, текущее value и refresh_started.
 
-`configure_source` валидирует непустое имя, http/https URL, get/post, JSON body, none/bearer/header/query/oauth2_refresh, обязательные auth_header, auth_query или oauth_client_id для своих режимов, manual/interval, положительный refresh_interval_secs, icon. При создании name/url обязательны, при обновлении меняются только переданные поля. Ключи в адресе и аргумент `auth_token` отклоняются без повторения значения в ошибке; для bearer/header/query нужна ссылка `auth_secret_ref` на уже сохранённый секрет.
+`configure_source` валидирует непустое имя, http/https URL, get/post, JSON body, none/bearer/header/query/oauth2_refresh, обязательные auth_header, auth_query или oauth_client_id для своих режимов, manual/interval, положительный refresh_interval_secs, icon. При создании name/url обязательны, при обновлении меняются только переданные поля, значение null равно отсутствию поля. Ключи в адресе и аргумент `auth_token` отклоняются без повторения значения в ошибке; для bearer/header/query нужна ссылка `auth_secret_ref` на уже сохранённый секрет.
 
 Helpers `required_str`, `optional_str`, `optional_u64`, `optional_bool` различают отсутствие/null и неверный тип аргумента.
 
@@ -64,3 +65,4 @@ Helpers `required_str`, `optional_str`, `optional_u64`, `optional_bool` разл
 [[Агенты узлов.md]]
 [[Авторизация Google OAuth.md]]
 [[Хранение ключей Поли.md]]
+[[Задачи To-Do.md]]

@@ -12,7 +12,7 @@
 
 Путь по умолчанию `logs/poly-events`, переопределяется `POLYGRAM_VOICE_EVENTS`. Имя файла получается из event_id заменой всех символов кроме буквенно-цифровых и `-_.` на `_`.
 
-Сохраняются `schema_version=1`, исходный `event_id`, `last_heard`, `response`, `interrupted`, UTC `completed_at`. Файл называется `<safe_name>.json` и записывается атомарно для дедуплицированного чата.
+Сохраняются `schema_version=1`, исходный `event_id`, `target_id` из `POLYGRAM_CALL_TARGET` (кому звонят, по умолчанию Поли), `last_heard`, `response`, `interrupted`, UTC `completed_at`. Файл называется `<safe_name>.json` и записывается атомарно для дедуплицированного чата.
 
 # VoiceStatus
 

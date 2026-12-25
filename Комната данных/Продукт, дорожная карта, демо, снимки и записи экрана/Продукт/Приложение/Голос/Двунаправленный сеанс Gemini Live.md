@@ -19,19 +19,25 @@
 
 `poly_instruction(description)` дополняет инструкцию разделом «ОПИСАНИЕ ПОЛИ». Пустое описание инструкцию не меняет.
 
-Отдельные правила предписывают apply_template для производства, явное подтверждение start, pause/single_cycle/retry, select_folder, одинаковые entry_id, редактирование только Факта Результата и Плана Запроса. Запуск не считается успехом без `has_confirmed_result=true` и файла. Экскурсия выполняется строго по одному шагу get_tour → focus → короткий text.
+Отдельные правила предписывают apply_template для производства, явное подтверждение start, pause/single_cycle/retry, select_folder, одинаковые entry_id, редактирование только Факта Результата и Плана Запроса. Запуск не считается успехом без `has_confirmed_result=true` и файла. Экскурсия идёт строго по одному шагу: get_tour и next_tour_step сами подсвечивают объект и возвращают его текст, get_tour_details рассказывает о нём подробнее. Если глубина не названа, Поли один раз спрашивает о ней. Когда речь об объекте карты идёт вне экскурсии, она сначала подсвечивает его.
+
+`call_instruction()` выбирает собеседника звонка: при заданной `POLYGRAM_NODE_INSTRUCTION` отвечает Отдел или Процесс со своим контекстом и общими правилами звонка `CALL_RULES`, иначе — Поли.
 
 `run_gemini_live(bridge,status,speech_enabled)` требует GEMINI_API_KEY или GOOGLE_API_KEY, создаёт SDK client и `GeminiLiveSession`. После ошибки `safe_error` очищает секреты, `is_fatal_error` прекращает reconnect. Нефатальные ошибки меняют state на reconnecting, ждут 1,2,4,8,15 секунд с ограничением 15; после пяти подряд попыток выбрасывается ошибка. Успешный сеанс сбрасывает attempts/delay. CancelledError пробрасывается.
 
 # GeminiLiveSession
 
-Поля: status, speech_enabled, tools `GeminiToolExecutor`, `resumption_handle`, `input_text`, `output_text`, `input_open`, `output_open`, случайный `session_id`, `turn_sequence`, `turn_emitted`, `creation_completed`, `tool_failed`.
+Поля: status, speech_enabled, tools `GeminiToolExecutor` с `source_node_id` из `POLYGRAM_CALL_TARGET`, задача продолжения экскурсии `tour_task`, `resumption_handle`, `input_text`, `output_text`, `input_open`, `output_open`, случайный `session_id`, `turn_sequence`, `turn_emitted`, `creation_completed`, `tool_failed`.
 
-`connection_config()` включает AUDIO response, системную инструкцию с описанием Поли из переменной `POLYGRAM_POLY_DESCRIPTION`, ru-RU speech, транскрипты ввода с Polygram/Полиграм/Поли и вывода, sliding window, session resumption handle при наличии, automatic activity detection с prefix 200 мс/silence 600 мс и declarations инструментов.
+`connection_config()` включает AUDIO response, системную инструкцию `call_instruction()` (описание Поли берётся из переменной `POLYGRAM_POLY_DESCRIPTION`), ru-RU speech, транскрипты ввода с Polygram/Полиграм/Поли и вывода, sliding window, session resumption handle при наличии, automatic activity detection с низкой чувствительностью к началу речи, prefix 200 мс/silence 600 мс и declarations инструментов.
 
 `run_once(client)` выбирает model, открывает WebSocket, запускает [[Аудио в реальном времени.md]], переводит state в listening и создаёт задачи `_send_audio` и `_receive`. `asyncio.wait(FIRST_COMPLETED)` отменяет оставшуюся задачу, собирает исключения и вызывает `result()` завершённой. `finally` отменяет незавершённые задачи, собирает обе и закрывает audio.
 
 `_send_audio` бесконечно читает входной chunk и отправляет Blob `audio/pcm;rate=16000`. `_receive` перебирает ответы session и делегирует `handle_response`.
+
+# Продолжение экскурсии
+
+Модель часто замолкает после одного шага. Когда рассказ о шаге закончен без вопроса, `_continue_tour` ждёт конца речи (`audio.wait_until_played`) и просит модель вызвать следующий шаг. Новая речь человека, перебивание и конец сеанса отменяют это ожидание (`stop_tour_continuation`).
 
 # Транскрипты и turn
 

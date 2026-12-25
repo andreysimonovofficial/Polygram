@@ -8,9 +8,10 @@
 
 Все структуры поддерживают Debug/Deserialize/Serialize/JsonSchema:
 
-- `CreateObjectArgs`: name, kind, id?, parent_id?, at?, обязательные icon (имя Lucide) и description;
+- `CreateObjectArgs`: name, kind, id?, parent_id?, at?, entity? (исполнитель), обязательные icon (имя Lucide) и description;
 - `AddMetricArgs`: object_id, name, direction, kind?, unit?, id?, обязательное description;
-- `FixTaskArgs`: title, text?, append?, goal?, result?, constraints?;
+- `FixTaskArgs`: title, text?, append?, object_id?, done?, goal?, result?, constraints?;
+- `RequestSecretArgs`: title;
 - `ConnectMetricsArgs`: from_object/from_entry/to_object/to_entry;
 - `ApplyTemplateArgs`: template_id;
 - `ControlExecutionArgs`: object_id/action;
@@ -18,7 +19,7 @@
 - `EnterpriseFolderArgs`: enterprise_id/path;
 - `ConfigureModelArgs`: capability/provider/model/base_url?;
 - `SourceIdArgs`: source_id; `RefreshSourceArgs`: +discover?;
-- `AddSourceArgs`: name,url,method?,body?,auth_mode?,auth_header?,auth_token?,refresh_mode?,refresh_interval_secs?,icon?;
+- `AddSourceArgs`: name,url,method?,body?,auth_mode?,auth_header?,auth_query?,auth_secret_ref?,refresh_mode?,refresh_interval_secs?,icon?;
 - `UpdateSourceArgs`: те же редактируемые поля с source_id и refresh?;
 - `BindMetricArgs`: source_id/external_metric_id/object_id/entry_id;
 - `FocusObjectArgs`: object_id/direction?/entry_id?;
@@ -27,14 +28,15 @@
 - `SetDescriptionArgs`: object_id, entry_id?, direction?, description;
 - `DeleteObjectsArgs`: object_ids;
 - `ObjectEntryArgs`: object_id/entry_id;
-- `UpdateMetricArgs`: object_id/entry_id и name?/unit?/value?/required?/fact?/max?;
+- `UpdateMetricArgs`: object_id/entry_id и name?/unit?/value?/required?/fact?/max?/clear?;
 - `ActionIdArgs`: action_id.
 
 # Инструменты
 
-`#[tool_router]` объявляет 27 вызовов:
+`#[tool_router]` объявляет 28 вызовов:
 - чтение get_workspace, get_execution_status, list_sources, get_source, get_action_result;
-- задачи fix_task — запись в общий Markdown-чеклист основателя;
+- задачи fix_task — запись в To-Do пользователя, Отдела или Процесса;
+- request_secret — просьба к человеку ввести ключ в защищённое поле Polygram; агент получает только ссылку;
 - производство apply_template, control_execution, set_enterprise_folder, configure_model;
 - объекты create_object, rename_object, move_object, set_object_icon, set_description, focus_object, delete_objects;
 - метрики add_metric, update_metric, delete_metric, connect_metrics, disconnect_metrics;
@@ -42,9 +44,9 @@
 
 Все сериализуют args в #JSON и вызывают одноимённую UI-команду [[Команды MCP приложения.md]]. add_source и refresh_source дополнительно ждут исход через `source_refresh_result`; update_source ждёт только при refresh=true по умолчанию.
 
-`fix_task` всегда возвращает результат записи одной командой и ничего не ждёт. Вызовы configure_node, send_message, request_secret, authorize_source и get_google_oauth_status доступны Поли через [[Инструменты Gemini.md]], но этим сервером не объявлены.
+`fix_task` всегда возвращает результат записи одной командой и ничего не ждёт. Вызовы configure_node, send_message, authorize_source и get_google_oauth_status доступны Поли через [[Инструменты Gemini.md]], но этим сервером не объявлены.
 
-Поля `AddSourceArgs`/`UpdateSourceArgs` всё ещё содержат `auth_token`, однако приложение отклоняет секрет в аргументах; актуальные правила описаны в [[Команды MCP приложения.md]].
+Ключ API в аргументах не передаётся: `auth_secret_ref` принимает ссылку от `request_secret`. Правила описаны в [[Команды MCP приложения.md]].
 
 `source_refresh_result` извлекает source_id из успешного результата и вызывает wait_for_source; без ID возвращает исходный ответ, ошибку пробрасывает как tool error.
 
