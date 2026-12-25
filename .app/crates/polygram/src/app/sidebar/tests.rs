@@ -27,6 +27,8 @@ fn add_test_objects(app: &mut PolygramApp) {
     ] {
         app.apply_cmd(command);
     }
+    // Проверки чатов ниже говорят с агентом, а новые узлы исполняет «Я».
+    app.sidebar.node_configs.clear();
 }
 
 fn run_frame(
@@ -260,6 +262,32 @@ fn department_chat_has_no_children_list() {
 }
 
 #[test]
+fn new_node_belongs_to_the_user_and_waits_for_a_manual_reply() {
+    let (mut app, directory) = crate::app::test_support::test_app("sidebar_me_chat");
+    add_process(&mut app, "205", "Рубка леса", None);
+    assert_eq!(app.sidebar.node_entity("205"), state::NodeEntityKind::Me);
+    app.selected_objects = vec!["205".to_owned()];
+    let context = egui::Context::default();
+    context.set_pixels_per_point(1.0);
+    app.sidebar.composer = "Проверить пилу".to_owned();
+    let target = model::SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    app.submit_sidebar_text(&target);
+    let text = frame_text(&mut app, &context, input());
+    assert!(text.contains("Ответить"), "{text}");
+    assert!(text.lines().any(|line| line == "Ожидает ответа"), "{text}");
+    assert!(app.sidebar.awaiting_human_reply("205"));
+
+    // Прежняя карта без записи об исполнителе остаётся за агентом.
+    let mut snapshot = app.sidebar.snapshot();
+    snapshot.node_configs.clear();
+    app.sidebar.restore(snapshot);
+    app.sync_canvas_from_engine();
+    assert_eq!(app.sidebar.node_entity("205"), state::NodeEntityKind::Agent);
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove user node test directory");
+}
+
+#[test]
 fn human_chat_waits_and_offers_manual_reply() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_human_chat");
     add_test_objects(&mut app);
@@ -308,7 +336,7 @@ fn process_settings_are_empty_and_escape_closes_modal() {
     assert!(text.contains("Настройки Процесса"), "text={text}");
     assert!(!text.contains("GEMINI_API_KEY"), "text={text}");
     for expected in [
-        "Сущность и модель",
+        "Исполнитель и модель",
         "Агент",
         "Собственная модель",
         "Используется модель по умолчанию приложения",

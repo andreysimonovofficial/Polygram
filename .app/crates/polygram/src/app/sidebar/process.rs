@@ -12,7 +12,7 @@ use super::{
     model::{SidebarTarget, SidebarTargetKind},
     session_panel,
     sessions::SessionStatus,
-    state::SidebarState,
+    state::{NodeEntityKind, SidebarState},
     style, text,
 };
 use crate::app::{node_agents::SupervisorChild, voice};
@@ -81,9 +81,8 @@ pub fn show(
                     && shown
                         .as_ref()
                         .is_some_and(|(_, status)| *status == SessionStatus::Running);
-            let human = target.kind != SidebarTargetKind::Poly
-                && state.node_entity(&target.id) == super::state::NodeEntityKind::Human;
-            let composer_height = composer::composer_height(ui, state, voice_data, human);
+            let entity = state.chat_entity(target);
+            let composer_height = composer::composer_height(ui, state, voice_data, entity.reply_label());
             let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
@@ -121,12 +120,17 @@ pub fn show(
                                     } else {
                                         render_live_line(ui, "Агент работает…");
                                     }
-                                } else if human
+                                } else if entity.is_person()
                                     && shown.as_ref().is_some_and(|(_, status)| {
                                         *status == SessionStatus::AwaitingHuman
                                     })
                                 {
-                                    render_live_line(ui, "Ожидает ответа человека");
+                                    let waiting = if entity == NodeEntityKind::Me {
+                                        "Ожидает ответа"
+                                    } else {
+                                        "Ожидает ответа человека"
+                                    };
+                                    render_live_line(ui, waiting);
                                 }
                             });
                     });

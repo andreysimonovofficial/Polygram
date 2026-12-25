@@ -285,11 +285,7 @@ fn configure_node(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     };
     let mut config = app.sidebar.node_config(object_id);
     if let Some(entity) = optional_str(params, "entity")? {
-        config.entity = match entity.as_str() {
-            "agent" => NodeEntityKind::Agent,
-            "human" => NodeEntityKind::Human,
-            other => return Err(format!("Неизвестный тип сущности: {other}")),
-        };
+        config.entity = NodeEntityKind::from_code(&entity)?;
     }
     if let Some(model) = optional_str(params, "model")? {
         config.model = model.trim().to_owned();

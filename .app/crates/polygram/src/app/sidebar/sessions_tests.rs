@@ -1,3 +1,4 @@
+use crate::app::sidebar::state::NodeEntityKind;
 use std::collections::BTreeSet;
 
 use super::*;

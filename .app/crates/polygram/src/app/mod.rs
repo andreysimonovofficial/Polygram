@@ -7,7 +7,7 @@ use crate::app::log::LogCategory;
 use egui::Pos2;
 use polygram_canvas::Canvas;
 use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
-use polygram_core::types::{ContainerDirection, Direction};
+use polygram_core::types::{ContainerDirection, Direction, NodeKind};
 use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
 mod actions;
@@ -286,6 +286,14 @@ impl PolygramApp {
     fn sync_canvas_from_engine(&mut self) {
         let mut geometry = self.engine.geometry();
         crate::app::departments::fit_departments_to_children(&mut geometry, None);
+        // Единственное место, через которое проходит каждый новый объект: меню, перетаскивание, агент.
+        for object in &geometry.objects {
+            if matches!(object.kind, NodeKind::Department | NodeKind::Process)
+                && !self.canvas.objects.iter().any(|known| known.id == object.id)
+            {
+                self.sidebar.assign_new_node(&object.id);
+            }
+        }
         self.canvas.edges = geometry.edges;
         self.canvas.objects = geometry.objects;
         self.cached_geometry = None;

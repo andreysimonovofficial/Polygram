@@ -55,6 +55,10 @@ pub struct CreateObjectArgs {
     pub icon: String,
     /// Краткое описание объекта на основе его назначения в запросе пользователя.
     pub description: String,
+    /// Исполнитель: me — пользователь (по умолчанию), agent или human — другой человек.
+    /// Передавать, только если пользователь явно назвал исполнителя.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

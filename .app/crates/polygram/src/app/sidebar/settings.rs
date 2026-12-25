@@ -132,13 +132,18 @@ fn render_user_settings(ui: &mut egui::Ui, app: &mut PolygramApp) -> bool {
 fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &SidebarTarget) -> bool {
     let theme = app.canvas.theme;
     let mut config = app.sidebar.node_config(&target.id);
-    design::muted(ui, &theme, "Сущность и модель");
+    design::muted(ui, &theme, "Исполнитель и модель");
     let mut entity = config.entity;
     egui::ComboBox::from_id_salt(("node_entity", &target.id))
         .selected_text(entity.title())
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut entity, NodeEntityKind::Agent, "Агент");
-            ui.selectable_value(&mut entity, NodeEntityKind::Human, "Человек");
+            for kind in [
+                NodeEntityKind::Me,
+                NodeEntityKind::Agent,
+                NodeEntityKind::Human,
+            ] {
+                ui.selectable_value(&mut entity, kind, kind.title());
+            }
         });
     ui.add_space(10.0);
     design::muted(ui, &theme, "Собственная модель");
@@ -180,6 +185,9 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
         ui,
         &theme,
         match config.entity {
+            NodeEntityKind::Me => {
+                "Пользователь отвечает вручную; автоматический вызов модели отключён."
+            }
             NodeEntityKind::Agent => {
                 "Агент автоматически отвечает с учётом описания, детей, связей и истории."
             }

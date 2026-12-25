@@ -274,6 +274,8 @@ fn queued_request_refreshes_history_with_previous_answer_but_not_later_user_comm
         icon: None,
         description: None,
     });
+    // Здесь проверяются ответы агента, а новые узлы исполняет «Я».
+    app.sidebar.node_configs.clear();
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "first".to_owned(),
         "205".to_owned(),
@@ -339,6 +341,8 @@ fn attachment_only_submission_is_not_lost_or_replaced_by_previous_command() {
         icon: None,
         description: None,
     });
+    // Здесь проверяются ответы агента, а новые узлы исполняет «Я».
+    app.sidebar.node_configs.clear();
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "active".to_owned(),
         "205".to_owned(),
@@ -487,6 +491,8 @@ fn queued_answers_close_their_own_sessions_and_archive_the_previous_one() {
         icon: None,
         description: None,
     });
+    // Здесь проверяются ответы агента, а новые узлы исполняет «Я».
+    app.sidebar.node_configs.clear();
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "busy".to_owned(),
         "206".to_owned(),
@@ -618,6 +624,8 @@ fn poly_description_reaches_only_poly_requests_and_refreshes_in_the_queue() {
         icon: None,
         description: None,
     });
+    // Здесь проверяются ответы агента, а новые узлы исполняет «Я».
+    app.sidebar.node_configs.clear();
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "busy".to_owned(),
         "206".to_owned(),
@@ -666,6 +674,8 @@ fn agent_handoff_links_sessions_and_memory_spans_them() {
             description: None,
         });
     }
+    // Здесь проверяются ответы агента, а новые узлы исполняет «Я».
+    app.sidebar.node_configs.clear();
     // Занятый запрос удерживает очередь, поэтому внешние процессы не запускаются.
     app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
         "busy".to_owned(),

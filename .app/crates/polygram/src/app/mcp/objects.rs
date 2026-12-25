@@ -5,6 +5,7 @@ use serde_json::{json, Value as JsonValue};
 
 use super::commands::{optional_str, required_str};
 use crate::app::drag::free_cell::find_free_cell_in_dept;
+use crate::app::sidebar::state::NodeEntityKind;
 use crate::app::{actions, persistence, PolygramApp};
 
 pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
@@ -54,6 +55,10 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     if description.is_empty() {
         return Err("Object description must not be empty".to_owned());
     }
+    // Без явного указания новый узел исполняет пользователь.
+    let entity = optional_str(params, "entity")?
+        .map(|entity| NodeEntityKind::from_code(&entity))
+        .transpose()?;
     let applied = app
         .engine
         .apply(
@@ -71,18 +76,24 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             },
         )
         .map_err(|error| error.to_string())?;
-    app.sync_canvas_from_engine();
-    persistence::save_now_result(app)?;
     let created_id = applied.created.clone().unwrap_or(id);
+    app.sync_canvas_from_engine();
+    if let Some(entity) = entity {
+        let mut config = app.sidebar.node_config(&created_id);
+        config.entity = entity;
+        app.sidebar.set_node_config(&created_id, config);
+    }
+    persistence::save_now_result(app)?;
     app.focus_object(created_id.clone());
     Ok(json!({
-        "id": created_id,
+        "id": &created_id,
         "name": name,
         "kind": kind,
         "parent_id": parent,
         "at": applied.at,
         "icon": icon,
         "description": description,
+        "entity": app.sidebar.node_config(&created_id).entity,
         "saved": true,
     }))
 }

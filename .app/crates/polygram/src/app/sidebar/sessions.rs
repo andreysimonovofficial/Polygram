@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     model::AGENT_ROOT_ID,
     state::{
-        ChatWidget, MessageRole, NodeEntityKind, SidebarMessage, SidebarSnapshot, SidebarState,
+        ChatWidget, MessageRole, SidebarMessage, SidebarSnapshot, SidebarState,
     },
 };
 use crate::app::id::unique_id;
@@ -264,7 +264,7 @@ impl SidebarState {
         if target_id == AGENT_ROOT_ID {
             return self.continue_poly_session(initiator, text, widgets);
         }
-        let human = self.node_entity(target_id) == NodeEntityKind::Human;
+        let human = self.node_entity(target_id).is_person();
         let status = match initiator {
             SessionInitiator::System => SessionStatus::Done,
             SessionInitiator::User | SessionInitiator::Node { .. } if human => {
@@ -491,7 +491,7 @@ impl SidebarState {
 
     /// Ответ человека закрывает открытую ожидающую сессию, иначе самую раннюю из них.
     pub fn awaiting_session(&self, target_id: &str) -> Option<String> {
-        if self.node_entity(target_id) != NodeEntityKind::Human {
+        if !self.node_entity(target_id).is_person() {
             return None;
         }
         self.shown_session(target_id)
@@ -532,7 +532,7 @@ impl SidebarState {
             .collect();
         for target_id in &targets {
             let human =
-                target_id != AGENT_ROOT_ID && self.node_entity(target_id) == NodeEntityKind::Human;
+                target_id != AGENT_ROOT_ID && self.node_entity(target_id).is_person();
             let id = format!("legacy-{target_id}");
             let mut waiting = false;
             if let Some(messages) = self.chats.get_mut(target_id) {

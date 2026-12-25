@@ -87,8 +87,8 @@ _DECLARATIONS = [
     ),
     _tool(
         "configure_node",
-        "По явному указанию пользователя назначить Отделу/Процессу сущность agent/human и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
-        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["agent", "human"]}, "model": {"type": "STRING"}},
+        "По явному указанию пользователя назначить Отделу/Процессу исполнителя (me — пользователь, agent — агент, human — другой человек) и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
+        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["me", "agent", "human"]}, "model": {"type": "STRING"}},
         ["object_id"],
     ),
     _tool(
@@ -140,6 +140,7 @@ _DECLARATIONS = [
             "at": {"type": "ARRAY", "items": {"type": "INTEGER"}},
             "icon": {"type": "STRING", "description": "Имя наиболее подходящей Lucide-иконки в kebab-case; не использовать folder/play, если есть иконка по смыслу."},
             "description": {"type": "STRING", "description": "Краткое содержательное описание Отдела или Процесса на русском."},
+            "entity": {"type": "STRING", "enum": ["me", "agent", "human"], "description": "Исполнитель. По умолчанию me — пользователь; передавать, только если он явно назвал агента или другого человека."},
         },
         ["name", "kind", "icon", "description"],
     ),

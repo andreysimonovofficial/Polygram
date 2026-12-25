@@ -527,6 +527,7 @@ mod tests {
                 description: None,
             });
         }
+        app.sidebar.node_configs.clear();
         app.apply_cmd(Command::SetObjectDescription {
             object: "205".to_owned(),
             description: "Добывает кристаллы и передаёт их Упаковке".to_owned(),

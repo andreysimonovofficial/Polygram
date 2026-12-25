@@ -11,7 +11,7 @@ use serde_json::{Value as JsonValue, json};
 use super::{ProcessBinding, ProductionKind, production_start_actions};
 use crate::app::{
     PolygramApp, persistence,
-    sidebar::state::{ChatAction, ChatActionKind, ChatWidget},
+    sidebar::state::{ChatAction, ChatActionKind, ChatWidget, NodeAgentConfig},
 };
 
 const CRYSTAL_MANIFEST: &str = include_str!("../../../../../templates/crystal_production.json");
@@ -280,6 +280,10 @@ impl PolygramApp {
                 )
             })?;
 
+        // Шаблон создаёт производство, которое работает само: его исполняют агенты.
+        for id in process_ids.values().chain([&enterprise_id]) {
+            self.sidebar.set_node_config(id, NodeAgentConfig::default());
+        }
         for process in &template.processes {
             let process_id = process_ids[&process.key].clone();
             self.production.data.bindings.insert(

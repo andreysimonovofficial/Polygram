@@ -3,7 +3,7 @@ use crate::app::node_agents::message_attachment_lines;
 use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::sessions::SessionStatus;
-use crate::app::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
+use crate::app::sidebar::state::{ChatWidget, MessageRole, SidebarMessage};
 use crate::app::PolygramApp;
 use serde_json::json;
 
@@ -288,7 +288,7 @@ impl PolygramApp {
 
         // Человек получает сообщение, но никогда не запускает автоматический ответ модели.
         if target.kind != SidebarTargetKind::Poly
-            && self.sidebar.node_entity(&target_id) == NodeEntityKind::Human
+            && self.sidebar.node_entity(&target_id).is_person()
         {
             persistence::save_now(self);
             return;
@@ -302,7 +302,7 @@ impl PolygramApp {
         let text = self.sidebar.composer.trim().to_owned();
         if (text.is_empty() && self.sidebar.pending_attachments.is_empty())
             || target.kind == SidebarTargetKind::Poly
-            || self.sidebar.node_entity(&target.id) != NodeEntityKind::Human
+            || !self.sidebar.node_entity(&target.id).is_person()
         {
             return;
         }

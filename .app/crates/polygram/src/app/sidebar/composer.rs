@@ -10,7 +10,7 @@ use egui::{
 use super::{
     mention::{self, Mention},
     model::{SidebarTarget, SidebarTargetKind},
-    state::{ChatAction, SidebarState},
+    state::{ChatAction, NodeEntityKind, SidebarState},
     style, text,
 };
 use crate::app::voice::VoicePanelData;
@@ -39,19 +39,19 @@ pub fn composer_height(
     ui: &mut Ui,
     state: &SidebarState,
     voice_data: &VoicePanelData,
-    human: bool,
+    reply: Option<&str>,
 ) -> f32 {
     let available = (ui.available_width() - 48.0).max(0.0);
-    let [pause, talk, send] = footer_widths(ui, voice_data, human);
+    let [pause, talk, send] = footer_widths(ui, voice_data, reply);
     let rows = footer_row_count(available, pause, talk, send);
     let extra = usize::from(state.outgoing_target.is_some())
         + usize::from(!state.pending_attachments.is_empty());
     BASE_HEIGHT + rows.saturating_sub(1) as f32 * 36.0 + extra as f32 * (EXTRA_ROW + 8.0)
 }
 
-fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, human: bool) -> [f32; 3] {
-    let talk_label = if human {
-        "Ответ человека"
+fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> [f32; 3] {
+    let talk_label = if let Some(label) = reply {
+        label
     } else if voice_data.button_status == "Выключена" {
         "Разговор"
     } else {
@@ -86,8 +86,8 @@ fn footer_row_count(width: f32, pause: f32, talk: f32, send: f32) -> usize {
     rows
 }
 
-fn footer_height_for(ui: &mut Ui, voice_data: &VoicePanelData, human: bool) -> f32 {
-    let [pause, talk, send] = footer_widths(ui, voice_data, human);
+fn footer_height_for(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> f32 {
+    let [pause, talk, send] = footer_widths(ui, voice_data, reply);
     let rows = footer_row_count(ui.available_width(), pause, talk, send);
     rows as f32 * 28.0 + rows.saturating_sub(1) as f32 * 8.0
 }
@@ -244,8 +244,8 @@ pub fn render_composer(
     recipients: &[SidebarTarget],
     voice_data: &VoicePanelData,
 ) -> ComposerAction {
-    let human = target.kind != SidebarTargetKind::Poly
-        && state.node_entity(&target.id) == super::state::NodeEntityKind::Human;
+    let entity = state.chat_entity(target);
+    let reply = entity.reply_label();
     // Связь или узел могли исчезнуть, пока сообщение набирали.
     let outgoing = state
         .outgoing_target
@@ -296,7 +296,9 @@ pub fn render_composer(
                             format!("Написать отделу «{}»...", recipient.name)
                         }
                         Some(recipient) => format!("Написать процессу «{}»...", recipient.name),
-                        None if human => "Написать человеку...".to_owned(),
+                        None if entity == NodeEntityKind::Human => {
+                            "Написать человеку...".to_owned()
+                        }
                         None => target.composer_hint(),
                     };
                     let input = ui
@@ -330,12 +332,12 @@ pub fn render_composer(
                     send |= input.has_focus()
                         && ui
                             .input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
-                    let footer_height = footer_height_for(ui, voice_data, human);
+                    let footer_height = footer_height_for(ui, voice_data, reply);
                     let (footer, _) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), footer_height),
                         Sense::hover(),
                     );
-                    let actions = render_footer(ui, footer, voice_data, human);
+                    let actions = render_footer(ui, footer, voice_data, reply);
                     send |= actions.send;
                     (input, actions)
                 });
@@ -375,16 +377,17 @@ fn render_footer(
     ui: &mut Ui,
     rect: Rect,
     voice_data: &VoicePanelData,
-    human: bool,
+    reply: Option<&str>,
 ) -> ComposerAction {
-    let talk_label = if human {
-        "Ответ человека".to_owned()
+    let human = reply.is_some();
+    let talk_label = if let Some(label) = reply {
+        label.to_owned()
     } else if voice_data.button_status == "Выключена" {
         "Разговор".to_owned()
     } else {
         voice_data.button_status.clone()
     };
-    let [pause_width, talk_width, send_width] = footer_widths(ui, voice_data, human);
+    let [pause_width, talk_width, send_width] = footer_widths(ui, voice_data, reply);
     let rows = footer_row_count(rect.width(), pause_width, talk_width, send_width);
     if rows > 1 {
         let mut action = ComposerAction::default();

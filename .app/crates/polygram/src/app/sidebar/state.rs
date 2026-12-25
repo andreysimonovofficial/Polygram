@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     evidence::Evidence,
-    model::{AGENT_ROOT_ID, USER_ROOT_ID},
+    model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, ChatSession, SessionInitiator, SessionStatus},
 };
 
@@ -36,6 +36,9 @@ fn default_process_width() -> f32 {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeEntityKind {
+    /// Сам пользователь с вершины древа. Новые узлы получают эту роль.
+    Me,
+    /// Значение для узлов без записи: так прежние карты сохраняют исполнителей.
     #[default]
     Agent,
     Human,
@@ -44,8 +47,32 @@ pub enum NodeEntityKind {
 impl NodeEntityKind {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Me => "Я",
             Self::Agent => "Агент",
-            Self::Human => "Человек",
+            Self::Human => "Другой человек",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Result<Self, String> {
+        match code {
+            "me" => Ok(Self::Me),
+            "agent" => Ok(Self::Agent),
+            "human" => Ok(Self::Human),
+            other => Err(format!("Неизвестный исполнитель: {other}")),
+        }
+    }
+
+    /// Люди отвечают сами: сообщение им не запускает модель.
+    pub fn is_person(self) -> bool {
+        self != Self::Agent
+    }
+
+    /// Кнопка ручного ответа; у агента её нет.
+    pub fn reply_label(self) -> Option<&'static str> {
+        match self {
+            Self::Me => Some("Ответить"),
+            Self::Agent => None,
+            Self::Human => Some("Ответ человека"),
         }
     }
 }
@@ -382,8 +409,27 @@ impl SidebarState {
         self.node_config(target_id).entity
     }
 
+    /// Исполнитель открытого чата; Поли — всегда агент.
+    pub fn chat_entity(&self, target: &SidebarTarget) -> NodeEntityKind {
+        if target.kind == SidebarTargetKind::Poly {
+            NodeEntityKind::Agent
+        } else {
+            self.node_entity(&target.id)
+        }
+    }
+
     pub fn set_node_config(&mut self, target_id: &str, config: NodeAgentConfig) {
         self.node_configs.insert(target_id.to_owned(), config);
+    }
+
+    /// Новый узел исполняет пользователь, если команда не назначила другого.
+    pub fn assign_new_node(&mut self, target_id: &str) {
+        self.node_configs
+            .entry(target_id.to_owned())
+            .or_insert_with(|| NodeAgentConfig {
+                entity: NodeEntityKind::Me,
+                ..NodeAgentConfig::default()
+            });
     }
 
     pub fn awaiting_human_reply(&self, target_id: &str) -> bool {

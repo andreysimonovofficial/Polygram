@@ -579,6 +579,14 @@ fn poly_configures_node_entities_models_and_routes_messages() {
         .as_str()
         .expect("process id")
         .to_owned();
+    let created = &call(&mut app, "get_workspace", json!({}))["objects"][1];
+    assert_eq!(created["entity"], "me");
+    let agent = call(
+        &mut app,
+        "create_object",
+        json!({"name": "Робот", "kind": "process", "entity": "agent", "icon": "bot", "description": "Работает сам"}),
+    );
+    assert_eq!(agent["entity"], "agent");
     call(
         &mut app,
         "configure_node_models",
