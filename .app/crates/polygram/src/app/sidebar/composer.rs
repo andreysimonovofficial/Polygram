@@ -52,8 +52,6 @@ pub fn composer_height(
 fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> [f32; 3] {
     let talk_label = if let Some(label) = reply {
         label
-    } else if voice_data.button_status == "Выключена" {
-        "Разговор"
     } else {
         &voice_data.button_status
     };
@@ -382,8 +380,6 @@ fn render_footer(
     let human = reply.is_some();
     let talk_label = if let Some(label) = reply {
         label.to_owned()
-    } else if voice_data.button_status == "Выключена" {
-        "Разговор".to_owned()
     } else {
         voice_data.button_status.clone()
     };
@@ -405,7 +401,11 @@ fn render_footer(
             ] {
                 let (button_rect, _) =
                     ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
-                let response = secondary_button(ui, button_rect, id, label, icon);
+                let response = if id == "talk" {
+                    talk_button(ui, button_rect, label, human, voice_data)
+                } else {
+                    secondary_button(ui, button_rect, id, label, icon)
+                };
                 match id {
                     "pause" => {
                         action.pause |= response.clicked();
@@ -430,13 +430,7 @@ fn render_footer(
 
     let pause = secondary_button(ui, pause_rect, "pause", "Пауза", "pause")
         .on_hover_text("Пауза или продолжение. ПКМ на паузе — один цикл");
-    let talk = secondary_button(
-        ui,
-        talk_rect,
-        "talk",
-        &talk_label,
-        if human { "user" } else { "mic" },
-    );
+    let talk = talk_button(ui, talk_rect, &talk_label, human, voice_data);
     let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
     ComposerAction {
         send: send.clicked(),
@@ -474,18 +468,53 @@ fn footer_button_rects(rect: Rect, pause: f32, talk: f32, send: f32) -> [Rect; 3
     [pause_rect, talk_rect, send_rect]
 }
 
+/// «Звонок» или ручной ответ. Идущий звонок можно завершить всегда.
+fn talk_button(
+    ui: &mut Ui,
+    rect: Rect,
+    label: &str,
+    human: bool,
+    voice_data: &VoicePanelData,
+) -> Response {
+    if human {
+        return secondary_button(ui, rect, "talk", label, "user");
+    }
+    let enabled = voice_data.in_call || !voice_data.calls_off;
+    let response = button(ui, rect, "talk", label, "phone", enabled);
+    if voice_data.in_call {
+        response.on_hover_text("Завершить звонок")
+    } else if voice_data.calls_off {
+        response.on_hover_text("Звонки выключены в настройках")
+    } else {
+        response
+    }
+}
+
 fn secondary_button(ui: &mut Ui, rect: Rect, id: &str, label: &str, icon: &str) -> Response {
+    button(ui, rect, id, label, icon, true)
+}
+
+fn button(
+    ui: &mut Ui,
+    rect: Rect,
+    id: &str,
+    label: &str,
+    icon: &str,
+    enabled: bool,
+) -> Response {
     let response = ui.interact(
         rect,
         egui::Id::new(("workspace_composer_button", id)),
-        Sense::click(),
+        if enabled { Sense::click() } else { Sense::hover() },
     );
-    let hovered = response.hovered();
+    let hovered = enabled && response.hovered();
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     let content_color = if hovered {
         style::TEXT
+    } else if !enabled {
+        style::TEXT_DIM
     } else {
         style::TEXT_SECONDARY
     };
@@ -578,6 +607,7 @@ mod tests {
                 working: false,
                 status_title: String::new(),
                 button_status: "Начать разговор".to_owned(),
+                ..Default::default()
             };
             let mut clip = Rect::NOTHING;
             let mut output = context.run_ui(egui::RawInput::default(), |context| {
@@ -624,6 +654,7 @@ mod tests {
                 working: false,
                 status_title: String::new(),
                 button_status: "Начать разговор".to_owned(),
+                ..Default::default()
             };
             let mut clip = Rect::NOTHING;
             let mut output = context.run_ui(egui::RawInput::default(), |context| {

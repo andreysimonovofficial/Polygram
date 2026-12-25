@@ -238,6 +238,18 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(extended.startswith(base.rstrip()))
         self.assertIn("Говори о кристаллах", extended)
 
+    def test_call_to_a_node_speaks_for_that_node(self):
+        with patch.dict(
+            os.environ,
+            {"POLYGRAM_NODE_INSTRUCTION": "Ты — Агент Процесса «Склад»", "POLYGRAM_CALL_TARGET": "205"},
+            clear=False,
+        ):
+            live = GeminiLiveSession(FakeBridge(), FakeStatus())
+            instruction = live.connection_config()["system_instruction"]
+        self.assertTrue(instruction.startswith("Ты — Агент Процесса «Склад»"))
+        self.assertIn("голосовой звонок", instruction)
+        self.assertEqual(live.tools.source_node_id, "205")
+
     def test_diagnostic_error_does_not_expose_api_key(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):
             self.assertNotIn("secret-key", safe_error(RuntimeError("bad secret-key")))

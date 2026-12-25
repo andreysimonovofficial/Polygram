@@ -83,6 +83,8 @@ impl NodeEntityKind {
 pub struct NodeAgentConfig {
     pub entity: NodeEntityKind,
     pub model: String,
+    /// Голосовые звонки выключены; по умолчанию узел их принимает.
+    pub calls_off: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -601,6 +603,63 @@ impl SidebarState {
             )
     }
 
+    /// Реплика звонка Отделу или Процессу: весь звонок — одна сессия чата.
+    pub fn append_call_turn(
+        &mut self,
+        target_id: &str,
+        event_id: &str,
+        heard: &str,
+        response: &str,
+    ) -> bool {
+        if heard.trim().is_empty() && response.trim().is_empty() {
+            return false;
+        }
+        let user_event = format!("{event_id}:user");
+        let agent_event = format!("{event_id}:agent");
+        if [&user_event, &agent_event]
+            .iter()
+            .any(|event| self.session_of_event(target_id, event).is_some())
+        {
+            return false;
+        }
+        // ID реплики — «звонок:номер», поэтому прежние реплики узнаются по началу.
+        let call = event_id.rsplit_once(':').map_or(event_id, |(call, _)| call);
+        let prefix = format!("{call}:");
+        let known = self.chats.get(target_id).and_then(|messages| {
+            messages
+                .iter()
+                .rev()
+                .find(|message| {
+                    message
+                        .event_id
+                        .as_deref()
+                        .is_some_and(|id| id.starts_with(&prefix))
+                })
+                .and_then(|message| message.session_id.clone())
+        });
+        let session_id = match known {
+            Some(id) => id,
+            None => {
+                let title = if heard.trim().is_empty() { response } else { heard };
+                self.begin_session(target_id, SessionInitiator::Voice, title, &[])
+            }
+        };
+        if !heard.trim().is_empty() {
+            let mut message = SidebarMessage::new(MessageRole::User, heard.to_owned(), &session_id);
+            message.event_id = Some(user_event);
+            self.push_message(target_id, message);
+        }
+        self.complete_session(
+            target_id,
+            &session_id,
+            response.to_owned(),
+            agent_event,
+            Vec::new(),
+            SessionStatus::Done,
+        );
+        true
+    }
+
     /// Добавить сообщение и краткую локальную активность агента на 250 мс.
     pub fn send_message(&mut self, target_id: &str, target_name: &str) -> bool {
         let text = self.composer.trim().to_owned();
@@ -951,6 +1010,7 @@ mod tests {
             NodeAgentConfig {
                 entity: NodeEntityKind::Human,
                 model: "litellm:local/model".to_owned(),
+                calls_off: false,
             },
         );
         assert!(state.append_routed_message_once(

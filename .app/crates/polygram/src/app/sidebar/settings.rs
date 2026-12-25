@@ -40,7 +40,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     } else if is_user {
         Vec2::new(520.0, 220.0)
     } else {
-        Vec2::new(520.0, 350.0)
+        Vec2::new(520.0, 390.0)
     };
     egui::Modal::new(egui::Id::unique("sidebar_settings_window"))
         .backdrop_color(Color32::from_black_alpha(modal::MODAL_OVERLAY_ALPHA))
@@ -154,7 +154,13 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     );
     let entity_changed = entity != config.entity;
     config.entity = entity;
-    let changed = entity_changed || model_response.changed();
+    ui.add_space(10.0);
+    let mut accepts_calls = !config.calls_off;
+    let calls_changed = ui
+        .checkbox(&mut accepts_calls, "Принимает звонки")
+        .changed();
+    config.calls_off = !accepts_calls;
+    let changed = entity_changed || model_response.changed() || calls_changed;
     if changed {
         app.sidebar.set_node_config(&target.id, config.clone());
     }

@@ -74,7 +74,7 @@ fn poly_is_default_chat_and_legacy_window_is_absent() {
     context.set_pixels_per_point(1.0);
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
-    for expected in ["Поли", "Разговор", "Отправить"] {
+    for expected in ["Поли", "Звонок", "Отправить"] {
         assert!(text.contains(expected), "missing rendered text: {expected}");
     }
     assert!(!text.contains("Выключена"));
@@ -124,7 +124,7 @@ fn renders_selected_process_without_permanent_execution_sections() {
     context.set_pixels_per_point(1.0);
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
-    for expected in ["Рубка леса", "ОПИСАНИЕ", "Разговор"] {
+    for expected in ["Рубка леса", "ОПИСАНИЕ", "Звонок"] {
         assert!(text.contains(expected), "missing rendered text: {expected}");
     }
     assert!(!text.contains("Доказательство выполнения"));
@@ -296,6 +296,7 @@ fn human_chat_waits_and_offers_manual_reply() {
         state::NodeAgentConfig {
             entity: state::NodeEntityKind::Human,
             model: String::new(),
+            calls_off: false,
         },
     );
     app.sidebar.append_message_once(
@@ -749,6 +750,7 @@ fn make_human(app: &mut PolygramApp, id: &str) {
         state::NodeAgentConfig {
             entity: state::NodeEntityKind::Human,
             model: String::new(),
+            calls_off: false,
         },
     );
 }

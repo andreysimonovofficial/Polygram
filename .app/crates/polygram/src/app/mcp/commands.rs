@@ -290,12 +290,16 @@ fn configure_node(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     if let Some(model) = optional_str(params, "model")? {
         config.model = model.trim().to_owned();
     }
+    if let Some(accepts_calls) = optional_bool(params, "accepts_calls")? {
+        config.calls_off = !accepts_calls;
+    }
     app.sidebar.set_node_config(object_id, config.clone());
     let resolved = app.voice.node_text_config(target_kind, &config.model);
     persistence::save_now_result(app)?;
     Ok(json!({
         "object_id": object_id,
         "entity": config.entity,
+        "accepts_calls": !config.calls_off,
         "model_override": config.model,
         "effective_model": resolved.config.model,
         "provider": resolved.config.provider,

@@ -8,6 +8,7 @@ use crate::app::PolygramApp;
 use serde_json::json;
 
 use super::config::VoiceMode;
+use super::protocol::CallSpec;
 use super::text_request::TextRequestSpec;
 use super::TextHistoryMessage;
 
@@ -71,6 +72,7 @@ fn session_last<'a>(
 impl PolygramApp {
     /// Принимает финальные сообщения и удаляет JSON только после durable-сохранения.
     pub(crate) fn tick_voice(&mut self) {
+        self.end_call_with_deleted_node();
         let events = self.voice.tick();
         if !events.is_empty() {
             let mut changed = false;
@@ -107,6 +109,13 @@ impl PolygramApp {
                         &event.response,
                         &event.error,
                         widgets,
+                    );
+                } else if event.call {
+                    changed |= self.sidebar.append_call_turn(
+                        &event.target_id,
+                        &event.event_id,
+                        &event.last_heard,
+                        &event.response,
                     );
                 } else {
                     let (text, status) = if event.error.is_empty() {
@@ -468,13 +477,40 @@ impl PolygramApp {
         }
     }
 
-    /// Кнопка «Разговор»: всегда запускает Gemini Live или останавливает текущий разговор.
-    pub(crate) fn toggle_gemini_live(&mut self) {
+    /// Кнопка «Звонок»: звонит тому, чей чат открыт, или завершает звонок с ним.
+    /// Звонок другому собеседнику сначала завершает текущий.
+    pub(crate) fn toggle_call(&mut self, target: &SidebarTarget) {
         if self.voice.active() {
+            let same = self.voice.call_target.as_deref() == Some(target.id.as_str());
             self.voice.stop();
-        } else {
-            self.voice.set_mode(VoiceMode::GeminiLive);
-            self.voice.start(&self.sidebar.poly_description);
+            if same {
+                return;
+            }
+        }
+        if self.calls_off(&target.id) {
+            return;
+        }
+        self.voice.set_mode(VoiceMode::GeminiLive);
+        let call = CallSpec {
+            target_id: target.id.clone(),
+            poly_description: self.sidebar.poly_description.clone(),
+            node_instruction: self.node_system_instruction(target),
+        };
+        self.voice.start(&call);
+    }
+
+    pub(crate) fn calls_off(&self, target_id: &str) -> bool {
+        target_id != AGENT_ROOT_ID && self.sidebar.node_config(target_id).calls_off
+    }
+
+    /// Собеседника могли удалить с карты во время звонка.
+    fn end_call_with_deleted_node(&mut self) {
+        let deleted = self.voice.active()
+            && self.voice.call_target.as_deref().is_some_and(|id| {
+                id != AGENT_ROOT_ID && !self.canvas.objects.iter().any(|object| object.id == id)
+            });
+        if deleted {
+            self.voice.stop();
         }
     }
 

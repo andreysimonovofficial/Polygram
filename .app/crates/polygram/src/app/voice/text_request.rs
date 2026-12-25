@@ -262,6 +262,7 @@ impl TextRequest {
             last_heard: String::new(),
             response,
             error,
+            call: false,
             path: self.result_path.clone(),
         }
     }

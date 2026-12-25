@@ -27,6 +27,7 @@ fn make_human(state: &mut SidebarState, target: &str) {
         NodeAgentConfig {
             entity: NodeEntityKind::Human,
             model: String::new(),
+            calls_off: false,
         },
     );
 }

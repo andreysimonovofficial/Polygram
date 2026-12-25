@@ -26,7 +26,17 @@ pub(crate) struct VoiceMessageEvent {
     pub last_heard: String,
     pub response: String,
     pub error: String,
+    /// Реплика голосового звонка, а не ответ на текстовое поручение.
+    pub call: bool,
     pub path: PathBuf,
+}
+
+/// Кому звонят и что собеседник знает о себе.
+pub(super) struct CallSpec {
+    pub(super) target_id: String,
+    pub(super) poly_description: String,
+    /// Контекст Отдела или Процесса; у Поли собственный промпт.
+    pub(super) node_instruction: Option<String>,
 }
 
 fn default_poly_target() -> String {

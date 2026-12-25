@@ -479,6 +479,7 @@ mod tests {
                 working: false,
                 status_title: String::new(),
                 button_status: "Начать разговор".to_owned(),
+                ..Default::default()
             };
             let mut measured_available = 0.0;
             let mut output = context.run_ui(egui::RawInput::default(), |context| {

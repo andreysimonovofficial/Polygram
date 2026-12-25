@@ -88,7 +88,7 @@ _DECLARATIONS = [
     _tool(
         "configure_node",
         "По явному указанию пользователя назначить Отделу/Процессу исполнителя (me — пользователь, agent — агент, human — другой человек) и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
-        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["me", "agent", "human"]}, "model": {"type": "STRING"}},
+        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["me", "agent", "human"]}, "model": {"type": "STRING"}, "accepts_calls": {"type": "BOOLEAN", "description": "false — узел не принимает голосовые звонки."}},
         ["object_id"],
     ),
     _tool(

@@ -4,16 +4,20 @@ use std::process::{Command, Stdio};
 use crate::app::paths;
 
 use super::config::{ModelProvider, VoiceMode};
-use super::protocol::VoiceStatus;
+use super::protocol::{CallSpec, VoiceStatus};
 use super::state::VoiceState;
 use super::text_request::{TextRequest, TextRequestSpec};
 use super::VoiceMessageEvent;
 
+/// Windows ограничивает одну переменную среды 32 767 знаками.
+const INSTRUCTION_LIMIT: usize = 30_000;
+
 impl VoiceState {
-    pub(super) fn start(&mut self, poly_description: &str) {
+    pub(super) fn start(&mut self, call: &CallSpec) {
         if self.active() {
             return;
         }
+        self.call_target = Some(call.target_id.clone());
         let python = paths::python();
         let script = paths::voice_script("polygram_voice.py");
         if !python.exists() || !script.exists() {
@@ -76,7 +80,12 @@ impl VoiceState {
             command
                 .env("GEMINI_API_KEY", &self.gemini_key)
                 .env("POLYGRAM_GEMINI_LIVE_MODEL", self.live_model())
-                .env("POLYGRAM_POLY_DESCRIPTION", poly_description);
+                .env("POLYGRAM_POLY_DESCRIPTION", &call.poly_description)
+                .env("POLYGRAM_CALL_TARGET", &call.target_id);
+            if let Some(instruction) = &call.node_instruction {
+                let instruction: String = instruction.chars().take(INSTRUCTION_LIMIT).collect();
+                command.env("POLYGRAM_NODE_INSTRUCTION", instruction);
+            }
         }
         #[cfg(windows)]
         {
@@ -159,6 +168,7 @@ impl VoiceState {
                     last_heard: String::new(),
                     response: String::new(),
                     error: format!("Не удалось выполнить поручение: {error}"),
+                    call: false,
                     path: PathBuf::new(),
                 }),
             }

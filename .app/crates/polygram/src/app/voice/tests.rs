@@ -41,7 +41,7 @@ fn talk_action_always_selects_gemini_live() {
     let (mut app, directory) = crate::app::test_support::test_app("voice_talk_gemini_live");
     app.voice.set_mode(VoiceMode::Local);
     app.voice.gemini_key.clear();
-    app.toggle_gemini_live();
+    app.toggle_call(&crate::app::sidebar::model::SidebarTarget::poly());
     assert_eq!(app.voice.mode(), VoiceMode::GeminiLive);
     assert!(!app.voice.active());
     assert!(!app.voice.status.error.is_empty());
@@ -52,13 +52,13 @@ fn talk_action_always_selects_gemini_live() {
 #[test]
 fn panel_data_exposes_live_button_status() {
     let (mut app, directory) = crate::app::test_support::test_app("voice_button_status");
-    assert_eq!(app.voice.panel_data().button_status, "Выключена");
+    assert_eq!(app.voice.panel_data("agent-poly", false).button_status, "Звонок");
     assert_eq!(app.voice.text_model(), DEFAULT_TEXT_MODEL);
     app.voice.set_text_model(" custom-text-model ".to_owned());
     assert_eq!(app.voice.text_model(), "custom-text-model");
     app.voice.fail("Нет соединения".to_owned());
-    assert_eq!(app.voice.panel_data().button_status, "Ошибка");
-    assert!(app.voice.panel_data().status_title.contains("Gemini Live"));
+    assert_eq!(app.voice.panel_data("agent-poly", false).button_status, "Ошибка");
+    assert!(app.voice.panel_data("agent-poly", false).status_title.contains("Gemini Live"));
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove voice status test directory");
 }
@@ -413,6 +413,7 @@ fn human_node_waits_for_manual_reply_without_starting_llm() {
         NodeAgentConfig {
             entity: NodeEntityKind::Human,
             model: String::new(),
+            calls_off: false,
         },
     );
     let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("205"));
@@ -517,6 +518,7 @@ fn queued_answers_close_their_own_sessions_and_archive_the_previous_one() {
             last_heard: String::new(),
             response: "Ответ".to_owned(),
             error: error.to_owned(),
+            call: false,
             path: std::path::PathBuf::new(),
         });
     }
@@ -709,4 +711,44 @@ fn agent_handoff_links_sessions_and_memory_spans_them() {
     assert!(app.sidebar.session("1", &source.session_id).is_some());
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove handoff directory");
+}
+
+#[test]
+fn call_status_belongs_only_to_the_called_chat() {
+    let (mut app, directory) = crate::app::test_support::test_app("voice_call_target");
+    app.voice.call_target = Some("205".to_owned());
+    app.voice.fail("Нет соединения".to_owned());
+    assert_eq!(app.voice.panel_data("205", false).button_status, "Ошибка");
+    assert_eq!(app.voice.panel_data("206", false).button_status, "Звонок");
+
+    // Узел с выключенными звонками не набирается.
+    app.voice.stop();
+    app.voice.gemini_key.clear();
+    app.voice.call_target = None;
+    app.sidebar.set_node_config(
+        "205",
+        crate::app::sidebar::state::NodeAgentConfig {
+            calls_off: true,
+            ..Default::default()
+        },
+    );
+    let mut target = crate::app::sidebar::model::SidebarTarget::poly();
+    target.id = "205".to_owned();
+    app.toggle_call(&target);
+    assert!(app.voice.call_target.is_none());
+    assert!(app.voice.panel_data("205", app.calls_off("205")).calls_off);
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove call test directory");
+}
+
+#[test]
+fn whole_call_with_a_node_is_one_chat_session() {
+    let mut state = crate::app::sidebar::SidebarState::default();
+    assert!(state.append_call_turn("205", "call-a:1", "Как дела?", "Всё готово."));
+    assert!(state.append_call_turn("205", "call-a:2", "А план?", "План на месте."));
+    assert!(!state.append_call_turn("205", "call-a:2", "А план?", "План на месте."));
+    assert_eq!(state.sessions["205"].len(), 1);
+    assert_eq!(state.chats["205"].len(), 4);
+    assert!(state.append_call_turn("205", "call-b:1", "Новый звонок", "Слушаю."));
+    assert_eq!(state.sessions["205"].len(), 2);
 }

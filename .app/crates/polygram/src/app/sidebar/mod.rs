@@ -69,7 +69,9 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if target.kind == model::SidebarTargetKind::Poly {
         target.description.clone_from(&app.sidebar.poly_description);
     }
-    let voice_data = app.voice.panel_data();
+    let voice_data = app
+        .voice
+        .panel_data(&target.id, app.calls_off(&target.id));
     let supervisor_children = if target.kind == model::SidebarTargetKind::Department {
         app.supervisor_children(&target.id)
     } else {
@@ -117,9 +119,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         save_description(app, object_id, description);
     }
     if action.talk {
-        app.sidebar.select_poly();
-        app.selected_objects.clear();
-        app.toggle_gemini_live();
+        app.toggle_call(&target);
     }
     render_forward_picker(app, &ctx);
 }

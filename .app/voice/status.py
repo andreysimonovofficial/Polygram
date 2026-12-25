@@ -41,6 +41,9 @@ def write_voice_event(event_id, last_heard, response, interrupted=False):
         "interrupted": interrupted,
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
+    # Без собеседника событие относится к Поли, как и раньше.
+    if target_id := os.environ.get("POLYGRAM_CALL_TARGET"):
+        payload["target_id"] = target_id
     write_json_atomic(directory / f"{safe_name}.json", payload)
 
 

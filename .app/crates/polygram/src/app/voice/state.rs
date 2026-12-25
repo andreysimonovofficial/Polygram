@@ -53,6 +53,8 @@ pub struct VoiceState {
     pub(super) live_model_manual: bool,
     pub(super) models: models::ModelCatalog,
     pub(super) child: Option<Child>,
+    /// Кому звонят сейчас или звонили последним.
+    pub(super) call_target: Option<String>,
     pub(super) status: VoiceStatus,
     pub(super) last_read: Option<Instant>,
     pub(super) gemini_key: String,
@@ -97,6 +99,7 @@ impl Default for VoiceState {
             live_model_manual: true,
             models: models::ModelCatalog::default(),
             child: None,
+            call_target: None,
             status: VoiceStatus {
                 state: "stopped".to_owned(),
                 ..VoiceStatus::default()

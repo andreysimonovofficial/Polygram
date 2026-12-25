@@ -107,6 +107,7 @@ impl VoiceState {
                 last_heard: event.last_heard,
                 response: event.response,
                 error: String::new(),
+                call: true,
                 path,
             });
         }
@@ -140,6 +141,7 @@ impl VoiceState {
                 last_heard: String::new(),
                 response: result.response,
                 error,
+                call: false,
                 path,
             });
         }

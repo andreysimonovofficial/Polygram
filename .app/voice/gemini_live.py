@@ -126,6 +126,22 @@ next_tour_step, когда он скажет «дальше». При last=true 
 """
 
 
+CALL_RULES = """
+Сейчас идёт голосовой звонок с пользователем. Отвечай вслух коротко и живо, одной-тремя
+фразами, без списков, разметки и технических ID. Перед действием читай get_workspace.
+Когда рассказываешь об объекте карты, сначала вызови для него focus_object.
+Об успехе действия сообщай только после результата инструмента.
+"""
+
+
+def call_instruction():
+    """Собеседник звонка: Поли либо Отдел или Процесс со своим контекстом."""
+    node = (os.environ.get("POLYGRAM_NODE_INSTRUCTION") or "").strip()
+    if node:
+        return f"{node}\n{CALL_RULES}"
+    return poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION"))
+
+
 def poly_instruction(description):
     """Дополняет промпт Поли её описанием; без описания промпт не меняется."""
     description = (description or "").strip()
@@ -178,7 +194,9 @@ class GeminiLiveSession:
     def __init__(self, bridge, status, speech_enabled=True):
         self.status = status
         self.speech_enabled = speech_enabled
-        self.tools = GeminiToolExecutor(bridge, status)
+        self.tools = GeminiToolExecutor(
+            bridge, status, source_node_id=os.environ.get("POLYGRAM_CALL_TARGET")
+        )
         self.resumption_handle = None
         self.input_text = ""
         self.output_text = ""
@@ -231,7 +249,7 @@ class GeminiLiveSession:
         resumption = {} if self.resumption_handle is None else {"handle": self.resumption_handle}
         return {
             "response_modalities": ["AUDIO"],
-            "system_instruction": poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION")),
+            "system_instruction": call_instruction(),
             "speech_config": {"language_code": "ru-RU"},
             "input_audio_transcription": {
                 "custom_vocabulary": ["Polygram", "Полиграм", "Поли"]
