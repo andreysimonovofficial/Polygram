@@ -1,6 +1,6 @@
 [[Подключение Claude Code.md]]
 
-Исходный файл: `.app/crates/polygram/src/app/claude/connect.rs`.
+Исходные файлы: `.app/crates/polygram/src/app/claude/connect.rs` и `connect/sign_in.rs`.
 
 Окно «Подключение Claude Code» открывается из меню «Настройки → Claude Code», из настроек Отдела или Процесса и кнопкой «Подключить» под ответом об ошибке.
 
@@ -8,8 +8,12 @@
 
 Выбрано по умолчанию. Окно показывает, выполнен ли вход, и три шага:
 1. установить Claude Code командой для PowerShell;
-2. нажать «Войти» или выполнить `claude auth login`: откроется окно Claude Code и страница Anthropic в браузере;
+2. нажать «Войти»: Claude Code откроет страницу Anthropic в браузере;
 3. проверить вход.
+
+`SignIn` запускает `claude auth login` без окна консоли и читает его сообщения. Когда вход сохранён, окно само проверяет его и пишет «Готово: Claude Code подключён». Если вход не удался, окно показывает причину словами Claude Code. Вход можно отменить, а страницу открыть ещё раз ссылкой. Если браузер показал код, вход завершают командой в PowerShell: окно даёт её с полным путём, когда Claude Code нет в PATH.
+
+«Проверить» всегда отвечает словами. Если Claude Code не ответил за 60 секунд, он останавливается, и проверку можно повторить. «Claude Code не ответил» и «вход не выполнен» — разные состояния.
 
 Входит сам пользователь через Claude Code. Своей формы входа у Polygram нет, пароль и сохранённый вход он не видит. `current_login` спрашивает состояние у `claude auth status`.
 
@@ -23,6 +27,9 @@
 
 - `login_is_read_from_claude_code_itself` — способ входа определяется по ответу Claude Code;
 - `foreign_key_never_replaces_the_subscription` — посторонний ключ не передаётся, свой передаётся;
+- `hung_program_does_not_block_the_next_check` — зависшая проверка останавливается;
+- `requested_check_always_answers_in_words` — итог проверки виден словами;
+- `finished_sign_in_is_noticed_and_the_page_can_be_opened_again` и `failed_sign_in_keeps_the_reason` — успех входа замечен, причина сбоя не теряется;
 - `window_explains_the_subscription_sign_in_step_by_step` — в окне видны шаги и состояние входа.
 
 Теги: #Безопасность #Интерфейс #Код #Модальное_окно #Настройка #Секрет #Тест

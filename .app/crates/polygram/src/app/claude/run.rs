@@ -112,21 +112,25 @@ impl Run {
 }
 
 impl Drop for Run {
-    /// Останавливает Claude Code вместе с командами, которые он запустил.
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        let stopped = paths::hidden_command("taskkill")
-            .args(["/PID", &self.child.id().to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        if stopped.is_err() {
-            let _ = self.child.kill();
-        }
-        let _ = self.child.wait();
+        stop(&mut self.child);
     }
+}
+
+/// Останавливает Claude Code вместе с командами, которые он запустил.
+pub(super) fn stop(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        return;
+    }
+    let stopped = paths::hidden_command("taskkill")
+        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if stopped.is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
