@@ -63,6 +63,13 @@ impl PolygramApp {
                 self.sidebar.forward_message = Some((source_id, message_index));
                 Ok(())
             }
+            ChatActionKind::MarkResult {
+                process_id,
+                message_index,
+            } => {
+                self.open_result_report(&process_id, message_index);
+                Ok(())
+            }
         };
         if let Err(error) = result {
             self.append_agent_chat(

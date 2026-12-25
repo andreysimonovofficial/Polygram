@@ -20,6 +20,7 @@ pub fn render_messages(
     state: &mut SidebarState,
     target_id: &str,
     recipients: &[SidebarTarget],
+    is_process: bool,
 ) -> Vec<ChatAction> {
     let mut actions = Vec::new();
     let shown = state
@@ -41,6 +42,7 @@ pub fn render_messages(
             state,
             target_id,
             recipients,
+            is_process,
             message,
             *message_index,
             &mut actions,
@@ -86,6 +88,7 @@ fn render_message(
     state: &mut SidebarState,
     target_id: &str,
     recipients: &[SidebarTarget],
+    is_process: bool,
     message: &SidebarMessage,
     message_index: usize,
     actions: &mut Vec<ChatAction>,
@@ -165,6 +168,7 @@ fn render_message(
                 state,
                 target_id,
                 recipients,
+                is_process,
                 message,
                 message_index,
                 meta,
@@ -181,6 +185,7 @@ fn render_meta(
     state: &mut SidebarState,
     target_id: &str,
     recipients: &[SidebarTarget],
+    is_process: bool,
     message: &SidebarMessage,
     message_index: usize,
     rect: Rect,
@@ -199,7 +204,7 @@ fn render_meta(
     };
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     // Справа налево порядок обратный, чтобы время всегда стояло первым.
-    let order = if user { [2, 1, 0] } else { [0, 1, 2] };
+    let order = if user { [3, 2, 1, 0] } else { [0, 1, 2, 3] };
     for item in order {
         match (item, sender) {
             // Старые сообщения хранят вместо времени слово «сейчас».
@@ -223,7 +228,26 @@ fn render_meta(
                     });
                 }
             }
-            (2, Some(sender)) => {
+            (2, _) if is_process => {
+                // Рядом с третьей кнопкой полная надпись не помещается в узкую панель.
+                let label = if sender.is_some() {
+                    "Результат"
+                } else {
+                    "Отметить как результат"
+                };
+                let button = ui.small_button(label).on_hover_text("Отметить как результат");
+                if button.clicked() {
+                    actions.push(ChatAction {
+                        id: format!("result:{target_id}:{message_index}"),
+                        label: label.to_owned(),
+                        kind: ChatActionKind::MarkResult {
+                            process_id: target_id.to_owned(),
+                            message_index,
+                        },
+                    });
+                }
+            }
+            (3, Some(sender)) => {
                 let label = if sender.kind == SidebarTargetKind::Department {
                     "Написать отделу"
                 } else {
@@ -557,6 +581,7 @@ mod tests {
                             &mut state,
                             "agent-poly",
                             &[],
+                            false,
                             &message,
                             0,
                             &mut actions,
@@ -638,6 +663,7 @@ mod tests {
                             &mut state,
                             "agent-poly",
                             &[],
+                            false,
                             &message,
                             0,
                             &mut actions,

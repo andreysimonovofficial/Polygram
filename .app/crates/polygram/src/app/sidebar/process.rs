@@ -109,7 +109,13 @@ pub fn show(
                                     return;
                                 }
                                 action.widget_actions =
-                                    chat::render_messages(ui, state, &target.id, recipients);
+                                    chat::render_messages(
+                                        ui,
+                                        state,
+                                        &target.id,
+                                        recipients,
+                                        target.kind == SidebarTargetKind::Process,
+                                    );
                                 if working {
                                     if let Some(evidence) = &current_evidence {
                                         evidence::render(ui, evidence);

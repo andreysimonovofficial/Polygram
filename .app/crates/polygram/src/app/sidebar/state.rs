@@ -120,6 +120,10 @@ pub enum ChatActionKind {
         source_id: String,
         message_index: usize,
     },
+    MarkResult {
+        process_id: String,
+        message_index: usize,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -305,6 +309,8 @@ pub struct SidebarState {
     pub mention_closed: Option<usize>,
     /// Сообщение, для которого открыт выбор разрешённого получателя.
     pub forward_message: Option<(String, usize)>,
+    /// Сообщение Процесса, которое отмечают как результат.
+    pub result_report: Option<super::result_report::ResultReport>,
     /// Временный ввод нового секрета; никогда не входит в снимок.
     pub secret_inputs: BTreeMap<String, String>,
     pub image_cache: super::chat_image::ImageCache,
@@ -340,6 +346,7 @@ impl Default for SidebarState {
             mention_index: 0,
             mention_closed: None,
             forward_message: None,
+            result_report: None,
             secret_inputs: BTreeMap::new(),
             image_cache: super::chat_image::ImageCache::default(),
             settings_target: None,

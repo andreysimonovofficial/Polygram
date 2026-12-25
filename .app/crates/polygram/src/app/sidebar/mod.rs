@@ -7,6 +7,7 @@ mod evidence;
 mod mention;
 pub(crate) mod model;
 mod process;
+mod result_report;
 mod session_panel;
 pub(crate) mod sessions;
 mod settings;
@@ -122,6 +123,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.toggle_call(&target);
     }
     render_forward_picker(app, &ctx);
+    result_report::render(app, &ctx);
 }
 
 /// Описание Отдела и Процесса принадлежит Engine, описание Поли — Sidebar: на карте её нет.
@@ -257,6 +259,14 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .is_some_and(|id| !live_objects.contains(id))
     {
         app.sidebar.outgoing_target = None;
+    }
+    if app
+        .sidebar
+        .result_report
+        .as_ref()
+        .is_some_and(|report| !live_objects.contains(report.process_id.as_str()))
+    {
+        app.sidebar.result_report = None;
     }
     if app
         .sidebar
