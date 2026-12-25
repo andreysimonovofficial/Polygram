@@ -10,7 +10,9 @@ async fn main() -> anyhow::Result<()> {
     if std::env::args().any(|argument| argument == "--remote-gateway") {
         remote::run().await
     } else if std::env::args().any(|argument| argument == "--relay") {
-        relay::run().await
+        relay::run(false).await
+    } else if std::env::args().any(|argument| argument == "--claude-relay") {
+        relay::run(true).await
     } else {
         server::run().await
     }

@@ -27,7 +27,7 @@ fn app_with_claude(name: &str, access: ClaudeAccess) -> (PolygramApp, std::path:
                 enabled: true,
                 folder: directory.to_string_lossy().into_owned(),
                 access,
-                success: None,
+                ..Default::default()
             },
             ..Default::default()
         },
@@ -44,6 +44,8 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         system: "Контекст".to_owned(),
         folder: app.sidebar.node_config("205").claude.folder,
         access,
+        map: true,
+        server: false,
     }
 }
 
@@ -138,6 +140,39 @@ fn only_the_users_own_message_gets_the_chosen_access() {
     assert!(app.claude.activity("205").is_some());
     app.stop_claude("205");
     assert!(app.claude.activity("205").is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_server_has_its_own_folder_sessions_and_files() {
+    let (mut app, directory) = app_with_claude("claude_server_chat", ClaudeAccess::Edit);
+    std::fs::write(directory.join("бургер.png"), "").unwrap();
+    let here = say(&mut app, "Сделай");
+    answer(&mut app, &here, "local");
+    let local = app.sidebar.chats["205"].last().unwrap().claude.clone();
+    let mut config = app.sidebar.node_config("205");
+    config.claude.server = true;
+    app.sidebar.set_node_config("205", config.clone());
+    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    // Папка этого компьютера за серверную не сходит.
+    assert!(app.submit_claude(&target, "x", "", "Сделай".to_owned(), true).is_err());
+    config.claude.server_folder.clone_from(&config.claude.folder);
+    config.claude.success = local;
+    app.sidebar.set_node_config("205", config);
+
+    let request = say(&mut app, "Нарисуй");
+    assert!(request.server && !request.map);
+    assert!(!arguments(&request, &Start::New).iter().any(|argument| argument == "mcp__polygram"));
+    // Даже при одинаковом пути сессию другого компьютера не продолжают.
+    assert_eq!(app.claude_start(&request).0, Start::New);
+    app.tick_claude();
+    assert!(app.claude.runs.is_empty());
+    assert!(app.sidebar.chats["205"].last().unwrap().text.contains("Сервер не подключён"));
+
+    let request = say(&mut app, "Ещё раз");
+    app.finish_claude(&request, Ok("Готово: `бургер.png`".to_owned()), None);
+    assert!(app.sidebar.chats["205"].last().unwrap().widgets.is_empty());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

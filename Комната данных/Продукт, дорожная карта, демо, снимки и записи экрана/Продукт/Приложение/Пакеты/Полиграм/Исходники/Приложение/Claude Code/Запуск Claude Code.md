@@ -15,3 +15,4 @@
 [[Claude Code в чатах.md]]
 [[Подключение Claude Code.md]]
 [[Подключение агента.md]]
+[[Claude Code на сервере (связь).md]]

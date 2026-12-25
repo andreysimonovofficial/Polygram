@@ -3,6 +3,7 @@
 //! Решение описано в `docs/DECISIONS/ADR-013-claude-code-chats.md`.
 
 mod connect;
+mod link;
 mod run;
 mod settings;
 
@@ -14,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
 use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
-use super::{persistence, voice, PolygramApp};
+use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
+pub(crate) use link::render_window as render_server;
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
@@ -24,7 +26,8 @@ const MAX_RUNS: usize = 3;
 const MAX_FILES: usize = 6;
 
 /// Что Claude Code разрешено делать по сообщению пользователя.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+/// Порядок важен: каждый следующий доступ шире предыдущего.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClaudeAccess {
     #[default]
@@ -59,6 +62,12 @@ impl ClaudeAccess {
 pub struct ClaudeLink {
     pub enabled: bool,
     pub folder: String,
+    /// Работает Claude Code на сервере, а не на этом компьютере.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub server: bool,
+    /// Папка на сервере: она живёт отдельно от папки этого компьютера.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub server_folder: String,
     pub access: ClaudeAccess,
     /// Последнее успешное выполнение: от него ветками начинаются новые сессии.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,6 +100,20 @@ struct Request {
     system: String,
     folder: String,
     access: ClaudeAccess,
+    /// Даются ли инструменты карты этого Polygram.
+    map: bool,
+    server: bool,
+}
+
+impl Request {
+    /// Где живёт сессия: одинаковые пути на двух компьютерах — разные места.
+    fn place(&self) -> String {
+        if self.server {
+            format!("сервер:{}", self.folder)
+        } else {
+            self.folder.clone()
+        }
+    }
 }
 
 /// Откуда начинается работа.
@@ -107,16 +130,21 @@ pub struct ClaudeState {
     runs: Vec<Run>,
     queue: VecDeque<Request>,
     connect: connect::Connect,
+    links: link::ClaudeLinks,
 }
 
 impl ClaudeState {
     /// Идёт работа агента или пользователь подключает Claude Code.
     pub fn working(&self) -> bool {
-        !self.runs.is_empty() || !self.queue.is_empty() || self.connect.open
+        !self.runs.is_empty() || !self.queue.is_empty() || self.connect.open || self.links.working()
     }
 
     pub fn open_connect(&mut self) {
         self.connect.show();
+    }
+
+    pub fn open_server(&mut self) {
+        self.links.show();
     }
 
     /// Строка о текущей работе; `None`, если чат ничего не ждёт.
@@ -147,23 +175,30 @@ impl PolygramApp {
         from_user: bool,
     ) -> Result<(), String> {
         let link = self.sidebar.node_config(&target.id).claude;
-        if !Path::new(&link.folder).is_dir() {
+        let folder = if link.server { link.server_folder } else { link.folder };
+        if folder.is_empty() || (!link.server && !Path::new(&folder).is_dir()) {
             return Err("Выберите папку для Claude Code в настройках этого чата.".to_owned());
         }
         let mut system = self.node_system_instruction(target).unwrap_or_default();
-        system.push_str(
+        system.push_str(if link.server {
+            "\n\nТы работаешь как Claude Code на сервере пользователя, твой ответ появится в чате Polygram на его \
+             ноутбуке. Отвечай кратко. Файлы остаются на сервере: называй их полным путём. \
+             Инструментов карты у тебя нет, результат отмечает человек или руководитель."
+        } else {
             "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
              Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных кавычках: \
-             Polygram покажет их в чате.",
-        );
+             Polygram покажет их в чате."
+        });
         self.claude.queue.push_back(Request {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
             chat_session: chat_session.to_owned(),
             prompt,
             system,
-            folder: link.folder,
+            folder,
             access: if from_user { link.access } else { ClaudeAccess::Read },
+            map: !link.server,
+            server: link.server,
         });
         Ok(())
     }
@@ -201,7 +236,7 @@ impl PolygramApp {
                 if let Event::Finished { result, session } = event {
                     let step = (!session.is_empty()).then(|| ClaudeStep {
                         session,
-                        folder: run.request.folder.clone(),
+                        folder: run.request.place(),
                         message: run.last_message.clone(),
                     });
                     finished.push((run.request.clone(), result, step));
@@ -234,12 +269,16 @@ impl PolygramApp {
             if let Some(quoted) = quoted {
                 request.prompt = format!("{quoted}\n\n{}", request.prompt);
             }
-            let key = if self.sidebar.claude_own_key {
-                voice::key_store::load_claude_key().ok_or_else(|| run::NO_KEY.to_owned()).map(Some)
+            let started = if request.server {
+                self.claude
+                    .links
+                    .remote()
+                    .map(|remote| Run::start_on_server(request.clone(), start, remote))
+                    .ok_or_else(|| "Сервер не подключён. Подключите его: «Настройки → Claude Code → Claude Code на сервере».".to_owned())
             } else {
-                Ok(None)
+                self.claude_key().and_then(|key| Run::start(request.clone(), &start, key.as_deref()))
             };
-            match key.and_then(|key| Run::start(request.clone(), &start, key.as_deref())) {
+            match started {
                 Ok(run) => self.claude.runs.push(run),
                 Err(error) => self.finish_claude(&request, Err(error), None),
             }
@@ -250,7 +289,7 @@ impl PolygramApp {
     /// сообщения, иначе от последнего успешного выполнения. Решается перед самым запуском,
     /// когда предыдущее сообщение той же сессии уже получило ответ.
     fn claude_start(&self, request: &Request) -> (Start, Option<String>) {
-        let here = |step: &&ClaudeStep| step.folder == request.folder;
+        let here = |step: &&ClaudeStep| step.folder == request.place();
         let Some(session) = self.sidebar.session(&request.target_id, &request.chat_session) else {
             return (Start::New, None);
         };
@@ -316,7 +355,7 @@ impl PolygramApp {
             Ok(text) => (text, SessionStatus::Done),
             Err(error) => (error, SessionStatus::Error),
         };
-        let widgets = if status == SessionStatus::Error && text.contains(run::CONNECT) {
+        let widgets = if status == SessionStatus::Error && !request.server && text.contains(run::CONNECT) {
             vec![ChatWidget::Actions {
                 actions: vec![ChatAction {
                     id: format!("connect-claude:{}", request.request_id),
@@ -324,6 +363,9 @@ impl PolygramApp {
                     kind: ChatActionKind::ConnectClaude,
                 }],
             }]
+        } else if request.server {
+            // Файлы остались на сервере, одинаковый путь здесь может вести к чужому файлу.
+            Vec::new()
         } else {
             file_widgets(&text, Path::new(&request.folder))
         };

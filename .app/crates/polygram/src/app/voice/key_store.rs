@@ -187,6 +187,44 @@ pub(crate) fn save_agent_key(key: &str) -> Result<(), String> {
     }
 }
 
+/// Секрет связи ноутбука с Claude Code на сервере.
+pub(crate) fn load_link_secret(name: &str) -> Option<String> {
+    #[cfg(windows)]
+    return entry_named(name).ok()?.get_password().ok();
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        None
+    }
+}
+
+pub(crate) fn save_link_secret(name: &str, secret: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        entry_named(name)?
+            .set_password(secret)
+            .map_err(|error| format!("Не удалось сохранить ключ связи: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, secret);
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
+}
+
+pub(crate) fn delete_link_secret(name: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    match entry_named(name)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!("Не удалось удалить ключ связи: {error}")),
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Ok(())
+    }
+}
+
 pub(crate) fn load_source_secret(reference: &str) -> Result<String, String> {
     #[cfg(windows)]
     {

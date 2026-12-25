@@ -2,7 +2,7 @@
 
 use egui::Ui;
 
-use super::ClaudeAccess;
+use super::{ClaudeAccess, ClaudeLink};
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::{design, PolygramApp};
 
@@ -15,7 +15,7 @@ pub(crate) fn render(
 ) -> bool {
     let theme = app.canvas.theme;
     let before = config.claude.clone();
-    ui.checkbox(&mut config.claude.enabled, "Отвечает Claude Code на этом компьютере");
+    ui.checkbox(&mut config.claude.enabled, "Отвечает Claude Code");
     if !config.claude.enabled {
         return config.claude != before;
     }
@@ -24,24 +24,18 @@ pub(crate) fn render(
         config.entity = NodeEntityKind::Agent;
     }
     ui.add_space(8.0);
-    if design::secondary_button(ui, &theme, "Подключение Claude Code").clicked() {
-        app.claude.open_connect();
-    }
     let link = &mut config.claude;
-
-    ui.add_space(10.0);
-    design::muted(ui, &theme, "Папка, в которой работает Claude Code");
-    if !link.folder.is_empty() {
-        design::label(ui, &theme, &link.folder);
+    ui.radio_value(&mut link.server, false, "На этом компьютере");
+    ui.radio_value(&mut link.server, true, "На сервере");
+    ui.add_space(8.0);
+    if link.server {
+        render_server(ui, app, target_id, link);
+    } else {
+        render_here(ui, app, link);
     }
-    if design::secondary_button(ui, &theme, "Выбрать папку").clicked() {
-        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-            let folder = folder.to_string_lossy().into_owned();
-            if folder != link.folder {
-                link.folder = folder;
-                link.success = None;
-            }
-        }
+    if link.server != before.server {
+        // Сессии одного компьютера на другом не открыть.
+        link.success = None;
     }
 
     ui.add_space(10.0);
@@ -80,4 +74,64 @@ pub(crate) fn render(
         );
     }
     config.claude != before
+}
+
+fn render_here(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
+    let theme = app.canvas.theme;
+    if design::secondary_button(ui, &theme, "Подключение Claude Code").clicked() {
+        app.claude.open_connect();
+    }
+    ui.add_space(10.0);
+    design::muted(ui, &theme, "Папка, в которой работает Claude Code");
+    if !link.folder.is_empty() {
+        design::label(ui, &theme, &link.folder);
+    }
+    if design::secondary_button(ui, &theme, "Выбрать папку").clicked() {
+        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+            let folder = folder.to_string_lossy().into_owned();
+            if folder != link.folder {
+                link.folder = folder;
+                link.success = None;
+            }
+        }
+    }
+}
+
+fn render_server(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, link: &mut ClaudeLink) {
+    let theme = app.canvas.theme;
+    let connected = app.claude.links.connected();
+    let label = if connected { "Claude Code на сервере" } else { "Подключить сервер" };
+    if design::secondary_button(ui, &theme, label).clicked() {
+        app.claude.open_server();
+    }
+    if !connected {
+        design::muted(ui, &theme, "Сервер ещё не подключён.");
+        return;
+    }
+    ui.add_space(10.0);
+    design::muted(ui, &theme, "Папка на сервере, в которой работает Claude Code");
+    let Some(info) = &app.claude.links.info else {
+        if !link.server_folder.is_empty() {
+            design::label(ui, &theme, &link.server_folder);
+        }
+        if design::secondary_button(ui, &theme, "Показать папки сервера").clicked() {
+            app.claude.open_server();
+        }
+        return;
+    };
+    let before = link.server_folder.clone();
+    egui::ComboBox::from_id_salt(("claude_server_folder", target_id))
+        .selected_text(if before.is_empty() { "Выберите папку" } else { &before })
+        .width(320.0)
+        .show_ui(ui, |ui| {
+            for folder in &info.folders {
+                ui.selectable_value(&mut link.server_folder, folder.clone(), folder);
+            }
+        });
+    if link.server_folder != before {
+        link.success = None;
+    }
+    if link.access > info.access {
+        design::muted(ui, &theme, format!("Сервер разрешает не больше, чем «{}».", info.access.title()));
+    }
 }

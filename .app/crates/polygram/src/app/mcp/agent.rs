@@ -2,42 +2,26 @@
 //!
 //! Решение описано в `docs/DECISIONS/ADR-012-personal-agent-access.md`.
 
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use egui::Ui;
 use polygram_canvas::Theme;
 use serde_json::{json, Value as JsonValue};
 
+use super::relay_bridge::{Link, Purpose, RelayBridge};
 use crate::app::{design, voice::key_store};
 
 const ADDRESS: &str = "https://agent.polygram.id/mcp";
 /// Есть файл — доступ через интернет включён. Сам ключ лежит в хранилище Windows.
 const ENABLED: &str = "agent-access.on";
-const RESTART_DELAY: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Link {
-    #[default]
-    Off,
-    Connecting,
-    Connected,
-    Offline,
-    Replaced,
-}
-
-impl Link {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Off => "Выключено.",
-            Self::Connecting => "Подключаемся…",
-            Self::Connected => "На связи. Агент может управлять этой картой.",
-            Self::Offline => "Нет связи с интернетом. Подключимся сами, когда она появится.",
-            Self::Replaced => "С этим ключом работает другой Polygram. Смени ключ здесь.",
-        }
+fn title(link: Link) -> &'static str {
+    match link {
+        Link::Off => "Выключено.",
+        Link::Connecting => "Подключаемся…",
+        Link::Connected => "На связи. Агент может управлять этой картой.",
+        Link::Offline => "Нет связи с интернетом. Подключимся сами, когда она появится.",
+        Link::Replaced => "С этим ключом работает другой Polygram. Смени ключ здесь.",
     }
 }
 
@@ -46,9 +30,7 @@ impl Link {
 pub struct AgentAccess {
     enabled: bool,
     key: String,
-    link: Arc<Mutex<Link>>,
-    bridge: Option<Child>,
-    restart_at: Option<Instant>,
+    bridge: RelayBridge,
     notice: String,
 }
 
@@ -64,24 +46,11 @@ impl AgentAccess {
 
     /// Поднимает мост снова, если он завершился.
     pub fn tick(&mut self, ctx: &egui::Context) {
-        if !self.enabled || self.link() == Link::Replaced {
-            return;
-        }
-        let Some(bridge) = &mut self.bridge else {
-            if self.restart_at.is_some_and(|at| Instant::now() >= at) {
-                self.start(ctx);
+        if self.enabled {
+            if let Err(error) = self.bridge.tick(ctx, Purpose::Map, &self.key) {
+                self.notice = error;
             }
-            return;
-        };
-        if matches!(bridge.try_wait(), Ok(Some(_))) && self.link() != Link::Replaced {
-            self.bridge = None;
-            self.restart_at = Some(Instant::now() + RESTART_DELAY);
-            ctx.request_repaint_after(RESTART_DELAY);
         }
-    }
-
-    fn link(&self) -> Link {
-        self.link.lock().map(|link| *link).unwrap_or_default()
     }
 
     fn turn_on(&mut self, ctx: &egui::Context) {
@@ -105,82 +74,18 @@ impl AgentAccess {
         }
         self.key = key;
         self.enabled = true;
-        self.start(ctx);
+        if let Err(error) = self.bridge.start(ctx, Purpose::Map, &self.key) {
+            self.notice = error;
+        }
     }
 
     fn turn_off(&mut self) {
-        self.stop();
+        self.bridge.stop();
         self.enabled = false;
         self.notice = match std::fs::remove_file(ENABLED) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => error.to_string(),
             _ => String::new(),
         };
-    }
-
-    fn start(&mut self, ctx: &egui::Context) {
-        self.stop();
-        // Своя ячейка состояния у каждого моста: прежний уже не изменит новую.
-        self.link = Arc::new(Mutex::new(Link::Connecting));
-        let link = self.link.clone();
-        let mut command = Command::new(bridge_path());
-        command
-            .arg("--relay")
-            .env("POLYGRAM_RELAY_KEY", &self.key)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        match command.spawn() {
-            Ok(mut bridge) => {
-                let output = bridge.stdout.take();
-                self.bridge = Some(bridge);
-                self.restart_at = None;
-                let ctx = ctx.clone();
-                std::thread::spawn(move || {
-                    for line in output.into_iter().flat_map(|output| BufReader::new(output).lines()) {
-                        let state = match line.as_deref() {
-                            Ok("connected") => Link::Connected,
-                            Ok("replaced") => Link::Replaced,
-                            _ => Link::Offline,
-                        };
-                        if let Ok(mut link) = link.lock() {
-                            *link = state;
-                        }
-                        ctx.request_repaint();
-                    }
-                    if let Ok(mut link) = link.lock() {
-                        if *link != Link::Replaced {
-                            *link = Link::Offline;
-                        }
-                    }
-                    ctx.request_repaint();
-                });
-            }
-            Err(error) => {
-                self.notice = format!("Мост агента не запустился: {error}");
-                self.restart_at = Some(Instant::now() + RESTART_DELAY);
-            }
-        }
-    }
-
-    fn stop(&mut self) {
-        if let Some(mut bridge) = self.bridge.take() {
-            let _ = bridge.kill();
-            let _ = bridge.wait();
-        }
-        self.restart_at = None;
-        self.link = Arc::default();
-    }
-}
-
-impl Drop for AgentAccess {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 
@@ -215,7 +120,7 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
         }
     }
     if access.enabled {
-        design::muted(ui, theme, access.link().title());
+        design::muted(ui, theme, title(access.bridge.link()));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if design::secondary_button(ui, theme, "Скопировать адрес").clicked() {
@@ -251,7 +156,7 @@ fn new_key() -> Result<String, String> {
 }
 
 /// Мост лежит рядом с программой и в установке, и в сборке.
-fn bridge_path() -> PathBuf {
+pub(super) fn bridge_path() -> PathBuf {
     let name = format!("polygram-mcp{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
         .ok()
@@ -263,13 +168,17 @@ fn server_entry(bridge: &Path) -> JsonValue {
     json!({ "command": bridge.to_string_lossy(), "args": [] })
 }
 
+/// Файл подключения именно этого окна Polygram.
+pub(super) fn connection_path() -> PathBuf {
+    let connection = std::env::var_os("POLYGRAM_MCP_CONNECTION")
+        .map_or_else(|| PathBuf::from("logs/mcp-connection.json"), PathBuf::from);
+    std::path::absolute(&connection).unwrap_or(connection)
+}
+
 /// Мост именно к этому окну Polygram: программа может работать из любой папки.
 pub(crate) fn local_server() -> JsonValue {
     let mut server = server_entry(&bridge_path());
-    let connection = std::env::var_os("POLYGRAM_MCP_CONNECTION")
-        .map_or_else(|| PathBuf::from("logs/mcp-connection.json"), PathBuf::from);
-    let connection = std::path::absolute(&connection).unwrap_or(connection);
-    server["env"] = json!({ "POLYGRAM_MCP_CONNECTION": connection.to_string_lossy() });
+    server["env"] = json!({ "POLYGRAM_MCP_CONNECTION": connection_path().to_string_lossy() });
     server
 }
 

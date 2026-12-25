@@ -29,6 +29,7 @@ impl eframe::App for PolygramApp {
             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         }
         self.tick_voice();
+        self.claude.tick_link(ui.ctx());
         self.tick_claude();
         self.tick_results();
         self.tick_production();
@@ -57,6 +58,7 @@ impl eframe::App for PolygramApp {
         updates::window::render(self, ui.ctx());
         experiments::render(self, ui.ctx());
         claude::render_connect(self, ui.ctx());
+        claude::render_server(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
         persistence::autosave(self);
         ui.ctx()

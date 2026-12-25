@@ -3,11 +3,13 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{connect::own_account, ClaudeAccess, Request, Start};
+use super::{connect::own_account, link::Remote, ClaudeAccess, Request, Start};
 use crate::app::{mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
@@ -32,11 +34,33 @@ pub(super) struct Run {
     pub(super) request: Request,
     pub(super) activity: String,
     pub(super) last_message: String,
-    child: Child,
+    worker: Worker,
     events: Receiver<Event>,
 }
 
+/// Где работает Claude Code.
+enum Worker {
+    Here(Child),
+    /// Признак остановки: поток связи передаст её серверу.
+    Server(Arc<AtomicBool>),
+}
+
 impl Run {
+    /// Поручает работу Claude Code на сервере.
+    pub(super) fn start_on_server(request: Request, start: Start, remote: Remote) -> Self {
+        let (sender, events) = channel();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (asked, flag) = (request.clone(), stopped.clone());
+        std::thread::spawn(move || remote.work(&asked, &start, &flag, &sender));
+        Self {
+            request,
+            activity: "думает".to_owned(),
+            last_message: String::new(),
+            worker: Worker::Server(stopped),
+            events,
+        }
+    }
+
     pub(super) fn start(request: Request, start: &Start, key: Option<&str>) -> Result<Self, String> {
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
         command
@@ -88,7 +112,7 @@ impl Run {
             request,
             activity: "думает".to_owned(),
             last_message: String::new(),
-            child,
+            worker: Worker::Here(child),
             events,
         })
     }
@@ -113,7 +137,10 @@ impl Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
-        stop(&mut self.child);
+        match &mut self.worker {
+            Worker::Here(child) => stop(child),
+            Worker::Server(stopped) => stopped.store(true, Ordering::Relaxed),
+        }
     }
 }
 
@@ -153,7 +180,7 @@ pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
     .to_vec();
     // Командная строка Windows ограничена 32 767 знаками.
     arguments.push(request.system.chars().take(12_000).collect());
-    if request.access != ClaudeAccess::Read {
+    if request.map && request.access != ClaudeAccess::Read {
         // Карта этого Polygram: удаление на ней всё равно подтверждает человек.
         arguments.extend([
             "--mcp-config".to_owned(),

@@ -232,6 +232,7 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     let mut own_key = app.sidebar.claude_own_key;
     let connect = &mut app.claude.connect;
     let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    let mut server = false;
     egui::Modal::new(egui::Id::new("claude_connect_window"))
         .backdrop_color(egui::Color32::from_black_alpha(
             polygram_canvas::modal::MODAL_OVERLAY_ALPHA,
@@ -259,9 +260,14 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.add_space(8.0);
                     design::label(ui, &theme, &connect.notice);
                 }
+                ui.add_space(12.0);
+                server = design::secondary_button(ui, &theme, "Claude Code на сервере").clicked();
             });
         });
-    if close {
+    if server {
+        app.claude.open_server();
+    }
+    if close || server {
         app.claude.connect.open = false;
         app.claude.connect.key_input.clear();
     }

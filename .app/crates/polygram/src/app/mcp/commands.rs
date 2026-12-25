@@ -16,6 +16,8 @@ pub fn execute(
 ) -> Result<JsonValue, String> {
     match method {
         "get_workspace" => Ok(state::workspace(app)),
+        // Сообщение от ноутбука пользователя: что в нём, знают только он и этот сервер.
+        "claude_link" => Ok(json!({ "body": app.answer_claude_link(required_str(&params, "body")?) })),
         "fix_task" => fix_task(app, &params),
         "mark_result" => app.mark_result(&params),
         "get_execution_status" => {

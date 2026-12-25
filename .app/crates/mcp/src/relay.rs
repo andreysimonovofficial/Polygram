@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, protocol::CloseFrame};
 
-use crate::server::PolygramMcp;
+use crate::{bridge::BridgeClient, server::PolygramMcp};
 
 const DEFAULT_URL: &str = "wss://agent.polygram.id/host";
 const PING_INTERVAL: Duration = Duration::from_secs(20);
@@ -29,6 +29,12 @@ const MAX_ANSWER: usize = 8 * 1024 * 1024;
 const REPLACED: u16 = 4001;
 
 type Service = StreamableHttpService<PolygramMcp, LocalSessionManager>;
+
+/// Куда идут команды: к инструментам карты или, не читая, к связи с Claude Code.
+enum Handler {
+    Map(Box<Service>),
+    ClaudeCode,
+}
 
 /// Команда агента в том виде, в каком её получил ретранслятор.
 #[derive(Deserialize)]
@@ -54,7 +60,7 @@ enum Ended {
 }
 
 /// Держит связь, пока работает запустивший мост Polygram. Состояние печатается строками.
-pub async fn run() -> anyhow::Result<()> {
+pub async fn run(claude_code: bool) -> anyhow::Result<()> {
     let key = std::env::var("POLYGRAM_RELAY_KEY")
         .map_err(|_| anyhow::anyhow!("POLYGRAM_RELAY_KEY is required"))?;
     let url = std::env::var("POLYGRAM_RELAY_URL").unwrap_or_else(|_| DEFAULT_URL.to_owned());
@@ -63,7 +69,7 @@ pub async fn run() -> anyhow::Result<()> {
         return Err(anyhow::anyhow!("The relay must use wss://"));
     }
     tokio::select! {
-        result = keep_connected(&url, &key) => result,
+        result = keep_connected(&url, &key, claude_code) => result,
         _ = parent_closed() => Ok(()),
     }
 }
@@ -75,11 +81,12 @@ async fn parent_closed() {
     while matches!(input.read(&mut buffer).await, Ok(count) if count > 0) {}
 }
 
-async fn keep_connected(url: &str, key: &str) -> anyhow::Result<()> {
-    let service = Arc::new(service());
+async fn keep_connected(url: &str, key: &str, claude_code: bool) -> anyhow::Result<()> {
+    let handler = if claude_code { Handler::ClaudeCode } else { Handler::Map(Box::new(service())) };
+    let handler = Arc::new(handler);
     let mut retry = Duration::from_secs(1);
     loop {
-        match connect(url, key, &service, &mut retry).await {
+        match connect(url, key, &handler, &mut retry).await {
             Ok(Ended::Replaced) => {
                 println!("replaced");
                 return Ok(());
@@ -98,7 +105,7 @@ async fn keep_connected(url: &str, key: &str) -> anyhow::Result<()> {
 async fn connect(
     url: &str,
     key: &str,
-    service: &Arc<Service>,
+    handler: &Arc<Handler>,
     retry: &mut Duration,
 ) -> anyhow::Result<Ended> {
     let mut request = url.into_client_request()?;
@@ -123,9 +130,9 @@ async fn connect(
                 match message {
                     Some(Ok(Message::Text(text))) if text.as_str() != "pong" => {
                         if let Ok(incoming) = serde_json::from_str::<Incoming>(&text) {
-                            let (service, answers) = (service.clone(), answers.clone());
+                            let (handler, answers) = (handler.clone(), answers.clone());
                             tokio::spawn(async move {
-                                let answer = answer(&service, incoming).await;
+                                let answer = answer(&handler, incoming).await;
                                 if let Ok(text) = serde_json::to_string(&answer) {
                                     let _ = answers.send(text).await;
                                 }
@@ -167,9 +174,13 @@ fn service() -> Service {
     )
 }
 
-async fn answer(service: &Service, incoming: Incoming) -> Outgoing {
+async fn answer(handler: &Handler, incoming: Incoming) -> Outgoing {
     let id = incoming.id.clone();
-    match execute(service, incoming).await {
+    let result = match handler {
+        Handler::Map(service) => execute(service, incoming).await,
+        Handler::ClaudeCode => pass_to_claude_code(incoming).await,
+    };
+    match result {
         Ok(answer) => answer,
         Err(error) => Outgoing {
             id,
@@ -178,6 +189,21 @@ async fn answer(service: &Service, incoming: Incoming) -> Outgoing {
             body: error.to_string(),
         },
     }
+}
+
+/// Тело зашифровано: мост отдаёт его приложению и возвращает ответ, не заглядывая внутрь.
+async fn pass_to_claude_code(incoming: Incoming) -> anyhow::Result<Outgoing> {
+    let Incoming { id, body, .. } = incoming;
+    let params = serde_json::json!({ "body": body });
+    let result = tokio::task::spawn_blocking(move || BridgeClient::discover()?.call("claude_link", params))
+        .await?
+        .map_err(anyhow::Error::msg)?;
+    Ok(Outgoing {
+        id,
+        status: 200,
+        content_type: Some("application/json".to_owned()),
+        body: result["body"].as_str().unwrap_or_default().to_owned(),
+    })
 }
 
 async fn execute(service: &Service, incoming: Incoming) -> anyhow::Result<Outgoing> {
@@ -226,7 +252,7 @@ mod tests {
     #[tokio::test]
     async fn relayed_request_reaches_the_same_tools() {
         let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#;
-        let answer = answer(&service(), incoming(call)).await;
+        let answer = answer(&Handler::Map(Box::new(service())), incoming(call)).await;
         assert_eq!((answer.id.as_str(), answer.status), ("7", 200), "{}", answer.body);
         assert!(answer.body.contains("update_metric"));
     }

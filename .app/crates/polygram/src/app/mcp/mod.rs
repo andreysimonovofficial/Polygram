@@ -5,6 +5,7 @@ pub(crate) mod commands;
 mod descriptions;
 mod metrics;
 mod objects;
+pub(crate) mod relay_bridge;
 mod server;
 mod state;
 #[cfg(test)]
@@ -80,6 +81,7 @@ impl PolygramApp {
         if self.mcp.is_none() {
             self.mcp = Some(McpState::start(ctx)?);
             self.agent_access = agent::AgentAccess::load(ctx);
+            self.claude.load_link(ctx);
         }
         Ok(())
     }
