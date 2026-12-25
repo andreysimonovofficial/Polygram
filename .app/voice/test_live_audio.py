@@ -33,6 +33,14 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         self.audio._output_callback(output, 4, None, None)
         self.assertEqual(output, b"\x00" * 8)
 
+    async def test_long_answer_is_never_cut(self):
+        for index in range(500):
+            self.audio.play(index.to_bytes(2, "little"))
+        output = bytearray(1000)
+        self.audio._output_callback(output, 500, None, None)
+        self.assertEqual(output, b"".join(index.to_bytes(2, "little") for index in range(500)))
+        self.assertFalse(self.audio.playback_active)
+
     async def test_playback_pads_missing_pcm_with_silence(self):
         self.audio.play(b"\x01\x02")
         output = bytearray(6)

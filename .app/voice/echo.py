@@ -9,6 +9,8 @@ from pathlib import Path
 WAIT = "wait"
 SUPPRESS = "suppress"
 BARGE_IN = "barge_in"
+# Одного такого слова хватает, чтобы остановить речь Поли.
+STOP_WORDS = {"стоп", "хватит", "подожди", "погоди", "остановись", "тихо", "дальше", "подробнее"}
 
 
 def _words(text):
@@ -32,6 +34,29 @@ def is_self_echo(candidate, assistant_text):
     if len(candidate_set) >= 2 and candidate_set.issubset(assistant_set):
         return True
     return difflib.SequenceMatcher(None, candidate_text, assistant_text).ratio() >= 0.82
+
+
+def _was_said(word, assistant_words):
+    """Распознаватель слышит речь из колонок с ошибками, поэтому сравнение нечёткое."""
+    if word in assistant_words:
+        return True
+    return len(word) >= 4 and any(
+        difflib.SequenceMatcher(None, word, said).ratio() >= 0.7 for said in assistant_words
+    )
+
+
+def speech_decision(text, assistant_text):
+    """Перебивание — это слова, которых Поли не говорила. Одно случайное слово не в счёт."""
+    words = _words(text)
+    if not words:
+        return WAIT
+    assistant_words = set(_words(assistant_text))
+    new = [word for word in words if not _was_said(word, assistant_words)]
+    if not new:
+        return SUPPRESS
+    if STOP_WORDS.intersection(new) or (len(new) >= 2 and len(new) * 2 >= len(words)):
+        return BARGE_IN
+    return WAIT
 
 
 class EchoGate:
@@ -62,9 +87,9 @@ class EchoGate:
             text = json.loads(self.recognizer.Result()).get("text", "")
             self.recognizer.Reset()
             self.loud_chunks = 0
-            return SUPPRESS if is_self_echo(text, assistant_text) else (BARGE_IN if text.strip() else WAIT)
+            return speech_decision(text, assistant_text)
         partial = json.loads(self.recognizer.PartialResult()).get("partial", "")
-        if partial and not is_self_echo(partial, assistant_text):
+        if speech_decision(partial, assistant_text) == BARGE_IN:
             self.recognizer.Reset()
             self.loud_chunks = 0
             return BARGE_IN

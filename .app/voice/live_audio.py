@@ -9,11 +9,20 @@ from audio import pcm16_level
 from echo import BARGE_IN, SUPPRESS, WAIT, EchoGate
 
 
+# Звук из колонок доходит до микрофона с опозданием: столько ждём после конца речи.
+ECHO_GRACE = 0.8
+# Более поздний звук внутри ожидания уже не эхо, а начало ответа пользователя.
+ECHO_TAIL = 0.4
+# Сколько не играть остаток прерванного ответа, если сервер не подтвердил прерывание.
+DISCARD_LIMIT = 3.0
+
+
 class LiveAudio:
     """Связывает PortAudio с asyncio и поддерживает мгновенное прерывание ответа.
 
-    Вход: моно PCM16, 16 кГц. Выход: моно PCM16, 24 кГц. Очереди ограничены,
-    чтобы сетевая задержка не приводила к росту памяти и воспроизведению старого звука.
+    Вход: моно PCM16, 16 кГц. Выход: моно PCM16, 24 кГц. Входная очередь
+    ограничена. Выходная нет: модель присылает ответ быстрее, чем он звучит, и любое
+    ограничение вырезает куски речи.
     """
 
     def __init__(self, status, speech_enabled=True, echo_gate=None):
@@ -22,12 +31,15 @@ class LiveAudio:
         self.echo_gate = echo_gate or EchoGate()
         self.playback_active = False
         self.assistant_text = ""
+        self.previous_text = ""
+        self.playback_ended = 0.0
+        self.discard_until = 0.0
         self.echo_grace_until = 0.0
         self.barging = False
         self.barge_buffer = []
         self.loop = asyncio.get_running_loop()
         self.input_chunks = asyncio.Queue(maxsize=100)
-        self.playback_chunks = queue.Queue(maxsize=40)
+        self.playback_chunks = queue.Queue()
         self.playback_remainder = b""
         self.playback_lock = threading.Lock()
         self.active = True
@@ -79,19 +91,36 @@ class LiveAudio:
         """Ставит PCM-ответ модели в ограниченную очередь воспроизведения."""
         if not self.speech_enabled or not self.active or not data:
             return
+        if time.monotonic() < self.discard_until:
+            return
+        self.discard_until = 0.0
+        if not self.playback_active:
+            self.barge_buffer.clear()
         self.playback_active = True
         self.barging = False
-        self.barge_buffer.clear()
-        self._put_latest(self.playback_chunks, bytes(data))
+        self.playback_chunks.put(bytes(data))
+
+    def end_turn(self):
+        """Ответ закончен или прерван сервером: следующий звук относится к новому."""
+        self.discard_until = 0.0
+
+    async def wait_until_played(self, timeout=30.0):
+        """Ждёт конца уже полученной речи, чтобы подсветка не обгоняла рассказ."""
+        deadline = time.monotonic() + timeout
+        while self.playback_active and self.active and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
 
     def set_assistant_text(self, text):
         """Текущая речь модели — эталон для подавления self-echo."""
-        self.assistant_text = text or ""
+        text = text or ""
+        # Начался новый ответ, а прежний ещё звучит: эхом может быть любой из них.
+        if self.assistant_text and not text.startswith(self.assistant_text):
+            self.previous_text = self.assistant_text
+        self.assistant_text = text
 
     def clear_playback(self):
         """Удаляет буферизованную речь после barge-in или завершения сеанса."""
-        self.playback_active = False
-        self.echo_grace_until = time.monotonic() + 0.8
+        self._finish_playback()
         with self.playback_lock:
             self.playback_remainder = b""
             while not self.playback_chunks.empty():
@@ -99,6 +128,11 @@ class LiveAudio:
                     self.playback_chunks.get_nowait()
                 except queue.Empty:
                     break
+
+    def _finish_playback(self):
+        self.playback_active = False
+        self.playback_ended = time.monotonic()
+        self.echo_grace_until = self.playback_ended + ECHO_GRACE
 
     def _input_callback(self, indata, frames, time_info, stream_status):
         if not self.active:
@@ -116,21 +150,30 @@ class LiveAudio:
             return
         gated = self.playback_active or time.monotonic() < self.echo_grace_until
         if self.barging or not gated:
+            # Короткий ответ сразу после Поли не теряется.
+            for received, chunk in self.barge_buffer:
+                if received >= self.playback_ended + ECHO_TAIL:
+                    self._enqueue_input(chunk)
+            self.barge_buffer.clear()
             self._enqueue_input(data)
             return
-        self.barge_buffer.append(data)
+        self.barge_buffer.append((time.monotonic(), data))
         self.barge_buffer = self.barge_buffer[-20:]
-        decision = self.echo_gate.process(data, self.assistant_text)
+        decision = self.echo_gate.process(
+            data, f"{self.previous_text} {self.assistant_text}"
+        )
         if decision == BARGE_IN and self.playback_active and not self.assistant_text.strip():
             decision = WAIT
         if decision == BARGE_IN:
             self.barging = True
             buffered = self.barge_buffer[-10:]
             self.barge_buffer.clear()
+            if self.playback_active:
+                self.discard_until = time.monotonic() + DISCARD_LIMIT
             self.clear_playback()
-            for chunk in buffered:
+            for _, chunk in buffered:
                 self._enqueue_input(chunk)
-        elif decision == SUPPRESS:
+        elif decision == SUPPRESS and self.playback_active:
             self.barge_buffer.clear()
 
     def _enqueue_input(self, data):
@@ -166,17 +209,4 @@ class LiveAudio:
                 data.extend(b"\x00" * (required - len(data)))
             outdata[:] = bytes(data)
             if self.playback_active and not self.playback_remainder and self.playback_chunks.empty():
-                self.playback_active = False
-                self.echo_grace_until = time.monotonic() + 0.8
-
-    @staticmethod
-    def _put_latest(target, data):
-        if target.full():
-            try:
-                target.get_nowait()
-            except queue.Empty:
-                pass
-        try:
-            target.put_nowait(data)
-        except queue.Full:
-            pass
+                self._finish_playback()

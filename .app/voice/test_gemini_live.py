@@ -40,6 +40,9 @@ class FakeAudio:
     def clear_playback(self):
         self.cleared += 1
 
+    def end_turn(self):
+        pass
+
 
 class FakeBridge:
     def call(self, method, params=None):

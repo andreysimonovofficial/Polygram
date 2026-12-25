@@ -225,6 +225,8 @@ class GeminiLiveSession:
             "realtime_input_config": {
                 "automatic_activity_detection": {
                     "disabled": False,
+                    # Остаток звука из колонок и шум не должны считаться речью.
+                    "start_of_speech_sensitivity": "START_SENSITIVITY_LOW",
                     "prefix_padding_ms": 200,
                     "silence_duration_ms": 600,
                 }
@@ -296,15 +298,15 @@ class GeminiLiveSession:
                 if is_self_echo(candidate, self.output_text):
                     self.input_text = ""
                     self.input_open = False
-                    return
-                if not self.input_open:
-                    self.input_text = ""
-                    self.input_open = True
-                    self.turn_emitted = False
-                    self.creation_completed = False
-                    self.tool_failed = False
-                self.input_text += input_fragment
-                self.status.update(heard=self.input_text)
+                else:
+                    if not self.input_open:
+                        self.input_text = ""
+                        self.input_open = True
+                        self.turn_emitted = False
+                        self.creation_completed = False
+                        self.tool_failed = False
+                    self.input_text += input_fragment
+                    self.status.update(heard=self.input_text)
 
             output_transcription = getattr(content, "output_transcription", None)
             output_fragment = getattr(output_transcription, "text", None)
@@ -320,12 +322,14 @@ class GeminiLiveSession:
             if getattr(content, "interrupted", False):
                 self.emit_turn(interrupted=True)
                 audio.clear_playback()
+                audio.end_turn()
                 self.input_open = False
                 self.output_open = False
                 self.status.update(state="listening")
 
             if getattr(content, "turn_complete", False):
                 self.emit_turn()
+                audio.end_turn()
                 self.input_open = False
                 self.output_open = False
                 self.status.update(state="listening")

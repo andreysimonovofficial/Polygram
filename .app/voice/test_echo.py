@@ -1,8 +1,9 @@
 """Регрессии self-echo и пользовательского barge-in."""
 
 import unittest
+from unittest.mock import patch
 
-from echo import BARGE_IN, SUPPRESS, is_self_echo
+from echo import BARGE_IN, SUPPRESS, WAIT, is_self_echo, speech_decision
 from live_audio import LiveAudio
 
 
@@ -24,6 +25,40 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(is_self_echo("Поли слушает вас", "Поли слушает вас и помогает с картой"))
         self.assertFalse(is_self_echo("Останови производство кристаллов", "Поли слушает вас и помогает с картой"))
         self.assertFalse(is_self_echo("Поли", "Поли слушает вас"))
+
+    def test_single_or_misheard_own_word_never_interrupts_poly(self):
+        spoken = "Отдел маркетинга. Внутри два отдела и реклама."
+        for heard in ("отдел", "маркетинг", "внутри два", "реклама отдел", "ага"):
+            self.assertNotEqual(speech_decision(heard, spoken), BARGE_IN, heard)
+        self.assertEqual(speech_decision("", spoken), WAIT)
+        for heard in ("стоп", "расскажи про продажи", "подробнее"):
+            self.assertEqual(speech_decision(heard, spoken), BARGE_IN, heard)
+
+    async def test_rest_of_interrupted_answer_is_not_played(self):
+        audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([BARGE_IN]))
+        audio.play(b"first")
+        audio.set_assistant_text("Поли слушает вас")
+        audio._route_input(b"user")
+        audio.play(b"late")
+        self.assertTrue(audio.playback_chunks.empty())
+        audio.end_turn()
+        audio.play(b"new")
+        self.assertEqual(audio.playback_chunks.get_nowait(), b"new")
+        audio.close()
+
+    async def test_short_reply_right_after_poly_is_kept(self):
+        audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([WAIT, WAIT]))
+        audio.playback_ended = 100.0
+        audio.echo_grace_until = 100.8
+        with patch("live_audio.time.monotonic", side_effect=[100.1, 100.1]):
+            audio._route_input(b"echo-tail")
+        with patch("live_audio.time.monotonic", side_effect=[100.6, 100.6]):
+            audio._route_input(b"yes")
+        with patch("live_audio.time.monotonic", return_value=100.9):
+            audio._route_input(b"silence")
+        self.assertEqual(await audio.read_input(), b"yes")
+        self.assertEqual(await audio.read_input(), b"silence")
+        audio.close()
 
     async def test_echo_is_suppressed_but_user_barge_in_clears_playback(self):
         audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([SUPPRESS, BARGE_IN]))
