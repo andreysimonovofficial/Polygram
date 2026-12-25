@@ -185,9 +185,7 @@ pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
                     .wrap(),
                 );
                 ui.add_space(14.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("user_todo")
-                    .show(ui, |ui| todo::render_list(ui, state, &target.id));
+                todo::render_list(ui, state, &target.id, f32::INFINITY);
             });
         });
 }

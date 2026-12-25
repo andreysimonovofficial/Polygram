@@ -1,6 +1,9 @@
 //! To-Do пользователя, Поли, Отделов и Процессов: список задач прямо в Polygram.
 
-use egui::{CornerRadius, CursorIcon, Key, Margin, Rect, RichText, Sense, TextEdit, Ui, Vec2};
+use egui::{
+    CornerRadius, CursorIcon, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui,
+    Vec2,
+};
 use polygram_canvas::modal;
 use serde::{Deserialize, Serialize};
 
@@ -123,23 +126,90 @@ pub(super) fn render_button(ui: &mut Ui, state: &mut SidebarState, rect: Rect, t
     }
 }
 
-/// Поле новой задачи, затем открытые задачи, под ними выполненные.
-pub(super) fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
-    let input = ui.add(
-        TextEdit::singleline(&mut state.todo_input)
-            .hint_text("Новая задача, затем Enter")
-            .margin(Margin::symmetric(10, 7))
-            .desired_width(f32::INFINITY),
-    );
-    if input.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
-        let title = std::mem::take(&mut state.todo_input);
-        if !title.trim().is_empty() {
-            state.record_todo(target_id, title.trim(), "", false, None);
-        }
-        input.request_focus();
-    }
+/// Поле новой задачи, затем открытые задачи, под ними выполненные. Поле не прокручивается.
+pub(super) fn render_list(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    target_id: &str,
+    max_height: f32,
+) {
+    render_new_task(ui, state, target_id);
     ui.add_space(8.0);
+    egui::ScrollArea::vertical()
+        .id_salt(("todo_list", target_id))
+        .max_height(max_height)
+        .show(ui, |ui| render_items(ui, state, target_id));
+}
 
+fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let width = ui.available_width() - 40.0;
+        let input = text_field(ui, &mut state.todo_input, "Новая задача", width, 10);
+        let (rect, button) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+        let fill = if button.hovered() {
+            style::HOVER_BG
+        } else {
+            style::INPUT_BG
+        };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(4),
+            fill,
+            Stroke::new(1.0, style::BORDER),
+            StrokeKind::Inside,
+        );
+        style::paint_icon(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
+            "plus",
+            style::TEXT,
+        );
+        let clicked = button
+            .on_hover_text("Добавить задачу")
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked();
+        let entered = input.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+        if clicked || entered {
+            let title = std::mem::take(&mut state.todo_input);
+            if !title.trim().is_empty() {
+                state.record_todo(target_id, title.trim(), "", false, None);
+            }
+            input.request_focus();
+        }
+    });
+}
+
+fn text_field(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    left: i8,
+) -> egui::Response {
+    ui.add_sized(
+        Vec2::new(width, 32.0),
+        TextEdit::singleline(text)
+            .hint_text(hint)
+            .font(style::regular(13.0))
+            .text_color(style::TEXT)
+            .vertical_align(egui::Align::Center)
+            .frame(
+                egui::Frame::new()
+                    .fill(style::INPUT_BG)
+                    .stroke(Stroke::new(1.0, style::BORDER))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin {
+                        left,
+                        right: 10,
+                        top: 7,
+                        bottom: 7,
+                    }),
+            ),
+    )
+}
+
+fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
     let Some(items) = state.todos.get_mut(target_id) else {
         return;
     };
@@ -239,9 +309,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 .inner_margin(Margin::symmetric(20, 4))
                 .show(ui, |ui| {
                     ui.set_width(480.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(420.0)
-                        .show(ui, |ui| render_list(ui, &mut app.sidebar, &target_id));
+                    render_list(ui, &mut app.sidebar, &target_id, 380.0);
                     ui.add_space(8.0);
                 });
             close |= modal::footer(ui);
@@ -325,30 +393,147 @@ mod tests {
         std::fs::remove_dir_all(directory).expect("remove todo directory");
     }
 
-    #[test]
-    fn window_shows_tasks_of_the_opened_chat() {
-        let (mut app, directory) = test_app("todo_window");
-        app.sidebar.record_todo(USER_ROOT_ID, "Моя задача", "", false, None);
-        app.sidebar.record_todo(AGENT_ROOT_ID, "Позвонить", "", false, None);
-        app.sidebar.open_todo(AGENT_ROOT_ID);
-        let context = egui::Context::default();
-        polygram_canvas::register_inter_fonts(&context);
-        let mut shown = String::new();
-        for _ in 0..3 {
-            let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| render(&mut app, ctx));
-            shown = output
+    struct Window {
+        app: PolygramApp,
+        directory: std::path::PathBuf,
+        context: egui::Context,
+        texts: Vec<(String, Rect)>,
+    }
+
+    impl Window {
+        fn new(name: &str, target_id: &str) -> Self {
+            let (mut app, directory) = test_app(name);
+            app.apply_cmd(polygram_core::Command::AddObject {
+                id: Some("205".to_owned()),
+                name: "Склад".to_owned(),
+                kind: polygram_core::NodeKind::Process,
+                author: None,
+                at: Some([10, 10]),
+                parent: None,
+                direction: None,
+                icon: None,
+                description: None,
+            });
+            app.sidebar.open_todo(target_id);
+            let context = egui::Context::default();
+            polygram_canvas::register_inter_fonts(&context);
+            Self {
+                app,
+                directory,
+                context,
+                texts: Vec::new(),
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
+            input.events = events;
+            let output = run_ui(&self.context, input, |ctx| render(&mut self.app, ctx));
+            self.texts = output
                 .shapes
                 .iter()
                 .filter_map(|clipped| match &clipped.shape {
-                    egui::Shape::Text(text) => Some(format!("{}\n", text.galley.text())),
+                    egui::Shape::Text(text) => {
+                        Some((text.galley.text().to_owned(), text.visual_bounding_rect()))
+                    }
                     _ => None,
                 })
                 .collect();
         }
-        assert!(shown.contains("Позвонить") && shown.contains("Поли"), "{shown}");
-        assert!(!shown.contains("Моя задача"), "{shown}");
-        drop(app);
-        std::fs::remove_dir_all(directory).expect("remove todo directory");
+
+        fn settle(&mut self) {
+            for _ in 0..3 {
+                self.frame(Vec::new());
+            }
+        }
+
+        fn shows(&self, text: &str) -> bool {
+            self.texts.iter().any(|(shown, _)| shown == text)
+        }
+
+        fn at(&self, text: &str) -> egui::Pos2 {
+            let found = self.texts.iter().find(|(shown, _)| shown == text);
+            found.unwrap_or_else(|| panic!("{text}: {:?}", self.texts)).1.center()
+        }
+
+        fn mouse(&mut self, pos: egui::Pos2, pressed: bool) {
+            self.frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        }
+
+        fn click(&mut self, pos: egui::Pos2) {
+            self.mouse(pos, true);
+            self.mouse(pos, false);
+            self.settle();
+        }
+
+        fn write(&mut self, text: &str) {
+            self.frame(vec![egui::Event::Text(text.to_owned())]);
+            self.settle();
+        }
+
+        fn press(&mut self, key: Key) {
+            self.frame(vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.settle();
+        }
+
+        fn titles(&self, target_id: &str) -> Vec<&str> {
+            let items = self.app.sidebar.todos.get(target_id).into_iter().flatten();
+            items.map(|item| item.title.as_str()).collect()
+        }
+
+        fn close(self) {
+            drop(self.app);
+            std::fs::remove_dir_all(self.directory).expect("remove todo directory");
+        }
+    }
+
+    #[test]
+    fn window_shows_tasks_of_the_opened_chat() {
+        let mut window = Window::new("todo_window", AGENT_ROOT_ID);
+        let sidebar = &mut window.app.sidebar;
+        sidebar.record_todo(USER_ROOT_ID, "Моя задача", "", false, None);
+        sidebar.record_todo(AGENT_ROOT_ID, "Позвонить", "", false, None);
+        window.settle();
+        assert!(window.shows("Позвонить") && window.shows("Поли"));
+        assert!(!window.shows("Моя задача"));
+        window.close();
+    }
+
+    #[test]
+    fn anyone_can_get_a_task_by_hand() {
+        for target_id in [USER_ROOT_ID, AGENT_ROOT_ID, "205"] {
+            let mut window = Window::new(&format!("todo_add_{target_id}"), target_id);
+            window.settle();
+            let field = window.at("Новая задача");
+            window.click(field);
+            window.write("Первая");
+            window.press(Key::Enter);
+            // Поле остаётся активным: следующую задачу можно писать сразу.
+            window.write("Вторая");
+            let button = window
+                .context
+                .content_rect()
+                .center()
+                .x
+                + 224.0;
+            // Окно выросло на одну задачу и сдвинулось.
+            window.click(egui::pos2(button, window.at("Вторая").y));
+            assert_eq!(window.titles(target_id), ["Первая", "Вторая"]);
+            window.close();
+        }
     }
 }
