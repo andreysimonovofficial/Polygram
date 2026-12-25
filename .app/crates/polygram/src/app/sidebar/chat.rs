@@ -568,7 +568,6 @@ mod tests {
             source_name: None,
             hop: 0,
             session_id: None,
-            claude: None,
             widgets: vec![ChatWidget::Actions {
                 actions: vec![
                     ChatAction {
@@ -669,7 +668,6 @@ mod tests {
             source_name: None,
             hop: 0,
             session_id: None,
-            claude: None,
         };
         for width in [260.0, 400.0, 640.0] {
             let context = egui::Context::default();

@@ -659,7 +659,7 @@ fn mcp_route_reports_reply_error_instead_of_fake_reply_queued() {
         NodeAgentConfig {
             entity: NodeEntityKind::Agent,
             model: String::new(),
-            ..Default::default()
+            calls_off: false,
         },
     );
 

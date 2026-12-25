@@ -64,10 +64,6 @@ impl PolygramApp {
                 self.sidebar.forward_message = Some((source_id, message_index));
                 Ok(())
             }
-            ChatActionKind::StopClaude { target_id } => {
-                self.stop_claude(&target_id);
-                Ok(())
-            }
             ChatActionKind::OpenTodo { target_id } => {
                 self.sidebar.open_todo(&target_id);
                 Ok(())

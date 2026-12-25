@@ -686,7 +686,7 @@ mod tests {
             crate::app::sidebar::state::NodeAgentConfig {
                 entity: crate::app::sidebar::state::NodeEntityKind::Human,
                 model: "gemini:node-own".to_owned(),
-                ..Default::default()
+                calls_off: false,
             },
         );
         original.window = NativeWindowSnapshot {

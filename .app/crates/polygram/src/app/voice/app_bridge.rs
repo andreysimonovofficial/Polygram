@@ -374,24 +374,6 @@ impl PolygramApp {
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
-        if self.sidebar.node_config(target_id).claude.enabled {
-            let started = {
-                let step = self
-                    .sidebar
-                    .session(target_id, &session_id)
-                    .and_then(|session| session.branch.clone())
-                    .and_then(|event_id| {
-                        let messages = self.sidebar.chats.get(target_id)?;
-                        messages
-                            .iter()
-                            .find(|message| message.event_id.as_deref() == Some(&event_id))
-                            .cloned()
-                    });
-                let from_user = incoming.source_id.is_none();
-                self.submit_claude(&target, &request_id, text, from_user, step.as_ref())
-            };
-            return self.reply_started(target_id, &session_id, &request_id, started);
-        }
         let config = if target.kind == SidebarTargetKind::Poly {
             self.voice.text_config()
         } else {
@@ -415,26 +397,14 @@ impl PolygramApp {
             trigger_event_id: incoming.event_id.clone(),
             hop,
         };
-        let started = self.voice.start_text_request(spec);
-        self.reply_started(target_id, &session_id, &request_id, started)
-    }
-
-    /// Ошибка запуска сразу видна в чате и закрывает сессию.
-    fn reply_started(
-        &mut self,
-        target_id: &str,
-        session_id: &str,
-        request_id: &str,
-        started: Result<(), String>,
-    ) -> Result<bool, String> {
-        match started {
+        match self.voice.start_text_request(spec) {
             Ok(()) => Ok(true),
             Err(error) => {
                 self.sidebar
-                    .close_cycle(target_id, session_id, request_id);
+                    .close_cycle(target_id, &session_id, &request_id);
                 self.sidebar.complete_session(
                     target_id,
-                    session_id,
+                    &session_id,
                     format!("Не удалось выполнить поручение: {error}"),
                     format!("{request_id}:agent"),
                     Vec::new(),

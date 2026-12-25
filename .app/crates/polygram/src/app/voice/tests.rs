@@ -413,7 +413,7 @@ fn human_node_waits_for_manual_reply_without_starting_llm() {
         NodeAgentConfig {
             entity: NodeEntityKind::Human,
             model: String::new(),
-            ..Default::default()
+            calls_off: false,
         },
     );
     let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some("205"));

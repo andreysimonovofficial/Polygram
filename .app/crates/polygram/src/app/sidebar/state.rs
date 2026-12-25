@@ -7,8 +7,6 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::claude::{ClaudeLink, ClaudeStep};
-
 use super::{
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
@@ -88,9 +86,6 @@ pub struct NodeAgentConfig {
     pub model: String,
     /// Голосовые звонки выключены; по умолчанию узел их принимает.
     pub calls_off: bool,
-    /// Связь чата с Claude Code на этом компьютере.
-    #[serde(skip_serializing_if = "ClaudeLink::is_empty")]
-    pub claude: ClaudeLink,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -125,9 +120,6 @@ pub enum ChatActionKind {
     ForwardMessage {
         source_id: String,
         message_index: usize,
-    },
-    StopClaude {
-        target_id: String,
     },
     OpenTodo {
         target_id: String,
@@ -200,9 +192,6 @@ pub struct SidebarMessage {
     /// Сессия чата, которой принадлежит сообщение; пусто только в старых файлах.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
-    /// Шаг Claude Code, от которого можно начать новую ветку.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claude: Option<ClaudeStep>,
 }
 
 impl SidebarMessage {
@@ -217,7 +206,6 @@ impl SidebarMessage {
             source_name: None,
             hop: 0,
             session_id: Some(session_id.to_owned()),
-            claude: None,
         }
     }
 }
@@ -1058,7 +1046,7 @@ mod tests {
             NodeAgentConfig {
                 entity: NodeEntityKind::Human,
                 model: "litellm:local/model".to_owned(),
-                ..Default::default()
+                calls_off: false,
             },
         );
         assert!(state.append_routed_message_once(

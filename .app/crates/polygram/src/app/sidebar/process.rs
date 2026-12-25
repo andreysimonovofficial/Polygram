@@ -12,7 +12,7 @@ use super::{
     model::{SidebarTarget, SidebarTargetKind},
     session_panel,
     sessions::SessionStatus,
-    state::{ChatAction, ChatActionKind, NodeEntityKind, SidebarState},
+    state::{NodeEntityKind, SidebarState},
     style, text, todo,
 };
 use crate::app::{node_agents::SupervisorChild, voice};
@@ -26,7 +26,6 @@ pub fn show(
     supervisor_children: &[SupervisorChild],
     recipients: &[SidebarTarget],
     target_text_active: bool,
-    claude_activity: Option<&str>,
     paused: bool,
 ) -> composer::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
@@ -124,17 +123,6 @@ pub fn show(
                                     if target.kind == SidebarTargetKind::Poly {
                                         render_live_line(ui, "Поли работает…")
                                             .on_hover_text(&voice_data.status_title);
-                                    } else if let Some(activity) = claude_activity {
-                                        render_live_line(ui, activity);
-                                        if ui.small_button("Остановить").clicked() {
-                                            action.widget_actions.push(ChatAction {
-                                                id: format!("stop-claude:{}", target.id),
-                                                label: "Остановить".to_owned(),
-                                                kind: ChatActionKind::StopClaude {
-                                                    target_id: target.id.clone(),
-                                                },
-                                            });
-                                        }
                                     } else {
                                         render_live_line(ui, "Агент работает…");
                                     }
@@ -516,7 +504,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, false);
+                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, false);
                     });
                 });
             });

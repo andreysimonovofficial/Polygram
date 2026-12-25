@@ -263,16 +263,6 @@ fn server_entry(bridge: &Path) -> JsonValue {
     json!({ "command": bridge.to_string_lossy(), "args": [] })
 }
 
-/// Мост именно к этому окну Polygram: программа может работать из любой папки.
-pub(crate) fn local_server() -> JsonValue {
-    let mut server = server_entry(&bridge_path());
-    let connection = std::env::var_os("POLYGRAM_MCP_CONNECTION")
-        .map_or_else(|| PathBuf::from("logs/mcp-connection.json"), PathBuf::from);
-    let connection = std::path::absolute(&connection).unwrap_or(connection);
-    server["env"] = json!({ "POLYGRAM_MCP_CONNECTION": connection.to_string_lossy() });
-    server
-}
-
 fn settings_text(bridge: &Path) -> String {
     let settings = json!({ "mcpServers": { "polygram": server_entry(bridge) } });
     serde_json::to_string_pretty(&settings).unwrap_or_default()
