@@ -5,9 +5,25 @@ use crate::app::{
     PolygramApp,
 };
 
+impl PolygramApp {
+    /// Без окна продолжают работать агенты: команды карты, связь с сервером и Claude Code.
+    fn tick_hidden(&mut self, ctx: &egui::Context) {
+        self.tick_mcp();
+        self.agent_access.tick(ctx);
+        self.claude.tick_link(ctx);
+        self.tick_claude();
+        persistence::autosave(self);
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+    }
+}
+
 impl eframe::App for PolygramApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.update_native_window(ctx);
+        // Свёрнутое или закрытое другими окно не рисуется, и `ui` не вызывается.
+        if ctx.input(|input| input.viewport().visible()) == Some(false) {
+            self.tick_hidden(ctx);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -66,5 +82,38 @@ impl eframe::App for PolygramApp {
 
         // Безусловный request_repaint не вызывается: перерисовка запрашивается
         // конкретными изменениями камеры, drag-состояния и диалогов.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::test_support::test_app;
+
+    #[test]
+    fn commands_are_answered_while_the_window_is_minimized() {
+        let (mut app, directory) = test_app("hidden_commands");
+        std::env::set_var("POLYGRAM_MCP_CONNECTION", directory.join("connection.json"));
+        let ctx = egui::Context::default();
+        app.enable_mcp(&ctx).expect("start command channel");
+        let text = std::fs::read_to_string(directory.join("connection.json")).expect("connection");
+        std::env::remove_var("POLYGRAM_MCP_CONNECTION");
+        let connection: serde_json::Value = serde_json::from_str(&text).expect("connection json");
+        let answer = std::thread::spawn(move || {
+            ureq::post(&format!("http://127.0.0.1:{}/rpc", connection["port"]))
+                .set("Authorization", &format!("Bearer {}", connection["token"].as_str().unwrap()))
+                .send_json(serde_json::json!({"method": "claude_link", "params": {"body": "x"}}))
+                .expect("answer")
+                .into_string()
+                .expect("text")
+        });
+        let started = std::time::Instant::now();
+        while !answer.is_finished() && started.elapsed().as_secs() < 10 {
+            app.tick_hidden(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(answer.is_finished());
+        assert!(answer.join().expect("client").contains("denied"));
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove hidden directory");
     }
 }
