@@ -129,16 +129,16 @@ pub fn execute(
     }
 }
 
-/// Записывает задачу в To-Do: пользователя «Я» либо указанного Отдела или Процесса.
+/// Записывает задачу в To-Do: пользователя «Я» либо указанного Отдела, Процесса или Поли.
 pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let title = required_str(params, "title")?.trim().to_owned();
     if title.is_empty() {
         return Err("Название задачи не должно быть пустым.".to_owned());
     }
     let owner = optional_str(params, "object_id")?
-        .filter(|id| !id.trim().is_empty() && !is_root_id(id))
+        .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| USER_ROOT_ID.to_owned());
-    if owner != USER_ROOT_ID && !app.canvas.objects.iter().any(|object| object.id == owner) {
+    if !is_root_id(&owner) && !app.canvas.objects.iter().any(|object| object.id == owner) {
         return Err(format!("Отдел или Процесс не найден: {owner}"));
     }
     let mut details = Vec::new();

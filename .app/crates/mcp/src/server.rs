@@ -287,7 +287,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Зафиксировать задачу в To-Do: по умолчанию пользователя «Я», с object_id — Отдела или Процесса. done=true отмечает её выполненной."
+        description = "Зафиксировать задачу в To-Do: по умолчанию пользователя «Я», с object_id — Отдела или Процесса, agent-poly — Поли. done=true отмечает её выполненной."
     )]
     fn fix_task(
         &self,

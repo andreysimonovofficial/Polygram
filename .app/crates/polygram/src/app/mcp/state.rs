@@ -60,6 +60,7 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
         "objects": objects,
         "edges": edges,
         "my_todo": app.sidebar.todos.get(crate::app::sidebar::model::USER_ROOT_ID),
+        "poly_todo": app.sidebar.todos.get(crate::app::sidebar::model::AGENT_ROOT_ID),
         "node_models": {
             "application": app.voice.text_model(),
             "departments": app.voice.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department),

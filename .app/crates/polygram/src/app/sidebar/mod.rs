@@ -259,7 +259,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .retain(|id, _| live_objects.contains(id.as_str()));
     app.sidebar
         .todos
-        .retain(|id, _| id == model::USER_ROOT_ID || live_objects.contains(id.as_str()));
+        .retain(|id, _| model::is_root_id(id) || live_objects.contains(id.as_str()));
     if app
         .sidebar
         .todo_target

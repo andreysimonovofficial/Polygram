@@ -1,11 +1,11 @@
-//! To-Do пользователя, Отделов и Процессов: список задач прямо в Polygram.
+//! To-Do пользователя, Поли, Отделов и Процессов: список задач прямо в Polygram.
 
 use egui::{CornerRadius, CursorIcon, Key, Margin, Rect, RichText, Sense, TextEdit, Ui, Vec2};
 use polygram_canvas::modal;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    model::{is_root_id, SidebarTarget, USER_ROOT_ID},
+    model::{SidebarTarget, USER_ROOT_ID},
     state::SidebarState,
     style,
 };
@@ -21,18 +21,9 @@ pub struct TodoItem {
     pub done: bool,
 }
 
-/// Заметки, сказанные Поли, принадлежат пользователю: отдельного списка у Поли нет.
-fn owner_id(target_id: &str) -> &str {
-    if is_root_id(target_id) {
-        USER_ROOT_ID
-    } else {
-        target_id
-    }
-}
-
 impl SidebarState {
     pub fn open_todo(&mut self, target_id: &str) {
-        self.todo_target = Some(owner_id(target_id).to_owned());
+        self.todo_target = Some(target_id.to_owned());
         self.todo_input.clear();
     }
 
@@ -45,9 +36,8 @@ impl SidebarState {
         append: bool,
         done: Option<bool>,
     ) {
-        let owner = owner_id(target_id).to_owned();
-        let items = self.todos.entry(owner.clone()).or_default();
-        self.last_todo_owner = owner;
+        let items = self.todos.entry(target_id.to_owned()).or_default();
+        self.last_todo_owner = target_id.to_owned();
         let same = |item: &TodoItem| item.title.trim().to_lowercase() == title.to_lowercase();
         // Открытая задача важнее давно выполненной с тем же названием.
         let known = items
@@ -93,7 +83,7 @@ impl SidebarState {
 
     fn open_todos(&self, target_id: &str) -> impl Iterator<Item = &TodoItem> {
         self.todos
-            .get(owner_id(target_id))
+            .get(target_id)
             .into_iter()
             .flatten()
             .filter(|item| !item.done)
@@ -135,7 +125,6 @@ pub(super) fn render_button(ui: &mut Ui, state: &mut SidebarState, rect: Rect, t
 
 /// Поле новой задачи, затем открытые задачи, под ними выполненные.
 pub(super) fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
-    let owner = owner_id(target_id).to_owned();
     let input = ui.add(
         TextEdit::singleline(&mut state.todo_input)
             .hint_text("Новая задача, затем Enter")
@@ -145,13 +134,13 @@ pub(super) fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str
     if input.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
         let title = std::mem::take(&mut state.todo_input);
         if !title.trim().is_empty() {
-            state.record_todo(&owner, title.trim(), "", false, None);
+            state.record_todo(target_id, title.trim(), "", false, None);
         }
         input.request_focus();
     }
     ui.add_space(8.0);
 
-    let Some(items) = state.todos.get_mut(&owner) else {
+    let Some(items) = state.todos.get_mut(target_id) else {
         return;
     };
     let mut removed = None;
@@ -266,6 +255,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
 mod tests {
     use super::*;
     use crate::app::mcp::commands::execute;
+    use crate::app::sidebar::model::AGENT_ROOT_ID;
     use crate::app::test_support::{run_ui, test_app, viewport_input};
     use serde_json::json;
 
@@ -297,6 +287,13 @@ mod tests {
         )
         .unwrap();
         assert!(execute(&mut app, "fix_task", json!({"title": "Нет", "object_id": "999"})).is_err());
+        execute(
+            &mut app,
+            "fix_task",
+            json!({"title": "Проверить карту", "object_id": AGENT_ROOT_ID}),
+        )
+        .unwrap();
+        assert_eq!(app.sidebar.open_todo_lines(AGENT_ROOT_ID), ["Проверить карту"]);
 
         let mine = &app.sidebar.todos[USER_ROOT_ID];
         assert_eq!(mine.len(), 1);
@@ -331,19 +328,26 @@ mod tests {
     #[test]
     fn window_shows_tasks_of_the_opened_chat() {
         let (mut app, directory) = test_app("todo_window");
-        app.sidebar.record_todo(USER_ROOT_ID, "Позвонить", "", false, None);
-        app.sidebar.open_todo(super::super::model::AGENT_ROOT_ID);
+        app.sidebar.record_todo(USER_ROOT_ID, "Моя задача", "", false, None);
+        app.sidebar.record_todo(AGENT_ROOT_ID, "Позвонить", "", false, None);
+        app.sidebar.open_todo(AGENT_ROOT_ID);
         let context = egui::Context::default();
         polygram_canvas::register_inter_fonts(&context);
-        let mut seen = false;
+        let mut shown = String::new();
         for _ in 0..3 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
             let output = run_ui(&context, input, |ctx| render(&mut app, ctx));
-            seen = output.shapes.iter().any(|clipped| {
-                matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "Позвонить")
-            });
+            shown = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(format!("{}\n", text.galley.text())),
+                    _ => None,
+                })
+                .collect();
         }
-        assert!(seen);
+        assert!(shown.contains("Позвонить") && shown.contains("Поли"), "{shown}");
+        assert!(!shown.contains("Моя задача"), "{shown}");
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove todo directory");
     }
