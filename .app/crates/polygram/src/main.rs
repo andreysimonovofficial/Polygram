@@ -4,6 +4,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+#[cfg(windows)]
+mod fullscreen_cursor;
 mod graphics;
 
 use app::PolygramApp;
@@ -39,6 +41,8 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     graphics::run(options, |cc| {
+        #[cfg(windows)]
+        fullscreen_cursor::install(cc);
         let mut app = PolygramApp::new();
         if let Err(error) = app.enable_mcp(&cc.egui_ctx) {
             eprintln!("Не удалось запустить локальный MCP-канал: {error}");
