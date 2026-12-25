@@ -17,7 +17,7 @@ use super::{
         ChatWidget, MessageRole, SidebarMessage, SidebarSnapshot, SidebarState,
     },
 };
-use crate::app::id::unique_id;
+use crate::app::{claude::ClaudeStep, id::unique_id};
 
 const TITLE_LIMIT: usize = 60;
 const TIME_FORMAT: &str = "%d.%m.%Y %H:%M";
@@ -100,6 +100,12 @@ pub struct ChatSession {
     /// Сообщение, от которого начата ветка: более поздние варианты в её историю не входят.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// Последний шаг Claude Code: следующее сообщение этой сессии продолжит его.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude: Option<ClaudeStep>,
+    /// Начата кнопкой «Новая сессия»: прежние разговоры в неё не попадают.
+    #[serde(default)]
+    pub clean: bool,
     #[serde(default)]
     pub archived: bool,
     /// Возвращена из архива вручную: автоматически больше не архивируется.
@@ -182,6 +188,25 @@ impl SidebarState {
         }
     }
 
+    pub fn set_claude_step(&mut self, target_id: &str, session_id: &str, step: ClaudeStep) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.claude = Some(step);
+        }
+    }
+
+    /// Сессия идущего запуска Claude Code: открытая на экране, иначе самая ранняя.
+    fn running_claude_session(&self, target_id: &str) -> Option<String> {
+        if !self.node_config(target_id).claude.enabled {
+            return None;
+        }
+        self.shown_session(target_id)
+            .filter(|session| {
+                session.status == SessionStatus::Running && !session.open_cycles.is_empty()
+            })
+            .map(|session| session.id.clone())
+            .or_else(|| self.running_request_session(target_id))
+    }
+
     fn session_mut(&mut self, target_id: &str, session_id: &str) -> Option<&mut ChatSession> {
         self.sessions
             .get_mut(target_id)?
@@ -189,29 +214,37 @@ impl SidebarState {
             .find(|session| session.id == session_id)
     }
 
-    /// Пользователь вручную начинает новую сессию Поли; пустая используется повторно.
     pub fn start_poly_session(&mut self) {
-        let empty = self
-            .chat_sessions(AGENT_ROOT_ID)
-            .last()
-            .is_some_and(|session| {
-                !self.chats.get(AGENT_ROOT_ID).is_some_and(|messages| {
-                    messages
-                        .iter()
-                        .any(|message| message.session_id.as_deref() == Some(&session.id))
-                })
-            });
-        if !empty {
-            self.push_session(
-                AGENT_ROOT_ID,
+        self.start_session(AGENT_ROOT_ID);
+    }
+
+    /// Пользователь вручную начинает новую сессию; пустая используется повторно.
+    pub fn start_session(&mut self, target_id: &str) {
+        if self.empty_session(target_id).is_none() {
+            let id = self.push_session(
+                target_id,
                 SessionInitiator::User,
                 NEW_TITLE.to_owned(),
                 SessionStatus::Done,
             );
+            if let Some(session) = self.session_mut(target_id, &id) {
+                session.clean = target_id != AGENT_ROOT_ID;
+            }
         }
-        self.viewed_sessions.remove(AGENT_ROOT_ID);
+        self.viewed_sessions.remove(target_id);
         self.session_list_open = false;
         self.session_query.clear();
+    }
+
+    /// Последняя сессия чата, если в ней ещё нет сообщений.
+    fn empty_session(&self, target_id: &str) -> Option<String> {
+        let session = self.chat_sessions(target_id).last()?;
+        let used = self.chats.get(target_id).is_some_and(|messages| {
+            messages
+                .iter()
+                .any(|message| message.session_id.as_deref() == Some(&session.id))
+        });
+        (!used).then(|| session.id.clone())
     }
 
     /// Сообщение пользователя продолжает открытую сессию Поли и делает её текущей
@@ -266,9 +299,7 @@ impl SidebarState {
         let Some(source) = source else {
             return false;
         };
-        if target_id == AGENT_ROOT_ID {
-            self.start_poly_session();
-        }
+        self.start_session(target_id);
         let event_id = unique_id("branch");
         self.append_message_once(
             target_id,
@@ -282,6 +313,7 @@ impl SidebarState {
         if let Some(session) = self.session_mut(target_id, &id) {
             session.source = Some(source);
             session.branch = Some(step_event_id.to_owned());
+            session.clean = false;
         }
         true
     }
@@ -306,10 +338,35 @@ impl SidebarState {
             }
             _ => SessionStatus::Running,
         };
+        let by_user = matches!(initiator, SessionInitiator::User | SessionInitiator::Voice);
+        let prepared = if by_user {
+            self.empty_session(target_id)
+                .filter(|id| self.session(target_id, id).is_some_and(|session| session.title == NEW_TITLE))
+        } else {
+            None
+        };
+        // Сообщение во время работы Claude Code идёт в сессию этого запуска.
+        let running = (by_user && prepared.is_none())
+            .then(|| self.running_claude_session(target_id))
+            .flatten();
         // Собственный запрос человека сразу показывается; чужой цикл не сбивает чтение.
-        if matches!(initiator, SessionInitiator::User | SessionInitiator::Voice) {
+        if by_user {
             self.viewed_sessions.remove(target_id);
             self.session_list_open = false;
+        }
+        if let Some(id) = running {
+            self.view_session(target_id, &id);
+            return id;
+        }
+        if let Some(id) = prepared {
+            if let Some(session) = self.session_mut(target_id, &id) {
+                session.title = session_title(text, widgets);
+                session.initiator = initiator;
+                session.status = status;
+                session.started = now_label();
+                session.finished = None;
+            }
+            return id;
         }
         self.push_session(target_id, initiator, session_title(text, widgets), status)
     }
@@ -336,6 +393,8 @@ impl SidebarState {
             open_cycles: Vec::new(),
             source: None,
             branch: None,
+            claude: None,
+            clean: false,
             archived: false,
             keep: false,
         });
@@ -599,6 +658,8 @@ impl SidebarState {
                         open_cycles: Vec::new(),
                         source: None,
             branch: None,
+            claude: None,
+            clean: false,
                         archived: !waiting,
                         keep: false,
                     },

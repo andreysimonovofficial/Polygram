@@ -29,6 +29,7 @@ impl eframe::App for PolygramApp {
             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         }
         self.tick_voice();
+        self.tick_claude();
         self.tick_production();
         self.tick_updates(ui.ctx());
         updates::window::render_notification(self, ui.ctx());

@@ -14,6 +14,7 @@ mod actions;
 mod application;
 mod backups;
 mod backups_window;
+mod claude;
 mod departments;
 mod design;
 mod dialogs;
@@ -133,6 +134,7 @@ pub struct PolygramApp {
     mcp: Option<mcp::McpState>,
     agent_access: mcp::agent::AgentAccess,
     voice: voice::VoiceState,
+    claude: claude::ClaudeState,
     sidebar: sidebar::SidebarState,
     production: production::ProductionState,
     backups_ui: backups_window::BackupsUi,
@@ -196,6 +198,7 @@ impl PolygramApp {
             mcp: None,
             agent_access: mcp::agent::AgentAccess::default(),
             voice: voice::VoiceState::default(),
+            claude: claude::ClaudeState::default(),
             sidebar: sidebar::SidebarState::default(),
             production: production::ProductionState::default(),
             backups_ui: backups_window::BackupsUi::default(),

@@ -587,7 +587,7 @@ mod tests {
             NodeAgentConfig {
                 entity: NodeEntityKind::Human,
                 model: String::new(),
-                calls_off: false,
+                ..Default::default()
             },
         );
         app.sidebar.append_widget_message_once(
@@ -659,7 +659,7 @@ mod tests {
             NodeAgentConfig {
                 entity: NodeEntityKind::Human,
                 model: String::new(),
-                calls_off: false,
+                ..Default::default()
             },
         );
         let recipients = app.allowed_message_targets("205");

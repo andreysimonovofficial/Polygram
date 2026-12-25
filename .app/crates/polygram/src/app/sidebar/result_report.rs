@@ -183,6 +183,7 @@ impl PolygramApp {
         {
             message.widgets.extend(statuses);
         }
+        self.remember_claude_success(&report.process_id, message.claude.clone());
         let source_name = self
             .canvas
             .objects

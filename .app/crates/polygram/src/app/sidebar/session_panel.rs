@@ -74,9 +74,10 @@ pub fn render_bar(
         .show(ui, |ui| {
             let size = Vec2::new(ui.available_width(), BAR_HEIGHT);
             ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
-                // Новую сессию вручную начинают только у Поли.
-                if target_id == AGENT_ROOT_ID && ui.small_button(NEW_TITLE).clicked() {
-                    state.start_poly_session();
+                // Человеку новая сессия не нужна: каждое сообщение ему и так начинает свою.
+                let agent = target_id == AGENT_ROOT_ID || !state.node_entity(target_id).is_person();
+                if agent && ui.small_button(NEW_TITLE).clicked() {
+                    state.start_session(target_id);
                 }
                 let size = Vec2::new(ui.available_width().max(0.0), BAR_HEIGHT);
                 let Some(session) = &session else {

@@ -1,0 +1,373 @@
+//! Чат Отдела или Процесса, на который отвечает Claude Code на этом компьютере.
+//!
+//! Решение описано в `docs/DECISIONS/ADR-013-claude-code-chats.md`.
+
+mod run;
+mod settings;
+
+use std::collections::VecDeque;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::sidebar::model::SidebarTarget;
+use super::sidebar::sessions::SessionStatus;
+use super::sidebar::state::ChatWidget;
+use super::{persistence, PolygramApp};
+use run::{Event, Run};
+pub(crate) use settings::render as render_settings;
+
+/// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
+const MAX_RUNS: usize = 3;
+const MAX_FILES: usize = 6;
+
+/// Что Claude Code разрешено делать по сообщению пользователя.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeAccess {
+    #[default]
+    Read,
+    Edit,
+    Auto,
+}
+
+impl ClaudeAccess {
+    const ALL: [Self; 3] = [Self::Read, Self::Edit, Self::Auto];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Read => "Только читать",
+            Self::Edit => "Читать и править файлы в папке",
+            Self::Auto => "Править файлы и выполнять команды",
+        }
+    }
+
+    fn mode(self) -> &'static str {
+        match self {
+            Self::Read => "dontAsk",
+            Self::Edit => "acceptEdits",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+/// Связь одного чата с Claude Code.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ClaudeLink {
+    pub enabled: bool,
+    pub folder: String,
+    pub access: ClaudeAccess,
+    /// Последнее успешное выполнение: от него ветками начинаются новые сессии.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub success: Option<ClaudeStep>,
+}
+
+impl ClaudeLink {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Ответ Claude Code: сессия и сообщение в ней, от которого можно начать ветку.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ClaudeStep {
+    pub session: String,
+    /// Сессия открывается только из своей папки.
+    #[serde(default)]
+    pub folder: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug)]
+struct Request {
+    request_id: String,
+    target_id: String,
+    /// Сессия чата: у каждой своя сессия Claude Code.
+    chat_session: String,
+    prompt: String,
+    system: String,
+    folder: String,
+    access: ClaudeAccess,
+}
+
+/// Откуда начинается работа.
+#[derive(Clone, Debug, PartialEq)]
+enum Start {
+    New,
+    /// Сообщение в сессию идущего запуска.
+    Continue(String),
+    Branch(ClaudeStep),
+}
+
+#[derive(Default)]
+pub struct ClaudeState {
+    runs: Vec<Run>,
+    queue: VecDeque<Request>,
+}
+
+impl ClaudeState {
+    pub fn working(&self) -> bool {
+        !self.runs.is_empty() || !self.queue.is_empty()
+    }
+
+    /// Строка о текущей работе; `None`, если чат ничего не ждёт.
+    pub fn activity(&self, target_id: &str) -> Option<String> {
+        let running = self
+            .runs
+            .iter()
+            .find(|run| run.request.target_id == target_id)
+            .map(|run| format!("Claude Code: {}…", run.activity));
+        running.or_else(|| {
+            self.queue
+                .iter()
+                .any(|request| request.target_id == target_id)
+                .then(|| "Claude Code: ждёт очереди…".to_owned())
+        })
+    }
+}
+
+impl PolygramApp {
+    /// Ставит поручение в очередь. Полный выбранный доступ получает только сообщение
+    /// пользователя из этого окна: чужой узел или внешний агент запускает лишь чтение.
+    pub(crate) fn submit_claude(
+        &mut self,
+        target: &SidebarTarget,
+        request_id: &str,
+        chat_session: &str,
+        prompt: String,
+        from_user: bool,
+    ) -> Result<(), String> {
+        let link = self.sidebar.node_config(&target.id).claude;
+        if !Path::new(&link.folder).is_dir() {
+            return Err("Выберите папку для Claude Code в настройках этого чата.".to_owned());
+        }
+        let mut system = self.node_system_instruction(target).unwrap_or_default();
+        system.push_str(
+            "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
+             Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных кавычках: \
+             Polygram покажет их в чате.",
+        );
+        self.claude.queue.push_back(Request {
+            request_id: request_id.to_owned(),
+            target_id: target.id.clone(),
+            chat_session: chat_session.to_owned(),
+            prompt,
+            system,
+            folder: link.folder,
+            access: if from_user { link.access } else { ClaudeAccess::Read },
+        });
+        Ok(())
+    }
+
+    pub(crate) fn stop_claude(&mut self, target_id: &str) {
+        let queued: VecDeque<Request> = {
+            let (stopped, kept) = std::mem::take(&mut self.claude.queue)
+                .into_iter()
+                .partition(|request| request.target_id == target_id);
+            self.claude.queue = kept;
+            stopped
+        };
+        let (stopped, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut self.claude.runs)
+            .into_iter()
+            .partition(|run| run.request.target_id == target_id);
+        self.claude.runs = kept;
+        let requests = stopped.iter().map(|run| run.request.clone()).chain(queued);
+        for request in requests.collect::<Vec<_>>() {
+            self.finish_claude(&request, Err("Работа остановлена.".to_owned()), None);
+        }
+    }
+
+    pub(crate) fn tick_claude(&mut self) {
+        if self.claude.runs.is_empty() && self.claude.queue.is_empty() {
+            return;
+        }
+        // Узел могли удалить с карты во время работы.
+        let alive = |id: &str| self.canvas.objects.iter().any(|object| object.id == id);
+        self.claude.runs.retain(|run| alive(&run.request.target_id));
+        self.claude.queue.retain(|request| alive(&request.target_id));
+
+        let mut finished = Vec::new();
+        for run in &mut self.claude.runs {
+            while let Some(event) = run.poll() {
+                if let Event::Finished { result, session } = event {
+                    let step = (!session.is_empty()).then(|| ClaudeStep {
+                        session,
+                        folder: run.request.folder.clone(),
+                        message: run.last_message.clone(),
+                    });
+                    finished.push((run.request.clone(), result, step));
+                    break;
+                }
+            }
+        }
+        for (request, result, step) in finished {
+            self.claude
+                .runs
+                .retain(|run| run.request.request_id != request.request_id);
+            self.finish_claude(&request, result, step);
+        }
+
+        while self.claude.runs.len() < MAX_RUNS {
+            let busy = |request: &Request| {
+                self.claude
+                    .runs
+                    .iter()
+                    .any(|run| run.request.target_id == request.target_id)
+            };
+            // Один чат ведёт один разговор: его сообщения идут строго по очереди.
+            let Some(index) = self.claude.queue.iter().position(|request| !busy(request)) else {
+                break;
+            };
+            let Some(mut request) = self.claude.queue.remove(index) else {
+                break;
+            };
+            let (start, quoted) = self.claude_start(&request);
+            if let Some(quoted) = quoted {
+                request.prompt = format!("{quoted}\n\n{}", request.prompt);
+            }
+            match Run::start(request.clone(), &start) {
+                Ok(run) => self.claude.runs.push(run),
+                Err(error) => self.finish_claude(&request, Err(error), None),
+            }
+        }
+    }
+
+    /// Каждая сессия чата ведёт свою сессию Claude Code. Новая начинается веткой: от выбранного
+    /// сообщения, иначе от последнего успешного выполнения. Решается перед самым запуском,
+    /// когда предыдущее сообщение той же сессии уже получило ответ.
+    fn claude_start(&self, request: &Request) -> (Start, Option<String>) {
+        let here = |step: &&ClaudeStep| step.folder == request.folder;
+        let Some(session) = self.sidebar.session(&request.target_id, &request.chat_session) else {
+            return (Start::New, None);
+        };
+        if let Some(step) = session.claude.as_ref().filter(here) {
+            return (Start::Continue(step.session.clone()), None);
+        }
+        if let Some(event_id) = &session.branch {
+            let messages = self.sidebar.chats.get(&request.target_id);
+            let source = messages.into_iter().flatten().find(|message| {
+                message.event_id.as_deref() == Some(event_id)
+            });
+            return match source {
+                Some(message) => match message.claude.as_ref().filter(here) {
+                    Some(step) => (Start::Branch(step.clone()), None),
+                    // Ответ дала другая модель или другая папка: показываем его текстом.
+                    None => (
+                        Start::New,
+                        Some(format!("Сообщение, от которого начата ветка:\n{}", message.text)),
+                    ),
+                },
+                None => (Start::New, None),
+            };
+        }
+        let link = self.sidebar.node_config(&request.target_id).claude;
+        match link.success.as_ref().filter(here) {
+            Some(step) if !session.clean => (Start::Branch(step.clone()), None),
+            _ => (Start::New, None),
+        }
+    }
+
+    /// Ответ отмечен результатом: следующие сессии начнутся веткой от него.
+    pub(crate) fn remember_claude_success(&mut self, target_id: &str, step: Option<ClaudeStep>) {
+        let mut config = self.sidebar.node_config(target_id);
+        if step.is_some() && config.claude.enabled {
+            config.claude.success = step;
+            self.sidebar.set_node_config(target_id, config);
+        }
+    }
+
+    fn finish_claude(
+        &mut self,
+        request: &Request,
+        result: Result<String, String>,
+        step: Option<ClaudeStep>,
+    ) {
+        let target_id = &request.target_id;
+        let session_id = request.chat_session.clone();
+        if self.sidebar.session(target_id, &session_id).is_none() {
+            return;
+        }
+        if let Some(step) = &step {
+            self.sidebar
+                .set_claude_step(target_id, &session_id, step.clone());
+        }
+        let (text, status) = match result {
+            Ok(text) => (text, SessionStatus::Done),
+            Err(error) => (error, SessionStatus::Error),
+        };
+        let widgets = file_widgets(&text, Path::new(&request.folder));
+        let event_id = format!("{}:claude", request.request_id);
+        self.sidebar
+            .close_cycle(target_id, &session_id, &request.request_id);
+        self.sidebar.complete_session(
+            target_id,
+            &session_id,
+            text,
+            event_id.clone(),
+            widgets,
+            status,
+        );
+        let message = self
+            .sidebar
+            .chats
+            .get_mut(target_id)
+            .and_then(|messages| {
+                messages
+                    .iter_mut()
+                    .rev()
+                    .find(|message| message.event_id.as_deref() == Some(&event_id))
+            });
+        if let Some(message) = message {
+            // От ошибки ветку не начинают.
+            message.claude =
+                step.filter(|step| status == SessionStatus::Done && !step.message.is_empty());
+        }
+        persistence::save_now(self);
+    }
+}
+
+/// Файлы, названные в ответе в обратных кавычках, показываются прямо в чате.
+fn file_widgets(text: &str, folder: &Path) -> Vec<ChatWidget> {
+    let mut found: Vec<std::path::PathBuf> = Vec::new();
+    for name in text.split('`').skip(1).step_by(2).map(str::trim) {
+        // Пустые и многострочные вставки — не пути; сетевые пути не открываем.
+        if name.is_empty() || name.contains('\n') || name.starts_with("\\\\") || name.starts_with("//") {
+            continue;
+        }
+        let path = folder.join(name);
+        if found.len() < MAX_FILES && path.is_file() && !found.contains(&path) {
+            found.push(path);
+        }
+    }
+    found
+        .into_iter()
+        .map(|path| {
+            let title = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let extension = path
+                .extension()
+                .map(|extension| extension.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let path = path.to_string_lossy().into_owned();
+            if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp") {
+                ChatWidget::Image {
+                    alt: title.clone(),
+                    title,
+                    path,
+                }
+            } else {
+                ChatWidget::File {
+                    title,
+                    path,
+                    open_label: "Открыть".to_owned(),
+                }
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

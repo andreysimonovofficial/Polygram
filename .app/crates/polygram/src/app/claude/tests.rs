@@ -1,0 +1,234 @@
+use serde_json::json;
+
+use super::run::{arguments, parse, Event};
+use super::*;
+use crate::app::sidebar::state::{MessageRole, NodeAgentConfig, NodeEntityKind};
+use crate::app::test_support::test_app;
+use polygram_core::{Command, NodeKind};
+
+fn app_with_claude(name: &str, access: ClaudeAccess) -> (PolygramApp, std::path::PathBuf) {
+    let (mut app, directory) = test_app(name);
+    app.apply_cmd(Command::AddObject {
+        id: Some("205".to_owned()),
+        name: "Разработка".to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: Some([10, 10]),
+        parent: None,
+        direction: None,
+        icon: None,
+        description: None,
+    });
+    app.sidebar.set_node_config(
+        "205",
+        NodeAgentConfig {
+            entity: NodeEntityKind::Agent,
+            claude: ClaudeLink {
+                enabled: true,
+                folder: directory.to_string_lossy().into_owned(),
+                access,
+                success: None,
+            },
+            ..Default::default()
+        },
+    );
+    (app, directory)
+}
+
+fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
+    Request {
+        request_id: "request".to_owned(),
+        target_id: "205".to_owned(),
+        chat_session: String::new(),
+        prompt: "Сделай".to_owned(),
+        system: "Контекст".to_owned(),
+        folder: app.sidebar.node_config("205").claude.folder,
+        access,
+    }
+}
+
+#[test]
+fn stream_gives_activity_answer_and_branch_point() {
+    let line = json!({
+        "type": "assistant", "uuid": "m1", "parent_tool_use_id": null,
+        "message": {"content": [{"type": "text", "text": "Читаю"}, {"type": "tool_use", "name": "Read"}]}
+    });
+    assert_eq!(
+        parse(&line.to_string()),
+        [
+            Event::Message("m1".to_owned()),
+            Event::Activity("читает файлы".to_owned())
+        ]
+    );
+    let helper = json!({"type": "assistant", "uuid": "m2", "parent_tool_use_id": "t", "message": {"content": []}});
+    assert!(parse(&helper.to_string()).is_empty());
+    let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "Да", "session_id": "s"});
+    assert_eq!(
+        parse(&done.to_string()),
+        [Event::Finished { result: Ok("Да".to_owned()), session: "s".to_owned() }]
+    );
+    // Такой ответ Claude Code действительно присылает при пустом балансе.
+    let unpaid = json!({"type": "result", "subtype": "success", "is_error": true, "result": "Credit balance is too low", "session_id": "s"});
+    let events = parse(&unpaid.to_string());
+    assert!(matches!(&events[0], Event::Finished { result: Err(error), .. } if error.contains("балансе")));
+    assert!(parse("не json").is_empty());
+}
+
+#[test]
+fn command_never_bypasses_permissions_and_reading_gets_no_map_tools() {
+    let (app, directory) = app_with_claude("claude_arguments", ClaudeAccess::Read);
+    for access in ClaudeAccess::ALL {
+        let arguments = arguments(&request(&app, access), &Start::Continue("old".to_owned()));
+        assert!(!arguments.iter().any(|argument| argument.contains("bypass") || argument.contains("dangerously")));
+        assert!(arguments.windows(2).any(|pair| pair == ["--permission-prompts", "none"]));
+        assert!(arguments.windows(2).any(|pair| pair == ["--resume", "old"]));
+        assert_eq!(
+            arguments.iter().any(|argument| argument == "mcp__polygram"),
+            access != ClaudeAccess::Read
+        );
+    }
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn answer_returns_to_its_chat_session_with_files_and_branch_point() {
+    let (mut app, directory) = app_with_claude("claude_answer", ClaudeAccess::Edit);
+    std::fs::write(directory.join("бургер.png"), "").unwrap();
+    app.sidebar.append_message_once(
+        "205",
+        MessageRole::User,
+        "Нарисуй бургер".to_owned(),
+        "question".to_owned(),
+    );
+    let chat_session = app.sidebar.session_of_event("205", "question").unwrap();
+    app.sidebar.bind_cycle("205", &chat_session, "request");
+    let mut request = request(&app, ClaudeAccess::Edit);
+    request.chat_session.clone_from(&chat_session);
+    let step = ClaudeStep {
+        session: "new".to_owned(),
+        folder: request.folder.clone(),
+        message: "m1".to_owned(),
+    };
+    app.finish_claude(
+        &request,
+        Ok("Готово: `бургер.png`, а `нет.png` не вышел.".to_owned()),
+        Some(step.clone()),
+    );
+
+    let answer = app.sidebar.chats["205"].last().unwrap();
+    assert_eq!(answer.role, MessageRole::Agent);
+    assert_eq!(answer.claude.as_ref(), Some(&step));
+    assert!(matches!(answer.widgets.as_slice(), [ChatWidget::Image { title, .. }] if title == "бургер.png"));
+    let session = app.sidebar.session("205", &chat_session).unwrap();
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(session.claude.as_ref(), Some(&step));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn only_the_users_own_message_gets_the_chosen_access() {
+    let (mut app, directory) = app_with_claude("claude_access", ClaudeAccess::Auto);
+    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    app.submit_claude(&target, "a", "", "Сделай".to_owned(), true).unwrap();
+    app.submit_claude(&target, "b", "", "Сделай".to_owned(), false).unwrap();
+    assert_eq!(app.claude.queue[0].access, ClaudeAccess::Auto);
+    assert_eq!(app.claude.queue[1].access, ClaudeAccess::Read);
+    assert!(app.claude.activity("205").is_some());
+    app.stop_claude("205");
+    assert!(app.claude.activity("205").is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Пишет в чат, как это делает пользователь, и возвращает последний запрос очереди.
+fn say(app: &mut PolygramApp, text: &str) -> Request {
+    app.sidebar.composer = text.to_owned();
+    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    app.submit_sidebar_text(&target);
+    app.claude.queue.back().cloned().expect("message is queued")
+}
+
+fn answer(app: &mut PolygramApp, request: &Request, session: &str) {
+    app.claude
+        .queue
+        .retain(|queued| queued.request_id != request.request_id);
+    let step = ClaudeStep {
+        session: session.to_owned(),
+        folder: request.folder.clone(),
+        message: format!("{session}-answer"),
+    };
+    app.finish_claude(request, Ok(format!("Ответ {session}")), Some(step));
+}
+
+#[test]
+fn every_run_is_a_new_session_branched_from_the_last_marked_result() {
+    let (mut app, directory) = app_with_claude("claude_runs", ClaudeAccess::Edit);
+    let first = say(&mut app, "Сделай");
+    assert_eq!(app.claude_start(&first).0, Start::New);
+    // Сообщение во время работы идёт в сессию этого запуска.
+    let addition = say(&mut app, "И ещё логотип");
+    assert_eq!(addition.chat_session, first.chat_session);
+    answer(&mut app, &first, "s1");
+    assert_eq!(app.claude_start(&addition).0, Start::Continue("s1".to_owned()));
+    let session = |app: &PolygramApp, request: &Request| {
+        app.sidebar.session("205", &request.chat_session).unwrap().status
+    };
+    assert_eq!(session(&app, &first), SessionStatus::Running);
+    answer(&mut app, &addition, "s1");
+    assert_eq!(session(&app, &first), SessionStatus::Done);
+
+    // Неотмеченный ответ основой не становится.
+    let second = say(&mut app, "Ещё раз");
+    assert_ne!(second.chat_session, first.chat_session);
+    assert_eq!(app.claude_start(&second).0, Start::New);
+    answer(&mut app, &second, "s2");
+
+    let marked = app.sidebar.chats["205"].last().unwrap().claude.clone();
+    app.remember_claude_success("205", marked.clone());
+    for name in ["s3", "s4"] {
+        let next = say(&mut app, "Повтори");
+        assert_eq!(app.claude_start(&next).0, Start::Branch(marked.clone().unwrap()));
+        answer(&mut app, &next, name);
+    }
+
+    app.sidebar.start_session("205");
+    let clean = say(&mut app, "С нуля");
+    assert_eq!(app.claude_start(&clean).0, Start::New);
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn branch_forks_the_chosen_answer_and_quotes_answers_of_other_models() {
+    let (mut app, directory) = app_with_claude("claude_branch", ClaudeAccess::Edit);
+    let first = say(&mut app, "Нарисуй бургер");
+    answer(&mut app, &first, "good");
+    let good = app.sidebar.chats["205"].last().unwrap().clone();
+    let step = good.claude.clone().unwrap();
+    let arguments = arguments(&first, &Start::Branch(step.clone()));
+    assert!(arguments
+        .windows(5)
+        .any(|part| part == ["--resume", "good", "--resume-session-at", "good-answer", "--fork-session"]));
+
+    let event_id = good.event_id.unwrap();
+    for (claude, start) in [(Some(step.clone()), Start::Branch(step)), (None, Start::New)] {
+        for message in app.sidebar.chats.get_mut("205").unwrap() {
+            if message.event_id.as_deref() == Some(&event_id) {
+                message.claude.clone_from(&claude);
+            }
+        }
+        // Ветка не попадает в сессию идущего запуска.
+        assert!(app.sidebar.begin_branch("205", &event_id, "Повтори этот результат"));
+        assert!(app.queue_node_agent_reply("205", 0).unwrap());
+        let request = app.claude.queue.back().cloned().unwrap();
+        assert_ne!(request.chat_session, first.chat_session);
+        assert_eq!(request.access, ClaudeAccess::Edit);
+        let (found, quoted) = app.claude_start(&request);
+        assert_eq!(found, start);
+        assert_eq!(quoted.is_some_and(|text| text.contains("Ответ good")), start == Start::New);
+    }
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

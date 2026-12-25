@@ -82,7 +82,9 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         Vec::new()
     };
     let recipients = app.allowed_message_targets(&target.id);
-    let target_text_active = app.voice.text_target_active(&target.id);
+    let claude_activity = app.claude.activity(&target.id);
+    let target_text_active =
+        claude_activity.is_some() || app.voice.text_target_active(&target.id);
     let paused = app.is_object_paused(&target.id);
     let action = process::show(
         ui,
@@ -92,6 +94,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         &supervisor_children,
         &recipients,
         target_text_active,
+        claude_activity.as_deref(),
         paused,
     );
     if let Some(link) = action.open_session {

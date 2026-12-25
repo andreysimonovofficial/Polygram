@@ -289,6 +289,8 @@ impl PolygramApp {
             || !self.production.active_process_ids().is_empty()
             || self.voice.active()
             || self.voice.text_request_active()
+            || self.claude.working()
+            || self.sidebar.editing_in_window()
             || self.actions.waiting()
             || self.rename_target.is_some()
             || self.sidebar.settings_target.is_some()

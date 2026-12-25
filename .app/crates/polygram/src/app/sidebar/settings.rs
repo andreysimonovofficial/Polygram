@@ -9,7 +9,7 @@ use super::{
     state::NodeEntityKind,
     style,
 };
-use crate::app::{design, mcp, persistence, voice, PolygramApp};
+use crate::app::{claude, design, mcp, persistence, voice, PolygramApp};
 
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
     let Some(target_id) = app.sidebar.settings_target.clone() else {
@@ -40,7 +40,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     } else if is_user {
         Vec2::new(520.0, 220.0)
     } else {
-        Vec2::new(520.0, 390.0)
+        Vec2::new(520.0, 560.0)
     };
     egui::Modal::new(egui::Id::unique("sidebar_settings_window"))
         .backdrop_color(Color32::from_black_alpha(modal::MODAL_OVERLAY_ALPHA))
@@ -103,7 +103,9 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                     } else if is_user {
                         node_settings_changed = render_user_settings(ui, app);
                     } else {
-                        node_settings_changed = render_node_settings(ui, app, &target);
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            node_settings_changed = render_node_settings(ui, app, &target);
+                        });
                     }
                 });
             if modal::footer(ui) {
@@ -160,11 +162,17 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
         .checkbox(&mut accepts_calls, "Принимает звонки")
         .changed();
     config.calls_off = !accepts_calls;
-    let changed = entity_changed || model_response.changed() || calls_changed;
+    ui.add_space(10.0);
+    let claude_changed = claude::render_settings(ui, app, &target.id, &mut config);
+    let changed =
+        entity_changed || model_response.changed() || calls_changed || claude_changed;
     if changed {
         app.sidebar.set_node_config(&target.id, config.clone());
     }
 
+    if config.claude.enabled {
+        return changed;
+    }
     let resolved = app.voice.node_text_config(target.kind, &config.model);
     let inheritance = match resolved.source {
         voice::NodeModelSource::Node => "Собственная модель".to_owned(),

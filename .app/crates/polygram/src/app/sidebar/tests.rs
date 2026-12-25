@@ -296,7 +296,7 @@ fn human_chat_waits_and_offers_manual_reply() {
         state::NodeAgentConfig {
             entity: state::NodeEntityKind::Human,
             model: String::new(),
-            calls_off: false,
+            ..Default::default()
         },
     );
     app.sidebar.append_message_once(
@@ -523,7 +523,7 @@ fn poly_description_is_saved_with_the_map_and_shown_in_her_chat() {
 }
 
 #[test]
-fn new_session_button_is_shown_only_for_poly() {
+fn new_session_button_is_shown_for_poly_and_agents() {
     use super::state::MessageRole;
 
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_new_session");
@@ -545,9 +545,12 @@ fn new_session_button_is_shown_only_for_poly() {
     app.sidebar.select_target("205".to_owned());
     let text = frame_text(&mut app, &context, input());
     assert!(
-        text.contains("Сессия 1") && !text.contains("Новая сессия"),
+        text.contains("Сессия 1") && text.contains("Новая сессия"),
         "{text}"
     );
+    make_human(&mut app, "205");
+    let text = frame_text(&mut app, &context, input());
+    assert!(!text.contains("Новая сессия"), "{text}");
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove new session directory");
 }
@@ -750,7 +753,7 @@ fn make_human(app: &mut PolygramApp, id: &str) {
         state::NodeAgentConfig {
             entity: state::NodeEntityKind::Human,
             model: String::new(),
-            calls_off: false,
+            ..Default::default()
         },
     );
 }
