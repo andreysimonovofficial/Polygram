@@ -37,6 +37,7 @@ pub(super) fn render_command_submenu(
             "context_submenu_settings",
             vec![
                 ("Подключения", egui_lucide::Lucide::Database),
+                ("Claude Code", egui_lucide::Lucide::Bot),
                 ("Лог", egui_lucide::Lucide::FileText),
                 ("Резервные копии", egui_lucide::Lucide::ArchiveRestore),
                 ("Обновления", egui_lucide::Lucide::Download),
@@ -135,6 +136,8 @@ pub(super) fn render_command_submenu(
                         }
                     } else if *item == "Лог" {
                         actions.submenu_settings_log = true;
+                    } else if *item == "Claude Code" {
+                        actions.submenu_settings_claude = true;
                     } else if *item == "Подключения" {
                         actions.submenu_settings_sources = true;
                     } else if *item == "Резервные копии" {

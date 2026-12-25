@@ -129,6 +129,7 @@ pub enum ChatActionKind {
     StopClaude {
         target_id: String,
     },
+    ConnectClaude,
     OpenTodo {
         target_id: String,
     },
@@ -270,6 +271,9 @@ pub struct SidebarSnapshot {
     pub poly_description: String,
     /// To-Do пользователя, Отделов и Процессов.
     pub todos: BTreeMap<String, Vec<TodoItem>>,
+    /// Claude Code работает со своим ключом API; по умолчанию — с подпиской.
+    #[serde(default)]
+    pub claude_own_key: bool,
     /// Имя пользователя на вершине иерархии. `None` — файл версии, где «Я» ещё не было.
     pub user_name: Option<String>,
 }
@@ -294,6 +298,7 @@ impl Default for SidebarSnapshot {
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
             todos: BTreeMap::new(),
+            claude_own_key: false,
             user_name: None,
         }
     }
@@ -319,6 +324,7 @@ pub struct SidebarState {
     pub poly_description: String,
     pub todos: BTreeMap<String, Vec<TodoItem>>,
     /// Чей To-Do открыт в окне и что в нём набирают.
+    pub claude_own_key: bool,
     pub todo_target: Option<String>,
     pub todo_input: String,
     pub todo_query: String,
@@ -369,6 +375,7 @@ impl Default for SidebarState {
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
             todos: BTreeMap::new(),
+            claude_own_key: false,
             todo_target: None,
             todo_input: String::new(),
             todo_query: String::new(),
@@ -832,6 +839,7 @@ impl SidebarState {
             node_configs: self.node_configs.clone(),
             todos: self.todos.clone(),
             poly_description: self.poly_description.clone(),
+            claude_own_key: self.claude_own_key,
             user_name: Some(self.user_name.trim().to_owned()),
         }
     }
@@ -860,6 +868,7 @@ impl SidebarState {
         self.session_query.clear();
         self.node_configs = snapshot.node_configs;
         self.todos = snapshot.todos;
+        self.claude_own_key = snapshot.claude_own_key;
         self.todo_target = None;
         self.todo_input.clear();
         self.todo_query.clear();

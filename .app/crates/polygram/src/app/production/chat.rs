@@ -68,6 +68,10 @@ impl PolygramApp {
                 self.stop_claude(&target_id);
                 Ok(())
             }
+            ChatActionKind::ConnectClaude => {
+                self.claude.open_connect();
+                Ok(())
+            }
             ChatActionKind::OpenTodo { target_id } => {
                 self.sidebar.open_todo(&target_id);
                 Ok(())

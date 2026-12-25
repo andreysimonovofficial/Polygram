@@ -133,6 +133,38 @@ pub fn delete_litellm() -> Result<(), String> {
     }
 }
 
+/// Собственный ключ пользователя для Claude Code.
+pub(crate) fn load_claude_key() -> Option<String> {
+    #[cfg(windows)]
+    return entry_named("ANTHROPIC_API_KEY").ok()?.get_password().ok();
+    #[cfg(not(windows))]
+    None
+}
+
+pub(crate) fn save_claude_key(key: &str) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err("Введите ключ API".to_owned());
+    }
+    #[cfg(windows)]
+    {
+        entry_named("ANTHROPIC_API_KEY")?
+            .set_password(key.trim())
+            .map_err(|error| format!("Не удалось сохранить ключ: {error}"))
+    }
+    #[cfg(not(windows))]
+    Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+}
+
+pub(crate) fn delete_claude_key() -> Result<(), String> {
+    #[cfg(windows)]
+    match entry_named("ANTHROPIC_API_KEY")?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!("Не удалось удалить ключ: {error}")),
+    }
+    #[cfg(not(windows))]
+    Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+}
+
 /// Ключ, по которому агент находит этот Polygram через интернет.
 pub(crate) fn load_agent_key() -> Option<String> {
     #[cfg(windows)]

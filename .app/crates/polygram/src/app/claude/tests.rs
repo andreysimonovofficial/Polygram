@@ -70,7 +70,7 @@ fn stream_gives_activity_answer_and_branch_point() {
     // Такой ответ Claude Code действительно присылает при пустом балансе.
     let unpaid = json!({"type": "result", "subtype": "success", "is_error": true, "result": "Credit balance is too low", "session_id": "s"});
     let events = parse(&unpaid.to_string());
-    assert!(matches!(&events[0], Event::Finished { result: Err(error), .. } if error.contains("балансе")));
+    assert!(matches!(&events[0], Event::Finished { result: Err(error), .. } if error.contains(run::CONNECT)));
     assert!(parse("не json").is_empty());
 }
 

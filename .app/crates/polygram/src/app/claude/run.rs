@@ -7,11 +7,15 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{ClaudeAccess, Request, Start};
+use super::{connect::own_account, ClaudeAccess, Request, Start};
 use crate::app::{mcp::agent, paths};
 
+/// С этими словами ответ об ошибке получает кнопку «Подключить».
+pub(super) const CONNECT: &str = "окне «Подключение Claude Code»";
 const MISSING: &str =
-    "Claude Code на этом компьютере не найден. Установите его и войдите в аккаунт командой claude.";
+    "Claude Code на этом компьютере не найден. Как установить, написано в окне «Подключение Claude Code».";
+pub(super) const NO_KEY: &str =
+    "Ключ API не сохранён. Добавьте его в окне «Подключение Claude Code» или выберите там подписку.";
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
@@ -33,7 +37,7 @@ pub(super) struct Run {
 }
 
 impl Run {
-    pub(super) fn start(request: Request, start: &Start) -> Result<Self, String> {
+    pub(super) fn start(request: Request, start: &Start, key: Option<&str>) -> Result<Self, String> {
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
         command
             .args(arguments(&request, start))
@@ -41,15 +45,7 @@ impl Run {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // Polygram мог быть запущен из сессии Claude Code: её признаки новой не нужны.
-        for name in [
-            "CLAUDECODE",
-            "CLAUDE_CODE_SESSION_ID",
-            "CLAUDE_CODE_CHILD_SESSION",
-            "CLAUDE_CODE_ENTRYPOINT",
-        ] {
-            command.env_remove(name);
-        }
+        own_account(&mut command, key);
         let mut child = command
             .spawn()
             .map_err(|error| format!("Claude Code не запустился: {error}"))?;
@@ -257,9 +253,12 @@ fn activity(tool: &str) -> &'static str {
 fn explain(error: &str) -> String {
     let folded = error.to_lowercase();
     if folded.contains("credit balance") {
-        "Claude Code: на балансе аккаунта нет средств.".to_owned()
+        "На балансе ключа API нет средств. Пополните его или войдите по подписке в окне «Подключение Claude Code»."
+            .to_owned()
+    } else if folded.contains("invalid api key") || folded.contains("invalid x-api-key") {
+        "Ключ API не подошёл. Проверьте его в окне «Подключение Claude Code».".to_owned()
     } else if folded.contains("/login") || folded.contains("not logged in") {
-        "Claude Code не вошёл в аккаунт. Запустите claude в терминале и войдите.".to_owned()
+        "Claude Code не вошёл в аккаунт. Как войти, написано в окне «Подключение Claude Code».".to_owned()
     } else if folded.contains("no conversation found") {
         "Сессия Claude Code, от которой начинается работа, не найдена. Нажмите «Новая сессия» в этом чате.".to_owned()
     } else if error.is_empty() {

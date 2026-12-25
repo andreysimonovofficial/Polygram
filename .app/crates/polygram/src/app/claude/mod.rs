@@ -2,6 +2,7 @@
 //!
 //! Решение описано в `docs/DECISIONS/ADR-013-claude-code-chats.md`.
 
+mod connect;
 mod run;
 mod settings;
 
@@ -12,9 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
-use super::sidebar::state::ChatWidget;
-use super::{persistence, PolygramApp};
+use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
+use super::{persistence, voice, PolygramApp};
 use run::{Event, Run};
+pub(crate) use connect::render as render_connect;
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
@@ -104,11 +106,17 @@ enum Start {
 pub struct ClaudeState {
     runs: Vec<Run>,
     queue: VecDeque<Request>,
+    connect: connect::Connect,
 }
 
 impl ClaudeState {
+    /// Идёт работа агента или пользователь подключает Claude Code.
     pub fn working(&self) -> bool {
-        !self.runs.is_empty() || !self.queue.is_empty()
+        !self.runs.is_empty() || !self.queue.is_empty() || self.connect.open
+    }
+
+    pub fn open_connect(&mut self) {
+        self.connect.show();
     }
 
     /// Строка о текущей работе; `None`, если чат ничего не ждёт.
@@ -226,7 +234,12 @@ impl PolygramApp {
             if let Some(quoted) = quoted {
                 request.prompt = format!("{quoted}\n\n{}", request.prompt);
             }
-            match Run::start(request.clone(), &start) {
+            let key = if self.sidebar.claude_own_key {
+                voice::key_store::load_claude_key().ok_or_else(|| run::NO_KEY.to_owned()).map(Some)
+            } else {
+                Ok(None)
+            };
+            match key.and_then(|key| Run::start(request.clone(), &start, key.as_deref())) {
                 Ok(run) => self.claude.runs.push(run),
                 Err(error) => self.finish_claude(&request, Err(error), None),
             }
@@ -296,7 +309,17 @@ impl PolygramApp {
             Ok(text) => (text, SessionStatus::Done),
             Err(error) => (error, SessionStatus::Error),
         };
-        let widgets = file_widgets(&text, Path::new(&request.folder));
+        let widgets = if status == SessionStatus::Error && text.contains(run::CONNECT) {
+            vec![ChatWidget::Actions {
+                actions: vec![ChatAction {
+                    id: format!("connect-claude:{}", request.request_id),
+                    label: "Подключить".to_owned(),
+                    kind: ChatActionKind::ConnectClaude,
+                }],
+            }]
+        } else {
+            file_widgets(&text, Path::new(&request.folder))
+        };
         let event_id = format!("{}:claude", request.request_id);
         self.sidebar
             .close_cycle(target_id, &session_id, &request.request_id);

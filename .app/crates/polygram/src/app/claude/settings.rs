@@ -23,6 +23,10 @@ pub(crate) fn render(
         // Человек отвечает сам, поэтому Claude Code работает только за Агента.
         config.entity = NodeEntityKind::Agent;
     }
+    ui.add_space(8.0);
+    if design::secondary_button(ui, &theme, "Подключение Claude Code").clicked() {
+        app.claude.open_connect();
+    }
     let link = &mut config.claude;
 
     ui.add_space(10.0);
