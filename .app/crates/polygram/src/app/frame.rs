@@ -1,7 +1,7 @@
 use polygram_canvas::register_inter_fonts;
 
 use crate::app::{
-    actions, backups_window, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources, updates,
+    actions, backups_window, experiments, interaction, log_panel, persistence, screen_bounds, search, sidebar, sources, updates,
     PolygramApp,
 };
 
@@ -53,6 +53,7 @@ impl eframe::App for PolygramApp {
         search::render(self, ui.ctx());
         backups_window::render(self, ui.ctx());
         updates::window::render(self, ui.ctx());
+        experiments::render(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
         persistence::autosave(self);
         ui.ctx()

@@ -12,7 +12,7 @@ use polygram_core::layout::Rect;
 use polygram_core::types::{Direction, NodeKind};
 
 use super::model::{round_away, union_rect, Pt, Route, Side, Terminal, U};
-use super::{ports, router};
+use super::{lanes, ports, router};
 
 /// Карточка Процесса, участвующая в маршрутизации.
 #[derive(Clone, Debug)]
@@ -65,6 +65,11 @@ pub struct EdgeLayer {
     entries: HashMap<u32, EntryRef>,
     edges: Vec<EdgeRef>,
     routes: HashMap<u32, Cached>,
+    /// Экспериментальное построение: линии обходят друг друга.
+    spread: bool,
+    /// Маршруты этого построения и поколение геометрии, для которого они посчитаны.
+    spread_routes: HashMap<u32, Route>,
+    spread_generation: Option<u64>,
     /// Сколько раз запускался маршрутизатор (для тестов и отладки).
     pub route_calls: u64,
 }
@@ -95,6 +100,19 @@ impl EdgeLayer {
     /// Создать пустой слой.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Включает экспериментальное построение. Обычные маршруты остаются в кэше.
+    pub fn set_spread(&mut self, spread: bool) {
+        if self.spread != spread {
+            self.spread = spread;
+            self.spread_routes.clear();
+            self.spread_generation = None;
+        }
+    }
+
+    pub fn spread(&self) -> bool {
+        self.spread
     }
 
     /// Рёбра текущего снимка.
@@ -226,6 +244,45 @@ impl EdgeLayer {
     /// или ключ цели не в «Запросе»). Пересчитывается лениво и только если изменились
     /// терминалы или карточки в области влияния.
     pub fn route(&mut self, edge: &EdgeRef) -> Option<Route> {
+        if !self.spread {
+            return self.base_route(edge);
+        }
+        if self.spread_generation != Some(self.generation) {
+            self.build_spread_routes();
+        }
+        self.spread_routes.get(&edge.ix).cloned()
+    }
+
+    /// Строит все линии по очереди: короткие первыми, каждая учитывает прежние.
+    /// Линии одного показателя могут идти вместе: это один поток, а не наслоение.
+    fn build_spread_routes(&mut self) {
+        let edges = self.edges.clone();
+        let mut queue: Vec<(EdgeRef, Route)> = edges
+            .iter()
+            .filter_map(|edge| Some((*edge, self.base_route(edge)?)))
+            .collect();
+        queue.sort_by_key(|(edge, route)| (route.length(), edge.ix));
+        let cards: Vec<(u32, Rect)> =
+            self.cards.iter().enumerate().map(|(i, c)| (i as u32, c.rect)).collect();
+        let mut built: Vec<(EdgeRef, Route)> = Vec::with_capacity(queue.len());
+        for (edge, base) in queue {
+            let (Some(src), Some(dst)) = (self.entries.get(&edge.from), self.entries.get(&edge.to))
+            else {
+                continue;
+            };
+            let others = built
+                .iter()
+                .filter(|(other, _)| other.from != edge.from && other.to != edge.to)
+                .map(|(_, route)| route.points.as_slice());
+            let route =
+                lanes::route(&cards, &self.terminal(src), &self.terminal(dst), base, others);
+            built.push((edge, route));
+        }
+        self.spread_routes = built.into_iter().map(|(edge, route)| (edge.ix, route)).collect();
+        self.spread_generation = Some(self.generation);
+    }
+
+    fn base_route(&mut self, edge: &EdgeRef) -> Option<Route> {
         let src_e = *self.entries.get(&edge.from)?;
         let dst_e = *self.entries.get(&edge.to)?;
         if src_e.dir != Direction::Result || dst_e.dir != Direction::Request {

@@ -300,3 +300,82 @@ fn rounded_corner_adapts_to_short_step() {
     let l = rounded_points(&long, 6.0);
     assert!((l[1] - Pos2::new(94.0, 0.0)).length() < 1e-3);
 }
+
+/// Отрезки двух ломаных, которые лежат друг на друге.
+fn overlap(a: &super::model::Route, b: &super::model::Route) -> bool {
+    let segments = |route: &super::model::Route| {
+        route.points.windows(2).map(|pair| (pair[0], pair[1])).collect::<Vec<_>>()
+    };
+    segments(a).iter().any(|(p, q)| {
+        segments(b).iter().any(|(r, s)| {
+            let shared = |a0: i32, a1: i32, b0: i32, b1: i32| {
+                a0.min(a1).max(b0.min(b1)) < a0.max(a1).min(b0.max(b1))
+            };
+            (p.x == q.x && r.x == s.x && p.x == r.x && shared(p.y, q.y, r.y, s.y))
+                || (p.y == q.y && r.y == s.y && p.y == r.y && shared(p.x, q.x, r.x, s.x))
+        })
+    })
+}
+
+#[test]
+fn spread_lines_do_not_lie_on_each_other_and_the_old_way_stays() {
+    // Два источника один над другим и две цели справа: обычные вертикали совпадают.
+    let objects = vec![
+        process(0, 0, 0, 1, 2, 0),
+        process(1, 0, 40, 1, 2, 10),
+        process(2, 80, 0, 2, 1, 20),
+        process(3, 80, 40, 2, 1, 30),
+    ];
+    let edges = vec![
+        EdgeGeom { ix: 0, from: 1, to: 30 },
+        EdgeGeom { ix: 1, from: 11, to: 20 },
+        EdgeGeom { ix: 2, from: 2, to: 31 },
+        EdgeGeom { ix: 3, from: 12, to: 21 },
+    ];
+    let mut layer = EdgeLayer::new();
+    layer.sync(&objects, &edges, 16.0);
+    let refs = layer.edges().to_vec();
+    let overlaps = |layer: &mut EdgeLayer| {
+        let routes: Vec<_> = refs.iter().map(|edge| layer.route(edge).expect("маршрут")).collect();
+        let mut found = 0;
+        for i in 0..routes.len() {
+            for j in 0..i {
+                found += usize::from(overlap(&routes[i], &routes[j]));
+            }
+        }
+        (found, routes)
+    };
+    let (before, old) = overlaps(&mut layer);
+    assert!(before > 0, "сцена должна наслаивать линии обычным построением");
+    layer.set_spread(true);
+    let (after, new) = overlaps(&mut layer);
+    assert_eq!(after, 0);
+    for (route, base) in new.iter().zip(&old) {
+        assert_eq!(route.points.first().map(|p| p.y), base.points.first().map(|p| p.y));
+        assert!(route.points.windows(2).all(|w| w[0].x == w[1].x || w[0].y == w[1].y));
+    }
+    layer.set_spread(false);
+    assert_eq!(overlaps(&mut layer).1, old);
+}
+
+#[test]
+fn spread_routing_of_a_large_map_is_fast_and_repeatable() {
+    let columns = 8;
+    let objects: Vec<_> =
+        (0..64).map(|i| process(i, (i as i32 % columns) * 60, (i as i32 / columns) * 40, 2, 2, i * 10)).collect();
+    let edges: Vec<_> = (0..100u32)
+        .map(|i| EdgeGeom { ix: i, from: (i * 7 % 64) * 10 + 2 + i % 2, to: (i * 13 % 64 + 1) % 64 * 10 + i / 2 % 2 })
+        .collect();
+    let build = || {
+        let mut layer = EdgeLayer::new();
+        layer.set_spread(true);
+        layer.sync(&objects, &edges, 16.0);
+        let started = std::time::Instant::now();
+        let routes: Vec<_> = layer.edges().to_vec().iter().map(|edge| layer.route(edge)).collect();
+        (routes, started.elapsed())
+    };
+    let (first, elapsed) = build();
+    println!("100 линий: {elapsed:?}");
+    assert_eq!(first, build().0);
+    assert!(elapsed.as_secs() < 5, "{elapsed:?}");
+}

@@ -18,6 +18,7 @@ mod departments;
 mod design;
 mod dialogs;
 mod drag;
+mod experiments;
 mod frame;
 mod hit_test;
 mod icons;
@@ -136,6 +137,7 @@ pub struct PolygramApp {
     production: production::ProductionState,
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
+    experiments_open: bool,
 }
 
 impl PolygramApp {
@@ -198,6 +200,7 @@ impl PolygramApp {
             production: production::ProductionState::default(),
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),
+            experiments_open: false,
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {

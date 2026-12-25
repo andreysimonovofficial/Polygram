@@ -40,6 +40,7 @@ pub(super) fn render_command_submenu(
                 ("Лог", egui_lucide::Lucide::FileText),
                 ("Резервные копии", egui_lucide::Lucide::ArchiveRestore),
                 ("Обновления", egui_lucide::Lucide::Download),
+                ("Эксперименты", egui_lucide::Lucide::FlaskConical),
             ],
         )
     };
@@ -140,6 +141,8 @@ pub(super) fn render_command_submenu(
                         actions.submenu_settings_backups = true;
                     } else if *item == "Обновления" {
                         actions.submenu_settings_updates = true;
+                    } else if *item == "Эксперименты" {
+                        actions.submenu_settings_experiments = true;
                     }
                 }
                 if is_hovered {

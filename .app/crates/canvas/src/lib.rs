@@ -91,6 +91,15 @@ impl Canvas {
         }
     }
 
+    /// Экспериментальное построение: линии связи обходят друг друга.
+    pub fn set_spread_lines(&mut self, spread: bool) {
+        self.edge_layer.set_spread(spread);
+    }
+
+    pub fn spread_lines(&self) -> bool {
+        self.edge_layer.spread()
+    }
+
     /// Returns the size of one cell in pixels, accounting for zoom.
     pub fn cell_px(&self) -> f32 {
         self.cell_size * self.camera.zoom

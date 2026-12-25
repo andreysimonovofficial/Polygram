@@ -6,6 +6,7 @@ use std::collections::{BinaryHeap, HashMap};
 
 use super::cost::{BEND_W, LEN_W, NONNATURAL, TIE_DIV};
 use super::direct::{mid, Candidate};
+use super::lanes::Lines;
 use super::model::{manhattan, simplify, Pt, Side, Terminal, U};
 use super::obstacles::{v_free, Obstacle, Own};
 use super::stubs::columns;
@@ -39,6 +40,21 @@ pub fn search(
     margin: i32,
     dense: bool,
 ) -> Option<Candidate> {
+    search_between(obs, src, dst, min_stub, margin, dense, None)
+}
+
+/// То же, но чужие линии `lines` тоже закрывают путь.
+pub(super) fn search_between(
+    obs: &[Obstacle],
+    src: &Terminal,
+    dst: &Terminal,
+    min_stub: i32,
+    margin: i32,
+    dense: bool,
+    lines: Option<&Lines>,
+) -> Option<Candidate> {
+    let line_h = |y: i32, xa: i32, xb: i32| lines.is_some_and(|lines| lines.blocks_h(y, xa, xb));
+    let line_v = |x: i32, ya: i32, yb: i32| lines.is_some_and(|lines| lines.blocks_v(x, ya, yb));
     // --- Окно ---
     let (mut wx0, mut wy0, mut wx1, mut wy1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
     for o in obs.iter().filter(|o| o.own != Own::Other) {
@@ -89,6 +105,11 @@ pub fn search(
                 ys.push(p.y.div_euclid(U) + 1);
             }
         }
+        if let Some(lines) = lines {
+            let (columns, rows) = lines.tracks();
+            xs.extend(columns);
+            ys.extend(rows);
+        }
         xs.retain(|&x| wx0 <= x && x <= wx1);
         ys.retain(|&y| wy0 <= y && y <= wy1);
         xs.sort_unstable();
@@ -126,6 +147,10 @@ pub fn search(
         }
     }
 
+    if let Some(lines) = lines {
+        lines.mark(&xs, &ys, &mut hblock, &mut vblock);
+    }
+
     let n_states = nx * ny * 4;
     let st = |a: usize, b: usize, d: usize| (b * nx + a) * 4 + d;
     let mut dist = vec![u64::MAX; n_states];
@@ -158,13 +183,16 @@ pub fn search(
             if xs[a] < lo || xs[a] > hi {
                 continue;
             }
+            if line_h(ps.y, ps.x, xs[a] * U) {
+                continue;
+            }
             let first = (xs[a] * U - ps.x).abs();
             for &(row, dir) in &rows {
                 let Ok(b) = ys.binary_search(&row) else { continue };
                 let (len, bends) = if aligned {
                     (first, 0u64)
                 } else {
-                    if !v_free(obs, xs[a], ps.y, row * U) {
+                    if !v_free(obs, xs[a], ps.y, row * U) || line_v(xs[a] * U, ps.y, row * U) {
                         continue;
                     }
                     (first + (row * U - ps.y).abs(), 1u64)
@@ -202,7 +230,10 @@ pub fn search(
             }
             for &row in &rows {
                 let Ok(b) = ys.binary_search(&row) else { continue };
-                if !v_free(obs, xs[a], row * U, pt.y) {
+                if !v_free(obs, xs[a], row * U, pt.y)
+                    || line_v(xs[a] * U, row * U, pt.y)
+                    || line_h(pt.y, xs[a] * U, pt.x)
+                {
                     continue;
                 }
                 goals_at.entry(b * nx + a).or_default().push(goals.len());

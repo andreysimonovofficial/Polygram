@@ -158,6 +158,9 @@ pub struct ViewSnapshot {
     #[serde(default)]
     pub native_window: NativeWindowSnapshot,
     pub log_panel_open: bool,
+    /// Экспериментальное построение линий связи; по умолчанию выключено.
+    #[serde(default)]
+    pub spread_lines: bool,
     #[serde(flatten)]
     legacy_metrics_screen: LegacyMetricsScreen,
 }
@@ -185,6 +188,7 @@ impl Default for ViewSnapshot {
             voice_notes_path: default_notes_path(),
             native_window: NativeWindowSnapshot::default(),
             log_panel_open: false,
+            spread_lines: false,
             legacy_metrics_screen: LegacyMetricsScreen::default(),
         }
     }
@@ -241,6 +245,7 @@ impl WorkspaceSnapshot {
                 voice_notes_path: app.voice.notes_path().to_string_lossy().to_string(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
+                spread_lines: app.canvas.spread_lines(),
                 legacy_metrics_screen: LegacyMetricsScreen::default(),
             },
         }
@@ -304,6 +309,7 @@ impl WorkspaceSnapshot {
         app.voice
             .set_notes_path(PathBuf::from(view.voice_notes_path));
         app.window = view.native_window.sanitized();
+        app.canvas.set_spread_lines(view.spread_lines);
         app.selected_objects = view
             .selected_objects
             .into_iter()

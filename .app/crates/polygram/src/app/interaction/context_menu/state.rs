@@ -15,6 +15,7 @@ pub(super) struct MenuActions {
     pub submenu_settings_sources: bool,
     pub submenu_settings_backups: bool,
     pub submenu_settings_updates: bool,
+    pub submenu_settings_experiments: bool,
     pub change_fullscreen: Option<bool>,
     pub exit_application: bool,
     pub restart_application: bool,
