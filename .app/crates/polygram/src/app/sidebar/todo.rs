@@ -45,9 +45,21 @@ fn move_todo(items: &mut Vec<TodoItem>, id: &str, before: Option<&str>) {
 
 impl SidebarState {
     pub fn open_todo(&mut self, target_id: &str) {
+        // Набранное раньше осталось либо в открытом окне, либо в списке на странице «Я».
+        let owner = self.todo_target.take().unwrap_or_else(|| USER_ROOT_ID.to_owned());
+        self.add_typed_todo(&owner);
         self.todo_target = Some(target_id.to_owned());
-        self.todo_input.clear();
         self.todo_query.clear();
+    }
+
+    /// Записывает набранную, но ещё не добавленную задачу.
+    fn add_typed_todo(&mut self, target_id: &str) {
+        let title = std::mem::take(&mut self.todo_input);
+        if !title.trim().is_empty() {
+            self.record_todo(target_id, title.trim(), "", false, None);
+            // Новая задача должна быть видна сразу.
+            self.todo_query.clear();
+        }
     }
 
     /// Новая задача либо обновление задачи с тем же названием.
@@ -194,12 +206,7 @@ fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
             .clicked();
         let entered = input.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         if clicked || entered {
-            let title = std::mem::take(&mut state.todo_input);
-            if !title.trim().is_empty() {
-                state.record_todo(target_id, title.trim(), "", false, None);
-                // Новая задача должна быть видна сразу.
-                state.todo_query.clear();
-            }
+            state.add_typed_todo(target_id);
             input.request_focus();
         }
     });
@@ -449,6 +456,8 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             close |= modal::footer(ui);
         });
     if close {
+        // Закрытие не теряет набранное, даже если «плюс» не нажали.
+        app.sidebar.add_typed_todo(&target_id);
         app.sidebar.todo_target = None;
         app.sidebar.todo_query.clear();
     }
@@ -634,6 +643,32 @@ mod tests {
             drop(self.app);
             std::fs::remove_dir_all(self.directory).expect("remove todo directory");
         }
+    }
+
+    #[test]
+    fn closing_the_window_keeps_the_typed_task() {
+        let mut window = Window::new("todo_done", "205");
+        window.settle();
+        for (task, close) in [("Первая", "Готово"), ("Вторая", "Escape"), ("  ", "Готово")] {
+            window.app.sidebar.open_todo("205");
+            window.settle();
+            let field = window.at("Новая задача");
+            window.click(field);
+            window.write(task);
+            if close == "Escape" {
+                window.press(Key::Escape);
+            } else {
+                let button = window.at(close);
+                window.click(button);
+            }
+            assert!(window.app.sidebar.todo_target.is_none());
+        }
+        assert_eq!(window.titles("205"), ["Первая", "Вторая"]);
+        window.app.sidebar.todo_input = "Моя".to_owned();
+        window.app.sidebar.open_todo("205");
+        assert_eq!(window.titles(USER_ROOT_ID), ["Моя"]);
+        assert_eq!(window.titles("205"), ["Первая", "Вторая"]);
+        window.close();
     }
 
     #[test]
