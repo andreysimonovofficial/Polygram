@@ -28,6 +28,7 @@ impl SidebarState {
     pub fn open_todo(&mut self, target_id: &str) {
         self.todo_target = Some(target_id.to_owned());
         self.todo_input.clear();
+        self.todo_query.clear();
     }
 
     /// Новая задача либо обновление задачи с тем же названием.
@@ -126,7 +127,8 @@ pub(super) fn render_button(ui: &mut Ui, state: &mut SidebarState, rect: Rect, t
     }
 }
 
-/// Поле новой задачи, затем открытые задачи, под ними выполненные. Поле не прокручивается.
+/// Поля новой задачи и поиска, затем открытые задачи, под ними выполненные.
+/// Прокручиваются только задачи.
 pub(super) fn render_list(
     ui: &mut Ui,
     state: &mut SidebarState,
@@ -134,6 +136,8 @@ pub(super) fn render_list(
     max_height: f32,
 ) {
     render_new_task(ui, state, target_id);
+    ui.add_space(4.0);
+    render_search(ui, state);
     ui.add_space(8.0);
     egui::ScrollArea::vertical()
         .id_salt(("todo_list", target_id))
@@ -174,10 +178,27 @@ fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
             let title = std::mem::take(&mut state.todo_input);
             if !title.trim().is_empty() {
                 state.record_todo(target_id, title.trim(), "", false, None);
+                // Новая задача должна быть видна сразу.
+                state.todo_query.clear();
             }
             input.request_focus();
         }
     });
+}
+
+fn render_search(ui: &mut Ui, state: &mut SidebarState) {
+    let width = ui.available_width();
+    let field = text_field(ui, &mut state.todo_query, "Найти задачу", width, 32);
+    let icon = Rect::from_center_size(
+        egui::pos2(field.rect.left() + 17.0, field.rect.center().y),
+        Vec2::splat(14.0),
+    );
+    style::paint_icon(ui, icon, "search", style::TEXT_DIM);
+}
+
+/// Ищет в названии и описании без учёта регистра.
+fn matches(item: &TodoItem, query: &str) -> bool {
+    item.title.to_lowercase().contains(query) || item.details.to_lowercase().contains(query)
 }
 
 fn text_field(
@@ -213,9 +234,27 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
     let Some(items) = state.todos.get_mut(target_id) else {
         return;
     };
+    let query = state.todo_query.trim().to_lowercase();
+    // Задача, которую сейчас правят, не исчезает из найденного на середине слова.
+    let edited = ui.scope_id().with("edited");
+    let kept: Option<String> = ui.data(|data| data.get_temp(edited)).flatten();
+    let mut editing_now: Option<String> = None;
+    let visible: Vec<bool> = items
+        .iter()
+        .map(|item| matches(item, &query) || kept.as_ref() == Some(&item.id))
+        .collect();
+    if !items.is_empty() && !visible.contains(&true) {
+        ui.label(
+            RichText::new("Ничего не найдено")
+                .font(style::regular(12.5))
+                .color(style::TEXT_DIM),
+        );
+        return;
+    }
     let mut removed = None;
     for done in [false, true] {
-        if done && items.iter().any(|item| item.done) {
+        let shown = |item: &TodoItem, visible: &bool| item.done == done && *visible;
+        if done && items.iter().zip(&visible).any(|(item, visible)| shown(item, visible)) {
             ui.add_space(8.0);
             ui.label(
                 RichText::new("ВЫПОЛНЕНО")
@@ -223,22 +262,31 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
                     .color(style::TEXT_DIM),
             );
         }
-        for item in items.iter_mut().filter(|item| item.done == done) {
+        for (item, visible) in items.iter_mut().zip(&visible) {
+            if !shown(item, visible) {
+                continue;
+            }
             ui.push_id(item.id.clone(), |ui| {
-                if render_item(ui, item) {
+                let (remove, editing) = render_item(ui, item);
+                if remove {
                     removed = Some(item.id.clone());
+                }
+                if editing {
+                    editing_now = Some(item.id.clone());
                 }
             });
         }
     }
+    ui.data_mut(|data| data.insert_temp(edited, editing_now));
     if let Some(id) = removed {
         items.retain(|item| item.id != id);
     }
 }
 
-/// Возвращает `true`, если задачу удаляют.
-fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
+/// Возвращает, удаляют ли задачу и правят ли её сейчас.
+fn render_item(ui: &mut Ui, item: &mut TodoItem) -> (bool, bool) {
     let mut remove = false;
+    let mut editing = false;
     ui.horizontal_top(|ui| {
         let was_done = item.done;
         ui.checkbox(&mut item.done, "");
@@ -248,7 +296,7 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
             let color = if was_done { style::TEXT_DIM } else { style::TEXT };
             ui.spacing_mut().item_spacing.y = 3.0;
             // Название и описание правятся на месте, длинные переносятся на новую строку.
-            ui.add(
+            let title = ui.add(
                 TextEdit::multiline(&mut item.title)
                     .id_salt("title")
                     .font(style::regular(13.0))
@@ -259,9 +307,10 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
                     .return_key(None)
                     .desired_width(width),
             );
+            editing |= title.has_focus();
             // У выполненной задачи пустое описание не занимает места.
             if !was_done || !item.details.is_empty() {
-                ui.add(
+                let details = ui.add(
                     TextEdit::multiline(&mut item.details)
                         .id_salt("details")
                         .hint_text(RichText::new("Описание").font(style::regular(11.5)))
@@ -272,6 +321,7 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
                         .desired_rows(1)
                         .desired_width(width),
                 );
+                editing |= details.has_focus();
             }
         });
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
@@ -292,7 +342,7 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
             .clicked();
     });
     ui.add_space(4.0);
-    remove
+    (remove, editing)
 }
 
 pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
@@ -322,6 +372,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         });
     if close {
         app.sidebar.todo_target = None;
+        app.sidebar.todo_query.clear();
     }
 }
 
@@ -558,6 +609,35 @@ mod tests {
         window.write(" коробок");
         let item = &window.app.sidebar.todos["205"][0];
         assert_eq!((item.title.as_str(), item.details.as_str()), ("Заказ коробок", "до пятницы"));
+        window.close();
+    }
+
+    #[test]
+    fn search_looks_into_titles_and_details() {
+        let mut window = Window::new("todo_search", "205");
+        let sidebar = &mut window.app.sidebar;
+        sidebar.record_todo("205", "Заказ", "коробки и скотч", false, None);
+        sidebar.record_todo("205", "Звонок", "", false, None);
+        sidebar.record_todo("205", "Коробки пересчитать", "", false, Some(true));
+        window.settle();
+        window.click(window.at("Найти задачу"));
+        window.write("КОРОБКИ");
+        assert!(window.shows("Заказ") && window.shows("Коробки пересчитать"));
+        assert!(!window.shows("Звонок"));
+
+        // Правка найденной задачи не прячет её под рукой.
+        window.click(window.at("коробки и скотч"));
+        window.press(Key::End);
+        for _ in 0.."коробки и скотч".chars().count() {
+            window.press(Key::Backspace);
+        }
+        assert!(window.shows("Заказ"));
+        assert_eq!(window.app.sidebar.todos["205"][0].details, "");
+
+        window.click(window.at("КОРОБКИ"));
+        assert!(!window.shows("Заказ"));
+        window.write("???");
+        assert!(window.shows("Ничего не найдено"));
         window.close();
     }
 }

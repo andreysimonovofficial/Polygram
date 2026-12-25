@@ -309,6 +309,7 @@ pub struct SidebarState {
     /// Чей To-Do открыт в окне и что в нём набирают.
     pub todo_target: Option<String>,
     pub todo_input: String,
+    pub todo_query: String,
     /// Куда записана последняя задача: на этот список ведёт кнопка в ответе Поли.
     pub last_todo_owner: String,
     /// Введённое имя пользователя; пустое показывается как «Я».
@@ -358,6 +359,7 @@ impl Default for SidebarState {
             todos: BTreeMap::new(),
             todo_target: None,
             todo_input: String::new(),
+            todo_query: String::new(),
             last_todo_owner: USER_ROOT_ID.to_owned(),
             user_name: String::new(),
             editing_description: false,
@@ -843,6 +845,7 @@ impl SidebarState {
         self.todos = snapshot.todos;
         self.todo_target = None;
         self.todo_input.clear();
+        self.todo_query.clear();
         self.result_report = None;
         self.branch_draft = None;
         self.poly_description = snapshot.poly_description;
