@@ -24,6 +24,25 @@ pub struct TodoItem {
     pub done: bool,
 }
 
+/// Задача, которую перетаскивают.
+#[derive(Clone)]
+struct DraggedTodo(String);
+
+/// Ставит задачу перед указанной; без неё задача становится последней.
+fn move_todo(items: &mut Vec<TodoItem>, id: &str, before: Option<&str>) {
+    if before == Some(id) {
+        return;
+    }
+    let Some(from) = items.iter().position(|item| item.id == id) else {
+        return;
+    };
+    let item = items.remove(from);
+    let to = before
+        .and_then(|before| items.iter().position(|item| item.id == before))
+        .unwrap_or(items.len());
+    items.insert(to, item);
+}
+
 impl SidebarState {
     pub fn open_todo(&mut self, target_id: &str) {
         self.todo_target = Some(target_id.to_owned());
@@ -252,6 +271,7 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
         return;
     }
     let mut removed = None;
+    let mut moved = None;
     for done in [false, true] {
         let shown = |item: &TodoItem, visible: &bool| item.done == done && *visible;
         if done && items.iter().zip(&visible).any(|(item, visible)| shown(item, visible)) {
@@ -262,12 +282,14 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
                     .color(style::TEXT_DIM),
             );
         }
+        let mut rows: Vec<(String, Rect)> = Vec::new();
         for (item, visible) in items.iter_mut().zip(&visible) {
             if !shown(item, visible) {
                 continue;
             }
-            ui.push_id(item.id.clone(), |ui| {
-                let (remove, editing) = render_item(ui, item);
+            let row = ui.push_id(item.id.clone(), |ui| {
+                // Порядок найденных задач не меняют: между ними есть скрытые.
+                let (remove, editing) = render_item(ui, item, query.is_empty());
                 if remove {
                     removed = Some(item.id.clone());
                 }
@@ -275,7 +297,14 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
                     editing_now = Some(item.id.clone());
                 }
             });
+            rows.push((item.id.clone(), row.response.rect));
         }
+        if let Some((id, before)) = drop_place(ui, &rows) {
+            moved = Some((id, before));
+        }
+    }
+    if let Some((id, before)) = moved {
+        move_todo(items, &id, before.as_deref());
     }
     ui.data_mut(|data| data.insert_temp(edited, editing_now));
     if let Some(id) = removed {
@@ -283,11 +312,60 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
     }
 }
 
+/// Показывает линией место перетаскиваемой задачи среди `rows` и возвращает его, когда её отпустили.
+fn drop_place(ui: &Ui, rows: &[(String, Rect)]) -> Option<(String, Option<String>)> {
+    let dragged = egui::DragAndDrop::payload::<DraggedTodo>(ui.ctx())?;
+    let pointer = ui.ctx().pointer_interact_pos()?;
+    // Открытые и выполненные задачи переставляются каждая в своей части списка.
+    if !rows.iter().any(|(id, _)| *id == dragged.0) {
+        return None;
+    }
+    let (_, last) = rows.last()?;
+    let next = rows.iter().find(|(_, rect)| pointer.y < rect.center().y);
+    let y = next.map_or(last.bottom(), |(_, rect)| rect.top()) - 2.0;
+    ui.painter()
+        .hline(last.x_range(), y, Stroke::new(2.0, style::BORDER_FOCUS));
+
+    // У края длинный список прокручивается сам.
+    let view = ui.clip_rect();
+    let step = if pointer.y < view.top() + 24.0 {
+        8.0
+    } else if pointer.y > view.bottom() - 24.0 {
+        -8.0
+    } else {
+        0.0
+    };
+    if step != 0.0 {
+        ui.scroll_with_delta(Vec2::new(0.0, step));
+        ui.ctx().request_repaint();
+    }
+
+    ui.input(|input| input.pointer.any_released())
+        .then(|| (dragged.0.clone(), next.map(|(id, _)| id.clone())))
+}
+
 /// Возвращает, удаляют ли задачу и правят ли её сейчас.
-fn render_item(ui: &mut Ui, item: &mut TodoItem) -> (bool, bool) {
+fn render_item(ui: &mut Ui, item: &mut TodoItem, movable: bool) -> (bool, bool) {
     let mut remove = false;
     let mut editing = false;
     ui.horizontal_top(|ui| {
+        if movable {
+            let (rect, grip) = ui.allocate_exact_size(Vec2::new(14.0, 20.0), Sense::drag());
+            let color = if grip.hovered() || grip.dragged() {
+                style::TEXT
+            } else {
+                style::TEXT_DIM
+            };
+            style::paint_icon(
+                ui,
+                Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+                "grip-vertical",
+                color,
+            );
+            grip.dnd_set_drag_payload(DraggedTodo(item.id.clone()));
+            grip.on_hover_text("Перетащить")
+                .on_hover_and_drag_cursor(CursorIcon::Grab);
+        }
         let was_done = item.done;
         ui.checkbox(&mut item.done, "");
         let width = (ui.available_width() - 28.0).max(80.0);
@@ -638,6 +716,37 @@ mod tests {
         assert!(!window.shows("Заказ"));
         window.write("???");
         assert!(window.shows("Ничего не найдено"));
+        window.close();
+    }
+
+    #[test]
+    fn tasks_are_reordered_by_dragging() {
+        let mut window = Window::new("todo_drag", "205");
+        for title in ["Первая", "Вторая", "Третья"] {
+            window.app.sidebar.record_todo("205", title, "", false, None);
+        }
+        window
+            .app
+            .sidebar
+            .record_todo("205", "Готовая", "", false, Some(true));
+        window.settle();
+        let left = window.context.content_rect().center().x - 233.0;
+        let drag = |window: &mut Window, from: &str, to: &str, shift: f32| {
+            let (from, to) = (window.at(from).y, window.at(to).y);
+            window.mouse(egui::pos2(left, from), true);
+            for y in [from + 8.0, to + shift, to + shift] {
+                window.frame(vec![egui::Event::PointerMoved(egui::pos2(left, y))]);
+            }
+            window.mouse(egui::pos2(left, to + shift), false);
+            window.settle();
+        };
+        drag(&mut window, "Третья", "Первая", -4.0);
+        assert_eq!(window.titles("205")[..3], ["Третья", "Первая", "Вторая"]);
+        drag(&mut window, "Третья", "Вторая", 30.0);
+        let open = window.app.sidebar.open_todo_lines("205");
+        assert_eq!(open, ["Первая", "Вторая", "Третья"]);
+        // Выполненные остаются в своей части списка.
+        assert!(window.app.sidebar.todos["205"].iter().any(|item| item.done && item.title == "Готовая"));
         window.close();
     }
 }
