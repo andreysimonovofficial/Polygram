@@ -373,6 +373,10 @@ impl PolygramApp {
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
+        if self.sidebar.node_config(target_id).claude.enabled {
+            let started = self.submit_claude(&target, &request_id, text, incoming.source_id.is_none());
+            return self.reply_started(target_id, &session_id, &request_id, started);
+        }
         let config = if target.kind == SidebarTargetKind::Poly {
             self.voice.text_config()
         } else {
@@ -396,14 +400,26 @@ impl PolygramApp {
             trigger_event_id: incoming.event_id.clone(),
             hop,
         };
-        match self.voice.start_text_request(spec) {
+        let started = self.voice.start_text_request(spec);
+        self.reply_started(target_id, &session_id, &request_id, started)
+    }
+
+    /// Ошибка запуска сразу видна в чате и закрывает сессию.
+    fn reply_started(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        request_id: &str,
+        started: Result<(), String>,
+    ) -> Result<bool, String> {
+        match started {
             Ok(()) => Ok(true),
             Err(error) => {
                 self.sidebar
-                    .close_cycle(target_id, &session_id, &request_id);
+                    .close_cycle(target_id, session_id, request_id);
                 self.sidebar.complete_session(
                     target_id,
-                    &session_id,
+                    session_id,
                     format!("Не удалось выполнить поручение: {error}"),
                     format!("{request_id}:agent"),
                     Vec::new(),

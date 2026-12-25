@@ -1,0 +1,262 @@
+//! Один запуск Claude Code: команда, чтение потока событий и остановка.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, Stdio};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+
+use serde_json::{json, Value as JsonValue};
+
+use super::{ClaudeAccess, Request};
+use crate::app::{mcp::agent, paths};
+
+const MISSING: &str =
+    "Claude Code на этом компьютере не найден. Установите его и войдите в аккаунт командой claude.";
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Event {
+    Activity(String),
+    /// Очередной ответ модели: от него можно начать ветку.
+    Message(String),
+    Finished {
+        result: Result<String, String>,
+        session: String,
+    },
+}
+
+pub(super) struct Run {
+    pub(super) request: Request,
+    pub(super) activity: String,
+    pub(super) last_message: String,
+    child: Child,
+    events: Receiver<Event>,
+}
+
+impl Run {
+    /// `session` — продолжаемая сессия Claude Code, пустая строка начинает новую.
+    pub(super) fn start(request: Request, session: &str) -> Result<Self, String> {
+        let mut command = paths::hidden_command(&program()?.to_string_lossy());
+        command
+            .args(arguments(&request, session))
+            .current_dir(&request.folder)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Polygram мог быть запущен из сессии Claude Code: её признаки новой не нужны.
+        for name in [
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_CHILD_SESSION",
+            "CLAUDE_CODE_ENTRYPOINT",
+        ] {
+            command.env_remove(name);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("Claude Code не запустился: {error}"))?;
+        let (sender, events) = channel();
+        let (input, output, errors) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let prompt = request.prompt.clone();
+        std::thread::spawn(move || {
+            if let Some(mut input) = input {
+                let _ = input.write_all(prompt.as_bytes());
+            }
+        });
+        // Ошибки читаются отдельно, иначе заполненный канал остановил бы программу.
+        let errors = std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(errors) = errors {
+                let _ = BufReader::new(errors).take(4000).read_to_string(&mut text);
+            }
+            text
+        });
+        std::thread::spawn(move || {
+            let mut finished = false;
+            for line in output.into_iter().flat_map(|output| BufReader::new(output).lines()) {
+                let Ok(line) = line else { break };
+                for event in parse(&line) {
+                    finished |= matches!(event, Event::Finished { .. });
+                    if sender.send(event).is_err() {
+                        return;
+                    }
+                }
+            }
+            if !finished {
+                let details = errors.join().unwrap_or_default();
+                let _ = sender.send(Event::Finished {
+                    result: Err(explain(details.trim())),
+                    session: String::new(),
+                });
+            }
+        });
+        Ok(Self {
+            request,
+            activity: "думает".to_owned(),
+            last_message: String::new(),
+            child,
+            events,
+        })
+    }
+
+    pub(super) fn poll(&mut self) -> Option<Event> {
+        let event = match self.events.try_recv() {
+            Ok(event) => event,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Event::Finished {
+                result: Err(explain("")),
+                session: String::new(),
+            },
+        };
+        match &event {
+            Event::Activity(activity) => self.activity.clone_from(activity),
+            Event::Message(id) => self.last_message.clone_from(id),
+            Event::Finished { .. } => {}
+        }
+        Some(event)
+    }
+}
+
+impl Drop for Run {
+    /// Останавливает Claude Code вместе с командами, которые он запустил.
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let stopped = paths::hidden_command("taskkill")
+            .args(["/PID", &self.child.id().to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if stopped.is_err() {
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
+
+pub(super) fn arguments(request: &Request, session: &str) -> Vec<String> {
+    let mut arguments: Vec<String> = [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        // Некому нажать «Разрешить»: всё, что вне выбранного доступа, отклоняется.
+        "--permission-prompts",
+        "none",
+        "--permission-mode",
+        request.access.mode(),
+        // Состояние узла меняется, поэтому прежний системный текст не повторяется.
+        "--system-prompt-snapshot",
+        "off",
+        "--append-system-prompt",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // Командная строка Windows ограничена 32 767 знаками.
+    arguments.push(request.system.chars().take(12_000).collect());
+    if request.access != ClaudeAccess::Read {
+        // Карта этого Polygram: удаление на ней всё равно подтверждает человек.
+        arguments.extend([
+            "--mcp-config".to_owned(),
+            json!({ "mcpServers": { "polygram": agent::local_server() } }).to_string(),
+            "--allowedTools".to_owned(),
+            "mcp__polygram".to_owned(),
+        ]);
+    }
+    if !session.is_empty() {
+        arguments.extend(["--resume".to_owned(), session.to_owned()]);
+    }
+    arguments
+}
+
+/// Программа Claude Code: сама по себе или внутри пакета npm.
+pub(super) fn program() -> Result<PathBuf, String> {
+    let home = std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".local/bin"));
+    let npm = std::env::var_os("APPDATA").map(|data| PathBuf::from(data).join("npm"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(home)
+        .chain(npm)
+        .filter(|directory| directory.is_absolute())
+        .flat_map(|directory| {
+            [
+                directory.join("claude.exe"),
+                directory.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe"),
+            ]
+        })
+        .find(|program| program.is_file())
+        .ok_or_else(|| MISSING.to_owned())
+}
+
+/// Одна строка потока `stream-json`. Незнакомые события пропускаются.
+pub(super) fn parse(line: &str) -> Vec<Event> {
+    let Ok(event) = serde_json::from_str::<JsonValue>(line) else {
+        return Vec::new();
+    };
+    let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
+    match event["type"].as_str() {
+        // Помощники внутри Claude Code отвечают ему, а не чату.
+        Some("assistant") if event["parent_tool_use_id"].is_null() => {
+            let mut events = vec![Event::Message(text("uuid"))];
+            for block in event["message"]["content"].as_array().into_iter().flatten() {
+                if block["type"] == "tool_use" {
+                    let name = block["name"].as_str().unwrap_or_default();
+                    events.push(Event::Activity(activity(name).to_owned()));
+                }
+            }
+            events
+        }
+        Some("result") => {
+            let answer = text("result");
+            let failed = event["is_error"].as_bool().unwrap_or(false)
+                || event["subtype"].as_str() != Some("success");
+            let result = if failed {
+                let errors = event["errors"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(JsonValue::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Err(explain(if answer.is_empty() { &errors } else { &answer }))
+            } else if answer.trim().is_empty() {
+                Ok("Готово.".to_owned())
+            } else {
+                Ok(answer)
+            };
+            vec![Event::Finished {
+                result,
+                session: text("session_id"),
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn activity(tool: &str) -> &'static str {
+    match tool {
+        "Read" | "Glob" | "Grep" => "читает файлы",
+        "Edit" | "Write" | "NotebookEdit" => "правит файлы",
+        "Bash" | "PowerShell" => "выполняет команду",
+        "WebSearch" | "WebFetch" => "ищет в интернете",
+        "Agent" | "Task" => "поручает часть работы помощнику",
+        name if name.starts_with("mcp__polygram") => "работает с картой",
+        _ => "работает",
+    }
+}
+
+/// Частые причины простыми словами; остальное показывается как есть.
+fn explain(error: &str) -> String {
+    let folded = error.to_lowercase();
+    if folded.contains("credit balance") {
+        "Claude Code: на балансе аккаунта нет средств.".to_owned()
+    } else if folded.contains("/login") || folded.contains("not logged in") {
+        "Claude Code не вошёл в аккаунт. Запустите claude в терминале и войдите.".to_owned()
+    } else if folded.contains("no conversation found") {
+        "Эта сессия Claude Code не найдена. Выберите другую в настройках чата.".to_owned()
+    } else if error.is_empty() {
+        "Claude Code завершился без ответа.".to_owned()
+    } else {
+        format!("Claude Code: {error}")
+    }
+}

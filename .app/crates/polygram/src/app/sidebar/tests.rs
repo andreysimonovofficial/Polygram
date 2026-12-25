@@ -296,7 +296,7 @@ fn human_chat_waits_and_offers_manual_reply() {
         state::NodeAgentConfig {
             entity: state::NodeEntityKind::Human,
             model: String::new(),
-            calls_off: false,
+            ..Default::default()
         },
     );
     app.sidebar.append_message_once(
@@ -750,7 +750,7 @@ fn make_human(app: &mut PolygramApp, id: &str) {
         state::NodeAgentConfig {
             entity: state::NodeEntityKind::Human,
             model: String::new(),
-            calls_off: false,
+            ..Default::default()
         },
     );
 }
