@@ -11,6 +11,7 @@
 - `CreateObjectArgs`: name, kind, id?, parent_id?, at?, entity? (исполнитель), обязательные icon (имя Lucide) и description;
 - `AddMetricArgs`: object_id, name, direction, kind?, unit?, id?, обязательное description;
 - `FixTaskArgs`: title, text?, append?, object_id?, done?, goal?, result?, constraints?;
+- `MarkResultArgs`: object_id, source_id? (кто отмечает), values? — список entry_id и value;
 - `RequestSecretArgs`: title;
 - `ConnectMetricsArgs`: from_object/from_entry/to_object/to_entry;
 - `ApplyTemplateArgs`: template_id;
@@ -33,9 +34,10 @@
 
 # Инструменты
 
-`#[tool_router]` объявляет 28 вызовов:
+`#[tool_router]` объявляет 29 вызовов:
 - чтение get_workspace, get_execution_status, list_sources, get_source, get_action_result;
-- задачи fix_task — запись в To-Do пользователя, Отдела или Процесса;
+- задачи fix_task — запись в To-Do пользователя, Поли, Отдела или Процесса;
+- результат mark_result — отметить ответ Процесса результатом со значениями показателей;
 - request_secret — просьба к человеку ввести ключ в защищённое поле Polygram; агент получает только ссылку;
 - производство apply_template, control_execution, set_enterprise_folder, configure_model;
 - объекты create_object, rename_object, move_object, set_object_icon, set_description, focus_object, delete_objects;

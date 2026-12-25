@@ -10,15 +10,16 @@
 
 `declarations()` возвращает независимую глубокую копию `_DECLARATIONS` в одной группе function_declarations.
 
-# 35 инструментов
+# 36 инструментов
 
-- `fix_task(title,text,append?,object_id?,done?,goal?,result?,constraints?)` — запись задачи в To-Do словами пользователя: без object_id — в его собственный, с object_id — в To-Do Отдела или Процесса; `done=true` отмечает выполнение.
+- `fix_task(title,text,append?,object_id?,done?,goal?,result?,constraints?)` — запись задачи в To-Do словами пользователя: без object_id — в его собственный, с object_id — в To-Do Поли, Отдела или Процесса; `done=true` отмечает выполнение.
 - `apply_template(template_id=crystal_production)` — создать шаблон без автозапуска.
 - `control_execution(object_id,action)` — start/pause_toggle/single_cycle/retry/select_folder.
 - `set_enterprise_folder(enterprise_id,path)` — явно переданная папка.
 - `configure_model(capability,provider,model,base_url?)` — text/image/video/voice, gemini/litellm только по указанию.
 - `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (me — пользователь, agent — агент, human — другой человек), собственную модель и приём звонков; пустая модель возвращает наследование.
 - `configure_node_models(department_model?,process_model?,context_messages?)` — модели по умолчанию для Отделов и Процессов и число сообщений контекста (1–200).
+- `mark_result(object_id,values?)` — отметить последний проверенный ответ Процесса результатом со значениями показателей.
 - `send_message(target_id,text,event_id?)` — передать текст в разрешённый чат другого узла.
 - `get_workspace` — живая карта, значения и связи.
 - `get_execution_status(object_id?)` — состояния, ошибки, файлы и подтверждение.
@@ -56,7 +57,7 @@
 
 `__init__` сохраняет bridge/status, allowed set всех declarations, `source_node_id` (по умолчанию `agent-poly`) и `hop`.
 
-`execute(name,args)` отклоняет неизвестное имя. Затем state executing, имя печатается. Для send_message приложение само подставляет `source_id` и `hop+1`, для request_secret — `target_id`: модель не может подменить отправителя. Экскурсия выполняется локально, остальные — `asyncio.to_thread(bridge.call,name,params)`.
+`execute(name,args)` отклоняет неизвестное имя. Затем state executing, имя печатается. Для send_message приложение само подставляет `source_id` и `hop+1`, для mark_result — `source_id`, для request_secret — `target_id`: модель не может подменить отправителя. Экскурсия выполняется локально, остальные — `asyncio.to_thread(bridge.call,name,params)`.
 
 Обычный результат оборачивается `{result:...}`. Если dict содержит confirmation_required, вызывается `_wait_for_confirmation`. Любое исключение возвращается `{error:...}` без выброса в Live.
 
