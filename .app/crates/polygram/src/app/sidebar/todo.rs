@@ -246,9 +246,11 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
         ui.vertical(|ui| {
             ui.set_width(width);
             let color = if was_done { style::TEXT_DIM } else { style::TEXT };
-            // Название правится на месте, длинное переносится на новую строку.
+            ui.spacing_mut().item_spacing.y = 3.0;
+            // Название и описание правятся на месте, длинные переносятся на новую строку.
             ui.add(
                 TextEdit::multiline(&mut item.title)
+                    .id_salt("title")
                     .font(style::regular(13.0))
                     .text_color(color)
                     .frame(egui::Frame::NONE)
@@ -257,14 +259,18 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem) -> bool {
                     .return_key(None)
                     .desired_width(width),
             );
-            if !item.details.is_empty() {
+            // У выполненной задачи пустое описание не занимает места.
+            if !was_done || !item.details.is_empty() {
                 ui.add(
-                    egui::Label::new(
-                        RichText::new(&item.details)
-                            .font(style::regular(11.5))
-                            .color(style::TEXT_DIM),
-                    )
-                    .wrap(),
+                    TextEdit::multiline(&mut item.details)
+                        .id_salt("details")
+                        .hint_text(RichText::new("Описание").font(style::regular(11.5)))
+                        .font(style::regular(11.5))
+                        .text_color(style::TEXT_MUTED)
+                        .frame(egui::Frame::NONE)
+                        .margin(Margin::ZERO)
+                        .desired_rows(1)
+                        .desired_width(width),
                 );
             }
         });
@@ -535,5 +541,23 @@ mod tests {
             assert_eq!(window.titles(target_id), ["Первая", "Вторая"]);
             window.close();
         }
+    }
+
+    #[test]
+    fn title_and_details_are_edited_in_the_list() {
+        let mut window = Window::new("todo_edit", "205");
+        window
+            .app
+            .sidebar
+            .record_todo("205", "Заказ", "", false, None);
+        window.settle();
+        window.click(window.at("Описание"));
+        window.write("до пятницы");
+        window.click(window.at("Заказ"));
+        window.press(Key::End);
+        window.write(" коробок");
+        let item = &window.app.sidebar.todos["205"][0];
+        assert_eq!((item.title.as_str(), item.details.as_str()), ("Заказ коробок", "до пятницы"));
+        window.close();
     }
 }
