@@ -138,9 +138,10 @@ pub struct ViewSnapshot {
     #[serde(default)]
     pub native_window: NativeWindowSnapshot,
     pub log_panel_open: bool,
-    /// Экспериментальное построение линий связи; по умолчанию выключено.
+    /// Старое построение линий связи. Прежнее поле `spread_lines` не читается: в нём записано
+    /// «выключено» у всех, кто не открывал окно экспериментов.
     #[serde(default)]
-    pub spread_lines: bool,
+    pub old_lines: bool,
     #[serde(flatten)]
     legacy_metrics_screen: LegacyMetricsScreen,
 }
@@ -167,7 +168,7 @@ impl Default for ViewSnapshot {
             litellm_base_url: default_litellm_url(),
             native_window: NativeWindowSnapshot::default(),
             log_panel_open: false,
-            spread_lines: false,
+            old_lines: false,
             legacy_metrics_screen: LegacyMetricsScreen::default(),
         }
     }
@@ -223,7 +224,7 @@ impl WorkspaceSnapshot {
                 litellm_base_url: app.voice.litellm_base_url().to_owned(),
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
-                spread_lines: app.canvas.spread_lines(),
+                old_lines: app.canvas.old_lines(),
                 legacy_metrics_screen: LegacyMetricsScreen::default(),
             },
         }
@@ -285,7 +286,7 @@ impl WorkspaceSnapshot {
             .select_model(ModelCapability::Video, view.video_model);
         app.voice.set_litellm_base_url(view.litellm_base_url);
         app.window = view.native_window.sanitized();
-        app.canvas.set_spread_lines(view.spread_lines);
+        app.canvas.set_old_lines(view.old_lines);
         app.selected_objects = view
             .selected_objects
             .into_iter()

@@ -91,13 +91,13 @@ impl Canvas {
         }
     }
 
-    /// Экспериментальное построение: линии связи обходят друг друга.
-    pub fn set_spread_lines(&mut self, spread: bool) {
-        self.edge_layer.set_spread(spread);
+    /// Старое построение линий связи: линии не обходят друг друга.
+    pub fn set_old_lines(&mut self, old: bool) {
+        self.edge_layer.set_old_paths(old);
     }
 
-    pub fn spread_lines(&self) -> bool {
-        self.edge_layer.spread()
+    pub fn old_lines(&self) -> bool {
+        self.edge_layer.old_paths()
     }
 
     /// Returns the size of one cell in pixels, accounting for zoom.

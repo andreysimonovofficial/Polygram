@@ -345,17 +345,17 @@ fn spread_lines_do_not_lie_on_each_other_and_the_old_way_stays() {
         }
         (found, routes)
     };
-    let (before, old) = overlaps(&mut layer);
-    assert!(before > 0, "сцена должна наслаивать линии обычным построением");
-    layer.set_spread(true);
     let (after, new) = overlaps(&mut layer);
     assert_eq!(after, 0);
+    layer.set_old_paths(true);
+    let (before, old) = overlaps(&mut layer);
+    assert!(before > 0, "сцена должна наслаивать линии старым построением");
     for (route, base) in new.iter().zip(&old) {
         assert_eq!(route.points.first().map(|p| p.y), base.points.first().map(|p| p.y));
         assert!(route.points.windows(2).all(|w| w[0].x == w[1].x || w[0].y == w[1].y));
     }
-    layer.set_spread(false);
-    assert_eq!(overlaps(&mut layer).1, old);
+    layer.set_old_paths(false);
+    assert_eq!(overlaps(&mut layer).1, new);
 }
 
 #[test]
@@ -368,7 +368,6 @@ fn spread_routing_of_a_large_map_is_fast_and_repeatable() {
         .collect();
     let build = || {
         let mut layer = EdgeLayer::new();
-        layer.set_spread(true);
         layer.sync(&objects, &edges, 16.0);
         let started = std::time::Instant::now();
         let routes: Vec<_> = layer.edges().to_vec().iter().map(|edge| layer.route(edge)).collect();

@@ -65,9 +65,9 @@ pub struct EdgeLayer {
     entries: HashMap<u32, EntryRef>,
     edges: Vec<EdgeRef>,
     routes: HashMap<u32, Cached>,
-    /// Экспериментальное построение: линии обходят друг друга.
-    spread: bool,
-    /// Маршруты этого построения и поколение геометрии, для которого они посчитаны.
+    /// Старое построение: каждая линия не знает о других. Обычно линии обходят друг друга.
+    old_paths: bool,
+    /// Маршруты с обходом и поколение геометрии, для которого они посчитаны.
     spread_routes: HashMap<u32, Route>,
     spread_generation: Option<u64>,
     /// Сколько раз запускался маршрутизатор (для тестов и отладки).
@@ -102,17 +102,17 @@ impl EdgeLayer {
         Self::default()
     }
 
-    /// Включает экспериментальное построение. Обычные маршруты остаются в кэше.
-    pub fn set_spread(&mut self, spread: bool) {
-        if self.spread != spread {
-            self.spread = spread;
+    /// Включает старое построение: его маршруты нужны и новому, поэтому остаются в кэше.
+    pub fn set_old_paths(&mut self, old: bool) {
+        if self.old_paths != old {
+            self.old_paths = old;
             self.spread_routes.clear();
             self.spread_generation = None;
         }
     }
 
-    pub fn spread(&self) -> bool {
-        self.spread
+    pub fn old_paths(&self) -> bool {
+        self.old_paths
     }
 
     /// Рёбра текущего снимка.
@@ -244,7 +244,7 @@ impl EdgeLayer {
     /// или ключ цели не в «Запросе»). Пересчитывается лениво и только если изменились
     /// терминалы или карточки в области влияния.
     pub fn route(&mut self, edge: &EdgeRef) -> Option<Route> {
-        if !self.spread {
+        if self.old_paths {
             return self.base_route(edge);
         }
         if self.spread_generation != Some(self.generation) {
