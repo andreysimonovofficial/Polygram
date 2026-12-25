@@ -86,6 +86,34 @@ fn poly_is_default_chat_and_legacy_window_is_absent() {
 }
 
 #[test]
+fn user_row_opens_settings_where_the_name_is_changed() {
+    let (mut app, directory) = crate::app::test_support::test_app("sidebar_user_root");
+    add_test_objects(&mut app);
+    app.sidebar.select_user();
+    let context = egui::Context::default();
+    context.set_pixels_per_point(1.0);
+    let text = frame_text(&mut app, &context, input());
+    assert!(text.contains("Вершина иерархии"), "{text}");
+    assert!(!text.contains("Отправить"), "{text}");
+    let position = |name: &str| text.lines().position(|line| line == name);
+    assert!(position("Я") < position("Поли"), "{text}");
+    assert_eq!(
+        app.sidebar.selected_tree.as_deref(),
+        Some(model::USER_ROOT_ID)
+    );
+
+    app.sidebar.open_settings(model::USER_ROOT_ID.to_owned());
+    app.sidebar.user_name = "Андрей".to_owned();
+    // Первый кадр нового окна только измеряет его размер.
+    frame_text(&mut app, &context, input());
+    let text = frame_text(&mut app, &context, input());
+    assert!(text.contains("Настройки «Я»"), "{text}");
+    assert!(text.lines().any(|line| line == "Андрей"), "{text}");
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove user Sidebar test directory");
+}
+
+#[test]
 fn renders_selected_process_without_permanent_execution_sections() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_process_target");
     add_test_objects(&mut app);

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     evidence::Evidence,
-    model::AGENT_ROOT_ID,
+    model::{AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, ChatSession, SessionInitiator, SessionStatus},
 };
 
@@ -18,7 +18,7 @@ fn default_true() -> bool {
 }
 
 fn default_expanded() -> BTreeSet<String> {
-    BTreeSet::from([AGENT_ROOT_ID.to_owned()])
+    BTreeSet::from([USER_ROOT_ID.to_owned(), AGENT_ROOT_ID.to_owned()])
 }
 
 fn default_selected_tree() -> Option<String> {
@@ -215,6 +215,8 @@ pub struct SidebarSnapshot {
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     /// Описание Поли — её дополнительный контекст; у Отделов и Процессов оно хранится в Engine.
     pub poly_description: String,
+    /// Имя пользователя на вершине иерархии. `None` — файл версии, где «Я» ещё не было.
+    pub user_name: Option<String>,
 }
 
 impl Default for SidebarSnapshot {
@@ -236,6 +238,7 @@ impl Default for SidebarSnapshot {
             viewed_sessions: BTreeMap::new(),
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
+            user_name: None,
         }
     }
 }
@@ -258,6 +261,8 @@ pub struct SidebarState {
     pub session_query: String,
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     pub poly_description: String,
+    /// Введённое имя пользователя; пустое показывается как «Я».
+    pub user_name: String,
     pub editing_description: bool,
     pub description_input: String,
     pub composer: String,
@@ -297,6 +302,7 @@ impl Default for SidebarState {
             session_query: String::new(),
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
+            user_name: String::new(),
             editing_description: false,
             description_input: String::new(),
             composer: String::new(),
@@ -334,6 +340,10 @@ impl SidebarState {
 
     pub fn select_poly(&mut self) {
         self.select_target(AGENT_ROOT_ID.to_owned());
+    }
+
+    pub fn select_user(&mut self) {
+        self.select_target(USER_ROOT_ID.to_owned());
     }
 
     pub fn mark_secret_configured(&mut self, target_id: &str, provider: &str) {
@@ -657,7 +667,7 @@ impl SidebarState {
             tree_width: self.tree_width,
             process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
-            selected_process: self.selected_tree.clone().filter(|id| id != AGENT_ROOT_ID),
+            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id)),
             expanded: self.expanded.clone(),
             execution_open: true,
             proof_open: true,
@@ -667,6 +677,7 @@ impl SidebarState {
             viewed_sessions: self.viewed_sessions.clone(),
             node_configs: self.node_configs.clone(),
             poly_description: self.poly_description.clone(),
+            user_name: Some(self.user_name.trim().to_owned()),
         }
     }
 
@@ -682,6 +693,11 @@ impl SidebarState {
             .or(snapshot.selected_process)
             .or_else(default_selected_tree);
         self.expanded = snapshot.expanded;
+        // В прежних файлах «Я» не было: без этого всё древо открылось бы свёрнутым.
+        if snapshot.user_name.is_none() {
+            self.expanded.insert(USER_ROOT_ID.to_owned());
+        }
+        self.user_name = snapshot.user_name.unwrap_or_default();
         self.chats = snapshot.chats;
         self.sessions = snapshot.sessions;
         self.viewed_sessions = snapshot.viewed_sessions;
@@ -719,6 +735,24 @@ mod tests {
         assert!(snapshot.proof_open);
         assert!(snapshot.expanded.contains(AGENT_ROOT_ID));
         assert_eq!(snapshot.selected_tree.as_deref(), Some(AGENT_ROOT_ID));
+    }
+
+    #[test]
+    fn user_name_is_saved_and_old_files_open_with_the_tree_visible() {
+        let mut state = SidebarState::default();
+        state.restore(
+            serde_json::from_str(r#"{"expanded":["agent-poly","1"]}"#).expect("old snapshot"),
+        );
+        assert!(state.expanded.contains(USER_ROOT_ID));
+        assert!(state.user_name.is_empty());
+
+        state.user_name = "Андрей ".to_owned();
+        state.expanded.remove(USER_ROOT_ID);
+        let json = serde_json::to_string(&state.snapshot()).expect("snapshot JSON");
+        let mut restored = SidebarState::default();
+        restored.restore(serde_json::from_str(&json).expect("snapshot"));
+        assert_eq!(restored.user_name, "Андрей");
+        assert!(!restored.expanded.contains(USER_ROOT_ID));
     }
 
     #[test]

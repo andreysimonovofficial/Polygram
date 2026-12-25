@@ -41,7 +41,10 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
         app.selected_container = None;
-        if action.kind == model::SidebarNodeKind::Agent {
+        if action.kind == model::SidebarNodeKind::User {
+            app.selected_objects.clear();
+            app.sidebar.select_user();
+        } else if action.kind == model::SidebarNodeKind::Agent {
             app.selected_objects.clear();
             app.sidebar.select_poly();
         } else {
@@ -55,6 +58,10 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         }
     }
 
+    if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
+        process::show_user(ui, &mut app.sidebar);
+        return;
+    }
     let mut target = model::SidebarTarget::resolve(
         &published.geometry.objects,
         app.sidebar.selected_tree.as_deref(),
@@ -230,7 +237,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     }
     app.sidebar
         .expanded
-        .retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
+        .retain(|id| model::is_root_id(id) || live_objects.contains(id.as_str()));
     app.sidebar
         .chats
         .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
@@ -255,7 +262,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .sidebar
         .settings_target
         .as_deref()
-        .is_some_and(|id| id != model::AGENT_ROOT_ID && !live_objects.contains(id))
+        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id))
     {
         app.sidebar.close_settings();
     }
@@ -263,7 +270,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .sidebar
         .selected_tree
         .as_deref()
-        .is_some_and(|id| id != model::AGENT_ROOT_ID && !live_objects.contains(id))
+        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id))
     {
         app.sidebar.select_poly();
     }

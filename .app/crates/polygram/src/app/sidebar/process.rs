@@ -149,6 +149,35 @@ pub fn show(
     action
 }
 
+/// «Я» — человек, а не агент: чата и сессий здесь нет, только имя и настройки.
+pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
+    if !state.pinned && !state.process_preview {
+        return;
+    }
+    let target = SidebarTarget::user(&state.user_name);
+    let available_width = ui.available_width().max(0.0);
+    let minimum_width = available_width.min(320.0);
+    let maximum_width = available_width.min(720.0).max(minimum_width);
+    Panel::left("workspace_process_sidebar")
+        .default_size(state.process_width.min(maximum_width))
+        .size_range(minimum_width..=maximum_width)
+        .resizable(true)
+        .frame(Frame::new().fill(style::BG))
+        .show(ui, |ui| {
+            render_header(ui, state, &target);
+            Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
+                ui.add(
+                    Label::new(
+                        RichText::new("Вершина иерархии. Имя меняется в настройках.")
+                            .font(style::regular(12.5))
+                            .color(style::TEXT_DIM),
+                    )
+                    .wrap(),
+                );
+            });
+        });
+}
+
 fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
     let header = Frame::new()
         .inner_margin(Margin {
@@ -337,6 +366,7 @@ fn render_description(
                     SidebarTargetKind::Department => "Добавьте краткое описание Отдела.",
                     SidebarTargetKind::Process => "Добавьте краткое описание Процесса.",
                     SidebarTargetKind::Poly => "Добавьте краткое описание Поли.",
+                    SidebarTargetKind::User => "",
                 };
                 let (value, color) = if target.description.is_empty() {
                     (placeholder, style::TEXT_DIM)

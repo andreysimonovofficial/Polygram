@@ -5,9 +5,28 @@ use std::collections::{BTreeSet, HashSet};
 use polygram_core::{NodeKind, ObjectGeom};
 
 pub const AGENT_ROOT_ID: &str = "agent-poly";
+/// «Я» — пользователь Polygram, вершина иерархии над Поли.
+pub const USER_ROOT_ID: &str = "user-me";
+const USER_DEFAULT_NAME: &str = "Я";
+
+/// Вершина иерархии и Поли всегда есть в древе, хотя на карте их нет.
+pub fn is_root_id(id: &str) -> bool {
+    id == USER_ROOT_ID || id == AGENT_ROOT_ID
+}
+
+/// Введённое имя пользователя; пока его нет — «Я».
+pub fn user_display_name(name: &str) -> &str {
+    let name = name.trim();
+    if name.is_empty() {
+        USER_DEFAULT_NAME
+    } else {
+        name
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SidebarTargetKind {
+    User,
     Poly,
     Department,
     Process,
@@ -31,6 +50,17 @@ impl SidebarTarget {
             description: String::new(),
             kind: SidebarTargetKind::Poly,
             icon_name: "bot",
+        }
+    }
+
+    /// Имя хранит Sidebar: на карте пользователя нет.
+    pub fn user(name: &str) -> Self {
+        Self {
+            id: USER_ROOT_ID.to_owned(),
+            name: user_display_name(name).to_owned(),
+            description: String::new(),
+            kind: SidebarTargetKind::User,
+            icon_name: "user",
         }
     }
 
@@ -65,6 +95,7 @@ impl SidebarTarget {
 
     pub fn settings_title(&self) -> &'static str {
         match self.kind {
+            SidebarTargetKind::User => "Настройки «Я»",
             SidebarTargetKind::Poly => "Настройки Поли",
             SidebarTargetKind::Department => "Настройки Отдела",
             SidebarTargetKind::Process => "Настройки Процесса",
@@ -73,6 +104,7 @@ impl SidebarTarget {
 
     pub fn composer_hint(&self) -> String {
         match self.kind {
+            SidebarTargetKind::User => String::new(),
             SidebarTargetKind::Poly => "Написать Поли...".to_owned(),
             SidebarTargetKind::Department => "Написать агенту отдела...".to_owned(),
             SidebarTargetKind::Process => "Написать агенту процесса...".to_owned(),
@@ -80,12 +112,13 @@ impl SidebarTarget {
     }
 
     pub fn code(&self) -> Option<String> {
-        (self.kind != SidebarTargetKind::Poly).then(|| format!("#{}", self.id))
+        (!is_root_id(&self.id)).then(|| format!("#{}", self.id))
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SidebarNodeKind {
+    User,
     Agent,
     Enterprise,
     Department,
@@ -104,6 +137,7 @@ pub struct SidebarNode {
 impl SidebarNode {
     pub fn icon_name(&self) -> &'static str {
         match self.kind {
+            SidebarNodeKind::User => "user",
             SidebarNodeKind::Agent => "bot",
             SidebarNodeKind::Enterprise => "building",
             SidebarNodeKind::Department => "network",
@@ -120,8 +154,8 @@ pub struct FlatSidebarNode<'a> {
     pub expanded: bool,
 }
 
-/// Построить корень «Поли» из текущих объектов без отдельной демонстрационной модели.
-pub fn build_tree(objects: &[ObjectGeom]) -> Vec<SidebarNode> {
+/// Построить древо «Я» → Поли → объекты карты без отдельной демонстрационной модели.
+pub fn build_tree(objects: &[ObjectGeom], user_name: &str) -> Vec<SidebarNode> {
     let ids: HashSet<&str> = objects
         .iter()
         .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
@@ -141,12 +175,19 @@ pub fn build_tree(objects: &[ObjectGeom]) -> Vec<SidebarNode> {
             children.push(build_node(object, objects, true, &mut visited));
         }
     }
-    vec![SidebarNode {
+    let poly = SidebarNode {
         id: AGENT_ROOT_ID.to_owned(),
         name: "Поли".to_owned(),
         code: String::new(),
         kind: SidebarNodeKind::Agent,
         children,
+    };
+    vec![SidebarNode {
+        id: USER_ROOT_ID.to_owned(),
+        name: user_display_name(user_name).to_owned(),
+        code: String::new(),
+        kind: SidebarNodeKind::User,
+        children: vec![poly],
     }]
 }
 
@@ -239,6 +280,7 @@ fn matches_tree(node: &SidebarNode, query: &str) -> bool {
 /// Собрать идентификаторы предков Процесса для его раскрытия в древе.
 pub fn ancestor_ids(objects: &[ObjectGeom], object_id: &str) -> BTreeSet<String> {
     let mut ancestors = BTreeSet::new();
+    ancestors.insert(USER_ROOT_ID.to_owned());
     ancestors.insert(AGENT_ROOT_ID.to_owned());
     let mut current = objects
         .iter()
@@ -284,13 +326,25 @@ mod tests {
             object("1", "Альфа", NodeKind::Department, None),
             object("2", "Операции", NodeKind::Department, Some("1")),
             object("205", "Рубка леса", NodeKind::Process, Some("2")),
-        ])
+        ], "")
+    }
+
+    #[test]
+    fn user_stands_above_poly_and_shows_the_entered_name() {
+        let top = &tree()[0];
+        assert_eq!((top.id.as_str(), top.name.as_str()), (USER_ROOT_ID, "Я"));
+        assert_eq!(top.kind, SidebarNodeKind::User);
+        assert_eq!(top.children.len(), 1);
+        assert_eq!(top.children[0].id, AGENT_ROOT_ID);
+        assert_eq!(build_tree(&[], "  Андрей ")[0].name, "Андрей");
+        assert_eq!(SidebarTarget::user("  ").name, "Я");
+        assert_eq!(SidebarTarget::user("Андрей").code(), None);
     }
 
     #[test]
     fn tree_uses_real_hierarchy_and_enterprise_codes() {
         let tree = tree();
-        let enterprise = &tree[0].children[0];
+        let enterprise = &tree[0].children[0].children[0];
         assert_eq!(enterprise.kind, SidebarNodeKind::Enterprise);
         assert_eq!(enterprise.code, "#1");
         assert_eq!(enterprise.children[0].kind, SidebarNodeKind::Department);
@@ -302,7 +356,7 @@ mod tests {
         let tree = tree();
         let rows = flatten_visible(&tree, "рубка", &BTreeSet::new());
         let ids: Vec<&str> = rows.iter().map(|row| row.node.id.as_str()).collect();
-        assert_eq!(ids, [AGENT_ROOT_ID, "1", "2", "205"]);
+        assert_eq!(ids, [USER_ROOT_ID, AGENT_ROOT_ID, "1", "2", "205"]);
         assert!(rows.iter().all(|row| row.expanded || !row.has_children));
         assert!(flatten_visible(&tree, "отсутствует", &BTreeSet::new()).is_empty());
     }
@@ -315,6 +369,7 @@ mod tests {
             object("205", "Рубка леса", NodeKind::Process, Some("2")),
         ];
         let ancestors = ancestor_ids(&objects, "205");
+        assert!(ancestors.contains(USER_ROOT_ID));
         assert!(ancestors.contains(AGENT_ROOT_ID));
         assert!(ancestors.contains("1"));
         assert!(ancestors.contains("2"));

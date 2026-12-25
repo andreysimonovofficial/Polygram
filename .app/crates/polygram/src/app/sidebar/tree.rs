@@ -65,7 +65,7 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            let tree = build_tree(objects);
+                            let tree = build_tree(objects, &state.user_name);
                             let rows = flatten_visible(&tree, &state.query, &state.expanded);
                             for row in rows {
                                 let row_action = render_row(ui, state, row);

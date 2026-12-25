@@ -71,6 +71,7 @@ mod tests {
     fn reference_lucide_icons_are_available() {
         for name in [
             "book-up",
+            "user",
             "building",
             "network",
             "bot",

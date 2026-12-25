@@ -5,7 +5,7 @@ use polygram_canvas::modal;
 use polygram_core::runtime::Published;
 
 use super::{
-    model::{SidebarTarget, SidebarTargetKind},
+    model::{SidebarTarget, SidebarTargetKind, USER_ROOT_ID},
     state::NodeEntityKind,
     style,
 };
@@ -15,7 +15,11 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     let Some(target_id) = app.sidebar.settings_target.clone() else {
         return;
     };
-    let target = SidebarTarget::resolve(&published.geometry.objects, Some(&target_id));
+    let target = if target_id == USER_ROOT_ID {
+        SidebarTarget::user(&app.sidebar.user_name)
+    } else {
+        SidebarTarget::resolve(&published.geometry.objects, Some(&target_id))
+    };
     if target.id != target_id {
         app.sidebar.close_settings();
         return;
@@ -23,13 +27,18 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
     let mut node_settings_changed = false;
     let is_poly = target.kind == SidebarTargetKind::Poly;
+    let is_user = target.kind == SidebarTargetKind::User;
     let subtitle = if is_poly {
         "Gemini Live и локальный голосовой режим".to_owned()
+    } else if is_user {
+        "Пользователь на вершине иерархии".to_owned()
     } else {
         target.name.clone()
     };
     let size = if is_poly {
         Vec2::new(560.0, 640.0)
+    } else if is_user {
+        Vec2::new(520.0, 220.0)
     } else {
         Vec2::new(520.0, 350.0)
     };
@@ -91,6 +100,8 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                                     node_litellm,
                                 );
                             });
+                    } else if is_user {
+                        node_settings_changed = render_user_settings(ui, app);
                     } else {
                         node_settings_changed = render_node_settings(ui, app, &target);
                     }
@@ -105,6 +116,17 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     if close {
         app.sidebar.close_settings();
     }
+}
+
+/// Имя видно в древе сразу; пустое поле возвращает «Я».
+fn render_user_settings(ui: &mut egui::Ui, app: &mut PolygramApp) -> bool {
+    design::muted(ui, &app.canvas.theme, "Имя");
+    ui.add(
+        egui::TextEdit::singleline(&mut app.sidebar.user_name)
+            .hint_text("Я")
+            .desired_width(f32::INFINITY),
+    )
+    .changed()
 }
 
 fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &SidebarTarget) -> bool {
@@ -141,6 +163,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
                 SidebarTargetKind::Department => "Отдел",
                 SidebarTargetKind::Process => "Процесс",
                 SidebarTargetKind::Poly => "Поли",
+                SidebarTargetKind::User => "Я",
             }
         ),
         voice::NodeModelSource::Application => {

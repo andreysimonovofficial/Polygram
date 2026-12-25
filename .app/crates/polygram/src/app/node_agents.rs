@@ -251,7 +251,7 @@ impl PolygramApp {
         let role = match target.kind {
             SidebarTargetKind::Department => "Отдела и супервайзера его прямых детей",
             SidebarTargetKind::Process => "Процесса",
-            SidebarTargetKind::Poly => return None,
+            SidebarTargetKind::Poly | SidebarTargetKind::User => return None,
         };
         let mut prompt = format!(
             "Ты — Агент {role} «{}» (#{}) в Polygram. Отвечай от имени этого узла, а не Поли. \

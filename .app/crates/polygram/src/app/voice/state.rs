@@ -176,7 +176,7 @@ impl VoiceState {
         match target {
             SidebarTargetKind::Department => &self.department_text_model,
             SidebarTargetKind::Process => &self.process_text_model,
-            SidebarTargetKind::Poly => "",
+            SidebarTargetKind::Poly | SidebarTargetKind::User => "",
         }
     }
 
@@ -185,7 +185,7 @@ impl VoiceState {
         match target {
             SidebarTargetKind::Department => self.department_text_model = model,
             SidebarTargetKind::Process => self.process_text_model = model,
-            SidebarTargetKind::Poly => {}
+            SidebarTargetKind::Poly | SidebarTargetKind::User => {}
         }
     }
 
