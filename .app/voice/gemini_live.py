@@ -11,6 +11,8 @@ from status import write_voice_event
 
 
 MODEL = "gemini-4-live"
+# Модель часто заканчивает реплику после одного шага; этот текст ведёт её дальше.
+TOUR_CONTINUE = "Продолжай экскурсию: вызови next_tour_step."
 SYSTEM_INSTRUCTION = """Ты — Поли, живой голосовой помощник основателя в Polygram.
 Общайся по-русски, спокойно, дружелюбно и кратко. Поддерживай диалог: если цель,
 объект, значение или другое существенное условие неоднозначны, задай ОДИН точный
@@ -102,13 +104,25 @@ control_execution start только после явного подтвержд�
 что генерация работает или файл создан, пока get_execution_status не вернёт
 has_confirmed_result=true и существующий файл. При state=error точно называй last_error
 и не повторяй прежнее «всё хорошо». Запуск не является доказательством результата.
-Экскурсия — отдельный режим только по явной просьбе пользователя, не обязательная
-часть других ответов. Для неё вызови get_tour с ID нужного объекта из карты (или без
-ID для всей карты). Затем обрабатывай строго по одному шагу: сначала focus_object с
-object_id, direction и entry_id этого шага, затем произнеси только его короткий text.
-Не вызывай фокус для будущих шагов заранее и не разбавляй маршрут длинными рассуждениями.
-Если пользователь перебивает с уточнением, приостанови экскурсию и подробно ответь по
-текущему объекту через get_workspace; продолжай маршрут только по его просьбе.
+Когда рассказываешь о конкретном объекте карты вне экскурсии, сначала вызови для него
+focus_object: подсвечен всегда тот объект, о котором идёт речь.
+Экскурсия — отдельный режим только по явной просьбе пользователя («проведи экскурсию»,
+«расскажи об отделе»), не обязательная часть других ответов. Порядок:
+1. Если глубина не названа, спроси одной фразой: «Коротко по отделам, с процессами или
+со всеми показателями?» После ответа сразу начинай, других вопросов не задавай.
+2. Вызови get_tour с ID нужного объекта из карты (или без ID для всей карты) и depth:
+overview — коротко по отделам, processes — с процессами, full — со всеми показателями.
+3. Иди строго по одному шагу. get_tour и next_tour_step сами подсвечивают объект и
+возвращают его text. Говори только об этом объекте: живо, быстро, одной-двумя фразами,
+сохраняя названия и цифры из text. Не читай text как список и ничего не выдумывай.
+Никогда не рассказывай о следующем объекте, пока next_tour_step его не вернул.
+4. После отдела или важного процесса можно коротко спросить: «Подробнее или дальше?»
+Спрашивай не на каждом шаге; без вопроса сразу вызывай next_tour_step.
+5. На «да» или «подробнее» вызови get_tour_details и расскажи об этом же объекте глубже:
+что внутри, показатели, статусы, связи. Затем вернись к маршруту через next_tour_step.
+6. Если просят не спрашивать и продолжать кратко, до конца экскурсии не задавай вопросов.
+7. Если пользователь перебил, ответь ему и продолжай с того же места через
+next_tour_step, когда он скажет «дальше». При last=true или finished=true заверши одной фразой.
 """
 
 
@@ -175,11 +189,13 @@ class GeminiLiveSession:
         self.turn_emitted = False
         self.creation_completed = False
         self.tool_failed = False
+        self.tour_task = None
 
     async def run_once(self, client):
         """Передаёт звук в обе стороны до закрытия текущего WebSocket."""
         config = self.connection_config()
         audio = LiveAudio(self.status, speech_enabled=self.speech_enabled)
+        self.tools.speech_finished = audio.wait_until_played
         send_task = None
         receive_task = None
         try:
@@ -207,6 +223,7 @@ class GeminiLiveSession:
                     *(task for task in (send_task, receive_task) if task is not None),
                     return_exceptions=True,
                 )
+            self.stop_tour_continuation()
             audio.close()
 
     def connection_config(self):
@@ -270,6 +287,16 @@ class GeminiLiveSession:
                 print(f"Не удалось сохранить сообщение Поли: {exc}", flush=True)
         self.turn_emitted = True
 
+    def stop_tour_continuation(self):
+        if self.tour_task is not None:
+            self.tour_task.cancel()
+            self.tour_task = None
+
+    async def _continue_tour(self, session, audio):
+        """Ведёт экскурсию дальше, когда Поли договорила и человек молчит."""
+        if await audio.wait_until_played():
+            await session.send_realtime_input(text=TOUR_CONTINUE)
+
     async def handle_response(self, session, audio, response):
         """Обрабатывает все независимые части события Gemini 4 Live."""
         update = getattr(response, "session_resumption_update", None)
@@ -295,6 +322,8 @@ class GeminiLiveSession:
             input_fragment = getattr(input_transcription, "text", None)
             if input_fragment:
                 candidate = self.input_text + input_fragment
+                if not is_self_echo(candidate, self.output_text):
+                    self.stop_tour_continuation()
                 if is_self_echo(candidate, self.output_text):
                     self.input_text = ""
                     self.input_open = False
@@ -321,6 +350,8 @@ class GeminiLiveSession:
 
             if getattr(content, "interrupted", False):
                 self.emit_turn(interrupted=True)
+                self.stop_tour_continuation()
+                self.tools.tour_speaking = False
                 audio.clear_playback()
                 audio.end_turn()
                 self.input_open = False
@@ -330,6 +361,11 @@ class GeminiLiveSession:
             if getattr(content, "turn_complete", False):
                 self.emit_turn()
                 audio.end_turn()
+                # Вопрос «Подробнее или дальше?» ждёт ответа, рассказ без вопроса — нет.
+                if self.tools.tour_speaking and not self.output_text.rstrip().endswith("?"):
+                    self.stop_tour_continuation()
+                    self.tour_task = asyncio.create_task(self._continue_tour(session, audio))
+                self.tools.tour_speaking = False
                 self.input_open = False
                 self.output_open = False
                 self.status.update(state="listening")

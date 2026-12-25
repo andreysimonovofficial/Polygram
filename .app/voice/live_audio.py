@@ -105,10 +105,13 @@ class LiveAudio:
         self.discard_until = 0.0
 
     async def wait_until_played(self, timeout=30.0):
-        """Ждёт конца уже полученной речи, чтобы подсветка не обгоняла рассказ."""
+        """Ждёт конца уже полученной речи; False означает, что человек её перебил."""
+        if not self.playback_active:
+            return True
         deadline = time.monotonic() + timeout
         while self.playback_active and self.active and time.monotonic() < deadline:
             await asyncio.sleep(0.05)
+        return not self.barging
 
     def set_assistant_text(self, text):
         """Текущая речь модели — эталон для подавления self-echo."""

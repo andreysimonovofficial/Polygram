@@ -1,5 +1,6 @@
 """События Gemini Live проверяются на модельных ответах без облака и микрофона."""
 
+import asyncio
 import os
 import unittest
 from types import SimpleNamespace
@@ -43,6 +44,9 @@ class FakeAudio:
     def end_turn(self):
         pass
 
+    async def wait_until_played(self):
+        return True
+
 
 class FakeBridge:
     def call(self, method, params=None):
@@ -52,6 +56,10 @@ class FakeBridge:
 class FakeSession:
     def __init__(self):
         self.tool_responses = []
+        self.texts = []
+
+    async def send_realtime_input(self, text):
+        self.texts.append(text)
 
     async def send_tool_response(self, function_responses):
         self.tool_responses.extend(function_responses)
@@ -184,6 +192,31 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         await self.live.handle_response(self.session, self.audio, response)
         self.assertEqual(self.live.input_text, "")
         self.assertEqual(self.status.last_heard, "")
+
+    async def test_tour_goes_on_after_a_story_and_waits_after_a_question(self):
+        completed = SimpleNamespace(
+            session_resumption_update=None,
+            go_away=None,
+            server_content=SimpleNamespace(
+                model_turn=None,
+                input_transcription=None,
+                output_transcription=None,
+                interrupted=False,
+                turn_complete=True,
+            ),
+            tool_call=None,
+        )
+        with patch("gemini_live.write_voice_event"):
+            for text, speaking, expected in (
+                ("Отдел PR.", True, 1),
+                ("Отдел PR. Подробнее или дальше?", True, 1),
+                ("Обычный ответ.", False, 1),
+            ):
+                self.live.output_text = text
+                self.live.tools.tour_speaking = speaking
+                await self.live.handle_response(self.session, self.audio, completed)
+                await asyncio.sleep(0.01)
+                self.assertEqual(len(self.session.texts), expected, text)
 
     def test_tour_is_a_separate_opt_in_live_interaction(self):
         config = self.live.connection_config()

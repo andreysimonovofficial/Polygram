@@ -147,15 +147,47 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_tour_route_and_detailed_focus_share_the_live_workspace(self):
         bridge = WorkspaceBridge()
         executor = GeminiToolExecutor(bridge, FakeStatus())
-        route = await executor.execute("get_tour", {"object_id": "002"})
-        self.assertEqual(len(route["result"]["steps"]), 3)
-        self.assertEqual(bridge.calls[0][0], "get_workspace")
+        first = await executor.execute("get_tour", {"object_id": "002", "depth": "full"})
+        self.assertEqual((first["result"]["step"], first["result"]["total"]), (1, 3))
+        self.assertEqual([call[0] for call in bridge.calls], ["get_workspace", "focus_object"])
+        await executor.execute("next_tour_step", {})
+        last = await executor.execute("next_tour_step", {})
+        self.assertIn("Просмотры", last["result"]["text"])
+        self.assertTrue(last["result"]["last"])
+        self.assertFalse(executor.tour_speaking)
+        self.assertEqual(bridge.calls[-1][1]["entry_id"], "views")
+        details = await executor.execute("get_tour_details", {})
+        self.assertIn("Поступает", details["result"]["text"])
+        self.assertEqual(bridge.calls[-1][1]["entry_id"], "views")
+        self.assertTrue((await executor.execute("next_tour_step", {}))["result"]["finished"])
         await executor.execute(
             "focus_object",
             {"object_id": "002", "direction": "result", "entry_id": "views"},
         )
         self.assertEqual(bridge.calls[-1][0], "focus_object")
         self.assertEqual(bridge.calls[-1][1]["entry_id"], "views")
+
+    async def test_highlight_waits_for_speech_and_stays_when_interrupted(self):
+        bridge = WorkspaceBridge()
+        executor = GeminiToolExecutor(bridge, FakeStatus())
+        await executor.execute("get_tour", {})
+        spoken = []
+
+        async def finished():
+            spoken.append(len(bridge.calls))
+            return len(spoken) > 1
+
+        executor.speech_finished = finished
+        before = len(bridge.calls)
+        interrupted = await executor.execute("next_tour_step", {})
+        self.assertTrue(interrupted["result"]["interrupted"])
+        self.assertEqual(len(bridge.calls), before)
+        resumed = await executor.execute("next_tour_step", {})
+        self.assertEqual(resumed["result"]["step"], 2)
+        self.assertEqual(spoken, [before, before])
+
+    async def test_tour_step_needs_a_started_tour(self):
+        self.assertIn("get_tour", (await self.executor.execute("next_tour_step", {}))["error"])
 
     def test_declarations_are_blocking_and_cannot_mutate_global_schema(self):
         first = declarations()

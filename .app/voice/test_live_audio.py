@@ -1,5 +1,6 @@
 """Проверки ограниченных очередей и прерывания PCM-воспроизведения."""
 
+import asyncio
 import unittest
 
 from live_audio import LiveAudio
@@ -32,6 +33,20 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         output = bytearray(8)
         self.audio._output_callback(output, 4, None, None)
         self.assertEqual(output, b"\x00" * 8)
+
+    async def test_waiting_for_speech_tells_end_from_interruption(self):
+        self.assertTrue(await self.audio.wait_until_played())
+        self.audio.play(b"ab")
+        self.audio._output_callback(bytearray(2), 1, None, None)
+        self.assertTrue(await self.audio.wait_until_played())
+        self.audio.play(b"ab")
+        waiting = asyncio.create_task(self.audio.wait_until_played())
+        await asyncio.sleep(0)
+        self.audio.clear_playback()
+        self.audio.barging = True
+        self.assertFalse(await waiting)
+        # Перебивание закончилось: новая просьба не считается прерванной.
+        self.assertTrue(await self.audio.wait_until_played())
 
     async def test_long_answer_is_never_cut(self):
         for index in range(500):

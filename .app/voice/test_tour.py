@@ -44,7 +44,7 @@ class TourTests(unittest.TestCase):
             [step["kind"] for step in steps],
             ["object", "object", "container", "metric"],
         )
-        self.assertEqual(steps[0]["text"], "Отдел Маркетинг. Процессов: 1.")
+        self.assertEqual(steps[0]["text"], "Отдел Маркетинг. Процессы: Таргетированная реклама.")
         self.assertIn("Таргетированная реклама", steps[1]["text"])
         self.assertEqual(steps[2]["text"], "Результат. Показателей: 1.")
         self.assertEqual(steps[3]["text"], "Просмотры: 1200 просмотров.")
@@ -59,6 +59,44 @@ class TourTests(unittest.TestCase):
         detail = describe_step(sample_objects(), steps[0])
         self.assertIn("Поступает", detail)
         self.assertIn("есть связи", detail)
+
+    def test_overview_covers_every_nested_department_with_its_content(self):
+        objects = sample_objects() + [
+            {"id": "010", "name": "PR", "kind": "department", "parent_id": "001",
+             "description": "Отвечает за публикации. Второе предложение."},
+            {"id": "011", "name": "Интервью", "kind": "process", "parent_id": "010"},
+        ]
+        steps = build_tour(objects, "001", depth="overview")
+        self.assertEqual([step["object_id"] for step in steps], ["001", "010"])
+        self.assertIn("Отделы внутри: PR.", steps[0]["text"])
+        self.assertEqual(
+            steps[1]["text"], "Отдел PR. Отвечает за публикации. Процессы: Интервью."
+        )
+        # Без вложенных отделов обзор показывает процессы, а не один шаг.
+        self.assertEqual(len(build_tour(sample_objects(), "001", depth="overview")), 2)
+
+    def test_processes_depth_names_results_and_skips_metric_steps(self):
+        steps = build_tour(sample_objects(), depth="processes")
+        self.assertEqual([step["kind"] for step in steps], ["object", "object"])
+        self.assertIn("Результат: Просмотры — 1200 просмотров.", steps[1]["text"])
+
+    def test_details_name_links_with_other_objects(self):
+        objects = sample_objects() + [
+            {"id": "003", "name": "Продажи", "kind": "process", "parent_id": None,
+             "requests": [{"id": "views", "name": "Просмотры"}], "results": []},
+        ]
+        edges = [{"from_object": "002", "from_entry": "views",
+                  "to_object": "003", "to_entry": "views"}]
+        step = {"object_id": "002"}
+        self.assertIn("Передаёт: Просмотры в процесс Продажи.", describe_step(objects, step, edges))
+        self.assertIn(
+            "Передаёт: Просмотры в процесс Продажи.",
+            describe_step(objects, {"object_id": "001"}, edges),
+        )
+        self.assertIn(
+            "Получает: Просмотры от процесса Таргетированная реклама.",
+            describe_step(objects, {"object_id": "003"}, edges),
+        )
 
     def test_empty_containers_are_not_narrated(self):
         steps = build_tour(sample_objects(), "002")

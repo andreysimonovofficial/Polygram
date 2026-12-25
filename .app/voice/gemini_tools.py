@@ -8,7 +8,7 @@ import asyncio
 import copy
 import time
 
-from tour import build_tour
+from tour import DEPTHS, build_tour, describe_step, focus_params
 
 
 def _tool(name, description, properties=None, required=None):
@@ -110,12 +110,25 @@ _DECLARATIONS = [
     ),
     _tool(
         "get_tour",
-        "Только по явной просьбе об экскурсии: получить упорядоченные лаконичные шаги с текстом и фокусом по живой карте, объекту, контейнеру или показателю.",
+        "Только по явной просьбе об экскурсии: начать её по всей карте, объекту, контейнеру или показателю. Инструмент сам подсвечивает первый объект и возвращает его текст.",
         {
             "object_id": {"type": "STRING", "nullable": True},
             "direction": {"type": "STRING", "enum": ["request", "result"], "nullable": True},
             "entry_id": {"type": "STRING", "nullable": True},
+            "depth": {
+                "type": "STRING",
+                "enum": list(DEPTHS),
+                "description": "overview — отделы, processes — отделы и процессы, full — ещё и все показатели.",
+            },
         },
+    ),
+    _tool(
+        "next_tour_step",
+        "Следующий объект экскурсии. Инструмент дожидается конца речи, переносит подсветку и возвращает текст нового объекта. Вызывать после рассказа о текущем.",
+    ),
+    _tool(
+        "get_tour_details",
+        "Подробности о текущем объекте экскурсии: описание, содержимое, показатели, статусы и связи. Подсветка остаётся на нём. Маршрут не сдвигается.",
     ),
     _tool(
         "create_object",
@@ -284,6 +297,12 @@ class GeminiToolExecutor:
         self.status = status
         self.source_node_id = source_node_id or "agent-poly"
         self.hop = int(hop or 0)
+        self.tour_steps = []
+        self.tour_index = 0
+        # В этой реплике Поли рассказывает о шаге экскурсии и маршрут ещё не кончился.
+        self.tour_speaking = False
+        # Сеанс со звуком подставляет ожидание конца речи; False — человек перебил.
+        self.speech_finished = None
         self.allowed = {declaration["name"] for declaration in _DECLARATIONS}
 
     async def execute(self, name, args):
@@ -299,8 +318,16 @@ class GeminiToolExecutor:
                 params["hop"] = self.hop + 1
             if name == "request_secret":
                 params["target_id"] = self.source_node_id
+            if name in ("get_tour", "next_tour_step", "get_tour_details", "focus_object"):
+                # Иначе подсветка уйдёт вперёд, пока звучит рассказ о прежнем объекте.
+                if self.speech_finished is not None and not await self.speech_finished():
+                    return {"result": {"interrupted": True, "message": "Пользователь перебил. Подсветка не менялась: сначала ответь ему."}}
             if name == "get_tour":
-                result = await asyncio.to_thread(self._build_tour, params)
+                result = await asyncio.to_thread(self._start_tour, params)
+            elif name == "next_tour_step":
+                result = await asyncio.to_thread(self._show_tour_step, self.tour_index + 1)
+            elif name == "get_tour_details":
+                result = await asyncio.to_thread(self._tour_details)
             else:
                 result = await asyncio.to_thread(self.bridge.call, name, params)
             if isinstance(result, dict) and result.get("confirmation_required"):
@@ -309,16 +336,55 @@ class GeminiToolExecutor:
         except Exception as exc:
             return {"error": str(exc)}
 
-    def _build_tour(self, params):
-        """Читает одну живую карту и возвращает общий с локальной Поли маршрут."""
+    def _start_tour(self, params):
+        """Строит маршрут по живой карте и сразу показывает первый объект."""
         objects = self.bridge.call("get_workspace").get("objects", [])
-        steps = build_tour(
+        self.tour_steps = build_tour(
             objects,
             params.get("object_id"),
             params.get("direction"),
             params.get("entry_id"),
+            params.get("depth") or "processes",
         )
-        return {"steps": steps}
+        if not self.tour_steps:
+            return {"finished": True, "message": "Здесь пока нечего показывать."}
+        return self._show_tour_step(0)
+
+    def _show_tour_step(self, index):
+        """Подсветка и текст всегда об одном объекте: их выдаёт один вызов."""
+        if not self.tour_steps:
+            raise ValueError("Экскурсия не начата: сначала вызови get_tour.")
+        # Объект могли удалить во время экскурсии: такой шаг пропускается.
+        while index < len(self.tour_steps):
+            self.tour_index = index
+            step = self.tour_steps[index]
+            try:
+                self.bridge.call("focus_object", focus_params(step))
+                self.tour_speaking = index + 1 < len(self.tour_steps)
+            except Exception as exc:
+                print(f"Шаг экскурсии пропущен: {exc}", flush=True)
+                index += 1
+                continue
+            return {
+                "highlighted": True,
+                "text": step["text"],
+                "step": index + 1,
+                "total": len(self.tour_steps),
+                "last": index + 1 == len(self.tour_steps),
+            }
+        self.tour_index = len(self.tour_steps)
+        self.tour_speaking = False
+        return {"finished": True, "message": "Маршрут закончен."}
+
+    def _tour_details(self):
+        if not self.tour_steps:
+            raise ValueError("Экскурсия не начата: сначала вызови get_tour.")
+        step = self.tour_steps[min(self.tour_index, len(self.tour_steps) - 1)]
+        workspace = self.bridge.call("get_workspace")
+        text = describe_step(workspace.get("objects", []), step, workspace.get("edges", []))
+        self.bridge.call("focus_object", focus_params(step))
+        self.tour_speaking = self.tour_index + 1 < len(self.tour_steps)
+        return {"highlighted": True, "text": text}
 
     async def _wait_for_confirmation(self, request):
         """Ждёт решения в UI, не блокируя звук и обработку новых событий."""
