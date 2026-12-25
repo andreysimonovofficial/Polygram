@@ -269,7 +269,10 @@ fn render_meta(
                 }
             }
             (3, Some(sender)) => {
-                let label = if sender.kind == SidebarTargetKind::Department {
+                let label = if branch_from.is_some() {
+                    // Рядом с веткой полная надпись не помещается.
+                    "Написать"
+                } else if sender.kind == SidebarTargetKind::Department {
                     "Написать отделу"
                 } else {
                     "Написать процессу"

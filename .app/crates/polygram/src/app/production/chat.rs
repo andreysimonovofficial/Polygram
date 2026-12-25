@@ -80,7 +80,8 @@ impl PolygramApp {
                 target_id,
                 event_id,
             } => {
-                self.sidebar.branch_draft = Some(BranchDraft::new(target_id, event_id));
+                self.sidebar.branch_draft =
+                    Some(BranchDraft::new(&self.sidebar, target_id, event_id));
                 Ok(())
             }
             ChatActionKind::MarkResult {

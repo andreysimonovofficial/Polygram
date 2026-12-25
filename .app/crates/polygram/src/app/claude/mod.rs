@@ -258,20 +258,27 @@ impl PolygramApp {
             return (Start::Continue(step.session.clone()), None);
         }
         if let Some(event_id) = &session.branch {
-            let messages = self.sidebar.chats.get(&request.target_id);
-            let source = messages.into_iter().flatten().find(|message| {
-                message.event_id.as_deref() == Some(event_id)
+            let messages = self.sidebar.chats.get(&request.target_id).map_or(&[][..], Vec::as_slice);
+            let Some(index) = messages
+                .iter()
+                .position(|message| message.event_id.as_deref() == Some(event_id))
+            else {
+                return (Start::New, None);
+            };
+            let source = &messages[index];
+            if let Some(step) = source.claude.as_ref().filter(here) {
+                return (Start::Branch(step.clone()), None);
+            }
+            // У запроса, чужого ответа и ошибки своего шага нет: сообщение передаётся текстом,
+            // а разговор до него — веткой от предыдущего шага той же сессии.
+            let quoted = Some(format!("Сообщение, от которого начата ветка:\n{}", source.text));
+            let previous = messages[..index].iter().rev().find_map(|message| {
+                let same = message.session_id == source.session_id;
+                message.claude.as_ref().filter(here).filter(|_| same)
             });
-            return match source {
-                Some(message) => match message.claude.as_ref().filter(here) {
-                    Some(step) => (Start::Branch(step.clone()), None),
-                    // Ответ дала другая модель или другая папка: показываем его текстом.
-                    None => (
-                        Start::New,
-                        Some(format!("Сообщение, от которого начата ветка:\n{}", message.text)),
-                    ),
-                },
-                None => (Start::New, None),
+            return match previous {
+                Some(step) => (Start::Branch(step.clone()), quoted),
+                None => (Start::New, quoted),
             };
         }
         let link = self.sidebar.node_config(&request.target_id).claude;

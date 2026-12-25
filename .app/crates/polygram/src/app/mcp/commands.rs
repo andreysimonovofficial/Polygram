@@ -17,6 +17,7 @@ pub fn execute(
     match method {
         "get_workspace" => Ok(state::workspace(app)),
         "fix_task" => fix_task(app, &params),
+        "mark_result" => app.mark_result(&params),
         "get_execution_status" => {
             let object_id = params.get("object_id").and_then(JsonValue::as_str);
             Ok(app.execution_status(object_id))

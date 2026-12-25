@@ -325,6 +325,8 @@ pub struct SidebarState {
     pub todos: BTreeMap<String, Vec<TodoItem>>,
     /// Чей To-Do открыт в окне и что в нём набирают.
     pub claude_own_key: bool,
+    /// Результаты, отмеченные исполнителем до конца ответа.
+    pub pending_results: Vec<super::result_report::PendingResult>,
     pub todo_target: Option<String>,
     pub todo_input: String,
     pub todo_query: String,
@@ -376,6 +378,7 @@ impl Default for SidebarState {
             poly_description: String::new(),
             todos: BTreeMap::new(),
             claude_own_key: false,
+            pending_results: Vec::new(),
             todo_target: None,
             todo_input: String::new(),
             todo_query: String::new(),

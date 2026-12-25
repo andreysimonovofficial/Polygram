@@ -1,56 +1,60 @@
-//! «Повторить в новой ветке»: новая сессия от удачного ответа, при желании с корректировками.
+//! «Повторить в новой ветке»: новая сессия от любого сообщения, при желании с корректировками.
 
 use egui::{Margin, Vec2};
 use polygram_canvas::modal;
 
 use super::{
     model::AGENT_ROOT_ID,
-    sessions::SessionStatus,
     state::{MessageRole, SidebarMessage, SidebarState},
 };
 use crate::app::{persistence, PolygramApp};
 
 const PROMPT: &str = "Повтори этот результат";
+const AGAIN: &str = "Выполни этот запрос заново";
 
-/// Окно ветки: от какого ответа и с какой просьбой.
+/// Окно ветки: от какого сообщения и с какой просьбой.
 #[derive(Clone, Debug)]
 pub struct BranchDraft {
     pub target_id: String,
     event_id: String,
+    prompt: &'static str,
     text: String,
 }
 
 impl BranchDraft {
-    pub fn new(target_id: String, event_id: String) -> Self {
+    pub fn new(state: &SidebarState, target_id: String, event_id: String) -> Self {
+        let request = state.chats.get(&target_id).is_some_and(|messages| {
+            messages.iter().any(|message| {
+                message.role == MessageRole::User && message.event_id.as_deref() == Some(&event_id)
+            })
+        });
+        let prompt = if request { AGAIN } else { PROMPT };
         Self {
             target_id,
             event_id,
-            text: PROMPT.to_owned(),
+            prompt,
+            text: prompt.to_owned(),
         }
     }
 }
 
-/// Ветку начинают от ответа агента, который не закончился ошибкой.
+/// Ветку начинают от любого сообщения в чате с агентом.
 pub(super) fn step<'a>(
     state: &SidebarState,
     target_id: &str,
     message: &'a SidebarMessage,
 ) -> Option<&'a str> {
-    if message.role != MessageRole::Agent
-        || (target_id != AGENT_ROOT_ID && state.node_entity(target_id).is_person())
-    {
+    if target_id != AGENT_ROOT_ID && state.node_entity(target_id).is_person() {
         return None;
     }
-    let session = state.session(target_id, message.session_id.as_deref()?)?;
-    (session.status != SessionStatus::Error)
-        .then_some(message.event_id.as_deref())
-        .flatten()
+    state.session(target_id, message.session_id.as_deref()?)?;
+    message.event_id.as_deref()
 }
 
 impl PolygramApp {
     fn start_branch(&mut self, draft: &BranchDraft) {
         let text = match draft.text.trim() {
-            "" => PROMPT,
+            "" => draft.prompt,
             text => text,
         };
         if self
@@ -86,7 +90,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     ui.add_sized(
                         Vec2::new(400.0, 96.0),
-                        egui::TextEdit::multiline(&mut draft.text).hint_text(PROMPT),
+                        egui::TextEdit::multiline(&mut draft.text).hint_text(draft.prompt),
                     );
                 });
             confirm = modal::footer(ui);
@@ -100,10 +104,11 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::sidebar::sessions::SessionStatus;
     use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 
     #[test]
-    fn only_a_successful_agent_answer_can_be_repeated() {
+    fn any_message_of_an_agent_chat_starts_a_branch() {
         let mut state = SidebarState::default();
         let agent = |entity| NodeAgentConfig {
             entity,
@@ -126,12 +131,15 @@ mod tests {
             SessionStatus::Done,
         );
         let messages = state.chats["205"].clone();
-        assert_eq!(step(&state, "205", &messages[0]), None);
+        assert_eq!(step(&state, "205", &messages[0]), Some("question"));
         assert_eq!(step(&state, "205", &messages[1]), Some("answer"));
 
+        let draft = |event: &str| BranchDraft::new(&state, "205".to_owned(), event.to_owned()).text;
+        assert_eq!(draft("question"), AGAIN);
+        assert_eq!(draft("answer"), PROMPT);
+
         state.finish_session("205", &session, SessionStatus::Error);
-        assert_eq!(step(&state, "205", &messages[1]), None);
-        state.finish_session("205", &session, SessionStatus::Done);
+        assert_eq!(step(&state, "205", &messages[1]), Some("answer"));
         state.set_node_config("205", agent(NodeEntityKind::Me));
         assert_eq!(step(&state, "205", &messages[1]), None);
     }

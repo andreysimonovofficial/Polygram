@@ -99,6 +99,12 @@ _DECLARATIONS = [
         {"department_model": {"type": "STRING"}, "process_model": {"type": "STRING"}, "context_messages": {"type": "INTEGER"}},
     ),
     _tool(
+        "mark_result",
+        "Отметить последний проверенный ответ Процесса результатом и записать значения его показателей Результата. Процесс отмечает свой ответ, Отдел — ответы Процессов внутри него, Поли — любые. Значение «5» заменяет факт, «+2» прибавляет.",
+        {**_OBJECT_ID, "values": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"entry_id": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["entry_id", "value"]}}},
+        ["object_id"],
+    ),
+    _tool(
         "send_message",
         "Передать текст от текущего узла в разрешённый чат другого узла. Получатель должен быть ребёнком/родителем либо потребителем Результата; приложение проверяет маршрут и запускает ответ Агента.",
         {"target_id": {"type": "STRING"}, "text": {"type": "STRING"}, "event_id": {"type": "STRING"}},
@@ -319,6 +325,8 @@ class GeminiToolExecutor:
             if name == "send_message":
                 params["source_id"] = self.source_node_id
                 params["hop"] = self.hop + 1
+            if name == "mark_result":
+                params["source_id"] = self.source_node_id
             if name == "request_secret":
                 params["target_id"] = self.source_node_id
             if name in ("get_tour", "next_tour_step", "get_tour_details", "focus_object"):

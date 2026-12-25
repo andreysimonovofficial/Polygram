@@ -162,6 +162,12 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params["hop"], 3)
         self.assertEqual(params["target_id"], "206")
 
+    async def test_mark_result_is_signed_by_application(self):
+        bridge = FakeBridge()
+        tools = GeminiToolExecutor(bridge, FakeStatus(), source_node_id="205")
+        await tools.execute("mark_result", {"source_id": "agent-poly", "object_id": "205", "values": []})
+        self.assertEqual(bridge.calls[0], ("mark_result", {"source_id": "205", "object_id": "205", "values": []}))
+
     def test_terminal_request_and_sanitized_error(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

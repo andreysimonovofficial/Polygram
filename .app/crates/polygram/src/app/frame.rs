@@ -30,6 +30,7 @@ impl eframe::App for PolygramApp {
         }
         self.tick_voice();
         self.tick_claude();
+        self.tick_results();
         self.tick_production();
         self.tick_updates(ui.ctx());
         updates::window::render_notification(self, ui.ctx());

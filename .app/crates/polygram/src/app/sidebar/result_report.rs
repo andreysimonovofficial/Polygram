@@ -4,9 +4,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Margin, RichText};
 use polygram_canvas::modal;
-use polygram_core::{Command, Direction, EntryIx, MetricKind, MetricValue, Scope};
+use polygram_core::{Command, Direction, EntryIx, MetricKind, MetricValue, NodeKind, Scope};
 
-use super::{state::ChatWidget, style};
+use serde_json::{json, Value as JsonValue};
+
+use super::{
+    model::{AGENT_ROOT_ID, USER_ROOT_ID},
+    sessions::SessionStatus,
+    state::{ChatWidget, MessageRole},
+    style,
+};
 use crate::app::id::unique_id;
 use crate::app::interaction::add_metric::{fields::render_value_row, parse_metric_value};
 use crate::app::node_agents::{entry_owner, transferable_widgets};
@@ -20,6 +27,14 @@ pub struct ResultReport {
     /// Введённое значение по имени показателя.
     pub values: BTreeMap<String, String>,
     pub error: Option<String>,
+}
+
+/// Исполнитель отметил результатом ответ, который ещё пишет.
+#[derive(Clone, Debug)]
+pub struct PendingResult {
+    session_id: String,
+    by: String,
+    report: ResultReport,
 }
 
 struct ResultMetric {
@@ -118,21 +133,133 @@ impl PolygramApp {
             .collect()
     }
 
-    /// Меняет факты, помечает сообщение отчётом и показывает его процессам-потребителям.
-    fn apply_result_report(&mut self, report: &ResultReport) -> Result<(), String> {
-        let metrics = self.result_metrics(&report.process_id);
-        // Сначала проверяются все строки: при ошибке в одной не меняется ни одна.
-        let mut changes = Vec::new();
-        for metric in &metrics {
-            if let Some(input) = report.values.get(&metric.id) {
-                if !input.trim().is_empty() {
-                    changes.push((metric, metric.next_fact(input)?));
+    /// Результат отмечает исполнитель, Отдел выше по иерархии, Поли или пользователь.
+    pub(crate) fn mark_result(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
+        let text = |key: &str| params.get(key).and_then(JsonValue::as_str);
+        let process_id = text("object_id").ok_or("Укажите object_id Процесса")?;
+        let parent = |id: &str| {
+            let objects = &self.canvas.objects;
+            objects.iter().find(|object| object.id == id).and_then(|object| object.parent.clone())
+        };
+        if !self
+            .canvas
+            .objects
+            .iter()
+            .any(|object| object.id == process_id && object.kind == NodeKind::Process)
+        {
+            return Err(format!("Процесс не найден: {process_id}"));
+        }
+        let source = text("source_id");
+        let by = match source {
+            None | Some(USER_ROOT_ID) => "пользователь".to_owned(),
+            Some(AGENT_ROOT_ID) => "Поли".to_owned(),
+            Some(id) => {
+                let allowed = std::iter::successors(Some(process_id.to_owned()), |id| parent(id))
+                    .take(self.canvas.objects.len() + 1)
+                    .any(|above| above == id);
+                if !allowed {
+                    return Err("Результат отмечает сам Процесс, Отдел над ним, Поли или пользователь.".to_owned());
+                }
+                let object = self.canvas.objects.iter().find(|object| object.id == id);
+                object.map_or_else(|| id.to_owned(), |object| format!("«{}»", object.name))
+            }
+        };
+
+        let metrics = self.result_metrics(process_id);
+        let mut values = BTreeMap::new();
+        for item in params.get("values").and_then(JsonValue::as_array).into_iter().flatten() {
+            let entry = item.get("entry_id").and_then(JsonValue::as_str).unwrap_or_default();
+            let metric = metrics
+                .iter()
+                .find(|metric| metric.id == entry)
+                .ok_or_else(|| format!("В «Результате» Процесса нет показателя {entry}"))?;
+            let value = match item.get("value") {
+                Some(JsonValue::String(value)) => value.clone(),
+                Some(value) if value.is_number() => value.to_string(),
+                _ => return Err(format!("Укажите значение показателя {entry}")),
+            };
+            values.insert(metric.id.clone(), value);
+        }
+        let mut report = ResultReport {
+            process_id: process_id.to_owned(),
+            message_index: 0,
+            values,
+            error: None,
+        };
+        changes(&metrics, &report).map_err(|error| {
+            let known: Vec<_> = metrics
+                .iter()
+                .map(|metric| format!("{} «{}»", metric.id, metric.title))
+                .collect();
+            format!("{error}. Показатели Результата: {}", known.join(", "))
+        })?;
+
+        if let Some(session_id) = self.sidebar.running_request_session(process_id) {
+            if source.is_none() {
+                return Err("Процесс сейчас отвечает. Укажите source_id того, кто отмечает результат.".to_owned());
+            }
+            if source == Some(process_id) {
+                self.sidebar.pending_results.retain(|pending| pending.session_id != session_id);
+                self.sidebar.pending_results.push(PendingResult { session_id, by, report });
+                return Ok(json!({
+                    "object_id": process_id,
+                    "marked": false,
+                    "pending": true,
+                    "message": "Ответ этого запуска станет результатом, когда придёт в чат.",
+                }));
+            }
+        }
+        report.message_index = self
+            .last_answer(process_id, None)
+            .ok_or("В чате Процесса нет ответа, который можно отметить результатом")?;
+        self.apply_result_report(&report, Some(&by))?;
+        Ok(json!({ "object_id": process_id, "marked": true, "pending": false }))
+    }
+
+    /// Последний ответ исполнителя; ответ, закончившийся ошибкой, результатом не бывает.
+    fn last_answer(&self, process_id: &str, session_id: Option<&str>) -> Option<usize> {
+        let person = self.sidebar.node_entity(process_id).is_person();
+        let messages = self.sidebar.chats.get(process_id)?;
+        messages.iter().rposition(|message| {
+            message.source_id.is_none()
+                && (person || message.role == MessageRole::Agent)
+                && session_id.is_none_or(|id| message.session_id.as_deref() == Some(id))
+                && message.session_id.as_deref().is_none_or(|id| {
+                    let session = self.sidebar.session(process_id, id);
+                    session.is_none_or(|session| session.status != SessionStatus::Error)
+                })
+        })
+    }
+
+    /// Ответы, которые исполнитель отметил во время работы, пришли в чат.
+    pub(crate) fn tick_results(&mut self) {
+        for mut pending in std::mem::take(&mut self.sidebar.pending_results) {
+            let process_id = pending.report.process_id.clone();
+            let Some(session) = self.sidebar.session(&process_id, &pending.session_id) else {
+                continue;
+            };
+            if session.status.is_open() {
+                self.sidebar.pending_results.push(pending);
+            } else if let Some(index) = self.last_answer(&process_id, Some(&pending.session_id)) {
+                pending.report.message_index = index;
+                // Значения уже проверены; Процесс или показатель могли удалить во время работы.
+                if let Err(error) = self.apply_result_report(&pending.report, Some(&pending.by)) {
+                    self.sidebar.append_to_session(
+                        &process_id,
+                        &pending.session_id,
+                        format!("Результат не отмечен: {error}"),
+                        unique_id("result-error"),
+                        Vec::new(),
+                    );
                 }
             }
         }
-        if changes.is_empty() {
-            return Err("Введите хотя бы одно значение".to_owned());
-        }
+    }
+
+    /// Меняет факты, помечает сообщение отчётом и показывает его процессам-потребителям.
+    fn apply_result_report(&mut self, report: &ResultReport, by: Option<&str>) -> Result<(), String> {
+        let metrics = self.result_metrics(&report.process_id);
+        let changes = changes(&metrics, report)?;
         let message = self
             .sidebar
             .chats
@@ -142,6 +269,14 @@ impl PolygramApp {
             .ok_or_else(|| "Сообщение не найдено".to_owned())?;
         let hierarchy = self.engine.hierarchy();
         let mut statuses = Vec::new();
+        if by.is_some() || changes.is_empty() {
+            statuses.push(ChatWidget::Status {
+                text: match by {
+                    Some(by) => format!("Отмечено результатом: {by}"),
+                    None => "Отмечено результатом".to_owned(),
+                },
+            });
+        }
         // Потребитель видит только связанные с ним показатели.
         let mut consumers: BTreeMap<String, Vec<ChatWidget>> = BTreeMap::new();
         let mut commands = Vec::new();
@@ -201,6 +336,25 @@ impl PolygramApp {
     }
 }
 
+/// Сначала проверяются все строки: при ошибке в одной не меняется ни одна.
+fn changes<'a>(
+    metrics: &'a [ResultMetric],
+    report: &ResultReport,
+) -> Result<Vec<(&'a ResultMetric, MetricValue)>, String> {
+    let mut changes = Vec::new();
+    for metric in metrics {
+        if let Some(input) = report.values.get(&metric.id) {
+            if !input.trim().is_empty() {
+                changes.push((metric, metric.next_fact(input)?));
+            }
+        }
+    }
+    if changes.is_empty() && !metrics.is_empty() {
+        return Err("Введите хотя бы одно значение".to_owned());
+    }
+    Ok(changes)
+}
+
 impl super::SidebarState {
     fn append_report(
         &mut self,
@@ -221,7 +375,7 @@ impl super::SidebarState {
             0,
         );
         if let Some(session_id) = self.session_of_event(target_id, &event_id) {
-            self.finish_session(target_id, &session_id, super::sessions::SessionStatus::Done);
+            self.finish_session(target_id, &session_id, SessionStatus::Done);
         }
     }
 }
@@ -253,7 +407,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 })
                 .show(ui, |ui| {
                     if metrics.is_empty() {
-                        ui.label("В «Результате» этого Процесса пока нет показателей.");
+                        ui.label("В «Результате» этого Процесса пока нет показателей. Ответ будет отмечен без значений.");
                         return;
                     }
                     egui::ScrollArea::vertical().max_height(352.0).show(ui, |ui| {
@@ -293,10 +447,8 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 });
             confirm |= modal::footer(ui);
         });
-    if confirm && metrics.is_empty() {
-        close = true;
-    } else if confirm {
-        match app.apply_result_report(&report) {
+    if confirm {
+        match app.apply_result_report(&report, None) {
             Ok(()) => close = true,
             Err(error) => report.error = Some(error),
         }
@@ -398,15 +550,15 @@ mod tests {
             metrics.into_iter().map(|metric| metric.fact).collect::<Vec<_>>()
         };
 
-        assert!(app.apply_result_report(&report).is_err());
+        assert!(app.apply_result_report(&report, None).is_err());
         // Ошибка во второй строке не даёт измениться и первой.
         set(&mut report, "+2", "много");
-        assert!(app.apply_result_report(&report).is_err());
+        assert!(app.apply_result_report(&report, None).is_err());
         assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Money(100)]);
         assert!(!app.sidebar.chats.contains_key("206"));
 
         set(&mut report, "+2", "250");
-        app.apply_result_report(&report).expect("apply report");
+        app.apply_result_report(&report, None).expect("apply report");
         assert_eq!(facts(&app), [MetricValue::Number(5.0), MetricValue::Money(250)]);
         let status = |widgets: &[ChatWidget], change: &str| {
             widgets
@@ -425,10 +577,77 @@ mod tests {
 
         // Пустая строка оставляет показатель прежним.
         set(&mut report, "4", " ");
-        app.apply_result_report(&report).expect("replace fact");
+        app.apply_result_report(&report, None).expect("replace fact");
         assert_eq!(facts(&app), [MetricValue::Number(4.0), MetricValue::Money(250)]);
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove report directory");
+    }
+
+    #[test]
+    fn executor_and_managers_mark_the_result_in_the_chat_of_the_process() {
+        let (mut app, directory) = app_with_consumer("result_report_agents");
+        app.apply_batch(vec![Command::AddObject {
+            id: Some("300".to_owned()),
+            name: "Отдел".to_owned(),
+            kind: NodeKind::Department,
+            author: None,
+            at: Some([400, 10]),
+            parent: None,
+            direction: None,
+            icon: None,
+            description: None,
+        }]);
+        let mark = |app: &mut PolygramApp, source: &str, value: &str| {
+            app.mark_result(&json!({
+                "object_id": "205",
+                "source_id": source,
+                "values": [{"entry_id": "лиды", "value": value}],
+            }))
+        };
+        let fact = |app: &PolygramApp| app.result_metrics("205")[0].fact.clone();
+        app.sidebar.set_node_config(
+            "205",
+            crate::app::sidebar::state::NodeAgentConfig {
+                entity: crate::app::sidebar::state::NodeEntityKind::Agent,
+                ..Default::default()
+            },
+        );
+        // Чужой Процесс и чужой Отдел результат не отмечают.
+        assert!(mark(&mut app, "206", "+1").is_err());
+        assert!(mark(&mut app, "300", "+1").is_err());
+        let error = app.mark_result(&json!({"object_id": "205"})).unwrap_err();
+        assert!(error.contains("лиды"), "{error}");
+        mark(&mut app, "agent-poly", "+1").unwrap();
+        assert_eq!(fact(&app), MetricValue::Number(4.0));
+        let marked = app.sidebar.chats["205"].last().unwrap();
+        assert!(marked.widgets.contains(&ChatWidget::Status {
+            text: "Отмечено результатом: Поли".to_owned()
+        }));
+
+        // Свой ответ исполнитель отмечает до конца работы, поэтому отметка ждёт ответа.
+        app.sidebar.append_message_once("205", MessageRole::User, "Ещё".to_owned(), "more".to_owned());
+        let session = app.sidebar.session_of_event("205", "more").unwrap();
+        app.sidebar.bind_cycle("205", &session, "cycle");
+        assert_eq!(mark(&mut app, "205", "+5").unwrap()["pending"], true);
+        app.tick_results();
+        assert_eq!(fact(&app), MetricValue::Number(4.0));
+        app.sidebar.close_cycle("205", &session, "cycle");
+        app.sidebar.complete_session(
+            "205",
+            &session,
+            "Готово".to_owned(),
+            "done".to_owned(),
+            Vec::new(),
+            SessionStatus::Done,
+        );
+        app.tick_results();
+        app.tick_results();
+        assert_eq!(fact(&app), MetricValue::Number(9.0));
+        let marked = app.sidebar.chats["205"].last().unwrap();
+        assert_eq!(marked.text, "Готово");
+        assert!(!marked.widgets.is_empty());
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove result report directory");
     }
 
     #[test]

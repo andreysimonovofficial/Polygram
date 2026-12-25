@@ -80,6 +80,24 @@ pub struct AddMetricArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ResultValueArgs {
+    /// ID показателя Результата.
+    pub entry_id: String,
+    /// «5» заменяет факт, «+2» прибавляет к нему.
+    pub value: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct MarkResultArgs {
+    /// Процесс, чей ответ стал результатом.
+    pub object_id: String,
+    /// Кто отмечает: сам Процесс, Отдел над ним или agent-poly; без него — пользователь.
+    pub source_id: Option<String>,
+    /// Обязательны, если у Процесса есть показатели Результата.
+    pub values: Option<Vec<ResultValueArgs>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct FixTaskArgs {
     /// Краткое название задачи.
     pub title: String,
@@ -294,6 +312,16 @@ impl PolygramMcp {
         Parameters(args): Parameters<FixTaskArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("fix_task", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
+        description = "Отметить последний ответ Процесса результатом и записать значения его показателей. Отмечает сам Процесс, Отдел над ним, Поли или пользователь. От отмеченного ответа ветками начинаются следующие запуски Claude Code."
+    )]
+    fn mark_result(
+        &self,
+        Parameters(args): Parameters<MarkResultArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("mark_result", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(
