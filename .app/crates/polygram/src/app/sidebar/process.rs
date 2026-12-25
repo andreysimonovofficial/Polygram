@@ -13,7 +13,7 @@ use super::{
     session_panel,
     sessions::SessionStatus,
     state::{NodeEntityKind, SidebarState},
-    style, text,
+    style, text, todo,
 };
 use crate::app::{node_agents::SupervisorChild, voice};
 
@@ -184,6 +184,10 @@ pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
                     )
                     .wrap(),
                 );
+                ui.add_space(14.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("user_todo")
+                    .show(ui, |ui| todo::render_list(ui, state, &target.id));
             });
         });
 }
@@ -239,6 +243,14 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                 target.icon_name,
                 style::TEXT_SECONDARY,
             );
+            // У «Я» список открыт прямо в панели, кнопка ему не нужна.
+            let todo_rect = settings_rect.translate(egui::vec2(-30.0, 0.0));
+            let buttons_left = if target.kind == SidebarTargetKind::User {
+                settings_rect.left()
+            } else {
+                todo::render_button(ui, state, todo_rect, &target.id);
+                todo_rect.left()
+            };
             let code = target.code();
             let code_width = code.as_ref().map_or(0.0, |code| {
                 ui.fonts_mut(|fonts| {
@@ -252,7 +264,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
             let name_rect = Rect::from_min_max(
                 egui::pos2(rect.left() + 24.0, rect.top()),
                 egui::pos2(
-                    (settings_rect.left() - 10.0 - code_width - code_gap).max(rect.left() + 24.0),
+                    (buttons_left - 10.0 - code_width - code_gap).max(rect.left() + 24.0),
                     rect.bottom(),
                 ),
             );
@@ -267,8 +279,8 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                 text::paint_single_line_right(
                     ui,
                     Rect::from_min_max(
-                        egui::pos2(settings_rect.left() - 10.0 - code_width, rect.top()),
-                        egui::pos2(settings_rect.left() - 10.0, rect.bottom()),
+                        egui::pos2(buttons_left - 10.0 - code_width, rect.top()),
+                        egui::pos2(buttons_left - 10.0, rect.bottom()),
                     ),
                     code,
                     style::mono(11.0),

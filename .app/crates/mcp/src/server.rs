@@ -86,6 +86,10 @@ pub struct FixTaskArgs {
     /// Точная формулировка пользователя; необязательные поля цели, результата и ограничений сохраняются только если переданы.
     pub text: Option<String>,
     pub append: Option<bool>,
+    /// Отдел или Процесс, чей это To-Do; без него задача попадает в To-Do пользователя.
+    pub object_id: Option<String>,
+    /// true — задача выполнена, false — снова открыта.
+    pub done: Option<bool>,
     pub goal: Option<String>,
     pub result: Option<String>,
     pub constraints: Option<String>,
@@ -283,7 +287,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Зафиксировать задачу в общем Markdown-чеклисте человека с целью, требуемым результатом и известными ограничениями."
+        description = "Зафиксировать задачу в To-Do: по умолчанию пользователя «Я», с object_id — Отдела или Процесса. done=true отмечает её выполненной."
     )]
     fn fix_task(
         &self,

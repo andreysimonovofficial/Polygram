@@ -3,7 +3,7 @@ use crate::app::node_agents::message_attachment_lines;
 use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::sessions::SessionStatus;
-use crate::app::sidebar::state::{ChatWidget, MessageRole, SidebarMessage};
+use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage};
 use crate::app::PolygramApp;
 use serde_json::json;
 
@@ -78,28 +78,31 @@ impl PolygramApp {
             let mut changed = false;
             for event in &events {
                 if event.target_id == AGENT_ROOT_ID {
-                    if event.error.is_empty() {
+                    let mut recorded = self.voice.consume_notes_change();
+                    if event.error.is_empty() && !recorded {
+                        // Поли сказала «Зафиксировала», но инструмент не вызвала.
                         if let Some(params) = fixed_task_params_from_response(&event.response) {
-                            if let Err(error) = crate::app::mcp::commands::fix_task(self, &params) {
-                                eprintln!("Не удалось повторно зафиксировать задачу: {error}");
+                            match crate::app::mcp::commands::fix_task(self, &params) {
+                                Ok(_) => recorded = self.voice.consume_notes_change(),
+                                Err(error) => {
+                                    eprintln!("Не удалось повторно зафиксировать задачу: {error}")
+                                }
                             }
                         }
                     }
-                    let notes_changed = self.voice.consume_notes_change();
                     let widgets = if event.error.is_empty()
                         && event.response.to_lowercase().contains("зафиксиров")
-                        && notes_changed
+                        && recorded
                     {
-                        let path = self.voice.notes_path().to_string_lossy().to_string();
-                        if !path.is_empty() {
-                            vec![ChatWidget::File {
-                                title: "Общий чеклист задач".to_owned(),
-                                path,
-                                open_label: "Заметки".to_owned(),
-                            }]
-                        } else {
-                            Vec::new()
-                        }
+                        vec![ChatWidget::Actions {
+                            actions: vec![ChatAction {
+                                id: "open-todo".to_owned(),
+                                label: "To-Do".to_owned(),
+                                kind: ChatActionKind::OpenTodo {
+                                    target_id: self.sidebar.last_todo_owner.clone(),
+                                },
+                            }],
+                        }]
                     } else {
                         Vec::new()
                     };

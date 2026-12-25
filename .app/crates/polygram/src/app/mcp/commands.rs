@@ -4,9 +4,9 @@ use serde_json::{Value as JsonValue, json};
 
 use super::{descriptions, metrics, objects, state};
 use crate::app::PolygramApp;
+use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
-use std::io::Write;
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
 pub fn execute(
@@ -129,110 +129,42 @@ pub fn execute(
     }
 }
 
+/// Записывает задачу в To-Do: пользователя «Я» либо указанного Отдела или Процесса.
 pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let title = required_str(params, "title")?.trim().to_owned();
     if title.is_empty() {
         return Err("Название задачи не должно быть пустым.".to_owned());
     }
-    let record_text = params
-        .get("text")
-        .and_then(JsonValue::as_str)
-        .unwrap_or(&title)
-        .trim()
-        .to_owned();
-    let append = params
-        .get("append")
-        .and_then(JsonValue::as_bool)
-        .unwrap_or(false);
-    let goal = optional_str(params, "goal")?
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let result = optional_str(params, "result")?
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let constraints = optional_str(params, "constraints")?
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-
-    let mut path = app.voice.notes_path().clone();
-
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Не удалось создать папку чеклиста: {error}"))?;
+    let owner = optional_str(params, "object_id")?
+        .filter(|id| !id.trim().is_empty() && !is_root_id(id))
+        .unwrap_or_else(|| USER_ROOT_ID.to_owned());
+    if owner != USER_ROOT_ID && !app.canvas.objects.iter().any(|object| object.id == owner) {
+        return Err(format!("Отдел или Процесс не найден: {owner}"));
     }
-
-    let mut file_text = if path.exists() {
-        std::fs::read_to_string(&path)
-            .map_err(|error| format!("Не удалось прочитать общий чеклист: {error}"))?
-    } else {
-        "# Общий чеклист задач\n\n".to_owned()
-    };
-    let mut block = format!("- [ ] **{title}**\n  - Запись: {record_text}\n");
-    if !goal.is_empty() {
-        block.push_str(&format!("  - Цель: {goal}\n"));
-    }
-    if !result.is_empty() {
-        block.push_str(&format!("  - Требуемый результат: {result}\n"));
-    }
-    if !constraints.is_empty() {
-        block.push_str(&format!("  - Ограничения: {constraints}\n"));
-    }
-
-    if append {
-        if let Some(start) = file_text.find(&format!("- [ ] **{title}**")) {
-            let after = &file_text[start..];
-            let end = after
-                .find("\n- [")
-                .map(|offset| start + offset)
-                .unwrap_or(file_text.len());
-            let existing = file_text[start..end].trim_end();
-            let addition = format!("{existing}\n  - Дополнение: {record_text}\n");
-            file_text.replace_range(start..end, &addition);
-        } else {
-            if !file_text.ends_with('\n') {
-                file_text.push('\n');
-            }
-            if !file_text.ends_with("\n\n") {
-                file_text.push('\n');
-            }
-            file_text.push_str(&block);
+    let mut details = Vec::new();
+    for (key, label) in [
+        ("text", ""),
+        ("goal", "Цель: "),
+        ("result", "Требуемый результат: "),
+        ("constraints", "Ограничения: "),
+    ] {
+        let value = optional_str(params, key)?.unwrap_or_default();
+        let value = value.trim();
+        if !value.is_empty() && value != title {
+            details.push(format!("{label}{value}"));
         }
-    } else if let Some(start) = file_text.find(&format!("- [ ] **{title}**")) {
-        let after = &file_text[start..];
-        let end = after
-            .find("\n- [")
-            .map(|offset| start + offset)
-            .unwrap_or(file_text.len());
-        file_text.replace_range(start..end, &block);
-    } else {
-        if !file_text.ends_with('\n') {
-            file_text.push('\n');
-        }
-        if !file_text.ends_with("\n\n") {
-            file_text.push('\n');
-        }
-        file_text.push_str(&block);
     }
-    let original = std::fs::read_to_string(&path).unwrap_or_default();
-
-    let mut file = std::fs::File::create(&path)
-        .map_err(|error| format!("Не удалось подготовить чеклист: {error}"))?;
-    file.write_all(file_text.as_bytes())
-        .map_err(|error| format!("Не удалось записать чеклист: {error}"))?;
-    file.sync_all()
-        .map_err(|error| format!("Не удалось сохранить чеклист: {error}"))?;
-    if original != file_text {
-        app.voice.mark_notes_changed();
-    }
-
+    let append = optional_bool(params, "append")?.unwrap_or(false);
+    let done = optional_bool(params, "done")?;
+    app.sidebar
+        .record_todo(&owner, &title, &details.join("\n"), append, done);
+    app.voice.mark_notes_changed();
+    persistence::save_now_result(app)?;
     Ok(json!({
         "saved": true,
-        "path": path.to_string_lossy(),
+        "object_id": owner,
         "title": title,
-        "updated": true,
+        "done": done.unwrap_or(false),
     }))
 }
 

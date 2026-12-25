@@ -321,6 +321,9 @@ impl PolygramApp {
             }
         }
 
+        prompt.push_str("\nОТКРЫТЫЕ ЗАДАЧИ To-Do ЭТОГО УЗЛА:\n");
+        push_lines(&mut prompt, &self.sidebar.open_todo_lines(&target.id));
+
         prompt.push_str("\nВХОДЯЩИЕ СВЯЗИ (Результат → Запрос этого узла):\n");
         push_lines(&mut prompt, &incoming);
         prompt.push_str("\nИСХОДЯЩИЕ СВЯЗИ (Результат этого узла → Запрос):\n");

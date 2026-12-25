@@ -92,7 +92,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                                     &node_models_refs,
                                 );
                                 mcp::agent::render(ui, &mut app.agent_access, &app.canvas.theme);
-                                node_settings_changed |= voice::render_settings(
+                                voice::render_settings(
                                     ui,
                                     &mut app.voice,
                                     &app.canvas.theme,

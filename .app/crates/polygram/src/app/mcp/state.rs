@@ -34,6 +34,7 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
                 "model_override": config.model,
                 "effective_model": effective.config.model,
                 "model_provider": effective.config.provider,
+                "todo": app.sidebar.todos.get(&object.id),
                 "at": [object.rect.x, object.rect.y],
                 "requests": object.requests.iter().map(|entry| entry_json(app, &object.id, entry)).collect::<Vec<_>>(),
                 "results": object.results.iter().map(|entry| entry_json(app, &object.id, entry)).collect::<Vec<_>>(),
@@ -58,6 +59,7 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
         "rev": published.rev,
         "objects": objects,
         "edges": edges,
+        "my_todo": app.sidebar.todos.get(crate::app::sidebar::model::USER_ROOT_ID),
         "node_models": {
             "application": app.voice.text_model(),
             "departments": app.voice.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department),

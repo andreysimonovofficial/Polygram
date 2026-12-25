@@ -11,6 +11,7 @@ use super::{
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, ChatSession, SessionInitiator, SessionStatus},
+    todo::TodoItem,
 };
 
 fn default_true() -> bool {
@@ -119,6 +120,9 @@ pub enum ChatActionKind {
     ForwardMessage {
         source_id: String,
         message_index: usize,
+    },
+    OpenTodo {
+        target_id: String,
     },
     MarkResult {
         process_id: String,
@@ -248,6 +252,8 @@ pub struct SidebarSnapshot {
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     /// Описание Поли — её дополнительный контекст; у Отделов и Процессов оно хранится в Engine.
     pub poly_description: String,
+    /// To-Do пользователя, Отделов и Процессов.
+    pub todos: BTreeMap<String, Vec<TodoItem>>,
     /// Имя пользователя на вершине иерархии. `None` — файл версии, где «Я» ещё не было.
     pub user_name: Option<String>,
 }
@@ -271,6 +277,7 @@ impl Default for SidebarSnapshot {
             viewed_sessions: BTreeMap::new(),
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
+            todos: BTreeMap::new(),
             user_name: None,
         }
     }
@@ -294,6 +301,12 @@ pub struct SidebarState {
     pub session_query: String,
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     pub poly_description: String,
+    pub todos: BTreeMap<String, Vec<TodoItem>>,
+    /// Чей To-Do открыт в окне и что в нём набирают.
+    pub todo_target: Option<String>,
+    pub todo_input: String,
+    /// Куда записана последняя задача: на этот список ведёт кнопка в ответе Поли.
+    pub last_todo_owner: String,
     /// Введённое имя пользователя; пустое показывается как «Я».
     pub user_name: String,
     pub editing_description: bool,
@@ -337,6 +350,10 @@ impl Default for SidebarState {
             session_query: String::new(),
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
+            todos: BTreeMap::new(),
+            todo_target: None,
+            todo_input: String::new(),
+            last_todo_owner: USER_ROOT_ID.to_owned(),
             user_name: String::new(),
             editing_description: false,
             description_input: String::new(),
@@ -788,6 +805,7 @@ impl SidebarState {
             sessions: self.sessions.clone(),
             viewed_sessions: self.viewed_sessions.clone(),
             node_configs: self.node_configs.clone(),
+            todos: self.todos.clone(),
             poly_description: self.poly_description.clone(),
             user_name: Some(self.user_name.trim().to_owned()),
         }
@@ -816,6 +834,10 @@ impl SidebarState {
         self.session_list_open = false;
         self.session_query.clear();
         self.node_configs = snapshot.node_configs;
+        self.todos = snapshot.todos;
+        self.todo_target = None;
+        self.todo_input.clear();
+        self.result_report = None;
         self.poly_description = snapshot.poly_description;
         self.query.clear();
         self.editing_description = false;

@@ -14,6 +14,7 @@ mod settings;
 pub(crate) mod state;
 pub(crate) mod style;
 pub(crate) mod text;
+mod todo;
 mod tree;
 
 use std::collections::BTreeSet;
@@ -61,6 +62,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
 
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
         process::show_user(ui, &mut app.sidebar);
+        todo::render(app, &ctx);
         return;
     }
     let mut target = model::SidebarTarget::resolve(
@@ -124,6 +126,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     }
     render_forward_picker(app, &ctx);
     result_report::render(app, &ctx);
+    todo::render(app, &ctx);
 }
 
 /// Описание Отдела и Процесса принадлежит Engine, описание Поли — Sidebar: на карте её нет.
@@ -252,6 +255,17 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .node_configs
         .retain(|id, _| live_objects.contains(id.as_str()));
+    app.sidebar
+        .todos
+        .retain(|id, _| id == model::USER_ROOT_ID || live_objects.contains(id.as_str()));
+    if app
+        .sidebar
+        .todo_target
+        .as_deref()
+        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id))
+    {
+        app.sidebar.todo_target = None;
+    }
     if app
         .sidebar
         .outgoing_target
