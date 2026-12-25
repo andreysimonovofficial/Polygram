@@ -7,6 +7,7 @@ mod evidence;
 mod mention;
 pub(crate) mod model;
 mod process;
+pub(crate) mod branch;
 mod result_report;
 mod session_panel;
 pub(crate) mod sessions;
@@ -129,6 +130,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     }
     render_forward_picker(app, &ctx);
     result_report::render(app, &ctx);
+    branch::render(app, &ctx);
     todo::render(app, &ctx);
 }
 
@@ -284,6 +286,11 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .is_some_and(|report| !live_objects.contains(report.process_id.as_str()))
     {
         app.sidebar.result_report = None;
+    }
+    if app.sidebar.branch_draft.as_ref().is_some_and(|draft| {
+        !model::is_root_id(&draft.target_id) && !live_objects.contains(draft.target_id.as_str())
+    }) {
+        app.sidebar.branch_draft = None;
     }
     if app
         .sidebar

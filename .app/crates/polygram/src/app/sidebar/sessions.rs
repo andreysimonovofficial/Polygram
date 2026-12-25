@@ -97,6 +97,9 @@ pub struct ChatSession {
     pub open_cycles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SessionLink>,
+    /// Сообщение, от которого начата ветка: более поздние варианты в её историю не входят.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     #[serde(default)]
     pub archived: bool,
     /// Возвращена из архива вручную: автоматически больше не архивируется.
@@ -252,6 +255,37 @@ impl SidebarState {
         id
     }
 
+    /// Начинает новую сессию от готового ответа. Исходная сессия не меняется.
+    pub fn begin_branch(&mut self, target_id: &str, step_event_id: &str, text: &str) -> bool {
+        let source = self
+            .session_of_event(target_id, step_event_id)
+            .map(|session_id| SessionLink {
+                target_id: target_id.to_owned(),
+                session_id,
+            });
+        let Some(source) = source else {
+            return false;
+        };
+        if target_id == AGENT_ROOT_ID {
+            self.start_poly_session();
+        }
+        let event_id = unique_id("branch");
+        self.append_message_once(
+            target_id,
+            super::state::MessageRole::User,
+            text.to_owned(),
+            event_id.clone(),
+        );
+        let Some(id) = self.session_of_event(target_id, &event_id) else {
+            return false;
+        };
+        if let Some(session) = self.session_mut(target_id, &id) {
+            session.source = Some(source);
+            session.branch = Some(step_event_id.to_owned());
+        }
+        true
+    }
+
     /// Начинает новый цикл сотрудника. Прежние сессии при этом не меняются.
     /// У Поли продолжает её сессию.
     pub(super) fn begin_session(
@@ -301,6 +335,7 @@ impl SidebarState {
             cycle_id: None,
             open_cycles: Vec::new(),
             source: None,
+            branch: None,
             archived: false,
             keep: false,
         });
@@ -563,6 +598,7 @@ impl SidebarState {
                         cycle_id: None,
                         open_cycles: Vec::new(),
                         source: None,
+            branch: None,
                         archived: !waiting,
                         keep: false,
                     },

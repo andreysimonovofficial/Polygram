@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{ClaudeAccess, Request};
+use super::{ClaudeAccess, Request, Start};
 use crate::app::{mcp::agent, paths};
 
 const MISSING: &str =
@@ -33,7 +33,7 @@ pub(super) struct Run {
 }
 
 impl Run {
-    /// `session` — продолжаемая сессия Claude Code, пустая строка начинает новую.
+    /// `session` — сессия Claude Code, которую ведёт чат; пустая строка начинает новую.
     pub(super) fn start(request: Request, session: &str) -> Result<Self, String> {
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
         command
@@ -163,8 +163,19 @@ pub(super) fn arguments(request: &Request, session: &str) -> Vec<String> {
             "mcp__polygram".to_owned(),
         ]);
     }
-    if !session.is_empty() {
-        arguments.extend(["--resume".to_owned(), session.to_owned()]);
+    match &request.start {
+        Start::Chat if !session.is_empty() => {
+            arguments.extend(["--resume".to_owned(), session.to_owned()]);
+        }
+        // Исходная сессия остаётся нетронутой: ветка получает собственный номер.
+        Start::Branch(step) => arguments.extend([
+            "--resume".to_owned(),
+            step.session.clone(),
+            "--resume-session-at".to_owned(),
+            step.message.clone(),
+            "--fork-session".to_owned(),
+        ]),
+        Start::Chat | Start::New => {}
     }
     arguments
 }

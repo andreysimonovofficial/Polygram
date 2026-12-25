@@ -3,6 +3,7 @@
 use super::{control::ProductionControl, open_path::open_path};
 use crate::app::{
     persistence,
+    sidebar::branch::BranchDraft,
     sidebar::sessions::SessionStatus,
     sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole},
     PolygramApp,
@@ -69,6 +70,13 @@ impl PolygramApp {
             }
             ChatActionKind::OpenTodo { target_id } => {
                 self.sidebar.open_todo(&target_id);
+                Ok(())
+            }
+            ChatActionKind::RepeatInBranch {
+                target_id,
+                event_id,
+            } => {
+                self.sidebar.branch_draft = Some(BranchDraft::new(target_id, event_id));
                 Ok(())
             }
             ChatActionKind::MarkResult {

@@ -752,3 +752,35 @@ fn whole_call_with_a_node_is_one_chat_session() {
     assert!(state.append_call_turn("205", "call-b:1", "Новый звонок", "Слушаю."));
     assert_eq!(state.sessions["205"].len(), 2);
 }
+
+#[test]
+fn branch_history_stops_at_the_chosen_answer() {
+    use crate::app::sidebar::{model::AGENT_ROOT_ID, state::MessageRole};
+    use crate::app::test_support::test_app;
+    let (mut app, directory) = test_app("branch_history");
+    for (session, answer) in [("удачный", "good"), ("неудачный", "bad")] {
+        app.sidebar.start_poly_session();
+        for (role, text, event) in [
+            (MessageRole::User, format!("Запрос, {session}"), format!("{answer}-question")),
+            (MessageRole::Agent, format!("Ответ, {session}"), answer.to_owned()),
+        ] {
+            app.sidebar.append_message_once(AGENT_ROOT_ID, role, text, event);
+        }
+    }
+    assert!(!app.sidebar.begin_branch(AGENT_ROOT_ID, "missing", "Повтори"));
+    assert!(app.sidebar.begin_branch(AGENT_ROOT_ID, "good", "Повтори этот результат"));
+    let history: Vec<String> = app
+        .node_text_history(AGENT_ROOT_ID, true)
+        .into_iter()
+        .map(|message| message.text)
+        .collect();
+    assert_eq!(history.last().map(String::as_str), Some("Ответ, удачный"));
+    assert!(!history.iter().any(|text| text.contains("неудачный")));
+
+    let sessions = app.sidebar.chat_sessions(AGENT_ROOT_ID);
+    let branch = sessions.last().unwrap();
+    assert_eq!(branch.title, "Повтори этот результат");
+    assert_eq!(branch.source.as_ref().unwrap().session_id, sessions[0].id);
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

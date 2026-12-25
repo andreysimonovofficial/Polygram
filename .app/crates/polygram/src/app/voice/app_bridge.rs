@@ -239,7 +239,8 @@ impl PolygramApp {
             .map(|(_, message)| message)
             .collect();
         let session_id = messages[trigger_index].session_id.as_deref();
-        let history = session_last(target_id, session_id, previous)
+        let history = self
+            .conversation(target_id, session_id, previous)
             .into_iter()
             .rev()
             .take(limit)
@@ -374,7 +375,21 @@ impl PolygramApp {
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         if self.sidebar.node_config(target_id).claude.enabled {
-            let started = self.submit_claude(&target, &request_id, text, incoming.source_id.is_none());
+            let started = {
+                let step = self
+                    .sidebar
+                    .session(target_id, &session_id)
+                    .and_then(|session| session.branch.clone())
+                    .and_then(|event_id| {
+                        let messages = self.sidebar.chats.get(target_id)?;
+                        messages
+                            .iter()
+                            .find(|message| message.event_id.as_deref() == Some(&event_id))
+                            .cloned()
+                    });
+                let from_user = incoming.source_id.is_none();
+                self.submit_claude(&target, &request_id, text, from_user, step.as_ref())
+            };
             return self.reply_started(target_id, &session_id, &request_id, started);
         }
         let config = if target.kind == SidebarTargetKind::Poly {
@@ -430,8 +445,34 @@ impl PolygramApp {
         }
     }
 
+    /// Ветка помнит разговор до выбранного ответа и собственные сообщения.
+    fn conversation<'a>(
+        &self,
+        target_id: &str,
+        session_id: Option<&str>,
+        mut messages: Vec<&'a SidebarMessage>,
+    ) -> Vec<&'a SidebarMessage> {
+        let step = session_id
+            .and_then(|id| self.sidebar.session(target_id, id)?.branch.as_deref())
+            .and_then(|event_id| {
+                messages
+                    .iter()
+                    .position(|message| message.event_id.as_deref() == Some(event_id))
+            })
+            .filter(|step| messages[*step].session_id.as_deref() != session_id);
+        let Some(step) = step else {
+            return session_last(target_id, session_id, messages);
+        };
+        let mut own = messages.split_off(step + 1);
+        own.retain(|message| message.session_id.as_deref() == session_id);
+        let source = messages[step].session_id.as_deref();
+        let mut history = self.conversation(target_id, source, messages);
+        history.extend(own);
+        history
+    }
+
     /// История узла ограничивается настройкой; текущее входящее не дублируется.
-    fn node_text_history(&self, target_id: &str, skip_last: bool) -> Vec<TextHistoryMessage> {
+    pub(super) fn node_text_history(&self, target_id: &str, skip_last: bool) -> Vec<TextHistoryMessage> {
         let limit = self.voice.node_context_messages();
         let messages = self
             .sidebar
@@ -442,7 +483,7 @@ impl PolygramApp {
             .last()
             .and_then(|message| message.session_id.as_deref());
         let length = messages.len().saturating_sub(usize::from(skip_last));
-        session_last(target_id, session_id, messages[..length].iter().collect())
+        self.conversation(target_id, session_id, messages[..length].iter().collect())
             .into_iter()
             .rev()
             .take(limit)

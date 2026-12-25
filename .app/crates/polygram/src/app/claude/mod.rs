@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
-use super::sidebar::state::ChatWidget;
+use super::sidebar::state::{ChatWidget, SidebarMessage};
 use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use settings::render as render_settings;
@@ -87,6 +87,16 @@ struct Request {
     system: String,
     folder: String,
     access: ClaudeAccess,
+    start: Start,
+}
+
+/// Откуда продолжать разговор.
+#[derive(Clone, Debug, PartialEq)]
+enum Start {
+    /// Сессия, которую ведёт чат.
+    Chat,
+    New,
+    Branch(ClaudeStep),
 }
 
 #[derive(Default)]
@@ -120,14 +130,26 @@ impl PolygramApp {
         &mut self,
         target: &SidebarTarget,
         request_id: &str,
-        prompt: String,
+        mut prompt: String,
         from_user: bool,
+        branch: Option<&SidebarMessage>,
     ) -> Result<(), String> {
         let link = self.sidebar.node_config(&target.id).claude;
         if !Path::new(&link.folder).is_dir() {
             return Err("Выберите папку для Claude Code в настройках этого чата.".to_owned());
         }
         run::program()?;
+        let start = match branch {
+            None => Start::Chat,
+            Some(message) => match &message.claude {
+                Some(step) if step.folder == link.folder => Start::Branch(step.clone()),
+                // Ответ дала другая модель или другая папка: показываем его текстом.
+                _ => {
+                    prompt = format!("Результат, который нужно повторить:\n{}\n\n{prompt}", message.text);
+                    Start::New
+                }
+            },
+        };
         let mut system = self.node_system_instruction(target).unwrap_or_default();
         system.push_str(
             "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
@@ -141,6 +163,7 @@ impl PolygramApp {
             system,
             folder: link.folder,
             access: if from_user { link.access } else { ClaudeAccess::Read },
+            start,
         });
         Ok(())
     }
@@ -208,8 +231,12 @@ impl PolygramApp {
                 break;
             };
             let link = self.sidebar.node_config(&request.target_id).claude;
-            let session = (link.folder == request.folder).then_some(link.session);
-            match Run::start(request.clone(), &session.unwrap_or_default()) {
+            let session = if link.folder == request.folder {
+                link.session
+            } else {
+                String::new()
+            };
+            match Run::start(request.clone(), &session) {
                 Ok(run) => self.claude.runs.push(run),
                 Err(error) => self.finish_claude(&request, Err(error), None),
             }

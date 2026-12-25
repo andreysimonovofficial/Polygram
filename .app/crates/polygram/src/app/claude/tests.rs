@@ -43,6 +43,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         system: "Контекст".to_owned(),
         folder: app.sidebar.node_config("205").claude.folder,
         access,
+        start: Start::Chat,
     }
 }
 
@@ -131,13 +132,54 @@ fn only_the_users_own_message_gets_the_chosen_access() {
     }
     let (mut app, directory) = app_with_claude("claude_access", ClaudeAccess::Auto);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-    app.submit_claude(&target, "a", "Сделай".to_owned(), true).unwrap();
-    app.submit_claude(&target, "b", "Сделай".to_owned(), false).unwrap();
+    app.submit_claude(&target, "a", "Сделай".to_owned(), true, None).unwrap();
+    app.submit_claude(&target, "b", "Сделай".to_owned(), false, None).unwrap();
     assert_eq!(app.claude.queue[0].access, ClaudeAccess::Auto);
     assert_eq!(app.claude.queue[1].access, ClaudeAccess::Read);
     assert!(app.claude.activity("205").is_some());
     app.stop_claude("205");
     assert!(app.claude.activity("205").is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn branch_forks_the_chosen_answer_and_quotes_answers_of_other_models() {
+    let (mut app, directory) = app_with_claude("claude_branch", ClaudeAccess::Edit);
+    let mut branch = request(&app, ClaudeAccess::Edit);
+    let step = ClaudeStep {
+        session: "good".to_owned(),
+        folder: branch.folder.clone(),
+        message: "m1".to_owned(),
+    };
+    branch.start = Start::Branch(step.clone());
+    let arguments = arguments(&branch, "old");
+    assert!(!arguments.iter().any(|argument| argument == "old"));
+    assert!(arguments
+        .windows(5)
+        .any(|part| part == ["--resume", "good", "--resume-session-at", "m1", "--fork-session"]));
+
+    if run::program().is_ok() {
+        app.sidebar.append_message_once(
+            "205",
+            MessageRole::Agent,
+            "Удачный бургер".to_owned(),
+            "good-answer".to_owned(),
+        );
+        for claude in [Some(step.clone()), None] {
+            let message = app.sidebar.chats.get_mut("205").unwrap().iter_mut();
+            message
+                .filter(|message| message.event_id.as_deref() == Some("good-answer"))
+                .for_each(|message| message.claude.clone_from(&claude));
+            assert!(app.sidebar.begin_branch("205", "good-answer", "Повтори этот результат"));
+            assert!(app.queue_node_agent_reply("205", 0).unwrap());
+        }
+        assert_eq!(app.claude.queue[0].start, Start::Branch(step));
+        assert_eq!(app.claude.queue[0].access, ClaudeAccess::Edit);
+        assert!(!app.claude.queue[0].prompt.contains("Удачный бургер"));
+        assert_eq!(app.claude.queue[1].start, Start::New);
+        assert!(app.claude.queue[1].prompt.contains("Удачный бургер"));
+    }
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

@@ -204,7 +204,8 @@ fn render_meta(
     };
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     // Справа налево порядок обратный, чтобы время всегда стояло первым.
-    let order = if user { [3, 2, 1, 0] } else { [0, 1, 2, 3] };
+    let order = if user { [4, 3, 2, 1, 0] } else { [0, 1, 2, 3, 4] };
+    let branch_from = super::branch::step(state, target_id, message);
     for item in order {
         match (item, sender) {
             // Старые сообщения хранят вместо времени слово «сейчас».
@@ -230,7 +231,7 @@ fn render_meta(
             }
             (2, _) if is_process => {
                 // Рядом с третьей кнопкой полная надпись не помещается в узкую панель.
-                let label = if sender.is_some() {
+                let label = if sender.is_some() || branch_from.is_some() {
                     "Результат"
                 } else {
                     "Отметить как результат"
@@ -243,6 +244,26 @@ fn render_meta(
                         kind: ChatActionKind::MarkResult {
                             process_id: target_id.to_owned(),
                             message_index,
+                        },
+                    });
+                }
+            }
+            (4, _) => {
+                let Some(event_id) = branch_from else {
+                    continue;
+                };
+                // В чате Процесса рядом стоит «Результат», полная надпись не помещается.
+                let label = if is_process { "Повторить" } else { "Повторить в новой ветке" };
+                let button = ui
+                    .small_button(label)
+                    .on_hover_text("Повторить в новой ветке");
+                if button.clicked() {
+                    actions.push(ChatAction {
+                        id: format!("branch:{target_id}:{event_id}"),
+                        label: label.to_owned(),
+                        kind: ChatActionKind::RepeatInBranch {
+                            target_id: target_id.to_owned(),
+                            event_id: event_id.to_owned(),
                         },
                     });
                 }

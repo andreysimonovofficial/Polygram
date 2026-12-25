@@ -132,6 +132,10 @@ pub enum ChatActionKind {
     OpenTodo {
         target_id: String,
     },
+    RepeatInBranch {
+        target_id: String,
+        event_id: String,
+    },
     MarkResult {
         process_id: String,
         message_index: usize,
@@ -336,6 +340,7 @@ pub struct SidebarState {
     pub forward_message: Option<(String, usize)>,
     /// Сообщение Процесса, которое отмечают как результат.
     pub result_report: Option<super::result_report::ResultReport>,
+    pub branch_draft: Option<super::branch::BranchDraft>,
     /// Временный ввод нового секрета; никогда не входит в снимок.
     pub secret_inputs: BTreeMap<String, String>,
     pub image_cache: super::chat_image::ImageCache,
@@ -376,6 +381,7 @@ impl Default for SidebarState {
             mention_closed: None,
             forward_message: None,
             result_report: None,
+            branch_draft: None,
             secret_inputs: BTreeMap::new(),
             image_cache: super::chat_image::ImageCache::default(),
             settings_target: None,
@@ -850,6 +856,7 @@ impl SidebarState {
         self.todo_target = None;
         self.todo_input.clear();
         self.result_report = None;
+        self.branch_draft = None;
         self.poly_description = snapshot.poly_description;
         self.query.clear();
         self.editing_description = false;
