@@ -34,7 +34,7 @@ impl Canvas {
         {
             let delta = ui.input(|input| input.pointer.delta());
             if delta.x != 0.0 || delta.y != 0.0 {
-                self.camera.offset += delta;
+                self.camera.pan(delta);
                 ctx.request_repaint();
             }
         }
