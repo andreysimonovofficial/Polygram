@@ -76,6 +76,11 @@ impl Remote {
         self.info()
     }
 
+    /// Команда о карте. Содержание разбирает `map.rs`.
+    pub(super) fn map(&self, command: JsonValue) -> Result<JsonValue, Failure> {
+        self.call(&command)
+    }
+
     fn call(&self, command: &JsonValue) -> Result<JsonValue, Failure> {
         let id = random_id().map_err(Failure::Refused)?;
         let sealed = self.secret.seal(Side::Asking, &id, command).map_err(Failure::Refused)?;

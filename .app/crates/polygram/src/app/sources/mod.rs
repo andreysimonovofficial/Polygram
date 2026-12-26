@@ -546,7 +546,7 @@ impl SourcesState {
     }
 
     /// Обрабатывает ответы worker-ов и планирует периодические обновления.
-    pub fn tick(&mut self) -> Vec<BoundValueUpdate> {
+    pub fn tick(&mut self, only_with_key: bool) -> Vec<BoundValueUpdate> {
         let mut updates = std::mem::take(&mut self.pending_updates);
         self.poll_oauth_authorizations();
         for outcome in self.service.poll() {
@@ -574,6 +574,7 @@ impl SourcesState {
             .sources()
             .iter()
             .filter(|source| source.enabled && !source.deleted)
+            .filter(|source| !only_with_key || source.auth_mode != model::AuthMode::None)
             .filter(|source| {
                 source.auth_mode != model::AuthMode::OAuth2Refresh
                     || !source.auth_secret_ref.is_empty()
@@ -636,7 +637,7 @@ mod tests {
                 entry: "subscribers".to_owned(),
             },
         );
-        let updates = state.tick();
+        let updates = state.tick(false);
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].value, MetricValue::Number(42.0));
     }

@@ -59,6 +59,9 @@ pub(super) struct Host {
     pub(super) notice: String,
 }
 
+/// Выполняет команду о карте: сама карта хранится не здесь.
+pub(super) type MapCommand<'a> = &'a mut dyn FnMut(&str, &JsonValue) -> Result<JsonValue, String>;
+
 fn secret_name(device: &str) -> String {
     format!("DEVICE_FROM_{device}")
 }
@@ -142,13 +145,35 @@ impl Host {
     }
 
     /// Сообщение другого устройства того же аккаунта. Отправителя называет сервис аккаунта.
-    pub(super) fn request(&mut self, device: &str, name: &str, message: &JsonValue, key: Result<Option<String>, String>) -> JsonValue {
+    pub(super) fn request(
+        &mut self,
+        device: &str,
+        name: &str,
+        message: &JsonValue,
+        key: Result<Option<String>, String>,
+        map: MapCommand<'_>,
+    ) -> JsonValue {
         if !self.settings.server || device.is_empty() {
             return json!({ "error": "Этот компьютер больше не сервер." });
         }
         match message["step"].as_str() {
             Some("hello") => self.hello(device, name, message).unwrap_or_else(|error| json!({ "error": error })),
-            Some("work") => self.sealed(device, message, key).unwrap_or_else(|| json!({ "unknown": true })),
+            Some("work") => {
+                let Some((secret, id, command)) = self.unseal(device, message) else { return json!({ "unknown": true }) };
+                let reply = if !self.allowed(device) {
+                    json!({ "waiting": true })
+                } else {
+                    let result = match command["op"].as_str() {
+                        Some(op) if op.starts_with("map") => map(device, &command),
+                        _ => self.work(device, &command, key),
+                    };
+                    result.unwrap_or_else(|error| json!({ "error": error }))
+                };
+                match secret.seal(Side::Server, &id, &reply) {
+                    Ok(sealed) => json!({ "sealed": sealed }),
+                    Err(error) => json!({ "error": error }),
+                }
+            }
             _ => json!({ "error": "Обновите Polygram на обоих компьютерах." }),
         }
     }
@@ -174,27 +199,19 @@ impl Host {
         self.settings.devices.iter().any(|known| known == device)
     }
 
-    fn sealed(&mut self, device: &str, message: &JsonValue, key: Result<Option<String>, String>) -> Option<JsonValue> {
-        let secret = match self.secrets.get(device) {
-            Some(secret) => secret.clone(),
-            None => {
-                let secret = store::load(&secret_name(device)).as_deref().and_then(Secret::from_stored)?;
-                self.secrets.insert(device.to_owned(), secret.clone());
-                secret
-            }
-        };
+    /// Расшифрованная команда. `None` — ключ устройства неизвестен, ему нужно представиться заново.
+    fn unseal(&mut self, device: &str, message: &JsonValue) -> Option<(Secret, String, JsonValue)> {
+        if !self.allowed(device) && !self.waiting.iter().any(|known| known.id == device) {
+            return None;
+        }
+        if !self.secrets.contains_key(device) {
+            let secret = store::load(&secret_name(device)).as_deref().and_then(Secret::from_stored)?;
+            self.secrets.insert(device.to_owned(), secret);
+        }
+        let secret = self.secrets.get(device)?.clone();
         let envelope: Envelope = serde_json::from_value(message["sealed"].clone()).ok()?;
         let command = secret.open(Side::Asking, &envelope)?;
-        let reply = if self.allowed(device) {
-            self.work(device, &command, key).unwrap_or_else(|error| json!({ "error": error }))
-        } else if self.waiting.iter().any(|known| known.id == device) {
-            json!({ "waiting": true })
-        } else {
-            // После перезапуска новый компьютер представляется заново.
-            return None;
-        };
-        let sealed = secret.seal(Side::Server, &envelope.id, &reply).ok()?;
-        Some(json!({ "sealed": sealed }))
+        Some((secret, envelope.id, command))
     }
 
     pub(super) fn running(&self) -> usize {

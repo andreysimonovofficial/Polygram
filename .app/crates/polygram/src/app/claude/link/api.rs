@@ -67,6 +67,10 @@ impl Api {
         (self.0)("remove", &json!({ "id": id })).map(|_| ())
     }
 
+    pub(super) fn backup(&self, action: &str, body: &JsonValue) -> Result<JsonValue, Failure> {
+        (self.0)(&format!("backup/{action}"), body)
+    }
+
     /// Сообщение Polygram на другом устройстве и его ответ. Ошибка — сообщение не дошло.
     pub(super) fn send(&self, to: &str, message: &JsonValue) -> Result<JsonValue, String> {
         let answer = (self.0)("send", &json!({ "to": to, "body": message.to_string() })).map_err(Failure::text)?;

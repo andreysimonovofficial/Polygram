@@ -3621,6 +3621,7 @@ dependencies = [
  "egui",
  "egui-lucide",
  "egui_extras",
+ "flate2",
  "image",
  "keyring",
  "polygram-canvas",

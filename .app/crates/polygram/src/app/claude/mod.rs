@@ -18,7 +18,7 @@ use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
 use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
-pub(crate) use link::{render_confirmation as render_device_link, render_devices};
+pub(crate) use link::{render_confirmation as render_device_link, render_devices, render_internet_backups};
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
@@ -218,7 +218,7 @@ impl PolygramApp {
         from_user: bool,
     ) -> Result<(), String> {
         let link = self.sidebar.node_config(&target.id).claude;
-        let server = self.claude.links.server().is_some();
+        let server = self.claude.links.work_server().is_some();
         let folder = if server { link.server_folder } else { self.folder_here(&target.id)? };
         let system = self.node_system_instruction(target).unwrap_or_default();
         self.claude.queue.push_back(Request {

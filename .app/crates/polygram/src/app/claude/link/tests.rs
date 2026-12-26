@@ -55,7 +55,7 @@ impl Service {
                         return Err(ApiFailure::Other("не в сети".to_owned()));
                     }
                     let message: JsonValue = serde_json::from_str(body["body"].as_str().unwrap()).unwrap();
-                    let reply = service.server.lock().unwrap().host.request(&me, &name, &message, Err("нет ключа".to_owned()));
+                    let reply = service.server.lock().unwrap().host.request(&me, &name, &message, Err("нет ключа".to_owned()), &mut |_, _| Err("нет карты".to_owned()));
                     service.seen.lock().unwrap().push_str(&format!("{message}{reply}"));
                     Ok(json!({ "body": reply.to_string() }))
                 }
@@ -108,7 +108,9 @@ fn signing_in_on_both_computers_is_enough() {
     assert!(laptop.ready());
 
     laptop.choose(None);
-    assert!(laptop.server().is_none() && laptop.remote().is_none());
+    settle(&mut laptop);
+    // Агенты работают здесь, но карта остаётся общей.
+    assert!(laptop.work_server().is_none() && laptop.ready());
 }
 
 #[test]
@@ -176,7 +178,7 @@ fn an_old_or_foreign_command_starts_nothing() {
     let secret: Secret = laptop.secret.clone().unwrap().1;
     let ask = |from: &str, command: JsonValue| {
         let sealed = secret.seal(Side::Asking, "1", &command).unwrap();
-        let reply = service.server.lock().unwrap().host.request(from, "", &json!({ "step": "work", "sealed": sealed }), Ok(None));
+        let reply = service.server.lock().unwrap().host.request(from, "", &json!({ "step": "work", "sealed": sealed }), Ok(None), &mut |_, _| Err("нет карты".to_owned()));
         serde_json::from_value::<Envelope>(reply["sealed"].clone()).ok().and_then(|sealed| secret.open(Side::Server, &sealed))
     };
     let info = ask("a", json!({ "op": "info" })).unwrap();
@@ -227,4 +229,122 @@ fn outside_of_the_envelope_there_are_only_the_step_and_the_number() {
     let sealed = Secret::from_stored(&"07".repeat(32)).unwrap().seal(Side::Asking, "1", &json!({ "prompt": "тайна" })).unwrap();
     let fields: BTreeMap<String, String> = serde_json::from_value(json!(sealed)).unwrap();
     assert_eq!(fields.keys().collect::<Vec<_>>(), ["data", "id"]);
+}
+
+/// Полный путь карты: ноутбук и сервер с настоящими окнами, между ними сервис аккаунта.
+#[test]
+fn the_laptop_and_the_server_keep_one_map() {
+    use crate::app::test_support::test_app;
+    use crate::app::PolygramApp;
+    use polygram_core::{Command, NodeKind};
+    use std::sync::mpsc::{channel, Sender};
+
+    fn add(app: &mut PolygramApp, id: &str, name: &str) {
+        app.apply_cmd(Command::AddObject {
+            id: Some(id.to_owned()), name: name.to_owned(), kind: NodeKind::Process, author: None, at: None,
+            parent: None, icon: None, description: None, direction: None,
+        });
+        crate::app::persistence::save_now(app);
+    }
+    let names = |app: &PolygramApp| {
+        let mut names: Vec<String> = app.canvas.objects.iter().map(|object| object.name.clone()).collect();
+        names.sort();
+        names
+    };
+    let (mut server, first) = test_app("one_map_server");
+    let (mut laptop, second) = test_app("one_map_laptop");
+    server.claude.links.set_server(true);
+    let (calls, waiting) = channel::<(String, Sender<String>)>();
+    let online = Arc::new(Mutex::new(true));
+    let seen = online.clone();
+    laptop.claude.links.account.api = Some(Api::with_transport(Arc::new(move |path, body| {
+        let online = *seen.lock().unwrap();
+        let mut devices = vec![device("s", true), device("a", false)];
+        devices[0].online = online;
+        if path == "list" {
+            return Ok(json!({ "email": "a@b.c", "me": "a", "devices": devices }));
+        }
+        if !online {
+            return Err(ApiFailure::Other("не в сети".to_owned()));
+        }
+        let (answer, ready) = channel();
+        calls.send((body["body"].as_str().unwrap().to_owned(), answer)).unwrap();
+        Ok(json!({ "body": ready.recv().unwrap() }))
+    })));
+    let context = egui::Context::default();
+    let mut run = |laptop: &mut PolygramApp, server: &mut PolygramApp| {
+        laptop.claude.links.show();
+        laptop.claude.links.map.wake();
+        for _ in 0..150 {
+            laptop.claude.tick_link(&context);
+            laptop.tick_shared_map(&context);
+            for (body, answer) in waiting.try_iter() {
+                let reply = server.account_message(&json!({ "kind": "device", "from": { "id": "a", "name": "Ноутбук" }, "body": body }));
+                answer.send(reply["body"].as_str().unwrap().to_owned()).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    // За основу берётся карта ноутбука.
+    add(&mut laptop, "001", "Отдел ноутбука");
+    run(&mut laptop, &mut server);
+    assert_eq!(names(&server), ["Отдел ноутбука"], "{}", laptop.claude.links.map.notice);
+    assert!(laptop.claude.links.map.synced);
+
+    // Без связи каждый работает со своей копией, потом правки соединяются.
+    *online.lock().unwrap() = false;
+    add(&mut laptop, "002", "Без интернета");
+    add(&mut server, "003", "На сервере");
+    run(&mut laptop, &mut server);
+    assert_eq!(names(&server), ["На сервере", "Отдел ноутбука"]);
+    *online.lock().unwrap() = true;
+    run(&mut laptop, &mut server);
+    let all = ["Без интернета", "На сервере", "Отдел ноутбука"];
+    assert_eq!(names(&laptop), all);
+    assert_eq!(names(&server), all);
+
+    // Большая карта идёт частями.
+    let long = "д".repeat(700_000);
+    laptop.sidebar.append_message_once("001", crate::app::sidebar::state::MessageRole::User, long.clone(), "long".to_owned());
+    crate::app::persistence::save_now(&mut laptop);
+    run(&mut laptop, &mut server);
+    assert_eq!(server.sidebar.chats["001"].last().unwrap().text, long);
+
+    // Пропавший файл карты ничего не стирает: карту возвращает другой компьютер.
+    let lose = |app: &mut PolygramApp| {
+        let gone = crate::app::shared_map::capture(app).into_keys().map(|name| (name, JsonValue::Null)).collect();
+        crate::app::shared_map::apply(app, gone).unwrap();
+        assert!(names(app).is_empty());
+    };
+    lose(&mut laptop);
+    run(&mut laptop, &mut server);
+    assert_eq!((names(&laptop), names(&server)), (all.map(str::to_owned).to_vec(), all.map(str::to_owned).to_vec()));
+    lose(&mut server);
+    run(&mut laptop, &mut server);
+    assert_eq!((names(&laptop), names(&server)), (all.map(str::to_owned).to_vec(), all.map(str::to_owned).to_vec()));
+
+    // Новый пустой компьютер получает карту и ничего не удаляет.
+    lose(&mut laptop);
+    laptop.claude.links.map = Default::default();
+    run(&mut laptop, &mut server);
+    run(&mut laptop, &mut server);
+    assert_eq!((names(&laptop), names(&server)), (all.map(str::to_owned).to_vec(), all.map(str::to_owned).to_vec()));
+    // Общая карта ещё не начата, а карта есть только на сервере.
+    lose(&mut laptop);
+    laptop.claude.links.map = Default::default();
+    server.claude.links.map = Default::default();
+    run(&mut laptop, &mut server);
+    run(&mut laptop, &mut server);
+    assert_eq!((names(&laptop), names(&server)), (all.map(str::to_owned).to_vec(), all.map(str::to_owned).to_vec()));
+
+    // Компьютер с другой картой присоединяется к общей, своя остаётся в копии.
+    laptop.claude.links.map = Default::default();
+    add(&mut laptop, "004", "Только здесь");
+    run(&mut laptop, &mut server);
+    assert_eq!(names(&laptop), all);
+    assert!(laptop.claude.links.map.notice.contains("Резервных копиях"));
+    drop((laptop, server));
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
 }

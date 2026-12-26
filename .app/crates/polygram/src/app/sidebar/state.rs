@@ -278,6 +278,9 @@ pub struct SidebarSnapshot {
     /// Claude Code работает со своим ключом API; по умолчанию — с подпиской.
     #[serde(default)]
     pub claude_own_key: bool,
+    /// Копии карты хранятся в интернете. Включает только человек.
+    #[serde(default)]
+    pub internet_backups: bool,
     /// Имя пользователя на вершине иерархии. `None` — файл версии, где «Я» ещё не было.
     pub user_name: Option<String>,
 }
@@ -303,6 +306,7 @@ impl Default for SidebarSnapshot {
             poly_description: String::new(),
             todos: BTreeMap::new(),
             claude_own_key: false,
+            internet_backups: false,
             user_name: None,
         }
     }
@@ -329,6 +333,7 @@ pub struct SidebarState {
     pub todos: BTreeMap<String, Vec<TodoItem>>,
     /// Чей To-Do открыт в окне и что в нём набирают.
     pub claude_own_key: bool,
+    pub internet_backups: bool,
     /// Результаты, отмеченные исполнителем до конца ответа.
     pub pending_results: Vec<super::result_report::PendingResult>,
     pub todo_target: Option<String>,
@@ -382,6 +387,7 @@ impl Default for SidebarState {
             poly_description: String::new(),
             todos: BTreeMap::new(),
             claude_own_key: false,
+            internet_backups: false,
             pending_results: Vec::new(),
             todo_target: None,
             todo_input: String::new(),
@@ -852,6 +858,7 @@ impl SidebarState {
             todos: self.todos.clone(),
             poly_description: self.poly_description.clone(),
             claude_own_key: self.claude_own_key,
+            internet_backups: self.internet_backups,
             user_name: Some(self.user_name.trim().to_owned()),
         }
     }
@@ -881,6 +888,7 @@ impl SidebarState {
         self.node_configs = snapshot.node_configs;
         self.todos = snapshot.todos;
         self.claude_own_key = snapshot.claude_own_key;
+        self.internet_backups = snapshot.internet_backups;
         self.todo_target = None;
         self.todo_input.clear();
         self.todo_query.clear();

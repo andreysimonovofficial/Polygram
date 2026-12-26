@@ -87,6 +87,11 @@ impl ProductionState {
         self.tour = None;
     }
 
+    /// Общая часть пришла с другого компьютера: идущие здесь запуски продолжаются.
+    pub(crate) fn adopt(&mut self, snapshot: ProductionSnapshot) {
+        self.data = snapshot;
+    }
+
     pub(crate) fn active_process_ids(&self) -> BTreeSet<String> {
         self.workers.keys().cloned().collect()
     }

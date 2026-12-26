@@ -6,7 +6,9 @@
 mod account;
 mod api;
 mod client;
+mod cloud;
 mod host;
+mod map;
 mod secure;
 mod sign_in;
 mod store;
@@ -23,6 +25,7 @@ pub(super) use client::Remote;
 use client::{Failure, Newcomer, ServerInfo};
 use host::Host;
 use secure::Secret;
+pub(crate) use cloud::render_internet_backups;
 pub(crate) use window::{render as render_devices, render_confirmation};
 
 use crate::app::{autostart, voice::key_store, PolygramApp};
@@ -48,6 +51,8 @@ enum Answer {
 pub(super) struct ClaudeLinks {
     host: Host,
     account: Account,
+    map: map::SharedMap,
+    cloud: cloud::Cloud,
     /// Ключ сервера, с которым этот компьютер уже познакомился.
     secret: Option<(String, Secret)>,
     info: Option<ServerInfo>,
@@ -72,10 +77,14 @@ impl ClaudeLinks {
         self.host.running() > 0
     }
 
-    /// Сервер, выбранный для работы. `None` — агенты работают на этом компьютере.
+    /// Сервер, которому поручают работу. `None` — агенты работают на этом компьютере.
+    pub(super) fn work_server(&self) -> Option<Server> {
+        self.server().filter(|_| !self.host.settings.here)
+    }
+
+    /// Сервер с общей картой. Она одна, где бы ни работали агенты.
     pub(super) fn server(&self) -> Option<Server> {
-        let settings = &self.host.settings;
-        let known = settings.known.clone().filter(|_| !settings.here && self.account.signed_in())?;
+        let known = self.host.settings.known.clone().filter(|_| self.account.signed_in())?;
         let online = match self.account.device(&known.id) {
             // Человек снял с него галочку «Это сервер».
             Some(device) if !device.server => return None,
@@ -214,7 +223,7 @@ impl ClaudeLinks {
         }
         // Первый сервер выбирается сам, дальше решает человек. Сам сервер работу никому не передаёт.
         let settings = &mut self.host.settings;
-        if settings.known.is_none() && !settings.here && !mine {
+        if settings.known.is_none() && !mine {
             let server = listing.devices.iter().find(|device| device.server && device.id != listing.me);
             if let Some(server) = server {
                 settings.known = Some(Newcomer { id: server.id.clone(), name: server.name.clone() });
@@ -222,6 +231,7 @@ impl ClaudeLinks {
             }
         }
         self.next = None;
+        self.map.wake();
     }
 
     /// Владелец узнал новый компьютер.
@@ -240,10 +250,16 @@ impl super::ClaudeState {
     pub(crate) fn load_link(&mut self, ctx: &egui::Context) {
         self.links.host.load();
         self.links.account.load(ctx);
+        self.links.map.load();
         // Ключи прежней связи по коду больше не нужны.
         for old in ["CLAUDE_SERVER_HOST", "CLAUDE_SERVER_LAPTOP", "ACCOUNT_LINKED_SERVER"] {
             let _ = store::delete(old);
         }
+    }
+
+    /// Карту обновляет сервер: второй такой же запрос с этого компьютера не нужен.
+    pub(crate) fn server_refreshes_sources(&self) -> bool {
+        self.links.ready()
     }
 
     /// Этот компьютер работает сервером для других устройств аккаунта.
@@ -276,17 +292,28 @@ impl PolygramApp {
             return json!({ "body": "{}" });
         }
         let text = |value: &JsonValue| value.as_str().unwrap_or_default().to_owned();
-        let message = serde_json::from_str(&text(&params["body"])).unwrap_or_default();
+        let message: JsonValue = serde_json::from_str(&text(&params["body"])).unwrap_or_default();
         let key = self.claude_key();
         let from = &params["from"];
-        let reply = self.claude.links.host.request(&text(&from["id"]), &text(&from["name"]), &message, key);
+        let device = text(&from["id"]);
+        // Сервер говорит, что карта изменилась: пора её забрать.
+        if message["step"] == "changed" {
+            if self.claude.links.server().is_some_and(|server| server.id == device) {
+                self.claude.links.map.wake();
+            }
+            return json!({ "body": "{}" });
+        }
+        let mut host = std::mem::take(&mut self.claude.links.host);
+        let name = text(&from["name"]);
+        let reply = host.request(&device, &name, &message, key, &mut |device, command| self.map_command(device, command));
+        self.claude.links.host = host;
         json!({ "body": reply.to_string() })
     }
 
     pub(crate) fn list_devices(&mut self) -> Result<JsonValue, String> {
         let links = &mut self.claude.links;
         links.account.refresh();
-        let server = links.server().map(|server| server.id);
+        let server = links.work_server().map(|server| server.id);
         let listing = links.account.listing.as_ref().ok_or("Polygram не вошёл в аккаунт. Попроси человека нажать «Войти через Google» в разделе «Настройки → Устройства».")?;
         Ok(json!({
             "this_device": listing.me, "agents_work_on": server.unwrap_or_else(|| listing.me.clone()), "devices": listing.devices,

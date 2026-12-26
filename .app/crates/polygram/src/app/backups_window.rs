@@ -26,6 +26,7 @@ impl PolygramApp {
         let entries = self.persistence.backups.list();
         self.backups_ui.refresh(entries);
         self.backups_ui.message = None;
+        self.refresh_internet_backups();
     }
 
     /// Делает ручную копию и обновляет список.
@@ -87,13 +88,17 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     if let Some(message) = &app.backups_ui.message {
         design::label(ui, &theme, message.clone());
     }
-    ui.add_space(10.0);
+    ui.add_space(20.0);
+    crate::app::claude::render_internet_backups(app, ui);
+    ui.add_space(24.0);
+    design::section_title(ui, &theme, "Копии на этом компьютере");
+    ui.add_space(6.0);
     let (mut make_backup, mut open_folder) = (false, false);
     ui.horizontal(|ui| {
         make_backup = design::primary_button(ui, &theme, "Сделать копию").clicked();
         open_folder = design::secondary_button(ui, &theme, "Открыть папку").clicked();
     });
-    ui.add_space(14.0);
+    ui.add_space(10.0);
     if app.backups_ui.entries.is_empty() {
         design::muted(ui, &theme, "Копий пока нет.");
     }

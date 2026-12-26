@@ -14,6 +14,9 @@ target/doc/
 polygram.workspace.json
 polygram.workspace.backup.json
 polygram.workspace.tmp
+polygram.shared.json
+polygram.shared.json.tmp
+claude-server.json
 
 # OS
 .DS_Store

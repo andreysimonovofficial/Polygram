@@ -111,6 +111,9 @@ pub struct ChatSession {
     /// Возвращена из архива вручную: автоматически больше не архивируется.
     #[serde(default)]
     pub keep: bool,
+    /// Другой компьютер аккаунта, на котором идёт сессия; пусто — этот.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub device: String,
 }
 
 impl ChatSession {
@@ -407,6 +410,7 @@ impl SidebarState {
             clean: false,
             archived: false,
             keep: false,
+            device: String::new(),
         });
         id
     }
@@ -672,6 +676,7 @@ impl SidebarState {
             clean: false,
                         archived: !waiting,
                         keep: false,
+                        device: String::new(),
                     },
                 );
             }
@@ -701,6 +706,7 @@ impl SidebarState {
                     .iter()
                     .filter(|session| {
                         session.status == SessionStatus::Running
+                            && session.device.is_empty()
                             && !waiting.contains(&session.id)
                             && !(session.initiator == SessionInitiator::Production
                                 && active_production.contains(target_id))

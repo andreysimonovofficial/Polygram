@@ -14,9 +14,9 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
         render_list(ui, &theme, links);
         ui.add_space(24.0);
         render_server(ui, &theme, links);
-        let before = links.server().is_some();
+        let before = links.work_server().is_some();
         render_place(ui, &theme, links);
-        let here = before && links.server().is_none();
+        let here = before && links.work_server().is_none();
         if here {
             app.run_waiting_here(None);
         }
@@ -24,7 +24,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
         render_sign_in(ui, &theme, links);
     }
     let links = &app.claude.links;
-    for notice in [&links.account.notice, &links.host.notice] {
+    for notice in [&links.account.notice, &links.host.notice, &links.map.notice] {
         if !notice.is_empty() {
             ui.add_space(8.0);
             design::label(ui, &theme, notice);
@@ -108,9 +108,20 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     if servers.is_empty() {
         return;
     }
+    if let Some(server) = links.server() {
+        ui.add_space(12.0);
+        let state = if !server.online {
+            "Сервер не в сети. Работайте как обычно: правки карты отправятся сами."
+        } else if links.map.synced {
+            "Карта одна на всех Ваших компьютерах и сейчас совпадает."
+        } else {
+            "Сверяю карту с сервером…"
+        };
+        design::muted(ui, theme, state);
+    }
     ui.add_space(24.0);
     design::section_title(ui, theme, "Где работают агенты");
-    let chosen = links.server();
+    let chosen = links.work_server();
     let mut place = None;
     for device in &servers {
         let here = chosen.as_ref().is_some_and(|server| server.id == device.id);

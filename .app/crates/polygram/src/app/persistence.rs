@@ -371,15 +371,22 @@ pub struct PersistenceState {
     /// Запись запрещена: на диск уже положена восстановленная копия,
     /// и текущее состояние не должно её затереть до перезапуска.
     frozen: bool,
+    /// Сколько раз карта сохранена: по нему видно, что она могла измениться.
+    saves: u64,
 }
 
 impl PersistenceState {
+    pub(crate) fn saves(&self) -> u64 {
+        self.saves
+    }
+
     /// Создаёт хранилище в рабочей папке приложения.
     pub fn new() -> Self {
         let path = configured_workspace_path();
         Self {
             backups: BackupStore::for_workspace(&path),
             frozen: false,
+            saves: 0,
             path,
             last_check: Instant::now(),
             last_engine_rev: 0,
@@ -532,6 +539,7 @@ pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
     app.persistence.last_sources_rev = app.sources.registry().revision();
     app.persistence.last_camera = snapshot.camera;
     app.persistence.last_view = snapshot.view;
+    app.persistence.saves += 1;
     Ok(())
 }
 
@@ -565,6 +573,11 @@ fn backup_path(path: &Path) -> PathBuf {
 }
 
 /// Сохраняет текущее состояние и делает версионную копию заданного вида.
+/// Карта целиком для копии в интернете. Ключей и паролей в ней нет: они в хранилище Windows.
+pub(crate) fn copy_for_internet(app: &PolygramApp) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(&without_waiting(WorkspaceSnapshot::capture(app))).map_err(|error| error.to_string())
+}
+
 pub(crate) fn backup_now(app: &mut PolygramApp, kind: BackupKind) -> Result<Option<PathBuf>, String> {
     save_now_result(app)?;
     let path = app.persistence.path.clone();

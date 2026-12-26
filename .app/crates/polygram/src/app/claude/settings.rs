@@ -23,7 +23,7 @@ pub(crate) fn render(
         // Человек отвечает сам, поэтому Claude Code работает только за Агента.
         config.entity = NodeEntityKind::Agent;
         // На сервере агент работает с файлами, браузером и командами, личный компьютер по умолчанию только читает.
-        if app.claude.links.server().is_some() {
+        if app.claude.links.work_server().is_some() {
             config.claude.access = ClaudeAccess::Auto;
         }
     }
@@ -72,7 +72,7 @@ pub(crate) fn render(
 /// Место одно для всех чатов и выбирается в «Устройствах», здесь — только своя папка.
 fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
     let theme = app.canvas.theme;
-    let server = app.claude.links.server();
+    let server = app.claude.links.work_server();
     match &server {
         Some(server) if server.online => design::label(ui, &theme, format!("Работает на сервере {}", server.name)),
         Some(server) => design::label(ui, &theme, format!("Работает на сервере {}, он не в сети", server.name)),

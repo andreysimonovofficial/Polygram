@@ -12,6 +12,9 @@ impl PolygramApp {
         self.tick_mcp();
         self.agent_access.tick(ctx);
         self.claude.tick_link(ctx);
+        self.tick_shared_map(ctx);
+        self.tick_internet_backups(ctx);
+        self.tick_sources();
         self.tick_claude();
         self.advance_updates(ctx, true);
         persistence::autosave(self);
@@ -42,7 +45,6 @@ impl eframe::App for PolygramApp {
 
         if self.in_background() {
             self.tick_hidden(ui.ctx());
-            self.tick_sources();
             self.tick_voice();
             self.tick_results();
             self.tick_production();
@@ -58,6 +60,8 @@ impl eframe::App for PolygramApp {
         }
         self.tick_voice();
         self.claude.tick_link(ui.ctx());
+        self.tick_shared_map(ui.ctx());
+        self.tick_internet_backups(ui.ctx());
         self.tick_claude();
         self.tick_results();
         self.tick_production();

@@ -40,6 +40,7 @@ mod screen_bounds;
 mod search;
 mod selection;
 mod settings_window;
+mod shared_map;
 mod sidebar;
 mod sources;
 mod ui_event;
@@ -228,7 +229,8 @@ impl PolygramApp {
 
     /// Обрабатывает ответы источников и применяет значения к привязанным показателям.
     fn tick_sources(&mut self) {
-        let updates = self.sources.tick();
+        // Открытые источники опрашивает сервер, а источники с ключом — компьютер, где ключ введён.
+        let updates = self.sources.tick(self.claude.server_refreshes_sources());
         let mut commands = Vec::new();
         for update in updates {
             let result = self.engine.find_entry_in_direction(
