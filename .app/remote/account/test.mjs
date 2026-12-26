@@ -75,9 +75,10 @@ const list = async (device) => (await call(device, "list")).json();
 /** Polygram на связи: отвечает своим именем и запоминает, что получил. */
 async function connect(device, name) {
   const { webSocket } = await go(`${ACCOUNT}/device/connect`, { headers: { Authorization: `Bearer ${device.token}`, Upgrade: "websocket" } });
-  const state = { got: [], closed: new Promise((resolve) => webSocket.addEventListener("close", ({ code }) => resolve(code))) };
+  const state = { got: [], changed: 0, closed: new Promise((resolve) => webSocket.addEventListener("close", ({ code }) => resolve(code))) };
   webSocket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
+    if (message.kind === "changed") return state.changed++;
     state.got.push(message);
     webSocket.send(JSON.stringify({ id: message.id, status: 200, content_type: "application/json", body: `"${name}"` }));
   });
@@ -168,9 +169,11 @@ describe("аккаунт", { concurrency: true }, () => {
 
   it("отключённое устройство теряет связь и доступ сразу", async () => {
     const [laptop, lost] = [await signIn("vera", "Ноутбук"), await signIn("vera", "Потерянный")];
-    const socket = await connect(lost, "потерянный");
+    const [socket, other] = [await connect(lost, "потерянный"), await connect(laptop, "ноутбук")];
+    const before = other.changed;
     assert.deepEqual(await (await call(laptop, "remove", { id: lost.id })).json(), { ok: true });
     assert.equal(await socket.closed, 4003);
+    assert.ok(other.changed > before, "остальные устройства узнают об отключении");
     assert.equal((await call(lost, "list")).status, 401);
     assert.equal((await go(`${ACCOUNT}/device/connect`, { headers: { Authorization: `Bearer ${lost.token}`, Upgrade: "websocket" } })).status, 401);
   });

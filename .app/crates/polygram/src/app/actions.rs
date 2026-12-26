@@ -48,6 +48,8 @@ struct PendingSecret {
 pub struct ActionState {
     pending: Option<PendingConfirmation>,
     pending_secret: Option<PendingSecret>,
+    /// Номер связи устройств, которую подтверждают в своём окне.
+    pending_link: Option<String>,
     completed: HashMap<String, JsonValue>,
     completion_order: VecDeque<String>,
 }
@@ -55,7 +57,7 @@ pub struct ActionState {
 impl ActionState {
     /// Поставить рискованное действие в очередь, не выполняя его немедленно.
     pub fn request(&mut self, action: ConfirmationAction) -> Result<JsonValue, String> {
-        if self.pending.is_some() || self.pending_secret.is_some() {
+        if self.waiting() {
             return Err("Дождитесь решения по текущему окну подтверждения".to_owned());
         }
         let id = unique_id("confirmation");
@@ -74,7 +76,24 @@ impl ActionState {
 
     /// Человек ещё не ответил на окно подтверждения.
     pub fn waiting(&self) -> bool {
-        self.pending.is_some() || self.pending_secret.is_some()
+        self.pending.is_some() || self.pending_secret.is_some() || self.pending_link.is_some()
+    }
+
+    /// Занимает очередь под окно «Связать устройства?» и возвращает номер действия.
+    pub fn begin_link(&mut self) -> Result<String, String> {
+        if self.waiting() {
+            return Err("Дождитесь решения по текущему окну подтверждения".to_owned());
+        }
+        let id = unique_id("device-link");
+        self.pending_link = Some(id.clone());
+        Ok(id)
+    }
+
+    pub fn finish_link(&mut self, id: &str, result: JsonValue) {
+        if self.pending_link.as_deref() == Some(id) {
+            self.pending_link = None;
+            self.complete(id.to_owned(), result);
+        }
     }
 
     pub fn request_secret(
@@ -82,7 +101,7 @@ impl ActionState {
         target_id: &str,
         secret_ref: &str,
     ) -> Result<JsonValue, String> {
-        if self.pending.is_some() || self.pending_secret.is_some() {
+        if self.waiting() {
             return Err("Сначала завершите текущее действие Поли.".to_owned());
         }
         let id = unique_id("secret-entry");
@@ -146,6 +165,9 @@ impl ActionState {
 
     /// Прочитать ожидание или фактический исход для локального посредника.
     pub fn result(&self, action_id: &str) -> Result<JsonValue, String> {
+        if self.pending_link.as_deref() == Some(action_id) {
+            return Ok(json!({ "action_id": action_id, "status": "pending" }));
+        }
         if self
             .pending
             .as_ref()

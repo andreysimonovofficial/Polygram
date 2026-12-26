@@ -157,6 +157,16 @@ pub struct ConfigureModelArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct LinkDevicesArgs {
+    /// Устройство, которое станет сервером: id из list_devices.
+    pub server_id: String,
+    /// Полный путь к папке на этом сервере.
+    pub folder: String,
+    /// read — только читать (по умолчанию), edit — править файлы в папке, auto — ещё и выполнять команды.
+    pub access: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct SourceIdArgs {
     pub source_id: String,
 }
@@ -622,6 +632,26 @@ impl PolygramMcp {
     ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call(
             "delete_source",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Перечислить устройства аккаунта владельца: имя, сервер или личное, на связи ли, и с каким сервером связан этот Polygram."
+    )]
+    fn list_devices(&self) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("list_devices", serde_json::json!({})))
+    }
+
+    #[tool(
+        description = "Попросить связать этот Polygram с сервером владельца или изменить папку и доступ связанного. Человек подтверждает в окне Polygram: дождись решения через get_action_result. Папку и доступ шире read указывай, только если их назвал сам человек."
+    )]
+    fn link_devices(
+        &self,
+        Parameters(args): Parameters<LinkDevicesArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "link_devices",
             serde_json::to_value(args).unwrap_or_default(),
         ))
     }

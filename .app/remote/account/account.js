@@ -28,6 +28,7 @@ export class Account extends DurableObject {
     await this.ctx.storage.put("email", email);
     const [id, secret, now] = [crypto.randomUUID(), random(), Date.now()];
     this.sql.exec("INSERT INTO device (id, name, token, created, seen) VALUES (?, ?, ?, ?, ?)", id, cleanName(name), await digest(secret), now, now);
+    this.changed();
     return { id, email, token: `pgd_${this.ctx.id}_${secret}` };
   }
 
@@ -45,6 +46,7 @@ export class Account extends DurableObject {
       case "/device/update":
         if (body.name !== undefined) this.sql.exec("UPDATE device SET name = ? WHERE id = ?", cleanName(body.name), me.id);
         if (body.server !== undefined) this.sql.exec("UPDATE device SET server = ? WHERE id = ?", body.server === true ? 1 : 0, me.id);
+        this.changed();
         return Response.json({ ok: true });
       case "/device/remove":
         return Response.json({ ok: this.remove(String(body.id ?? me.id)) });
@@ -82,6 +84,7 @@ export class Account extends DurableObject {
     const known = this.rows().some((row) => row.id === id);
     this.sql.exec("DELETE FROM device WHERE id = ?", id);
     for (const socket of this.ctx.getWebSockets(id)) this.close(socket, REMOVED, "removed");
+    this.changed();
     return known;
   }
 
@@ -92,7 +95,16 @@ export class Account extends DurableObject {
     this.sql.exec("UPDATE device SET seen = ? WHERE id = ?", Date.now(), me.id);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [me.id]);
+    this.changed(me.id);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Список изменился: устройства на связи перечитывают его, отключённое сразу теряет и связь с Claude Code. */
+  changed(except) {
+    for (const row of this.rows()) {
+      if (row.id === except) continue;
+      try { this.socket(row.id)?.send(JSON.stringify({ id: "", kind: "changed" })); } catch {}
+    }
   }
 
   async ask(device, message) {
@@ -120,6 +132,7 @@ export class Account extends DurableObject {
     this.drop(socket);
     const [id] = this.ctx.getTags(socket);
     this.sql.exec("UPDATE device SET seen = ? WHERE id = ?", Date.now(), id);
+    this.changed(id);
     try { socket.close(1000); } catch {}
   }
 

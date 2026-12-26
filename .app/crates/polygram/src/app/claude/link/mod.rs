@@ -3,6 +3,7 @@
 //! Подключается только закреплённый ноутбук, содержимое зашифровано от него до сервера.
 //! Решение описано в `docs/DECISIONS/ADR-014-claude-code-on-server.md`.
 
+mod account;
 mod client;
 mod handshake;
 mod host;
@@ -16,6 +17,7 @@ pub(super) use client::Remote;
 use client::{Failure, ServerInfo};
 use host::Host;
 use secure::Secret;
+pub(crate) use account::render_confirmation;
 pub(crate) use window::render as render_window;
 
 use crate::app::{autostart, voice::key_store, PolygramApp};
@@ -30,6 +32,7 @@ enum Answer {
 pub(super) struct ClaudeLinks {
     pub(super) open: bool,
     host: Host,
+    account: account::Account,
     /// Секрет закреплённого ноутбука.
     secret: Option<Secret>,
     pub(super) info: Option<ServerInfo>,
@@ -65,6 +68,22 @@ impl ClaudeLinks {
     pub(super) fn check(&mut self) {
         let Some(remote) = self.remote().filter(|_| self.waiting.is_none()) else { return };
         self.ask(move || Answer::Info(remote.info()));
+    }
+
+    /// Сервер только что получил связь и ещё выходит в интернет.
+    fn check_soon(&mut self) {
+        let Some(remote) = self.remote() else { return };
+        self.ask(move || {
+            let mut info = remote.info();
+            for _ in 0..5 {
+                if !matches!(info, Err(Failure::Offline(_))) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                info = remote.info();
+            }
+            Answer::Info(info)
+        });
     }
 
     fn pair(&mut self) {
@@ -126,6 +145,7 @@ impl super::ClaudeState {
     /// Восстанавливает связь при запуске приложения.
     pub(crate) fn load_link(&mut self, ctx: &egui::Context) {
         self.links.host.load(ctx);
+        self.links.load_account(ctx);
         let saved = store::load(store::LAPTOP);
         self.links.secret = saved.as_deref().and_then(Secret::from_stored).filter(|secret| secret.device.is_some());
     }

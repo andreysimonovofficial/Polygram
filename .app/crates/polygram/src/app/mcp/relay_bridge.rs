@@ -25,6 +25,8 @@ pub(crate) enum Link {
 pub(crate) enum Purpose {
     Map,
     ClaudeCode,
+    /// Устройство аккаунта: команды агентов карте и сообщения других устройств.
+    Account,
 }
 
 impl Purpose {
@@ -32,6 +34,7 @@ impl Purpose {
         match self {
             Self::Map => "--relay",
             Self::ClaudeCode => "--claude-relay",
+            Self::Account => "--account-relay",
         }
     }
 }

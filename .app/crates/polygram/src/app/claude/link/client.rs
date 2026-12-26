@@ -80,6 +80,13 @@ impl Remote {
         serde_json::from_value(info).map_err(|_| Failure::Refused("Сервер ответил непонятно. Обновите на нём Polygram.".to_owned()))
     }
 
+    /// Передаёт серверу папку и доступ, которые человек подтвердил здесь.
+    pub(super) fn allow(&self, allowed: &JsonValue) -> Result<(), Failure> {
+        let mut command = allowed.clone();
+        command["boot"] = self.call(Kind::Work, &json!({ "op": "info" }))?["boot"].clone();
+        self.call(Kind::Work, &command).map(|_| ())
+    }
+
     fn call(&self, kind: Kind, command: &JsonValue) -> Result<JsonValue, Failure> {
         let id = random::<16>().map(|bytes| hex(&bytes)).map_err(Failure::Refused)?;
         let sent = self.secret.seal(kind, Side::Laptop, &id, command).map_err(Failure::Refused)?;

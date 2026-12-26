@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use super::handshake::Waiting;
+use super::handshake::{confirmed, Waiting};
 use super::secure::{hex, random, unhex, Envelope, Kind, Secret, Side};
 use super::store;
 use crate::app::claude::run::{Event, Run};
@@ -27,6 +27,14 @@ const MAX_KEPT: usize = 30;
 pub(super) struct Settings {
     pub(super) folders: Vec<String>,
     pub(super) access: ClaudeAccess,
+    /// Устройство аккаунта, с которым создана связь; пусто — связь по коду.
+    pub(super) linked_device: String,
+}
+
+/// Начатая связь: до согласия человека доступа нет.
+enum Linking {
+    Started(Waiting),
+    Ready(String, Secret),
 }
 
 struct Job {
@@ -42,9 +50,12 @@ pub(super) struct Host {
     pub(super) settings: Settings,
     pub(super) secret: Option<Secret>,
     pairing_until: Option<Instant>,
-    /// Устройство аккаунта начало связь и ещё не раскрыло свой ключ.
-    linking: Option<Waiting>,
-    /// Имя связанного устройства и число сверки: показываются после новой связи.
+    first_link_until: Option<Instant>,
+    linking: Option<Linking>,
+    /// Связь только что создана: отметить сервер в аккаунте.
+    pub(super) newly_linked: bool,
+    reconnect: bool,
+    /// Имя другого устройства и число сверки.
     pub(super) linked: Option<(String, String)>,
     /// Меняется при каждом запуске Polygram: старую команду нельзя прислать повторно.
     boot: String,
@@ -82,8 +93,8 @@ impl Host {
         self.enabled = false;
         self.secret = None;
         self.pairing_until = None;
-        self.linking = None;
-        self.linked = None;
+        self.settings.linked_device.clear();
+        self.stop_waiting();
         let removed = match std::fs::remove_file(SETTINGS) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
             _ => Ok(()),
@@ -92,6 +103,8 @@ impl Host {
     }
 
     pub(super) fn new_code(&mut self, ctx: &egui::Context) {
+        self.settings.linked_device.clear();
+        self.stop_waiting();
         self.jobs.clear();
         self.notice.clear();
         let created = Secret::new().and_then(|secret| {
@@ -108,51 +121,88 @@ impl Host {
         }
     }
 
-    /// Этот компьютер отмечен сервером в аккаунте: 15 минут принимает первую связь без кода.
+    /// 15 минут после входа принимает первую связь от устройства того же аккаунта.
     pub(super) fn wait_for_first_link(&mut self) {
-        if self.secret.as_ref().is_some_and(|secret| secret.device.is_some()) {
-            return;
+        if self.secret.is_none() {
+            self.first_link_until = Some(Instant::now() + PAIRING);
         }
-        self.bridge.stop();
-        self.secret = None;
-        self.enabled = true;
-        self.save_settings();
-        self.pairing_until = Some(Instant::now() + PAIRING);
+    }
+
+    pub(super) fn stop_waiting(&mut self) {
+        self.first_link_until = None;
+        self.linking = None;
+        self.linked = None;
+    }
+
+    pub(super) fn first_link_left(&self) -> Option<Duration> {
+        self.first_link_until?.checked_duration_since(Instant::now())
     }
 
     /// Сообщение другого устройства того же аккаунта. Отправителя называет сервис аккаунта.
-    pub(super) fn link_request(
-        &mut self,
-        ctx: &egui::Context,
-        device: &str,
-        name: &str,
-        message: &JsonValue,
-    ) -> Result<JsonValue, String> {
-        if !self.enabled || self.secret.is_some() {
-            return Err("Этот сервер уже связан или не принимает связь. Отключите прежний ноутбук на сервере.".to_owned());
+    pub(super) fn link_request(&mut self, device: &str, name: &str, message: &JsonValue) -> Result<JsonValue, String> {
+        let step = message["step"].as_str().unwrap_or_default();
+        if let Some(secret) = &self.secret {
+            // Ответ на согласие мог потеряться: то же устройство присылает его ещё раз.
+            let repeated = step == "confirm" && self.settings.linked_device == device;
+            return match repeated.then(|| confirmed(secret, message)).flatten() {
+                Some(_) => Ok(json!({})),
+                None => Err("Этот сервер уже связан. Сначала отключите на нём прежний ноутбук.".to_owned()),
+            };
         }
-        if self.pairing_until.is_none_or(|until| until <= Instant::now()) {
-            self.linking = None;
-            return Err("Время первой связи вышло. Разрешите её на сервере ещё раз.".to_owned());
+        if self.first_link_left().is_none() {
+            self.stop_waiting();
+            return Err("Время первой связи вышло. Разрешите её на том устройстве ещё раз.".to_owned());
         }
-        match message["step"].as_str() {
-            Some("hello") => {
+        match step {
+            "hello" => {
                 let (waiting, reply) = Waiting::start(device, message)?;
-                self.linking = Some(waiting);
+                self.linking = Some(Linking::Started(waiting));
+                self.linked = None;
                 Ok(reply)
             }
-            Some("key") => {
-                let waiting = self.linking.take().ok_or("Связь не начата. Повторите на ноутбуке.")?;
-                let linked = waiting.finish(device, message)?;
-                store::save(store::HOST, &linked.secret.stored())?;
-                self.secret = Some(linked.secret);
-                self.pairing_until = None;
-                self.linked = Some((name.to_owned(), linked.number));
-                self.connect(ctx);
+            "key" => {
+                let Some(Linking::Started(waiting)) = self.linking.take() else {
+                    return Err("Связь не начата. Повторите.".to_owned());
+                };
+                let ready = waiting.finish(device, message)?;
+                self.linked = Some((name.to_owned(), ready.number));
+                self.linking = Some(Linking::Ready(device.to_owned(), ready.secret));
+                Ok(json!({}))
+            }
+            "confirm" => {
+                let secret = match &self.linking {
+                    Some(Linking::Ready(known, secret)) if known == device => secret.clone(),
+                    _ => return Err("Связь не начата. Повторите.".to_owned()),
+                };
+                let allowed = confirmed(&secret, message).ok_or("Согласие не прошло проверку. Связь не создана.")?;
+                self.allow(&allowed)?;
+                store::save(store::HOST, &secret.stored())?;
+                self.settings.linked_device = device.to_owned();
+                self.save_settings();
+                self.secret = Some(secret);
+                self.enabled = true;
+                self.first_link_until = None;
+                self.linking = None;
+                self.newly_linked = true;
+                self.reconnect = true;
                 Ok(json!({}))
             }
             _ => Err("Сервер не знает эту команду. Обновите на нём Polygram.".to_owned()),
         }
+    }
+
+    /// Папка и доступ, которые человек подтвердил на связанном ноутбуке.
+    fn allow(&mut self, allowed: &JsonValue) -> Result<(), String> {
+        let folder = allowed["folder"].as_str().unwrap_or_default();
+        if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
+            return Err("Такой папки на сервере нет.".to_owned());
+        }
+        let access = serde_json::from_value(allowed["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
+        self.settings.access = access;
+        if !self.settings.folders.iter().any(|known| known == folder) {
+            self.settings.folders.push(folder.to_owned());
+        }
+        Ok(())
     }
 
     fn connect(&mut self, ctx: &egui::Context) {
@@ -198,6 +248,9 @@ impl Host {
     pub(super) fn tick(&mut self, ctx: &egui::Context) {
         if !self.enabled {
             return;
+        }
+        if std::mem::take(&mut self.reconnect) {
+            self.connect(ctx);
         }
         if let Some(secret) = &self.secret {
             if let Err(error) = self.bridge.tick(ctx, Purpose::ClaudeCode, &secret.route()) {
@@ -294,6 +347,12 @@ impl Host {
                     "finished": job.finished,
                 }))
             }
+            // Человек подтвердил на ноутбуке другую папку или доступ.
+            "allow" => {
+                self.allow(command)?;
+                self.save_settings();
+                Ok(json!({}))
+            }
             "stop" => {
                 self.jobs.retain(|job| job.id != id);
                 Ok(json!({}))
@@ -381,7 +440,7 @@ pub(super) mod tests {
     pub(in crate::app::claude::link) fn host(folder: &str, access: ClaudeAccess) -> Host {
         Host {
             enabled: true,
-            settings: Settings { folders: vec![folder.to_owned()], access },
+            settings: Settings { folders: vec![folder.to_owned()], access, linked_device: String::new() },
             secret: Some(Secret::new().unwrap()),
             pairing_until: Some(Instant::now() + PAIRING),
             boot: "boot".to_owned(),
@@ -415,28 +474,36 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn first_link_needs_no_code_but_only_once_and_only_in_time() {
-        use crate::app::claude::link::handshake::link;
-        let ctx = egui::Context::default();
+    fn first_link_is_open_only_in_time_and_only_until_the_first_consent() {
+        use crate::app::claude::link::handshake::{confirm, link};
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let allowed = json!({ "folder": folder, "access": "read" });
         let mut host = Host::default();
-        let try_link = |host: &mut Host, device: &str| link(|message| host.link_request(&ctx, device, "Ноутбук", message));
-        assert!(try_link(&mut host, "мой").is_err(), "сервер не разрешал связь");
+        let start = |host: &mut Host, device: &str| link(|message| host.link_request(device, "Ноутбук", message));
+        assert!(start(&mut host, "мой").is_err(), "сервер не разрешал связь");
+        host.first_link_until = Some(Instant::now());
+        assert!(start(&mut host, "мой").is_err(), "время вышло");
 
         host.wait_for_first_link();
-        host.pairing_until = Some(Instant::now());
-        assert!(try_link(&mut host, "мой").is_err(), "время вышло");
+        let linked = start(&mut host, "мой").unwrap();
+        let consent = confirm(&linked.secret, &allowed).unwrap();
+        let forged = confirm(&Secret::linked([1; 32], [2; 32]), &allowed).unwrap();
+        assert!(host.link_request("мой", "", &forged).is_err(), "согласие придумал не ноутбук");
+        assert!(host.link_request("чужой", "", &consent).is_err());
+        assert!(!host.enabled && host.settings.folders.is_empty());
+        assert!(host.link_request("мой", "", &consent).is_ok());
+        assert!(host.link_request("мой", "", &consent).is_ok(), "повтор после потерянного ответа");
+        assert!(host.enabled);
 
-        host.wait_for_first_link();
-        let linked = try_link(&mut host, "мой").unwrap();
-        assert_eq!(host.linked, Some(("Ноутбук".to_owned(), linked.number)));
-        assert_eq!((host.settings.access, host.settings.folders.len()), (ClaudeAccess::Read, 0));
-        assert!(send(&mut host, &linked.secret, Kind::Work, json!({"op": "info"})).is_some());
-
-        assert!(try_link(&mut host, "второй").is_err(), "второе устройство не войдёт");
-        host.wait_for_first_link();
-        assert!(host.secret.as_ref().is_some_and(|secret| *secret == linked.secret), "связь не сбрасывается");
+        assert!(start(&mut host, "второй").is_err(), "второе устройство не войдёт");
+        let mut wider = |folder: &str, access: &str| {
+            send(&mut host, &linked.secret, Kind::Work, json!({"op": "allow", "boot": "", "folder": folder, "access": access})).unwrap()
+        };
+        assert!(wider("C:\\нет такой папки", "auto")["error"].is_string());
+        assert_eq!(wider(&folder, "edit"), json!({}));
+        assert_eq!((host.settings.access, host.settings.folders.len()), (ClaudeAccess::Edit, 1));
         host.turn_off();
-        assert!(try_link(&mut host, "мой").is_err());
+        assert!(host.settings.linked_device.is_empty() && start(&mut host, "мой").is_err());
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     }
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
+    let mut wanted = None;
     let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
     egui::Modal::new(egui::Id::new("claude_server_window"))
         .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
@@ -29,6 +30,8 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                     });
                 });
                 ui.add_space(12.0);
+                wanted = super::account::render(ui, &theme, links);
+                ui.add_space(18.0);
                 design::section_title(ui, &theme, "Подключиться к серверу");
                 render_laptop(ui, &theme, links);
                 ui.add_space(18.0);
@@ -43,9 +46,15 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         links.open = false;
         links.code_input.clear();
     }
+    if let Some((server, folder)) = wanted {
+        let request = serde_json::json!({ "server_id": server, "folder": folder });
+        if let Err(error) = app.request_device_link(&request) {
+            app.claude.links.account.notice = error;
+        }
+    }
 }
 
-fn status(ui: &mut Ui, theme: &Theme, ready: bool, text: &str) {
+pub(super) fn status(ui: &mut Ui, theme: &Theme, ready: bool, text: &str) {
     ui.horizontal(|ui| {
         design::status_dot(ui, if ready { theme.status_running } else { theme.status_deficit });
         design::label(ui, theme, text);

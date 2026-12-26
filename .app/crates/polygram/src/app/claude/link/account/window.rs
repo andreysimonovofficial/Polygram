@@ -1,0 +1,191 @@
+//! Вход, список устройств и окно «Связать устройства?».
+
+use egui::{Margin, Ui};
+use egui_lucide::Lucide;
+use polygram_canvas::Theme;
+
+use super::super::window::status;
+use super::super::ClaudeLinks;
+use super::Host;
+use crate::app::claude::ClaudeAccess;
+use crate::app::{design, PolygramApp};
+
+/// Черновик связи, которую человек начинает сам.
+#[derive(Clone, Default)]
+struct Draft {
+    server: String,
+    folder: String,
+}
+
+/// Возвращает устройство и папку, если человек попросил связь.
+pub(in crate::app::claude::link) fn render(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) -> Option<(String, String)> {
+    design::section_title(ui, theme, "Аккаунт");
+    let mut wanted = None;
+    if links.account.key.is_none() && links.account.listing.is_none() {
+        if links.account.signing_in.is_some() {
+            design::label(ui, theme, "Завершите вход в браузере.");
+            if design::secondary_button(ui, theme, "Отмена").clicked() {
+                links.account.cancel_sign_in();
+            }
+        } else {
+            design::label(ui, theme, "Вход нужен для списка устройств. Карта работает и без него.");
+            ui.add_space(6.0);
+            if design::primary_button(ui, theme, "Войти через Google").clicked() {
+                links.account.sign_in();
+            }
+        }
+    } else {
+        wanted = render_devices(ui, theme, links);
+        render_waiting(ui, theme, &mut links.host);
+    }
+    if !links.account.notice.is_empty() {
+        ui.add_space(6.0);
+        design::label(ui, theme, &links.account.notice);
+    }
+    wanted
+}
+
+fn render_devices(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) -> Option<(String, String)> {
+    let Some(listing) = links.account.listing.clone() else {
+        design::label(ui, theme, "Получаю список устройств…");
+        return None;
+    };
+    design::muted(ui, theme, &listing.email);
+    let draft_id = egui::Id::new("account_link_draft");
+    let mut draft: Draft = ui.data(|data| data.get_temp(draft_id)).unwrap_or_default();
+    let (mut removed, mut wanted) = (None, None);
+    let busy = links.account.waiting.is_some() || links.account.request.is_some();
+    for device in &listing.devices {
+        let me = device.id == listing.me;
+        let linked = links.account.server.as_deref() == Some(&device.id) || links.host.settings.linked_device == device.id;
+        ui.push_id(&device.id, |ui| {
+            ui.horizontal(|ui| {
+                design::status_dot(ui, if device.online { theme.status_running } else { theme.status_deficit });
+                design::label(ui, theme, &device.name);
+                let mut notes = vec![if device.server { "сервер" } else { "личный" }];
+                if me {
+                    notes.push("этот компьютер");
+                }
+                if linked {
+                    notes.push("связан");
+                }
+                if !device.online {
+                    notes.push("не в сети");
+                }
+                design::muted(ui, theme, notes.join(", "));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if design::icon_button(ui, theme, Lucide::X, "Отключить устройство").clicked() {
+                            removed = Some(device.id.clone());
+                        }
+                        let can_link = !me && device.online && (linked || !links.connected());
+                        if can_link && design::secondary_button(ui, theme, "Связать").clicked() {
+                            draft.server.clone_from(&device.id);
+                        }
+                    });
+                });
+            });
+            if draft.server == device.id && !me {
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.folder)
+                        .hint_text("Папка на этом устройстве, например C:\\Dev\\Проект")
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add_enabled_ui(!busy && !draft.folder.trim().is_empty(), |ui| {
+                    if design::primary_button(ui, theme, "Дальше").clicked() {
+                        wanted = Some((draft.server.clone(), draft.folder.clone()));
+                        draft = Draft::default();
+                    }
+                });
+            }
+        });
+    }
+    ui.data_mut(|data| data.insert_temp(draft_id, draft));
+    if let Some(id) = removed {
+        links.account.change(move |api| api.remove(&id));
+    }
+    wanted
+}
+
+/// Что видно на сервере: число сверки до нажатия на ноутбуке и сколько ещё открыта первая связь.
+fn render_waiting(ui: &mut Ui, theme: &Theme, host: &mut Host) {
+    if let Some((name, number)) = &host.linked {
+        ui.add_space(8.0);
+        design::label(ui, theme, format!("«{name}»: число сверки {number}. На том устройстве должно быть такое же."));
+    }
+    if host.secret.is_none() {
+        ui.add_space(8.0);
+        match host.first_link_left() {
+            Some(left) => {
+                design::muted(ui, theme, format!("Другое Ваше устройство может связаться с этим ещё {} мин.", left.as_secs() / 60 + 1));
+            }
+            None => {
+                if design::secondary_button(ui, theme, "Разрешить связь на 15 минут").clicked() {
+                    host.wait_for_first_link();
+                }
+            }
+        }
+    }
+}
+
+/// Последнее слово человека: настоящие имена, полный путь и доступ, а не слова агента.
+pub(crate) fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
+    let theme = app.canvas.theme;
+    let links = &mut app.claude.links;
+    let me = links.account.listing.as_ref().and_then(|listing| links.account.device(&listing.me)).map(|device| device.name.clone());
+    let Some(request) = &links.account.request else { return };
+    let mut choice = None;
+    egui::Modal::new(egui::Id::new("account_link_confirmation"))
+        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
+        .frame(design::window_frame(&theme))
+        .show(ctx, |ui| {
+            ui.set_width(460.0);
+            egui::Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
+                design::window_title(ui, &theme, "Связать устройства?");
+                ui.add_space(12.0);
+                let number = match (&request.linked, request.ready) {
+                    (Some(linked), _) => linked.number.as_str(),
+                    (None, true) => "",
+                    (None, false) => "получаю…",
+                };
+                let rows = [
+                    ("Откуда", me.as_deref().unwrap_or("Этот компьютер")),
+                    ("Куда", &request.server.name),
+                    ("Папка", &request.folder),
+                    ("Доступ", request.access.title()),
+                    ("Сверка", number),
+                ];
+                egui::Grid::new("account_link_rows").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                    for (name, value) in rows.into_iter().filter(|(_, value)| !value.is_empty()) {
+                        design::muted(ui, &theme, name);
+                        ui.add(egui::Label::new(value).wrap());
+                        ui.end_row();
+                    }
+                });
+                ui.add_space(8.0);
+                if request.linked.is_some() {
+                    design::muted(ui, &theme, "На втором устройстве должно быть такое же число сверки.");
+                }
+                if request.access != ClaudeAccess::Read {
+                    status(ui, &theme, false, "Claude Code сможет менять файлы в этой папке.");
+                }
+                ui.add_space(18.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ready = request.ready && request.waiting.is_none();
+                    ui.add_enabled_ui(ready, |ui| {
+                        if design::primary_button(ui, &theme, "Связать").clicked() {
+                            choice = Some(true);
+                        }
+                    });
+                    if design::secondary_button(ui, &theme, "Отмена").clicked() {
+                        choice = Some(false);
+                    }
+                });
+            });
+        });
+    match choice {
+        Some(true) => links.confirm_link(),
+        Some(false) => links.account.cancel_request("Человек отклонил связь; ничего не изменено"),
+        None => {}
+    }
+}

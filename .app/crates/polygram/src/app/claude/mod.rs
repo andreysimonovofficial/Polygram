@@ -18,7 +18,7 @@ use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
 use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
-pub(crate) use link::render_window as render_server;
+pub(crate) use link::{render_confirmation as render_device_link, render_window as render_server};
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.

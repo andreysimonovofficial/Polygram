@@ -12,7 +12,7 @@ use ring::{
 };
 use serde_json::{json, Value as JsonValue};
 
-use super::secure::{hex, unhex, Bytes, Secret};
+use super::secure::{hex, unhex, Bytes, Envelope, Kind, Secret, Side};
 
 /// Секрет связи и число, которое человек сравнивает на двух экранах.
 pub(super) struct Linked {
@@ -62,7 +62,19 @@ fn key(message: &JsonValue) -> Result<Bytes, String> {
     message["key"].as_str().and_then(unhex).ok_or_else(|| "Другой компьютер ответил непонятно. Обновите на нём Polygram.".to_owned())
 }
 
-/// Сторона ноутбука. `send` доставляет сообщение серверу и возвращает его ответ.
+/// Согласие человека, зашифрованное новым секретом: сервис аккаунта не может его придумать.
+pub(super) fn confirm(secret: &Secret, allowed: &JsonValue) -> Result<JsonValue, String> {
+    let sealed = secret.seal(Kind::Work, Side::Laptop, "confirm", allowed)?;
+    Ok(json!({ "step": "confirm", "sealed": sealed }))
+}
+
+/// Читает согласие на сервере. Чужое или изменённое отбрасывается.
+pub(super) fn confirmed(secret: &Secret, message: &JsonValue) -> Option<JsonValue> {
+    let sealed: Envelope = serde_json::from_value(message["sealed"].clone()).ok()?;
+    (sealed.id == "confirm" && sealed.kind == Kind::Work).then(|| secret.open(Side::Laptop, &sealed))?
+}
+
+/// Сторона ноутбука до согласия человека. `send` доставляет сообщение серверу и возвращает его ответ.
 pub(super) fn link(mut send: impl FnMut(&JsonValue) -> Result<JsonValue, String>) -> Result<Linked, String> {
     let keys = Keys::new()?;
     let laptop = keys.public;
