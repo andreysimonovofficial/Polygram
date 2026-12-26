@@ -25,5 +25,4 @@ pub enum ContextSubmenu {
     Create,
     View,
     Session,
-    Settings,
 }

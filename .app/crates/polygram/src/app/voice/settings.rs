@@ -1,4 +1,4 @@
-//! Настройки Поли внутри фирменного модального окна Sidebar.
+//! Раздел «Поли» окна настроек.
 
 use egui::{RichText, Ui};
 use polygram_canvas::Theme;
@@ -24,7 +24,7 @@ pub(crate) fn render_settings(
     let mut delete_litellm_key = false;
     let mut refresh_models = false;
 
-    design::muted(ui, theme, "Режим голосового разговора");
+    design::section_title(ui, theme, "Режим голосового разговора");
     ui.add_enabled_ui(!state.active(), |ui| {
         egui::ComboBox::from_id_salt("voice_mode_selector")
             .selected_text(selected_mode.title())
@@ -41,7 +41,7 @@ pub(crate) fn render_settings(
                 );
             });
     });
-    ui.add_space(14.0);
+    ui.add_space(24.0);
 
     let any_gemini = [
         ModelCapability::Text,
@@ -65,16 +65,145 @@ pub(crate) fn render_settings(
         state.models.ensure(&gemini_key);
     }
 
-    design::muted(ui, theme, "Модели по способностям");
-    render_capability(
-        ui,
-        state,
-        theme,
-        ModelCapability::Text,
-        "Текст",
-        !state.text_request_active(),
-    );
-    ui.add_space(10.0);
+    if any_gemini {
+        design::section_title(ui, theme, "Ключ Gemini");
+        ui.add_enabled_ui(!state.active(), |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut state.key_input)
+                    .password(true)
+                    .hint_text(if state.gemini_key.is_empty() {
+                        "Вставьте ключ Gemini API"
+                    } else {
+                        "••••••••••••"
+                    })
+                    .desired_width(f32::INFINITY),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if design::primary_button(
+                    ui,
+                    theme,
+                    if state.gemini_key.is_empty() {
+                        "Сохранить ключ"
+                    } else {
+                        "Заменить ключ"
+                    },
+                )
+                .clicked()
+                {
+                    save_key = true;
+                }
+                if state.key_origin == key_store::GeminiKeyOrigin::CredentialManager
+                    && design::secondary_button(ui, theme, "Удалить").clicked()
+                {
+                    delete_key = true;
+                }
+            });
+        });
+        ui.add_space(8.0);
+        let origin = match state.key_origin {
+            key_store::GeminiKeyOrigin::CredentialManager => {
+                "Ключ сохранён в Windows, не в файлах Polygram."
+            }
+            key_store::GeminiKeyOrigin::Environment => {
+                "Используется ключ из переменной среды; можно сохранить другой в интерфейсе."
+            }
+            key_store::GeminiKeyOrigin::None => {
+                "Ключ хранится только в Windows, не в файлах Polygram."
+            }
+        };
+        design::muted(ui, theme, origin);
+        if !state.key_notice.is_empty() {
+            design::muted(ui, theme, &state.key_notice);
+        }
+        if state.models.is_loading() {
+            design::muted(ui, theme, "Получаем актуальный список моделей…");
+        }
+        if !state.models.error().is_empty() {
+            design::muted(ui, theme, state.models.error());
+            if design::secondary_button(ui, theme, "Повторить получение моделей").clicked()
+            {
+                refresh_models = true;
+            }
+        }
+    } else {
+        ui.add(
+            egui::Label::new(
+                RichText::new("Gemini не назначен ни для одной способности. Локальный голосовой режим работает без API key.")
+                    .color(theme.text_muted),
+            )
+            .wrap(),
+        );
+    }
+
+    ui.add_space(24.0);
+    design::section_title(ui, theme, "Модели по способностям");
+    ui.add_space(4.0);
+    let text_free = !state.text_request_active();
+    let voice_free = !state.active();
+    for (capability, label, enabled) in [
+        (ModelCapability::Text, "Текст", text_free),
+        (ModelCapability::Image, "Изображения", true),
+        (ModelCapability::Video, "Видео", true),
+        (ModelCapability::Voice, "Голос", voice_free),
+    ] {
+        render_capability(ui, state, theme, capability, label, enabled);
+        ui.add_space(4.0);
+    }
+    ui.add_space(24.0);
+
+    if litellm_enabled {
+        design::section_title(ui, theme, "Сервер LiteLLM");
+        design::muted(ui, theme, "Адрес");
+        ui.add(
+            egui::TextEdit::singleline(&mut state.litellm_base_url)
+                .hint_text("http://127.0.0.1:4000")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(8.0);
+        design::muted(ui, theme, "Ключ");
+        ui.add(
+            egui::TextEdit::singleline(&mut state.litellm_key_input)
+                .password(true)
+                .hint_text(if state.litellm_key.is_empty() {
+                    "Ключ, если требуется сервером"
+                } else {
+                    "••••••••••••"
+                })
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if design::primary_button(
+                ui,
+                theme,
+                if state.litellm_key.is_empty() {
+                    "Сохранить ключ"
+                } else {
+                    "Заменить ключ"
+                },
+            )
+            .clicked()
+            {
+                save_litellm_key = true;
+            }
+            if !state.litellm_key.is_empty()
+                && design::secondary_button(ui, theme, "Удалить").clicked()
+            {
+                delete_litellm_key = true;
+            }
+        });
+        design::muted(
+            ui,
+            theme,
+            "Ключ хранится только в Windows. Для сервера на этом компьютере он может быть пустым.",
+        );
+        if !state.litellm_key_notice.is_empty() {
+            design::muted(ui, theme, &state.litellm_key_notice);
+        }
+        ui.add_space(14.0);
+    }
+
     egui::CollapsingHeader::new("Модели узлов и контекст")
         .default_open(false)
         .show(ui, |ui| {
@@ -117,149 +246,6 @@ pub(crate) fn render_settings(
                 state.set_node_context_messages(context_messages);
             }
         });
-    ui.add_space(10.0);
-    render_capability(
-        ui,
-        state,
-        theme,
-        ModelCapability::Image,
-        "Изображения",
-        true,
-    );
-    ui.add_space(10.0);
-    render_capability(ui, state, theme, ModelCapability::Video, "Видео", true);
-    ui.add_space(10.0);
-    render_capability(
-        ui,
-        state,
-        theme,
-        ModelCapability::Voice,
-        "Голос",
-        !state.active(),
-    );
-    ui.add_space(14.0);
-
-    if litellm_enabled {
-        design::muted(ui, theme, "LITELLM_BASE_URL");
-        ui.add(
-            egui::TextEdit::singleline(&mut state.litellm_base_url)
-                .hint_text("http://127.0.0.1:4000")
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(8.0);
-        design::muted(ui, theme, "LITELLM_API_KEY");
-        ui.add(
-            egui::TextEdit::singleline(&mut state.litellm_key_input)
-                .password(true)
-                .hint_text(if state.litellm_key.is_empty() {
-                    "Ключ, если требуется сервером"
-                } else {
-                    "••••••••••••"
-                })
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if design::primary_button(
-                ui,
-                theme,
-                if state.litellm_key.is_empty() {
-                    "Сохранить ключ"
-                } else {
-                    "Заменить ключ"
-                },
-            )
-            .clicked()
-            {
-                save_litellm_key = true;
-            }
-            if !state.litellm_key.is_empty()
-                && design::secondary_button(ui, theme, "Удалить").clicked()
-            {
-                delete_litellm_key = true;
-            }
-        });
-        design::muted(
-            ui,
-            theme,
-            "Ключ LiteLLM хранится только в системном хранилище; для локального сервера он может быть пустым.",
-        );
-        if !state.litellm_key_notice.is_empty() {
-            design::muted(ui, theme, &state.litellm_key_notice);
-        }
-        ui.add_space(14.0);
-    }
-
-    if any_gemini {
-        design::muted(ui, theme, "GEMINI_API_KEY");
-        ui.add_enabled_ui(!state.active(), |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut state.key_input)
-                    .password(true)
-                    .hint_text(if state.gemini_key.is_empty() {
-                        "Вставьте ключ Gemini API"
-                    } else {
-                        "••••••••••••"
-                    })
-                    .desired_width(f32::INFINITY),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if design::primary_button(
-                    ui,
-                    theme,
-                    if state.gemini_key.is_empty() {
-                        "Сохранить ключ"
-                    } else {
-                        "Заменить ключ"
-                    },
-                )
-                .clicked()
-                {
-                    save_key = true;
-                }
-                if state.key_origin == key_store::GeminiKeyOrigin::CredentialManager
-                    && design::secondary_button(ui, theme, "Удалить").clicked()
-                {
-                    delete_key = true;
-                }
-            });
-        });
-        ui.add_space(8.0);
-        let origin = match state.key_origin {
-            key_store::GeminiKeyOrigin::CredentialManager => {
-                "Ключ сохранён в Диспетчере учётных данных Windows. Маска не содержит настоящее значение."
-            }
-            key_store::GeminiKeyOrigin::Environment => {
-                "Используется ключ из переменной среды; можно сохранить другой в интерфейсе."
-            }
-            key_store::GeminiKeyOrigin::None => {
-                "Ключ хранится только в системном хранилище, не в файлах проекта."
-            }
-        };
-        design::muted(ui, theme, origin);
-        if !state.key_notice.is_empty() {
-            design::muted(ui, theme, &state.key_notice);
-        }
-        if state.models.is_loading() {
-            design::muted(ui, theme, "Получаем актуальный список моделей…");
-        }
-        if !state.models.error().is_empty() {
-            design::muted(ui, theme, state.models.error());
-            if design::secondary_button(ui, theme, "Повторить получение моделей").clicked()
-            {
-                refresh_models = true;
-            }
-        }
-    } else {
-        ui.add(
-            egui::Label::new(
-                RichText::new("Gemini не назначен ни для одной способности. Локальный голосовой режим работает без API key.")
-                    .color(theme.text_muted),
-            )
-            .wrap(),
-        );
-    }
 
     state.set_mode(selected_mode);
     if save_key {
@@ -287,8 +273,12 @@ fn render_capability(
     label: &str,
     enabled: bool,
 ) {
-    design::muted(ui, theme, label);
-    ui.add_enabled_ui(enabled, |ui| {
+    // Одна строка на способность: название, поставщик, модель.
+    ui.add_enabled_ui(enabled, |ui| ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(92.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(92.0);
+            design::label(ui, theme, label);
+        });
         let mut provider = state.provider(capability);
         egui::ComboBox::from_id_salt(format!("provider_{label}"))
             .selected_text(provider.title())
@@ -368,7 +358,7 @@ fn render_capability(
         if current != previous {
             state.select_model(capability, current);
         }
-    });
+    }));
 }
 
 fn render_model_selector(

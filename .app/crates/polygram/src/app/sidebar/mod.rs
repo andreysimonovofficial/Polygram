@@ -25,6 +25,7 @@ use std::time::Duration;
 use polygram_core::{runtime::Published, Command, NodeKind, Scope};
 
 pub use settings::render as render_settings;
+pub(crate) use settings::render_poly_settings;
 pub use state::{SidebarSnapshot, SidebarState};
 
 use crate::app::{persistence, production::ProductionControl, PolygramApp};

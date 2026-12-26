@@ -21,7 +21,6 @@ mod departments;
 mod design;
 mod dialogs;
 mod drag;
-mod experiments;
 mod frame;
 mod hit_test;
 mod icons;
@@ -29,6 +28,7 @@ mod id;
 mod interaction;
 mod log;
 mod log_panel;
+mod map_settings;
 mod mcp;
 mod native_window;
 mod navigation;
@@ -39,6 +39,7 @@ mod production;
 mod screen_bounds;
 mod search;
 mod selection;
+mod settings_window;
 mod sidebar;
 mod sources;
 mod ui_event;
@@ -146,7 +147,7 @@ pub struct PolygramApp {
     production: production::ProductionState,
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
-    experiments_open: bool,
+    settings_window: settings_window::SettingsWindow,
 }
 
 impl PolygramApp {
@@ -213,7 +214,7 @@ impl PolygramApp {
             production: production::ProductionState::default(),
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),
-            experiments_open: false,
+            settings_window: settings_window::SettingsWindow::default(),
         };
         app.sync_canvas_from_engine();
         if let Some(snapshot) = saved_workspace {

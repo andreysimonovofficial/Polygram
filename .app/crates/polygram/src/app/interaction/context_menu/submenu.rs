@@ -34,13 +34,6 @@ pub(super) fn render_submenu(
         "Сеанс",
         submenu_pos.x,
     );
-    let hovering_settings = hovering_trigger(
-        output.hover_pos,
-        &output.item_rects,
-        items,
-        "Настройки",
-        submenu_pos.x,
-    );
 
     match app.context_submenu {
         ContextSubmenu::Create => super::create_submenu::render_create_submenu(
@@ -51,9 +44,8 @@ pub(super) fn render_submenu(
             actions,
             hovering_view,
             hovering_session,
-            hovering_settings,
         ),
-        ContextSubmenu::View | ContextSubmenu::Session | ContextSubmenu::Settings => {
+        ContextSubmenu::View | ContextSubmenu::Session => {
             super::command_submenu::render_command_submenu(
                 app,
                 ctx,
@@ -63,7 +55,6 @@ pub(super) fn render_submenu(
                 hovering_create,
                 hovering_view,
                 hovering_session,
-                hovering_settings,
             );
         }
         ContextSubmenu::None => {}

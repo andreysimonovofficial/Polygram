@@ -24,7 +24,7 @@ pub(super) fn render_source_list(
                 })
         })
         .collect();
-    design::section_title(ui, &theme, "Подключения");
+    design::section_title(ui, &theme, "Источники");
     ui.horizontal(|ui| {
         if design::secondary_button(ui, &theme, "Выбрать все").clicked() {
             app.sources.ui.selected_sources =

@@ -1,6 +1,21 @@
 use crate::app::log::LogCategory;
 use crate::app::{design, PolygramApp};
 
+impl PolygramApp {
+    pub(crate) fn open_log_panel(&mut self) {
+        self.log_panel_open = true;
+        self.log_event(
+            LogCategory::Ui,
+            "log_panel_open",
+            None,
+            "Журнал открыт".to_owned(),
+            None,
+            None,
+            true,
+        );
+    }
+}
+
 pub(super) fn render_log_panel(app: &mut PolygramApp, ui: &mut egui::Ui) {
     if app.log_panel_open {
         let screen_rect = ui.ctx().viewport_rect();
@@ -25,7 +40,7 @@ pub(super) fn render_log_panel(app: &mut PolygramApp, ui: &mut egui::Ui) {
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            design::window_title(ui, theme, "Лог");
+                            design::window_title(ui, theme, "Журнал");
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {

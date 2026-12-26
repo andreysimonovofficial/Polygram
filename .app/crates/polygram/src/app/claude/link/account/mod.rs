@@ -158,7 +158,7 @@ impl Account {
 
     /// Просьба человека или агента. Доступа ещё нет: дальше окно с настоящими именами и нажатие.
     fn ask_link(&mut self, action: String, server: &str, folder: &str, access: ClaudeAccess, has_code: bool) -> Result<(), String> {
-        let api = self.api().ok_or("Сначала войдите через Google в окне «Claude Code на сервере».")?;
+        let api = self.api().ok_or("Сначала войдите через Google в разделе «Настройки → Устройства».")?;
         let listing = self.listing.as_ref().ok_or("Список устройств ещё не получен. Повторите через минуту.")?;
         if server == listing.me {
             return Err("Это устройство нельзя связать с ним самим. Выберите другое из списка.".to_owned());
@@ -332,7 +332,6 @@ impl ClaudeLinks {
             // Сервер возвращается на связь после перезагрузки без человека.
             if autostart::available() {
                 self.host.notice = autostart::set(true).err().unwrap_or_default();
-                self.autostart = Some(autostart::enabled());
             }
             self.account.change(|api| api.mark_server(true));
         }
@@ -428,7 +427,7 @@ impl PolygramApp {
     pub(crate) fn list_devices(&mut self) -> Result<JsonValue, String> {
         let account = &mut self.claude.links.account;
         account.refresh();
-        let listing = account.listing.as_ref().ok_or("Polygram не вошёл в аккаунт. Попроси человека нажать «Войти через Google» в окне «Claude Code на сервере».")?;
+        let listing = account.listing.as_ref().ok_or("Polygram не вошёл в аккаунт. Попроси человека нажать «Войти через Google» в разделе «Настройки → Устройства».")?;
         Ok(json!({ "this_device": listing.me, "linked_server": account.server, "devices": listing.devices }))
     }
 

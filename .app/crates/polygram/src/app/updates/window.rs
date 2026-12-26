@@ -1,4 +1,4 @@
-//! Уведомление «Вышла новая версия» и окно «Обновления» в общих стилях Polygram.
+//! Уведомление «Вышла новая версия» и сведения об обновлениях в настройках.
 
 use egui::Margin;
 
@@ -54,63 +54,30 @@ pub(crate) fn render_notification(app: &mut PolygramApp, ctx: &egui::Context) {
     }
 }
 
-/// Окно «Обновления»: номер версии и выключатель автообновления.
-pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    if !app.updates.window_open {
+/// Версия, состояние обновления и выключатель автообновления в настройках.
+pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
+    let theme = app.canvas.theme;
+    design::section_title(ui, &theme, format!("Polygram {CURRENT_VERSION}"));
+    design::muted(ui, &theme, status_text(app));
+    if !app.updates.enabled {
         return;
     }
-    let theme = app.canvas.theme;
-    let status = status_text(app);
+    ui.add_space(6.0);
+    let offered = matches!(app.updates.stage, Stage::Available(_) | Stage::Ready(..));
+    if offered && !app.updates.install_requested {
+        if design::primary_button(ui, &theme, "Обновить").clicked() {
+            app.request_update(&ui.ctx().clone());
+        }
+    } else if app.updates.receiver.is_none() && design::secondary_button(ui, &theme, "Проверить").clicked() {
+        app.updates.check_now();
+    }
+    ui.add_space(12.0);
     let mut automatic = app.updates.settings.automatic;
-    let mut open = true;
-    let mut check = false;
-    let mut update = false;
-    egui::Window::new("")
-        .id(egui::Id::new("updates_window"))
-        .title_bar(false)
-        .frame(design::window_frame(&theme))
-        .default_pos(ctx.viewport_rect().center() - egui::vec2(190.0, 110.0))
-        .resizable(false)
-        .collapsible(false)
-        .show(ctx, |ui| {
-            egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.set_width(348.0);
-                ui.horizontal(|ui| {
-                    design::window_title(ui, &theme, "Обновления");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if design::icon_button(ui, &theme, egui_lucide::Lucide::X, "Закрыть").clicked() {
-                            open = false;
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                design::label(ui, &theme, format!("Версия {CURRENT_VERSION}"));
-                design::muted(ui, &theme, status);
-                if app.updates.enabled {
-                    ui.add_space(10.0);
-                    ui.checkbox(&mut automatic, "Обновлять автоматически");
-                    ui.add_space(10.0);
-                    let offered = matches!(app.updates.stage, Stage::Available(_) | Stage::Ready(..));
-                    if offered && !app.updates.install_requested {
-                        update = design::primary_button(ui, &theme, "Обновить").clicked();
-                    } else if app.updates.receiver.is_none() {
-                        check = design::secondary_button(ui, &theme, "Проверить").clicked();
-                    }
-                }
-            });
-        });
-    app.updates.window_open = open;
-    if automatic != app.updates.settings.automatic {
+    if ui.checkbox(&mut automatic, "Обновлять автоматически").changed() {
         app.updates.set_automatic(automatic);
         if automatic {
             app.updates.check_now();
         }
-    }
-    if check {
-        app.updates.check_now();
-    }
-    if update {
-        app.request_update(ctx);
     }
 }
 

@@ -52,6 +52,8 @@ impl PolygramApp {
         }
         if self.background == Background::Entering && drawn {
             self.background = Background::On;
+            // Открытые настройки в фоне не видны, но задерживали бы обновление.
+            self.close_settings();
             for command in [
                 ViewportCommand::Fullscreen(false),
                 ViewportCommand::Maximized(false),
@@ -128,10 +130,12 @@ mod tests {
 
         app.leave_background(&ctx);
         assert!(!app.in_background() && app.startup_fullscreen_pending);
-        // Крестик карты возвращает маленькое окно.
+        // Крестик карты возвращает маленькое окно и закрывает настройки: иначе обновление ждало бы их.
+        app.open_settings(crate::app::settings_window::Section::Map);
         let (commands, state) = frame(&mut app, &ctx, true);
         assert!(commands.contains(&ViewportCommand::CancelClose));
         assert_eq!(state, "On");
+        assert!(!app.settings_window.is_open());
 
         // Обновление и перезапуск закрывают Polygram и с открытой картой.
         app.leave_background(&ctx);

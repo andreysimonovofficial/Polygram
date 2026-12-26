@@ -13,11 +13,11 @@ use super::{connect::own_account, link::Remote, ClaudeAccess, Request, Start};
 use crate::app::{mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
-pub(super) const CONNECT: &str = "окне «Подключение Claude Code»";
+pub(super) const CONNECT: &str = "разделе «Настройки → Агенты»";
 const MISSING: &str =
-    "Claude Code на этом компьютере не найден. Как установить, написано в окне «Подключение Claude Code».";
+    "Claude Code на этом компьютере не найден. Как установить, написано в разделе «Настройки → Агенты».";
 pub(super) const NO_KEY: &str =
-    "Ключ API не сохранён. Добавьте его в окне «Подключение Claude Code» или выберите там подписку.";
+    "Ключ API не сохранён. Добавьте его в разделе «Настройки → Агенты» или выберите там подписку.";
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
@@ -284,12 +284,12 @@ fn activity(tool: &str) -> &'static str {
 fn explain(error: &str) -> String {
     let folded = error.to_lowercase();
     if folded.contains("credit balance") {
-        "На балансе ключа API нет средств. Пополните его или войдите по подписке в окне «Подключение Claude Code»."
+        "На балансе ключа API нет средств. Пополните его или войдите по подписке в разделе «Настройки → Агенты»."
             .to_owned()
     } else if folded.contains("invalid api key") || folded.contains("invalid x-api-key") {
-        "Ключ API не подошёл. Проверьте его в окне «Подключение Claude Code».".to_owned()
+        "Ключ API не подошёл. Проверьте его в разделе «Настройки → Агенты».".to_owned()
     } else if folded.contains("/login") || folded.contains("not logged in") {
-        "Claude Code не вошёл в аккаунт. Как войти, написано в окне «Подключение Claude Code».".to_owned()
+        "Claude Code не вошёл в аккаунт. Как войти, написано в разделе «Настройки → Агенты».".to_owned()
     } else if folded.contains("no conversation found") {
         "Сессия Claude Code, от которой начинается работа, не найдена. Нажмите «Новая сессия» в этом чате.".to_owned()
     } else if error.is_empty() {

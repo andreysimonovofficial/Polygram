@@ -132,8 +132,7 @@ pub(super) fn render_main_menu(
 
                 let has_submenu = *item == "Создать"
                     || *item == "Вид"
-                    || *item == "Сеанс"
-                    || *item == "Настройки";
+                    || *item == "Сеанс";
                 if has_submenu {
                     let arrow_galley = ui.fonts_mut(|fonts| {
                         fonts.layout_no_wrap(">".to_string(), font_id.clone(), text_color)
@@ -160,8 +159,6 @@ pub(super) fn render_main_menu(
                         app.context_submenu = ContextSubmenu::View;
                     } else if *item == "Сеанс" {
                         app.context_submenu = ContextSubmenu::Session;
-                    } else if *item == "Настройки" {
-                        app.context_submenu = ContextSubmenu::Settings;
                     } else {
                         actions.close = true;
                         if *item == "Создать Отдел" {
@@ -184,6 +181,8 @@ pub(super) fn render_main_menu(
                             actions.delete_objects = true;
                         } else if *item == "Поиск" {
                             actions.open_search = true;
+                        } else if *item == "Настройки" {
+                            actions.open_settings = true;
                         }
                     }
                 }
@@ -196,7 +195,7 @@ pub(super) fn render_main_menu(
                     } else if *item == "Сеанс" {
                         app.context_submenu = ContextSubmenu::Session;
                     } else if *item == "Настройки" {
-                        app.context_submenu = ContextSubmenu::Settings;
+                        app.context_submenu = ContextSubmenu::None;
                     }
                 }
 

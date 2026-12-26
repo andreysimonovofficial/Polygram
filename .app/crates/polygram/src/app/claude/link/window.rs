@@ -1,50 +1,39 @@
-//! Окно «Claude Code на сервере»: с ноутбука подключаются, на сервере разрешают.
+//! Раздел настроек «Устройства»: аккаунт, список устройств и связь между ними.
 
-use egui::{Margin, Ui};
+use egui::Ui;
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
 use super::{ClaudeLinks, Host};
 use crate::app::claude::ClaudeAccess;
 use crate::app::mcp::relay_bridge::Link;
-use crate::app::{autostart, design, PolygramApp};
+use crate::app::{design, PolygramApp};
 
-pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    if !app.claude.links.open {
-        return;
-    }
+pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
-    let mut wanted = None;
-    let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-    egui::Modal::new(egui::Id::new("claude_server_window"))
-        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
-        .frame(design::window_frame(&theme))
-        .show(ctx, |ui| {
-            egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.set_width(468.0);
-                ui.horizontal(|ui| {
-                    design::window_title(ui, &theme, "Claude Code на сервере");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close |= design::icon_button(ui, &theme, Lucide::X, "Закрыть").clicked();
-                    });
-                });
-                ui.add_space(12.0);
-                wanted = super::account::render(ui, &theme, links);
-                ui.add_space(18.0);
-                design::section_title(ui, &theme, "Подключиться к серверу");
-                render_laptop(ui, &theme, links);
-                ui.add_space(18.0);
-                design::section_title(ui, &theme, "Этот компьютер — сервер");
-                render_host(ui, &theme, &mut links.host);
-                if links.host.enabled {
-                    render_autostart(ui, &theme, links);
+    let wanted = super::account::render(ui, &theme, links);
+    if links.connected() {
+        ui.add_space(28.0);
+        design::section_title(ui, &theme, "Связанный сервер");
+        render_laptop(ui, &theme, links);
+    }
+    if links.host.enabled && links.host.taken() {
+        ui.add_space(28.0);
+        design::section_title(ui, &theme, "Доступ к этому компьютеру");
+        render_host(ui, &theme, &mut links.host);
+    } else {
+        // Запасной путь для тех, кто не входит в аккаунт.
+        ui.add_space(20.0);
+        egui::CollapsingHeader::new("Связать по коду, без аккаунта")
+            .default_open(links.host.enabled)
+            .show(ui, |ui| {
+                if !links.connected() {
+                    render_laptop(ui, &theme, links);
+                    ui.add_space(12.0);
                 }
+                render_host(ui, &theme, &mut links.host);
             });
-        });
-    if close {
-        links.open = false;
-        links.code_input.clear();
     }
     if let Some((server, folder)) = wanted {
         let request = serde_json::json!({ "server_id": server, "folder": folder });
@@ -67,7 +56,7 @@ fn render_laptop(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
         design::muted(
             ui,
             theme,
-            "На сервере откройте это же окно, разрешите подключение и скопируйте код. Вставьте его здесь.",
+            "Здесь вставьте код с другого компьютера или, наоборот, создайте код для него.",
         );
         ui.add_space(6.0);
         ui.add(
@@ -119,7 +108,7 @@ fn render_laptop(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
 
 fn render_host(ui: &mut Ui, theme: &Theme, host: &mut Host) {
     let mut enabled = host.enabled;
-    if ui.checkbox(&mut enabled, "Разрешить подключение с моего ноутбука").changed() {
+    if ui.checkbox(&mut enabled, "Разрешить работу на этом компьютере с другого устройства").changed() {
         if enabled {
             host.turn_on(&ui.ctx().clone());
         } else {
@@ -135,16 +124,6 @@ fn render_host(ui: &mut Ui, theme: &Theme, host: &mut Host) {
     }
 }
 
-fn render_autostart(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
-    let Some(mut enabled) = links.autostart else { return };
-    ui.add_space(12.0);
-    if ui.checkbox(&mut enabled, "Открывать Polygram вместе с Windows").changed() {
-        links.host.notice = autostart::set(enabled).err().unwrap_or_default();
-        links.autostart = Some(autostart::enabled());
-    }
-    design::muted(ui, theme, "После перезагрузки сервер выйдет на связь, как только выполнен вход в Windows.");
-}
-
 fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {
     match host.link() {
         Link::Connected => status(ui, theme, true, "На связи"),
@@ -156,8 +135,8 @@ fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {
 
     let paired = host.secret.as_ref().is_some_and(|secret| secret.device.is_some());
     if paired {
-        design::label(ui, theme, "Ноутбук подключён. Другие устройства подключиться не могут.");
-        if design::secondary_button(ui, theme, "Отключить ноутбук и создать новый код").clicked() {
+        design::label(ui, theme, "Связан с одним Вашим устройством. Другие подключиться не могут.");
+        if design::secondary_button(ui, theme, "Отключить это устройство").clicked() {
             host.new_code(&ui.ctx().clone());
         }
     } else if let Some(left) = host.pairing_left() {
@@ -176,7 +155,7 @@ fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {
     }
 
     ui.add_space(12.0);
-    design::muted(ui, theme, "Папки, доступные с ноутбука");
+    design::muted(ui, theme, "Доступные папки");
     let mut removed = None;
     for (index, folder) in host.settings.folders.iter().enumerate() {
         ui.horizontal(|ui| {
@@ -201,7 +180,7 @@ fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {
         }
     }
     ui.add_space(10.0);
-    design::muted(ui, theme, "Самое большее, что разрешено с ноутбука");
+    design::muted(ui, theme, "Что разрешено");
     egui::ComboBox::from_id_salt("claude_server_access")
         .selected_text(before.title())
         .width(320.0)
@@ -216,6 +195,6 @@ fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {
     design::muted(
         ui,
         theme,
-        "Polygram на сервере должен быть открыт. Сообщения зашифрованы от ноутбука до сервера, порты не открываются.",
+        "Polygram здесь должен быть открыт. Сообщения зашифрованы между устройствами.",
     );
 }

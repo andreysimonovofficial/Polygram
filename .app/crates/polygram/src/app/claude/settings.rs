@@ -4,7 +4,7 @@ use egui::Ui;
 
 use super::{ClaudeAccess, ClaudeLink};
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
-use crate::app::{design, PolygramApp};
+use crate::app::{design, settings_window::Section, PolygramApp};
 
 /// Возвращает `true`, если настройки чата изменились.
 pub(crate) fn render(
@@ -78,8 +78,8 @@ pub(crate) fn render(
 
 fn render_here(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
     let theme = app.canvas.theme;
-    if design::secondary_button(ui, &theme, "Подключение Claude Code").clicked() {
-        app.claude.open_connect();
+    if design::secondary_button(ui, &theme, "Вход в Claude Code").clicked() {
+        app.open_settings(Section::Agents);
     }
     ui.add_space(10.0);
     design::muted(ui, &theme, "Папка, в которой работает Claude Code");
@@ -100,9 +100,9 @@ fn render_here(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
 fn render_server(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, link: &mut ClaudeLink) {
     let theme = app.canvas.theme;
     let connected = app.claude.links.connected();
-    let label = if connected { "Claude Code на сервере" } else { "Подключить сервер" };
+    let label = if connected { "Устройства" } else { "Подключить сервер" };
     if design::secondary_button(ui, &theme, label).clicked() {
-        app.claude.open_server();
+        app.open_settings(Section::Devices);
     }
     if !connected {
         design::muted(ui, &theme, "Сервер ещё не подключён.");
@@ -115,7 +115,7 @@ fn render_server(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, link: &mut
             design::label(ui, &theme, &link.server_folder);
         }
         if design::secondary_button(ui, &theme, "Показать папки сервера").clicked() {
-            app.claude.open_server();
+            app.open_settings(Section::Devices);
         }
         return;
     };

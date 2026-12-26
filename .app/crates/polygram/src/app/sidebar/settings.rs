@@ -9,7 +9,7 @@ use super::{
     state::NodeEntityKind,
     style,
 };
-use crate::app::{claude, design, mcp, persistence, voice, PolygramApp};
+use crate::app::{claude, design, persistence, settings_window::Section, voice, PolygramApp};
 
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
     let Some(target_id) = app.sidebar.settings_target.clone() else {
@@ -24,20 +24,21 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
         app.sidebar.close_settings();
         return;
     }
-    let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    // Если поверх открыто окно настроек, Esc закрывает его.
+    let mut close = !app.settings_window.is_open() && ctx.input(|input| input.key_pressed(egui::Key::Escape));
     let mut node_settings_changed = false;
-    let is_poly = target.kind == SidebarTargetKind::Poly;
+    if target.kind == SidebarTargetKind::Poly {
+        app.sidebar.close_settings();
+        app.open_settings(Section::Poly);
+        return;
+    }
     let is_user = target.kind == SidebarTargetKind::User;
-    let subtitle = if is_poly {
-        "Gemini Live и локальный голосовой режим".to_owned()
-    } else if is_user {
+    let subtitle = if is_user {
         "Пользователь на вершине иерархии".to_owned()
     } else {
         target.name.clone()
     };
-    let size = if is_poly {
-        Vec2::new(560.0, 640.0)
-    } else if is_user {
+    let size = if is_user {
         Vec2::new(520.0, 220.0)
     } else {
         Vec2::new(520.0, 560.0)
@@ -64,43 +65,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                     bottom: 16,
                 })
                 .show(ui, |ui| {
-                    if is_poly {
-                        egui::ScrollArea::vertical()
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                let mut node_models: Vec<String> = vec![
-                                    app.voice
-                                        .node_type_model(SidebarTargetKind::Department)
-                                        .to_owned(),
-                                    app.voice
-                                        .node_type_model(SidebarTargetKind::Process)
-                                        .to_owned(),
-                                ];
-                                node_models.extend(
-                                    app.sidebar
-                                        .node_configs
-                                        .values()
-                                        .map(|config| config.model.clone()),
-                                );
-                                let node_models_refs: Vec<&String> = node_models.iter().collect();
-                                let node_gemini = app.voice.provider_used_by_nodes(
-                                    voice::ModelProvider::Gemini,
-                                    &node_models_refs,
-                                );
-                                let node_litellm = app.voice.provider_used_by_nodes(
-                                    voice::ModelProvider::LiteLlm,
-                                    &node_models_refs,
-                                );
-                                mcp::agent::render(ui, &mut app.agent_access, &app.canvas.theme);
-                                voice::render_settings(
-                                    ui,
-                                    &mut app.voice,
-                                    &app.canvas.theme,
-                                    node_gemini,
-                                    node_litellm,
-                                );
-                            });
-                    } else if is_user {
+                    if is_user {
                         node_settings_changed = render_user_settings(ui, app);
                     } else {
                         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -118,6 +83,18 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
     if close {
         app.sidebar.close_settings();
     }
+}
+
+/// Раздел «Поли» окна настроек: голос, модели и ключи.
+pub(crate) fn render_poly_settings(ui: &mut egui::Ui, app: &mut PolygramApp) {
+    let mut models: Vec<String> = [SidebarTargetKind::Department, SidebarTargetKind::Process]
+        .map(|kind| app.voice.node_type_model(kind).to_owned())
+        .into();
+    models.extend(app.sidebar.node_configs.values().map(|config| config.model.clone()));
+    let models: Vec<&String> = models.iter().collect();
+    let gemini = app.voice.provider_used_by_nodes(voice::ModelProvider::Gemini, &models);
+    let litellm = app.voice.provider_used_by_nodes(voice::ModelProvider::LiteLlm, &models);
+    voice::render_settings(ui, &mut app.voice, &app.canvas.theme, gemini, litellm);
 }
 
 /// Имя видно в древе сразу; пустое поле возвращает «Я».

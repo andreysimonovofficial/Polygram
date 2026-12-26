@@ -28,7 +28,7 @@ pub(in crate::app::claude::link) fn render(ui: &mut Ui, theme: &Theme, links: &m
                 links.account.cancel_sign_in();
             }
         } else {
-            design::label(ui, theme, "Вход нужен для списка устройств. Карта работает и без него.");
+            design::label(ui, theme, "Войдите на каждом своём компьютере — и их можно будет связать.");
             ui.add_space(6.0);
             if design::primary_button(ui, theme, "Войти через Google").clicked() {
                 links.account.sign_in();
@@ -59,7 +59,8 @@ fn render_devices(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) -> Option
         let me = device.id == listing.me;
         let linked = links.account.server.as_deref() == Some(&device.id) || links.host.settings.linked_device == device.id;
         ui.push_id(&device.id, |ui| {
-            ui.horizontal(|ui| {
+            let row = egui::vec2(ui.available_width(), 34.0);
+            ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 design::status_dot(ui, if device.online { theme.status_running } else { theme.status_deficit });
                 design::label(ui, theme, &device.name);
                 let mut notes = vec![if device.server { "сервер" } else { "личный" }];

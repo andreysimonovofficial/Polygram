@@ -86,7 +86,7 @@ impl TextRequest {
             return Err("Выберите текстовую модель в настройках Поли.".to_owned());
         }
         if config.provider == ModelProvider::Gemini && config.api_key.trim().is_empty() {
-            return Err("Введите GEMINI_API_KEY в настройках Поли.".to_owned());
+            return Err("Введите ключ Gemini в настройках Поли.".to_owned());
         }
         if config.provider == ModelProvider::LiteLlm && config.base_url.trim().is_empty() {
             return Err("Укажите адрес LiteLLM в настройках Поли.".to_owned());

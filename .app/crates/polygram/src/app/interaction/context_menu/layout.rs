@@ -13,7 +13,6 @@ pub(super) fn submenu_position(
         ContextSubmenu::Create => items.iter().position(|(item, _)| *item == "Создать"),
         ContextSubmenu::View => items.iter().position(|(item, _)| *item == "Вид"),
         ContextSubmenu::Session => items.iter().position(|(item, _)| *item == "Сеанс"),
-        ContextSubmenu::Settings => items.iter().position(|(item, _)| *item == "Настройки"),
         ContextSubmenu::None => None,
     }
     .and_then(|idx| output.item_rects.get(idx))

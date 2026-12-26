@@ -83,7 +83,6 @@ pub struct UpdateState {
     /// Версия, уведомление о которой закрыто до следующего запуска.
     dismissed: Option<String>,
     error: Option<String>,
-    pub(crate) window_open: bool,
 }
 
 impl Default for UpdateState {
@@ -117,7 +116,6 @@ impl UpdateState {
             install_requested: false,
             dismissed: None,
             error: None,
-            window_open: false,
         }
     }
 
@@ -295,6 +293,7 @@ impl PolygramApp {
             || self.voice.active()
             || self.voice.text_request_active()
             || self.claude.working()
+            || self.settings_window.is_open()
             || self.sidebar.editing_in_window()
             || self.actions.waiting()
             || self.rename_target.is_some()

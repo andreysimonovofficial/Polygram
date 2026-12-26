@@ -39,7 +39,7 @@ impl VoiceState {
             VoiceMode::GeminiLive => {
                 if self.gemini_key.trim().is_empty() {
                     self.fail(
-                        "Введите GEMINI_API_KEY в настройках Поли и нажмите «Сохранить ключ». Локальный режим работает без ключа."
+                        "Введите ключ Gemini в настройках Поли и нажмите «Сохранить ключ». Локальный режим работает без ключа."
                             .to_owned(),
                     );
                     return;

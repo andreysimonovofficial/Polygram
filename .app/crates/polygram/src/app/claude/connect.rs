@@ -1,4 +1,4 @@
-//! Окно «Подключение Claude Code»: как войти по своей подписке либо указать свой ключ API.
+//! Вход в Claude Code в разделе настроек «Агенты»: как войти по своей подписке либо указать свой ключ API.
 //!
 //! Входит всегда сам пользователь через Claude Code и страницу Anthropic. Polygram не
 //! показывает своей формы входа, не видит пароль и не читает сохранённый вход.
@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-use egui::{Margin, Ui};
+use egui::Ui;
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 use serde_json::Value as JsonValue;
@@ -52,13 +52,12 @@ impl Login {
 
 #[derive(Default)]
 pub(super) struct Connect {
-    pub(super) open: bool,
     login: Option<Login>,
     check: Option<Receiver<Login>>,
     /// Проверку попросил человек или закончился вход: итог нужно назвать словами.
     explain_check: bool,
     sign_in: Option<SignIn>,
-    key_input: String,
+    pub(super) key_input: String,
     has_key: bool,
     /// Команда для входа без Polygram.
     sign_in_command: String,
@@ -67,7 +66,6 @@ pub(super) struct Connect {
 
 impl Connect {
     pub(super) fn show(&mut self) {
-        self.open = true;
         self.notice.clear();
         self.has_key = voice::key_store::load_claude_key().is_some();
         self.sign_in_command = sign_in_command();
@@ -221,55 +219,30 @@ fn sign_in_command() -> String {
     }
 }
 
-pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    if !app.claude.connect.open {
-        return;
-    }
+pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     if app.claude.connect.tick() {
-        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
     let theme = app.canvas.theme;
     let mut own_key = app.sidebar.claude_own_key;
     let connect = &mut app.claude.connect;
-    let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-    let mut server = false;
-    egui::Modal::new(egui::Id::new("claude_connect_window"))
-        .backdrop_color(egui::Color32::from_black_alpha(
-            polygram_canvas::modal::MODAL_OVERLAY_ALPHA,
-        ))
-        .frame(design::window_frame(&theme))
-        .show(ctx, |ui| {
-            egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.set_width(468.0);
-                ui.horizontal(|ui| {
-                    design::window_title(ui, &theme, "Подключение Claude Code");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close |= design::icon_button(ui, &theme, Lucide::X, "Закрыть").clicked();
-                    });
-                });
-                ui.add_space(10.0);
-                ui.radio_value(&mut own_key, false, "По подписке Claude");
-                ui.radio_value(&mut own_key, true, "Свой ключ API");
-                ui.add_space(12.0);
-                if own_key {
-                    render_key(ui, &theme, connect);
-                } else {
-                    render_subscription(ui, &theme, connect);
-                }
-                if !connect.notice.is_empty() {
-                    ui.add_space(8.0);
-                    design::label(ui, &theme, &connect.notice);
-                }
-                ui.add_space(12.0);
-                server = design::secondary_button(ui, &theme, "Claude Code на сервере").clicked();
-            });
-        });
-    if server {
-        app.claude.open_server();
+    design::section_title(ui, &theme, "Claude Code");
+    design::muted(ui, &theme, "Отвечает и работает в Отделах и Процессах, где Вы его включили.");
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut own_key, false, "По подписке Claude");
+        ui.add_space(12.0);
+        ui.radio_value(&mut own_key, true, "Свой ключ API");
+    });
+    ui.add_space(10.0);
+    if own_key {
+        render_key(ui, &theme, connect);
+    } else {
+        render_subscription(ui, &theme, connect);
     }
-    if close || server {
-        app.claude.connect.open = false;
-        app.claude.connect.key_input.clear();
+    if !connect.notice.is_empty() {
+        ui.add_space(8.0);
+        design::label(ui, &theme, &connect.notice);
     }
     if own_key != app.sidebar.claude_own_key {
         app.sidebar.claude_own_key = own_key;
@@ -278,10 +251,12 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     }
 }
 
+/// Показывает только следующий шаг: установить, войти или ничего.
 fn render_subscription(ui: &mut Ui, theme: &Theme, connect: &mut Connect) {
     let login = connect.login.clone();
     let checking = connect.check.is_some();
     let ready = login == Some(Login::Subscription);
+    let missing = login == Some(Login::Missing);
     ui.horizontal(|ui| {
         let color = if ready { theme.status_running } else { theme.status_deficit };
         if login.is_some() && !checking {
@@ -290,63 +265,43 @@ fn render_subscription(ui: &mut Ui, theme: &Theme, connect: &mut Connect) {
         let text = login.as_ref().filter(|_| !checking).map_or("Проверяю вход…", Login::text);
         design::label(ui, theme, text);
     });
-    ui.add_space(12.0);
-
-    design::label(ui, theme, "1. Установите Claude Code");
-    if login.as_ref().is_some_and(|login| *login != Login::Missing) {
-        design::muted(ui, theme, "Уже установлен.");
-    } else {
-        design::muted(ui, theme, "Откройте PowerShell, вставьте команду и нажмите Enter.");
+    ui.add_space(6.0);
+    if missing {
+        design::muted(ui, theme, "Чтобы установить, откройте PowerShell, вставьте команду и нажмите Enter.");
         command_line(ui, theme, INSTALL);
+        ui.add_space(6.0);
     }
-    ui.add_space(12.0);
-
-    design::label(ui, theme, "2. Войдите в свой аккаунт Claude");
-    design::muted(
-        ui,
-        theme,
-        "Claude Code откроет страницу Anthropic в браузере. Войдите в аккаунт с подпиской, разрешите доступ и вернитесь сюда.",
-    );
     ui.horizontal(|ui| {
         let waiting = connect.sign_in.is_some();
-        let label = if waiting { "Жду вход…" } else { "Войти" };
-        ui.add_enabled_ui(!waiting && login != Some(Login::Missing), |ui| {
-            if design::primary_button(ui, theme, label).clicked() {
-                connect.start_sign_in();
+        if waiting {
+            design::label(ui, theme, "Завершите вход в браузере.");
+            if let Some(url) = connect.sign_in.as_ref().and_then(|sign_in| sign_in.url.clone()) {
+                ui.hyperlink_to("Открыть страницу входа", url);
+            }
+            if design::secondary_button(ui, theme, "Отменить").clicked() {
+                connect.sign_in = None;
+            }
+            return;
+        }
+        if login.is_some() && !ready && !missing && design::primary_button(ui, theme, "Войти").clicked() {
+            connect.start_sign_in();
+        }
+        ui.add_enabled_ui(!checking, |ui| {
+            if design::secondary_button(ui, theme, "Проверить").clicked() {
+                connect.notice.clear();
+                connect.refresh(true);
             }
         });
-        if waiting && design::secondary_button(ui, theme, "Отменить").clicked() {
-            connect.sign_in = None;
-        }
-        if let Some(url) = connect.sign_in.as_ref().and_then(|sign_in| sign_in.url.clone()) {
-            ui.hyperlink_to("Открыть страницу входа", url);
-        }
     });
-    design::muted(ui, theme, "Если браузер показал код, а не страницу успеха, выполните в PowerShell:");
-    command_line(ui, theme, &connect.sign_in_command);
-    ui.add_space(12.0);
-
-    design::label(ui, theme, "3. Проверьте вход");
-    ui.add_enabled_ui(!checking, |ui| {
-        let label = if checking { "Проверяю…" } else { "Проверить" };
-        if design::secondary_button(ui, theme, label).clicked() {
-            connect.notice.clear();
-            connect.refresh(true);
-        }
-    });
-    ui.add_space(12.0);
-    design::muted(
-        ui,
-        theme,
-        "Агенты работают за счёт этой подписки. Вход хранит сам Claude Code: Polygram не видит ни пароль, ни вход.",
-    );
-    if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
-        design::muted(
-            ui,
-            theme,
-            "На компьютере задан ANTHROPIC_API_KEY. Агентам Polygram его не передаёт, чтобы работала подписка.",
-        );
+    if !ready && !missing && login.is_some() {
+        ui.add_space(6.0);
+        egui::CollapsingHeader::new("Не получается войти?").show(ui, |ui| {
+            design::muted(ui, theme, "Выполните эту команду в PowerShell, затем нажмите «Проверить»:");
+            command_line(ui, theme, &connect.sign_in_command);
+        });
     }
+    ui.add_space(6.0);
+    design::muted(ui, theme, "Работа идёт за счёт подписки. Polygram не видит ни пароль, ни вход.");
 }
 
 fn render_key(ui: &mut Ui, theme: &Theme, connect: &mut Connect) {
@@ -458,16 +413,17 @@ mod tests {
     }
 
     #[test]
-    fn window_explains_the_subscription_sign_in_step_by_step() {
+    fn settings_offer_only_the_next_step() {
         let (mut app, directory) = test_app("claude_connect");
-        app.claude.connect.open = true;
+        app.open_settings(crate::app::settings_window::Section::Agents);
+        app.claude.connect.check = None;
         app.claude.connect.login = Some(Login::ApiKey);
         app.claude.connect.sign_in_command = SIGN_IN.to_owned();
         let context = egui::Context::default();
         let mut shown = String::new();
         for _ in 0..3 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| render(&mut app, ctx));
+            let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
             shown = output
                 .shapes
                 .iter()
@@ -477,9 +433,10 @@ mod tests {
                 })
                 .collect();
         }
-        for text in ["По подписке Claude", "Уже установлен.", SIGN_IN, "с баланса, а не из подписки"] {
+        for text in ["По подписке Claude", "Войти", "Не получается войти?", "с баланса, а не из подписки"] {
             assert!(shown.contains(text), "{text}: {shown}");
         }
+        assert!(!shown.contains(INSTALL), "уже установлен: {shown}");
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove connect directory");
     }

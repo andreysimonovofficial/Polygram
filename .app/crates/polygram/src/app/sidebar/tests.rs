@@ -43,6 +43,7 @@ fn run_frame(
         let published = app.published();
         egui::CentralPanel::default().show(ctx, |ui| render(app, ui, &published));
         settings::render(app, ctx, &published);
+        crate::app::settings_window::render(app, ctx);
     })
 }
 
@@ -335,7 +336,7 @@ fn process_settings_are_empty_and_escape_closes_modal() {
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
     assert!(text.contains("Настройки Процесса"), "text={text}");
-    assert!(!text.contains("GEMINI_API_KEY"), "text={text}");
+    assert!(!text.contains("Ключ Gemini"), "text={text}");
     for expected in [
         "Исполнитель и модель",
         "Агент",
@@ -363,7 +364,7 @@ fn process_settings_are_empty_and_escape_closes_modal() {
 }
 
 #[test]
-fn poly_settings_use_branded_modal_and_contain_gemini_key() {
+fn poly_settings_open_in_the_common_window() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_poly_settings");
     app.sidebar.open_settings(model::AGENT_ROOT_ID.to_owned());
     let context = egui::Context::default();
@@ -375,9 +376,8 @@ fn poly_settings_use_branded_modal_and_contain_gemini_key() {
     let mut output = run_frame(&mut app, &context, settled_input);
     let text = rendered_text(&output);
     assert!(
-        text.contains("Настройки Поли"),
-        "target={:?}, text={text}",
-        app.sidebar.settings_target
+        text.contains("Настройки") && app.sidebar.settings_target.is_none(),
+        "text={text}"
     );
     for expected in [
         "Модели по способностям",
@@ -388,7 +388,6 @@ fn poly_settings_use_branded_modal_and_contain_gemini_key() {
     ] {
         assert!(text.contains(expected), "missing {expected}: text={text}");
     }
-    assert!(text.contains("Готово"), "text={text}");
     let has_fullscreen_backdrop = output.shapes.iter().any(|clipped| match &clipped.shape {
         egui::Shape::Rect(rect) => {
             rect.fill
@@ -433,11 +432,11 @@ fn poly_settings_use_branded_modal_and_contain_gemini_key() {
             },
         ];
         text = frame_text(&mut app, &context, scroll);
-        if text.contains("GEMINI_API_KEY") {
+        if text.contains("Ключ Gemini") {
             break;
         }
     }
-    assert!(text.contains("GEMINI_API_KEY"), "text={text}");
+    assert!(text.contains("Ключ Gemini"), "text={text}");
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
 }

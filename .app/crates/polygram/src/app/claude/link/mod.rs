@@ -18,9 +18,9 @@ use client::{Failure, ServerInfo};
 use host::Host;
 use secure::Secret;
 pub(crate) use account::render_confirmation;
-pub(crate) use window::render as render_window;
+pub(crate) use window::render as render_devices;
 
-use crate::app::{autostart, voice::key_store, PolygramApp};
+use crate::app::{voice::key_store, PolygramApp};
 
 enum Answer {
     Paired(Result<Secret, String>),
@@ -30,17 +30,14 @@ enum Answer {
 /// Связь этого Polygram с сервером и, если разрешено, с ноутбуком.
 #[derive(Default)]
 pub(super) struct ClaudeLinks {
-    pub(super) open: bool,
     host: Host,
     account: account::Account,
     /// Секрет закреплённого ноутбука.
     secret: Option<Secret>,
     pub(super) info: Option<ServerInfo>,
     waiting: Option<Receiver<Answer>>,
-    code_input: String,
+    pub(super) code_input: String,
     notice: String,
-    /// Открывается ли Polygram вместе с Windows; `None` — запуск из репозитория.
-    autostart: Option<bool>,
 }
 
 impl ClaudeLinks {
@@ -54,13 +51,11 @@ impl ClaudeLinks {
 
     /// Сервер сейчас работает по просьбе ноутбука.
     pub(super) fn working(&self) -> bool {
-        self.open || self.host.running() > 0
+        self.host.running() > 0
     }
 
     pub(super) fn show(&mut self) {
-        self.open = true;
         self.notice.clear();
-        self.autostart = autostart::available().then(autostart::enabled);
         self.check();
     }
 

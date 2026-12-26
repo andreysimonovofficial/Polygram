@@ -12,10 +12,8 @@ pub(super) fn render_command_submenu(
     hovering_create: bool,
     hovering_view: bool,
     hovering_session: bool,
-    hovering_settings: bool,
 ) {
     let is_view_submenu = app.context_submenu == ContextSubmenu::View;
-    let is_session_submenu = app.context_submenu == ContextSubmenu::Session;
     let (submenu_id, sub_items): (&str, Vec<(&str, egui_lucide::Lucide)>) = if is_view_submenu {
         (
             "context_submenu_view",
@@ -24,24 +22,12 @@ pub(super) fn render_command_submenu(
                 ("Оконный", egui_lucide::Lucide::AppWindow),
             ],
         )
-    } else if is_session_submenu {
+    } else {
         (
             "context_submenu_session",
             vec![
                 ("Завершить", egui_lucide::Lucide::LogOut),
                 ("Перезапустить", egui_lucide::Lucide::RotateCcw),
-            ],
-        )
-    } else {
-        (
-            "context_submenu_settings",
-            vec![
-                ("Подключения", egui_lucide::Lucide::Database),
-                ("Claude Code", egui_lucide::Lucide::Bot),
-                ("Лог", egui_lucide::Lucide::FileText),
-                ("Резервные копии", egui_lucide::Lucide::ArchiveRestore),
-                ("Обновления", egui_lucide::Lucide::Download),
-                ("Эксперименты", egui_lucide::Lucide::FlaskConical),
             ],
         )
     };
@@ -128,33 +114,17 @@ pub(super) fn render_command_submenu(
                     app.context_submenu = ContextSubmenu::None;
                     if is_view_submenu {
                         actions.change_fullscreen = Some(*item == "Полноэкранный");
-                    } else if is_session_submenu {
-                        if *item == "Завершить" {
-                            actions.exit_application = true;
-                        } else if *item == "Перезапустить" {
-                            actions.restart_application = true;
-                        }
-                    } else if *item == "Лог" {
-                        actions.submenu_settings_log = true;
-                    } else if *item == "Claude Code" {
-                        actions.submenu_settings_claude = true;
-                    } else if *item == "Подключения" {
-                        actions.submenu_settings_sources = true;
-                    } else if *item == "Резервные копии" {
-                        actions.submenu_settings_backups = true;
-                    } else if *item == "Обновления" {
-                        actions.submenu_settings_updates = true;
-                    } else if *item == "Эксперименты" {
-                        actions.submenu_settings_experiments = true;
+                    } else if *item == "Завершить" {
+                        actions.exit_application = true;
+                    } else if *item == "Перезапустить" {
+                        actions.restart_application = true;
                     }
                 }
                 if is_hovered {
                     app.context_submenu = if is_view_submenu {
                         ContextSubmenu::View
-                    } else if is_session_submenu {
-                        ContextSubmenu::Session
                     } else {
-                        ContextSubmenu::Settings
+                        ContextSubmenu::Session
                     };
                 }
                 ui.allocate_space(item_rect.size());
@@ -167,7 +137,5 @@ pub(super) fn render_command_submenu(
         app.context_submenu = ContextSubmenu::View;
     } else if hovering_session {
         app.context_submenu = ContextSubmenu::Session;
-    } else if hovering_settings {
-        app.context_submenu = ContextSubmenu::Settings;
     }
 }

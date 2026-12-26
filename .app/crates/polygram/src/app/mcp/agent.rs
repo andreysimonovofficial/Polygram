@@ -21,7 +21,7 @@ fn title(link: Link) -> &'static str {
         Link::Connecting => "Подключаемся…",
         Link::Connected => "На связи. Агент может управлять этой картой.",
         Link::Offline => "Нет связи с интернетом. Подключимся сами, когда она появится.",
-        Link::Replaced => "С этим ключом работает другой Polygram. Смени ключ здесь.",
+        Link::Replaced => "С этим ключом работает другой Polygram. Смените ключ здесь.",
     }
 }
 
@@ -89,21 +89,21 @@ impl AgentAccess {
     }
 }
 
-/// Раздел «Агент» в настройках Поли.
+/// Внешние агенты в разделе настроек «Агенты».
 pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
-    design::muted(ui, theme, "Агент");
-    design::label(ui, theme, "Claude или другой агент сможет менять эту карту.");
+    design::section_title(ui, theme, "Доступ к карте для других агентов");
+    design::muted(ui, theme, "Любой агент с поддержкой MCP сможет читать и менять эту карту.");
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if design::primary_button(ui, theme, "Подключить агента").clicked() {
+        if design::secondary_button(ui, theme, "Подключить Claude").clicked() {
             access.notice = match connect_claude(&claude_directories(), &bridge_path()) {
-                Ok(()) => "Claude на этом компьютере подключён. Закрой Claude полностью и открой снова.".to_owned(),
+                Ok(()) => "Claude на этом компьютере подключён. Закройте Claude полностью и откройте снова.".to_owned(),
                 Err(error) => error,
             };
         }
-        if design::secondary_button(ui, theme, "Скопировать настройки").clicked() {
+        if design::secondary_button(ui, theme, "Скопировать настройки для другого агента").clicked() {
             ui.ctx().copy_text(settings_text(&bridge_path()));
-            access.notice = "Настройки скопированы. Вставь их в раздел MCP своего агента.".to_owned();
+            access.notice = "Настройки скопированы. Вставьте их в раздел MCP своего агента.".to_owned();
         }
     });
     if !access.notice.is_empty() {
@@ -112,7 +112,7 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
     }
     ui.add_space(10.0);
     let mut enabled = access.enabled;
-    if ui.checkbox(&mut enabled, "Доступ через интернет: голос Claude, телефон").changed() {
+    if ui.checkbox(&mut enabled, "Доступ через интернет, например с телефона").changed() {
         if enabled {
             access.turn_on(&ui.ctx().clone());
         } else {
@@ -129,7 +129,7 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
             }
             if design::secondary_button(ui, theme, "Скопировать ключ").clicked() {
                 ui.ctx().copy_text(format!("Bearer {}", access.key));
-                access.notice = "Ключ скопирован для заголовка Authorization. Не показывай его никому.".to_owned();
+                access.notice = "Ключ скопирован для заголовка Authorization. Не показывайте его никому.".to_owned();
             }
             if design::secondary_button(ui, theme, "Сменить ключ").clicked() {
                 match new_key() {
@@ -210,7 +210,7 @@ fn connect_claude(directories: &[PathBuf], bridge: &Path) -> Result<(), String> 
         return Err(format!("Не найден мост агента: {}", bridge.display()));
     }
     if directories.is_empty() {
-        return Err("Claude на этом компьютере не найден. Скопируй настройки и вставь их в своего агента.".to_owned());
+        return Err("Claude на этом компьютере не найден. Скопируйте настройки и вставьте их в своего агента.".to_owned());
     }
     // Сначала проверяем все файлы: при ошибке ни один не меняется.
     let mut changes = Vec::new();

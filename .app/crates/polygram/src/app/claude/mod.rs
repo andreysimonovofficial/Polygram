@@ -18,7 +18,7 @@ use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
 use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
-pub(crate) use link::{render_confirmation as render_device_link, render_window as render_server};
+pub(crate) use link::{render_confirmation as render_device_link, render_devices};
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
@@ -134,17 +134,23 @@ pub struct ClaudeState {
 }
 
 impl ClaudeState {
-    /// Идёт работа агента или пользователь подключает Claude Code.
+    /// Идёт работа агента.
     pub fn working(&self) -> bool {
-        !self.runs.is_empty() || !self.queue.is_empty() || self.connect.open || self.links.working()
+        !self.runs.is_empty() || !self.queue.is_empty() || self.links.working()
     }
 
-    pub fn open_connect(&mut self) {
+    pub fn refresh_login(&mut self) {
         self.connect.show();
     }
 
-    pub fn open_server(&mut self) {
+    pub fn refresh_devices(&mut self) {
         self.links.show();
+    }
+
+    /// Введённый, но не сохранённый ключ или код не остаётся в закрытом окне.
+    pub fn forget_typed_secrets(&mut self) {
+        self.connect.key_input.clear();
+        self.links.code_input.clear();
     }
 
     /// Строка о текущей работе; `None`, если чат ничего не ждёт.
@@ -274,7 +280,7 @@ impl PolygramApp {
                     .links
                     .remote()
                     .map(|remote| Run::start_on_server(request.clone(), start, remote))
-                    .ok_or_else(|| "Сервер не подключён. Подключите его: «Настройки → Claude Code → Claude Code на сервере».".to_owned())
+                    .ok_or_else(|| "Сервер не подключён. Подключите его: «Настройки → Устройства».".to_owned())
             } else {
                 self.claude_key().and_then(|key| Run::start(request.clone(), &start, key.as_deref()))
             };

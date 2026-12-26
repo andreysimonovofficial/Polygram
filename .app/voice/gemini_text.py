@@ -90,7 +90,7 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
 async def run_gemini_text(bridge, status, text, history=None, text_model=None, system_instruction=None, source_node_id=None, hop=0):
     """Выполняет одно поручение без автоматического повтора после сбоя."""
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
-        raise RuntimeError("Введите GEMINI_API_KEY в настройках Поли.")
+        raise RuntimeError("Введите ключ Gemini в настройках Поли.")
     if not text.strip():
         raise RuntimeError("Введите текст поручения для Поли.")
 

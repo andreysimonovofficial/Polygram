@@ -1,4 +1,4 @@
-//! Окно «Резервные копии»: список версионных копий, ручная копия и восстановление.
+//! Раздел настроек «Резервные копии»: список версионных копий, ручная копия и восстановление.
 
 use egui::Margin;
 
@@ -6,11 +6,9 @@ use crate::app::backups::{BackupEntry, BackupKind};
 use crate::app::log::LogCategory;
 use crate::app::{design, persistence, PolygramApp};
 
-/// Состояние окна резервных копий.
+/// Состояние раздела резервных копий.
 #[derive(Default)]
 pub struct BackupsUi {
-    /// Окно открыто.
-    pub open: bool,
     entries: Vec<BackupEntry>,
     confirm_restore: Option<BackupEntry>,
     message: Option<String>,
@@ -23,11 +21,10 @@ impl BackupsUi {
 }
 
 impl PolygramApp {
-    /// Открывает окно резервных копий со свежим списком.
-    pub(crate) fn open_backups_window(&mut self) {
+    /// Перечитывает список копий.
+    pub(crate) fn refresh_backups(&mut self) {
         let entries = self.persistence.backups.list();
         self.backups_ui.refresh(entries);
-        self.backups_ui.open = true;
         self.backups_ui.message = None;
     }
 
@@ -77,122 +74,43 @@ impl PolygramApp {
     }
 }
 
-/// Рисует окно и модальное подтверждение восстановления.
-pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    if !app.backups_ui.open {
-        return;
-    }
+/// Рисует раздел и модальное подтверждение восстановления.
+pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     let theme = app.canvas.theme;
-    let mut open = true;
-    let mut make_backup = false;
-    let mut open_folder = false;
-    let mut refresh = false;
-    let mut ask_restore: Option<BackupEntry> = None;
-    let screen = ctx.viewport_rect();
-    egui::Window::new("")
-        .id(egui::Id::new("backups_window"))
-        .title_bar(false)
-        .frame(design::window_frame(&theme))
-        .default_pos(egui::pos2(
-            screen.center().x - 260.0,
-            screen.top() + 80.0,
-        ))
-        .default_size(egui::vec2(520.0, 560.0))
-        .resizable(true)
-        .collapsible(false)
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .inner_margin(Margin::same(16))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        design::window_title(ui, &theme, "Резервные копии");
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if design::icon_button(ui, &theme, egui_lucide::Lucide::X, "Закрыть")
-                                .clicked()
-                            {
-                                open = false;
-                            }
-                        });
-                    });
-                    ui.add_space(6.0);
-                    design::muted(
-                        ui,
-                        &theme,
-                        "Копии делаются при каждом запуске, перед сохранением (не чаще раза в 5 минут, \
-                         сразу — если карта резко уменьшилась) и перед восстановлением.",
-                    );
-                    design::mono(ui, &theme, app.persistence.backups.dir().display().to_string());
-                    if persistence::is_frozen(app) {
-                        ui.add_space(6.0);
-                        design::label(
-                            ui,
-                            &theme,
-                            "Сохранение приостановлено: восстановленная копия ждёт перезапуска.",
-                        );
-                    }
-                    if let Some(error) = app.persistence.backups.last_error() {
-                        ui.add_space(6.0);
-                        design::label(ui, &theme, format!("Последняя ошибка копирования: {error}"));
-                    }
-                    if let Some(message) = &app.backups_ui.message {
-                        ui.add_space(6.0);
-                        design::label(ui, &theme, message.clone());
-                    }
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        make_backup = design::primary_button(ui, &theme, "Сделать копию сейчас").clicked();
-                        open_folder = design::secondary_button(ui, &theme, "Открыть папку").clicked();
-                        refresh = design::secondary_button(ui, &theme, "Обновить").clicked();
-                    });
-                    ui.add_space(10.0);
-                    if app.backups_ui.entries.is_empty() {
-                        design::empty_state(ui, &theme, "Копий пока нет");
-                        return;
-                    }
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            for entry in &app.backups_ui.entries {
-                                design::panel_frame(&theme, false).show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        ui.vertical(|ui| {
-                                            design::label(
-                                                ui,
-                                                &theme,
-                                                entry.created.format("%d.%m.%Y %H:%M:%S").to_string(),
-                                            );
-                                            design::muted(
-                                                ui,
-                                                &theme,
-                                                format!(
-                                                    "{} · {} КБ",
-                                                    entry.kind.label(),
-                                                    entry.size.div_ceil(1024)
-                                                ),
-                                            );
-                                        });
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if design::secondary_button(ui, &theme, "Восстановить")
-                                                    .clicked()
-                                                {
-                                                    ask_restore = Some(entry.clone());
-                                                }
-                                            },
-                                        );
-                                    });
-                                });
-                                ui.add_space(4.0);
-                            }
-                        });
-                });
+    design::label(ui, &theme, "Копии карты создаются сами. Любую можно вернуть.");
+    if persistence::is_frozen(app) {
+        design::label(ui, &theme, "Сохранение приостановлено: восстановленная копия ждёт перезапуска.");
+    }
+    if let Some(error) = app.persistence.backups.last_error() {
+        design::label(ui, &theme, format!("Последняя ошибка копирования: {error}"));
+    }
+    if let Some(message) = &app.backups_ui.message {
+        design::label(ui, &theme, message.clone());
+    }
+    ui.add_space(10.0);
+    let (mut make_backup, mut open_folder) = (false, false);
+    ui.horizontal(|ui| {
+        make_backup = design::primary_button(ui, &theme, "Сделать копию").clicked();
+        open_folder = design::secondary_button(ui, &theme, "Открыть папку").clicked();
+    });
+    ui.add_space(14.0);
+    if app.backups_ui.entries.is_empty() {
+        design::muted(ui, &theme, "Копий пока нет.");
+    }
+    let mut ask_restore = None;
+    for entry in &app.backups_ui.entries {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                design::label(ui, &theme, entry.created.format("%d.%m.%Y %H:%M").to_string());
+                design::muted(ui, &theme, format!("{} · {} КБ", entry.kind.label(), entry.size.div_ceil(1024)));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if design::secondary_button(ui, &theme, "Восстановить").clicked() {
+                    ask_restore = Some(entry.clone());
+                }
+            });
         });
-    app.backups_ui.open = open;
-    if refresh {
-        let entries = app.persistence.backups.list();
-        app.backups_ui.refresh(entries);
+        ui.separator();
     }
     if open_folder {
         let dir = app.persistence.backups.dir().to_path_buf();
@@ -203,10 +121,7 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     }
     if make_backup {
         app.backups_ui.message = Some(match app.make_manual_backup() {
-            Ok(Some(path)) => format!(
-                "Копия создана: {}",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            ),
+            Ok(Some(_)) => "Копия создана.".to_owned(),
             Ok(None) => "Рабочий файл ещё не создан — копировать нечего.".to_owned(),
             Err(error) => format!("Копия не создана: {error}"),
         });
@@ -214,7 +129,7 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     if ask_restore.is_some() {
         app.backups_ui.confirm_restore = ask_restore;
     }
-    render_restore_confirmation(app, ctx);
+    render_restore_confirmation(app, ui.ctx());
 }
 
 fn render_restore_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
@@ -382,18 +297,18 @@ mod tests {
     fn window_lists_backups_and_asks_before_restore() {
         let (mut app, directory) = test_app("backup_window_render");
         persistence::backup_now(&mut app, BackupKind::Manual).expect("manual backup");
-        app.open_backups_window();
+        app.open_settings(crate::app::settings_window::Section::Backups);
         let context = egui::Context::default();
         context.set_pixels_per_point(1.0);
         let mut text = String::new();
         for _ in 0..2 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| super::render(&mut app, ctx));
+            let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
             text = rendered_text(&output);
         }
         for expected in [
             "Резервные копии",
-            "Сделать копию сейчас",
+            "Сделать копию",
             "Вручную",
             "Восстановить",
         ] {
@@ -402,7 +317,7 @@ mod tests {
         app.backups_ui.confirm_restore = app.backups_ui.entries.first().cloned();
         for _ in 0..2 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| super::render(&mut app, ctx));
+            let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
             text = rendered_text(&output);
         }
         assert!(text.contains("Восстановить карту из копии"), "{text}");

@@ -77,15 +77,15 @@ fn refusal_of_the_server_reaches_the_chat() {
 fn window_shows_both_sides_and_never_the_code() {
     use crate::app::test_support::{run_ui, test_app, viewport_input};
     let (mut app, directory) = test_app("claude_server_window");
-    app.claude.links.open = true;
     app.claude.links.host = host("C:\\Проекты", ClaudeAccess::Edit);
     let code = app.claude.links.host.secret.clone().unwrap().code_text();
+    app.open_settings(crate::app::settings_window::Section::Devices);
     app.claude.links.code_input.clone_from(&code);
     let context = egui::Context::default();
     let mut shown = String::new();
     for _ in 0..3 {
         let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-        let output = run_ui(&context, input, |ctx| super::render_window(&mut app, ctx));
+        let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
         shown = output
             .shapes
             .iter()

@@ -63,7 +63,7 @@ mod tests {
     fn close_wins_over_clamp_and_resets_menu_state() {
         let (mut app, directory) = test_app("context_menu_close");
         app.right_click = Some(egui::pos2(10.0, 10.0));
-        app.context_submenu = ContextSubmenu::Settings;
+        app.context_submenu = ContextSubmenu::Session;
         app.menu_just_opened = true;
         let output = MainMenuOutput {
             item_rects: Vec::new(),

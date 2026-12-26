@@ -11,7 +11,6 @@ pub(super) fn render_create_submenu(
     actions: &mut MenuActions,
     hovering_view: bool,
     hovering_session: bool,
-    hovering_settings: bool,
 ) {
     let sub_items = vec![
         ("Процесс", egui_lucide::Lucide::SquareEqual),
@@ -111,9 +110,7 @@ pub(super) fn render_create_submenu(
             }
         });
 
-    if hovering_settings {
-        app.context_submenu = ContextSubmenu::Settings;
-    } else if hovering_view {
+    if hovering_view {
         app.context_submenu = ContextSubmenu::View;
     } else if hovering_session {
         app.context_submenu = ContextSubmenu::Session;
