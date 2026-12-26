@@ -50,6 +50,8 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         map: true,
         server: false,
         hop: 1,
+        started: false,
+        again: false,
     }
 }
 
@@ -156,9 +158,9 @@ fn only_the_users_own_message_gets_the_chosen_access() {
     app.submit_claude(&target, "b", "", "", "Сделай".to_owned(), false, 0).unwrap();
     assert_eq!(app.claude.queue[0].access, ClaudeAccess::Auto);
     assert_eq!(app.claude.queue[1].access, ClaudeAccess::Read);
-    assert!(app.claude.activity("205").is_some());
+    assert!(app.claude.activity("205", &shown(&app)).is_some());
     app.stop_claude("205");
-    assert!(app.claude.activity("205").is_none());
+    assert!(app.claude.activity("205", &shown(&app)).is_none());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -182,20 +184,118 @@ fn a_task_waits_for_the_sleeping_server_or_runs_here_by_choice() {
     assert_eq!(app.claude_start(&request).0, Start::New);
     app.tick_claude();
     assert_eq!(app.claude.queue.len(), 1);
-    assert!(app.claude.waits_for_server("205") && app.claude.activity("205").unwrap().contains("не в сети"));
+    assert!(app.claude.waits_for_server("205", &shown(&app)) && app.claude.activity("205", &shown(&app)).unwrap().contains("не в сети"));
     // Обновлению такая задача не мешает: она сохраняется вместе с картой.
     assert!(!app.claude.working());
-    assert_eq!(app.claude.waiting_for_server(), [request.clone()]);
+    assert_eq!(app.claude.unfinished(), [request.clone()]);
 
     app.run_waiting_here(Some("другой"));
     assert!(app.claude.queue[0].server);
     app.run_waiting_here(Some("205"));
     let moved = &app.claude.queue[0];
-    assert!(!moved.server && moved.map && !app.claude.waits_for_server("205"));
+    assert!(!moved.server && moved.map && !app.claude.waits_for_server("205", &shown(&app)));
     assert_eq!(moved.folder, app.sidebar.node_config("205").claude.folder);
 
     app.finish_claude(&request, Ok("Готово: `бургер.png`".to_owned()), None);
     assert!(app.sidebar.chats["205"].last().unwrap().widgets.is_empty());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_person_does_not_wait_for_work_the_agents_started_themselves() {
+    let (mut app, directory) = app_with_claude("claude_places", ClaudeAccess::Edit);
+    let work = |session: &str| Request { chat_session: session.to_owned(), from_user: false, ..request(&app, ClaudeAccess::Read) };
+    let tasks: Vec<_> = ["a", "b", "c"].map(work).into();
+    app.claude.queue = tasks.clone().into();
+    // Разные работы одного узла идут рядом, но третье место остаётся человеку.
+    assert_eq!(app.next_request(true), Some(0));
+    app.claude.runs = tasks[..2].iter().cloned().map(Run::idle).collect();
+    app.claude.queue = [tasks[2].clone()].into();
+    assert_eq!(app.next_request(true), None);
+    let person = say(&mut app, "Привет");
+    assert_eq!(app.next_request(true), Some(1));
+    // Внутри одной сессии порядок строгий.
+    app.claude.runs = vec![Run::idle(person)];
+    let more = say(&mut app, "И ещё");
+    app.claude.queue = [more].into();
+    assert_eq!(app.next_request(true), None);
+    app.claude.runs.clear();
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn interrupted_work_continues_once_in_its_own_session() {
+    let (mut app, directory) = app_with_claude("claude_interrupted", ClaudeAccess::Edit);
+    let request = say(&mut app, "Сделай");
+    app.claude.queue.clear();
+    let step = ClaudeStep { session: "s1".to_owned(), folder: request.folder.clone(), message: String::new() };
+    app.sidebar.set_claude_step("205", &request.chat_session, step);
+    app.claude.runs = vec![Run::idle(request.clone())];
+    let saved: Vec<Request> = serde_json::from_value(serde_json::to_value(app.claude.unfinished()).unwrap()).unwrap();
+    app.claude.runs.clear();
+    assert!(saved[0].started);
+
+    app.continue_interrupted(saved[0].clone());
+    let again = app.claude.queue.pop_front().unwrap();
+    assert!(again.again && !again.started);
+    assert_eq!(app.claude_start(&again).0, Start::Continue("s1".to_owned()));
+    app.continue_interrupted(Request { started: true, ..again });
+    assert!(app.claude.queue.is_empty());
+    assert!(app.sidebar.chats["205"].last().unwrap().text.contains("второй раз"));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn answers_return_to_the_session_that_gave_the_task() {
+    let (mut app, directory) = app_with_claude("claude_return", ClaudeAccess::Edit);
+    app.apply_cmd(Command::AddObject {
+        id: Some("1".to_owned()),
+        name: "Отдел".to_owned(),
+        kind: NodeKind::Department,
+        author: None,
+        at: Some([0, 0]),
+        parent: None,
+        direction: None,
+        icon: None,
+        description: None,
+    });
+    app.apply_cmd(Command::SetObjectParent { object: "205".to_owned(), parent: Some("1".to_owned()) });
+    app.sync_canvas_from_engine();
+    let config = app.sidebar.node_config("205");
+    app.sidebar.set_node_config("1", config);
+    let boss = SidebarTarget::resolve(&app.canvas.objects, Some("1"));
+    app.sidebar.composer = "Нужны две картинки".to_owned();
+    app.submit_sidebar_text(&boss);
+    let asked = app.claude.queue.pop_back().unwrap();
+
+    let mut tasks = Vec::new();
+    for text in ["Первая", "Вторая"] {
+        assert!(app.sidebar.append_routed_message_once("205", "1", "Отдел", text.to_owned(), text.to_owned(), Vec::new(), 1));
+        let session = app.sidebar.session_of_event("205", text).unwrap();
+        let source = crate::app::sidebar::sessions::SessionLink { target_id: "1".to_owned(), session_id: asked.chat_session.clone() };
+        app.sidebar.link_session("205", &session, source);
+        app.queue_node_agent_reply("205", 1).unwrap();
+        tasks.push(app.claude.queue.pop_back().unwrap());
+    }
+    app.finish_claude(&asked, Ok("Поручил".to_owned()), None);
+    for task in &tasks {
+        app.finish_claude(task, Ok(format!("Готово: {}", task.prompt.lines().last().unwrap())), None);
+        app.return_answer("205", &task.chat_session);
+        // Повторное событие ничего не добавляет.
+        app.return_answer("205", &task.chat_session);
+    }
+    // Оба ответа пришли в разговор Отдела и разбираются одним ходом без нового номера передачи.
+    assert_eq!(app.claude.queue.len(), 1);
+    let next = app.claude.queue.back().unwrap();
+    assert_eq!((next.chat_session.as_str(), next.hop, next.from_user), (asked.chat_session.as_str(), 0, false));
+    assert!(next.prompt.contains("Готово: Первая") && next.prompt.contains("Готово: Вторая"));
+    assert_eq!(app.sidebar.session("1", &asked.chat_session).unwrap().status, SessionStatus::Running);
+    // Исполнитель не отправляет ответ вторым путём.
+    let session = Some(tasks[0].chat_session.as_str());
+    assert!(app.route_node_message("205", session, "1", "Готово".to_owned(), Vec::new(), 2, None).unwrap_err().contains("вернёт ответ"));
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -214,6 +314,10 @@ fn a_chat_without_a_folder_works_in_the_usual_one() {
     assert!(app.submit_claude(&target, "x", "", "", "Сделай".to_owned(), true, 0).is_err());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn shown(app: &PolygramApp) -> String {
+    app.sidebar.shown_session("205").map(|session| session.id.clone()).unwrap_or_default()
 }
 
 /// Пишет в чат, как это делает пользователь, и возвращает последний запрос очереди.

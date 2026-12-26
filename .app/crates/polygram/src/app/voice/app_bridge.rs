@@ -66,6 +66,7 @@ impl PolygramApp {
         let events = self.voice.tick();
         if !events.is_empty() {
             let mut changed = false;
+            let mut answered = Vec::new();
             for event in &events {
                 if event.target_id == AGENT_ROOT_ID {
                     let mut recorded = self.voice.consume_notes_change();
@@ -122,6 +123,7 @@ impl PolygramApp {
                     if let Some(session_id) = &session_id {
                         self.sidebar
                             .close_cycle(&event.target_id, session_id, &event.event_id);
+                        answered.push((event.target_id.clone(), session_id.clone()));
                     }
                     changed |= match session_id {
                         Some(session_id) => self.sidebar.complete_session(
@@ -154,6 +156,9 @@ impl PolygramApp {
                 for event in &events {
                     self.voice.ack_event(&event.event_id);
                 }
+            }
+            for (worker, session_id) in answered {
+                self.return_answer(&worker, &session_id);
             }
         }
 
@@ -250,7 +255,7 @@ impl PolygramApp {
         // В режиме супервайзера тот же composer отправляет сообщение от Отдела ребёнку.
         if let Some(child_id) = self.sidebar.outgoing_target.take() {
             let attachments = self.sidebar.pending_attachments.clone();
-            match self.route_node_message(&target_id, &child_id, text, attachments, 0, None) {
+            match self.route_node_message(&target_id, None, &child_id, text, attachments, 0, None) {
                 Ok(_) => self.sidebar.pending_attachments.clear(),
                 Err(error) => {
                     self.sidebar.append_message_once(
@@ -297,7 +302,8 @@ impl PolygramApp {
         }
         let attachments = std::mem::take(&mut self.sidebar.pending_attachments);
         let event_id = unique_id("human-reply");
-        match self.sidebar.awaiting_session(&target.id) {
+        let awaiting = self.sidebar.awaiting_session(&target.id);
+        match awaiting.clone() {
             Some(session_id) => self.sidebar.complete_session(
                 &target.id,
                 &session_id,
@@ -315,6 +321,9 @@ impl PolygramApp {
             ),
         };
         self.sidebar.composer.clear();
+        if let Some(session_id) = awaiting {
+            self.return_answer(&target.id, &session_id);
+        }
         persistence::save_now(self);
     }
 

@@ -10,7 +10,7 @@ use serde_json::{json, Value as JsonValue};
 
 use super::{
     model::{AGENT_ROOT_ID, USER_ROOT_ID},
-    sessions::SessionStatus,
+    sessions::{SessionStatus, ANSWER},
     state::{ChatWidget, MessageRole},
     style,
 };
@@ -198,7 +198,9 @@ impl PolygramApp {
             format!("{error}. Показатели Результата: {}", known.join(", "))
         })?;
 
-        if let Some(session_id) = self.sidebar.running_request_session(process_id) {
+        let session = text("source_session").filter(|id| !id.is_empty());
+        let own = session.filter(|id| source == Some(process_id) && self.sidebar.session(process_id, id).is_some());
+        if let Some(session_id) = own.map(str::to_owned).or_else(|| self.sidebar.running_request_session(process_id)) {
             if source.is_none() {
                 return Err("Процесс сейчас отвечает. Укажите source_id того, кто отмечает результат.".to_owned());
             }
@@ -214,10 +216,23 @@ impl PolygramApp {
             }
         }
         report.message_index = self
-            .last_answer(process_id, None)
+            .returned_answer(source, session, process_id)
+            .or_else(|| self.last_answer(process_id, None))
             .ok_or("В чате Процесса нет ответа, который можно отметить результатом")?;
         self.apply_result_report(&report, Some(&by), marker)?;
         Ok(json!({ "object_id": process_id, "marked": true, "pending": false }))
+    }
+
+    /// Отдел отмечает тот ответ, который вернулся в его сессию, а не самый свежий в чате Процесса.
+    fn returned_answer(&self, source: Option<&str>, session: Option<&str>, process_id: &str) -> Option<usize> {
+        let received = self.sidebar.chats.get(source?)?.iter().rfind(|message| {
+            message.source_id.as_deref() == Some(process_id)
+                && message.session_id.as_deref() == session
+                && message.event_id.as_deref().is_some_and(|id| id.starts_with(ANSWER))
+        })?;
+        let original = received.event_id.as_deref()?.strip_prefix(ANSWER)?;
+        let messages = self.sidebar.chats.get(process_id)?;
+        messages.iter().rposition(|message| message.event_id.as_deref() == Some(original))
     }
 
     /// Последний ответ исполнителя; ответ, закончившийся ошибкой, результатом не бывает.

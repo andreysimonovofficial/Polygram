@@ -7,12 +7,14 @@ use polygram_core::{Direction, EntryIx, Hierarchy, NodeKind, ObjectGeom, StatusC
 use super::id::unique_id;
 use super::persistence;
 use super::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
-use super::sidebar::sessions::SessionLink;
+use super::sidebar::sessions::{Answer, SessionInitiator, SessionLink, SessionStatus, ANSWER};
 use super::sidebar::result_report::with_unit;
-use super::sidebar::state::{ChatWidget, NodeEntityKind};
+use super::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind};
 use super::PolygramApp;
 
 pub(crate) const MAX_MESSAGE_HOPS: u8 = 4;
+/// Сколько ответов подряд агент разбирает, пока человек молчит.
+const MAX_ANSWERS: usize = 12;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SupervisorChild {
@@ -105,6 +107,7 @@ impl PolygramApp {
     pub(crate) fn route_node_message(
         &mut self,
         source_id: &str,
+        source_session: Option<&str>,
         target_id: &str,
         text: String,
         widgets: Vec<ChatWidget>,
@@ -149,6 +152,18 @@ impl PolygramApp {
                 source.name, target.name
             ));
         }
+        // Агент передаёт задачу внутри своего идущего цикла — на него и ссылаемся.
+        let source_session = source_session
+            .filter(|id| self.sidebar.session(source_id, id).is_some())
+            .map(str::to_owned)
+            .or_else(|| self.sidebar.running_request_session(source_id));
+        let asked_by = source_session
+            .as_deref()
+            .and_then(|id| self.sidebar.session(source_id, id)?.source.as_ref())
+            .is_some_and(|link| link.target_id == target_id);
+        if asked_by {
+            return Err("Эту задачу дал сам получатель: ответь обычным текстом, Polygram вернёт ответ ему, когда работа закончится.".to_owned());
+        }
         let widgets = transferable_widgets(widgets);
         if text.trim().is_empty() && widgets.is_empty() {
             return Err("Сообщение и передаваемые вложения пусты.".to_owned());
@@ -171,8 +186,7 @@ impl PolygramApp {
             .sidebar
             .session_of_event(target_id, &event_id)
             .unwrap_or_default();
-        // Агент передаёт задачу внутри своего идущего цикла — на него и ссылаемся.
-        if let Some(source_session) = self.sidebar.running_request_session(source_id) {
+        if let Some(source_session) = source_session {
             self.sidebar.link_session(
                 target_id,
                 &session_id,
@@ -201,6 +215,55 @@ impl PolygramApp {
         })
     }
 
+    /// Исполнитель закончил задачу: ответ возвращается в сессию, откуда она пришла,
+    /// и там начинается следующий ход. Номер передачи от возврата не растёт.
+    pub(crate) fn return_answer(&mut self, worker_id: &str, session_id: &str) {
+        let Some(session) = self.sidebar.session(worker_id, session_id) else { return };
+        let (SessionInitiator::Node { .. }, Some(link), false) =
+            (&session.initiator, session.source.clone(), session.status.is_open())
+        else {
+            return;
+        };
+        let messages = self.sidebar.chats.get(worker_id).map_or(&[][..], Vec::as_slice);
+        let mut own = messages.iter().filter(|message| message.session_id.as_deref() == Some(session_id));
+        let hop = own.clone().find(|message| message.source_id.is_some()).map_or(1, |message| message.hop);
+        let person = self.sidebar.node_entity(worker_id).is_person();
+        let Some(last) = own.rfind(|message| message.source_id.is_none() && (person || message.role == MessageRole::Agent)) else {
+            return;
+        };
+        let answer = Answer {
+            text: last.text.clone(),
+            event_id: format!("{ANSWER}{}", last.event_id.clone().unwrap_or_default()),
+            widgets: transferable_widgets(last.widgets.clone()),
+            hop: hop.saturating_sub(1),
+        };
+        let name = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == worker_id)
+            .map_or_else(|| worker_id.to_owned(), |object| object.name.clone());
+        let hop = answer.hop;
+        if !self.sidebar.append_answer(&link, worker_id, &name, answer) {
+            return;
+        }
+        if self.sidebar.answers_in_a_row(&link) > MAX_ANSWERS {
+            // Агенты могли бы перебрасывать задачу бесконечно и потратить всю подписку.
+            self.sidebar.complete_session(
+                &link.target_id,
+                &link.session_id,
+                format!("Уже {MAX_ANSWERS} ответов подряд разобраны без Вас. Напишите, продолжать ли."),
+                unique_id("answers-limit"),
+                Vec::new(),
+                SessionStatus::Done,
+            );
+        } else if link.target_id == AGENT_ROOT_ID || self.sidebar.node_entity(&link.target_id) == NodeEntityKind::Agent {
+            // Ошибка запуска видна в чате.
+            let _ = self.queue_node_agent_reply(&link.target_id, hop);
+        }
+        persistence::save_now(self);
+    }
+
     /// Пересылает текст и доказательства существующего сообщения без секретов и действий.
     pub(crate) fn forward_message_to(
         &mut self,
@@ -218,6 +281,7 @@ impl PolygramApp {
         let hop = message.hop.saturating_add(1);
         let result = self.route_node_message(
             source_id,
+            None,
             target_id,
             message.text,
             message.widgets,
@@ -278,8 +342,9 @@ impl PolygramApp {
         prompt.push_str(
             "\nДля передачи сообщения другому узлу вызови инструмент send_message с target_id строго из списка получателей. \
              source_id и hop задаёт приложение. Дочернему узлу Отдел ставит задачи; Процесс пишет потребителю своего Результата \
-             или своему родительскому Отделу для обратной передачи источнику Запроса. После tool result сообщай фактический исход. \
-             Обычный ответ без передачи возвращай текстом. Не запускай цепочку передач без необходимости.",
+             или своему родительскому Отделу. Ответ на полученную задачу отдельно не отправляй: напиши его обычным текстом, \
+             и Polygram сам вернёт его тому, кто дал задачу. Ответы на твои задачи тоже придут сами, новым сообщением: \
+             не жди их, закончи ход и скажи, что поручено. Не запускай цепочку передач без необходимости.",
         );
         prompt.push_str(&format!(
             "\n\nКогда ответ Процесса проверен и цель достигнута, отметь его результатом: mark_result с object_id Процесса, \
@@ -703,13 +768,13 @@ mod tests {
         let ids: BTreeSet<&str> = recipients.iter().map(|target| target.id.as_str()).collect();
         assert_eq!(ids, BTreeSet::from(["1", "206"]));
         assert!(app
-            .route_node_message("205", "207", "Нельзя".to_owned(), Vec::new(), 0, None)
+            .route_node_message("205", None, "207", "Нельзя".to_owned(), Vec::new(), 0, None)
             .is_err());
         assert!(app
-            .route_node_message("205", "206", "Принято".to_owned(), Vec::new(), 0, None)
+            .route_node_message("205", None, "206", "Принято".to_owned(), Vec::new(), 0, None)
             .is_ok());
         assert!(app
-            .route_node_message("205", "206", "Цикл".to_owned(), Vec::new(), 5, None)
+            .route_node_message("205", None, "206", "Цикл".to_owned(), Vec::new(), 5, None)
             .is_err());
 
         let objects = app.engine.geometry().objects;

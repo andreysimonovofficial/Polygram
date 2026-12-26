@@ -129,9 +129,25 @@ pub struct Request {
     /// Номер в автоматической цепочке передач: она не должна идти бесконечно.
     #[serde(default)]
     hop: u8,
+    /// Работа уже начата: после перезапуска Polygram её не начинают с нуля.
+    #[serde(default)]
+    started: bool,
+    /// Прерванная работа, которую Polygram продолжает сам. Второй обрыв — уже ошибка.
+    #[serde(default)]
+    again: bool,
+}
+
+/// Одно место из трёх всегда свободно для человека: работы, которые агенты начали сами,
+/// занимают не больше двух.
+fn has_place(running: usize, own_work: usize, from_user: bool) -> bool {
+    running < MAX_RUNS && (from_user || own_work + 1 < MAX_RUNS)
 }
 
 impl Request {
+    fn in_session(&self, target_id: &str, chat_session: &str) -> bool {
+        self.target_id == target_id && self.chat_session == chat_session
+    }
+
     /// Где живёт сессия: одинаковые пути на двух компьютерах — разные места.
     fn place(&self) -> String {
         if self.server {
@@ -179,46 +195,43 @@ impl ClaudeState {
         self.connect.key_input.clear();
     }
 
-    /// Задачи, которые ждут сервер. Они переживают перезапуск Polygram.
-    pub fn waiting_for_server(&self) -> Vec<Request> {
-        self.queue.iter().filter(|request| request.server).cloned().collect()
+    /// Незаконченные работы. Они переживают перезапуск Polygram.
+    pub fn unfinished(&self) -> Vec<Request> {
+        self.runs.iter().map(|run| Request { started: true, ..run.request.clone() }).chain(self.queue.iter().cloned()).collect()
     }
 
-    pub fn restore_waiting(&mut self, requests: Vec<Request>) {
+    pub fn restore_unfinished(&mut self, requests: Vec<Request>) {
         self.queue = requests.into();
     }
 
-    /// Задача этого чата ждёт, пока сервер сможет её принять.
-    pub fn waits_for_server(&self, target_id: &str) -> bool {
-        !self.links.ready()
-            && !self.runs.iter().any(|run| run.request.target_id == target_id)
-            && self.queue.iter().any(|request| request.server && request.target_id == target_id)
+    fn run_of(&self, target_id: &str, chat_session: &str) -> Option<&Run> {
+        self.runs.iter().find(|run| run.request.in_session(target_id, chat_session))
     }
 
-    /// Часть ответа, которую Claude Code уже написал этому чату.
-    pub fn partial_answer(&self, target_id: &str) -> Option<&str> {
-        self.runs
-            .iter()
-            .find(|run| run.request.target_id == target_id)
+    /// Задача этой сессии ждёт, пока сервер сможет её принять.
+    pub fn waits_for_server(&self, target_id: &str, chat_session: &str) -> bool {
+        !self.links.ready()
+            && self.run_of(target_id, chat_session).is_none()
+            && self.queue.iter().any(|request| request.server && !request.started && request.in_session(target_id, chat_session))
+    }
+
+    /// Часть ответа, которую Claude Code уже написал в этой сессии.
+    pub fn partial_answer(&self, target_id: &str, chat_session: &str) -> Option<&str> {
+        self.run_of(target_id, chat_session)
             .map(|run| run.partial.trim())
             .filter(|text| !text.is_empty())
     }
 
-    /// Строка о текущей работе; `None`, если чат ничего не ждёт.
-    pub fn activity(&self, target_id: &str) -> Option<String> {
-        if self.waits_for_server(target_id) {
+    /// Строка о текущей работе; `None`, если сессия ничего не ждёт.
+    pub fn activity(&self, target_id: &str, chat_session: &str) -> Option<String> {
+        if self.waits_for_server(target_id, chat_session) {
             return Some(self.links.why_waiting().to_owned());
         }
-        let running = self
-            .runs
-            .iter()
-            .find(|run| run.request.target_id == target_id)
-            .map(|run| format!("Claude Code: {}…", run.activity));
+        let running = self.run_of(target_id, chat_session).map(|run| format!("Claude Code: {}…", run.activity));
         running.or_else(|| {
-            self.queue
-                .iter()
-                .any(|request| request.target_id == target_id)
-                .then(|| "Claude Code: ждёт очереди…".to_owned())
+            let request = self.queue.iter().find(|request| request.in_session(target_id, chat_session))?;
+            let text = if request.started { "ждёт связи с сервером, работа там продолжается…" } else { "ждёт очереди…" };
+            Some(format!("Claude Code: {text}"))
         })
     }
 }
@@ -236,6 +249,17 @@ impl PolygramApp {
         from_user: bool,
         hop: u8,
     ) -> Result<(), String> {
+        // Ответы детей, пришедшие во время работы отдела, он разбирает за один ход.
+        let waiting = self.claude.queue.iter_mut().find(|request| {
+            !from_user && !request.from_user && !request.started && !request.again && request.in_session(&target.id, chat_session)
+        });
+        if let Some(waiting) = waiting {
+            waiting.prompt.push_str(&format!("\n\n{prompt}"));
+            let joined = waiting.request_id.clone();
+            self.sidebar.close_cycle(&target.id, chat_session, request_id);
+            self.sidebar.bind_cycle(&target.id, chat_session, &joined);
+            return Ok(());
+        }
         let link = self.sidebar.node_config(&target.id).claude;
         let server = self.claude.links.work_server().is_some();
         let folder = if server { link.server_folder } else { self.folder_here(&target.id)? };
@@ -252,6 +276,8 @@ impl PolygramApp {
             map: !server || self.claude.links.map_is_shared(),
             server,
             hop,
+            started: false,
+            again: false,
         });
         Ok(())
     }
@@ -268,7 +294,8 @@ impl PolygramApp {
     pub(crate) fn run_waiting_here(&mut self, target_id: Option<&str>) {
         let mut queue = std::mem::take(&mut self.claude.queue);
         let mut refused = Vec::new();
-        for request in queue.iter_mut().filter(|request| request.server) {
+        // Начатая работа уже идёт на сервере: второй раз здесь её не выполняют.
+        for request in queue.iter_mut().filter(|request| request.server && !request.started) {
             if target_id.is_some_and(|id| id != request.target_id) {
                 continue;
             }
@@ -285,20 +312,23 @@ impl PolygramApp {
         persistence::save_now(self);
     }
 
+    /// Останавливает работу открытой сессии.
     pub(crate) fn stop_claude(&mut self, target_id: &str) {
+        let session = self.sidebar.shown_session(target_id).map(|session| session.id.clone()).unwrap_or_default();
         let queued: VecDeque<Request> = {
             let (stopped, kept) = std::mem::take(&mut self.claude.queue)
                 .into_iter()
-                .partition(|request| request.target_id == target_id);
+                .partition(|request| request.in_session(target_id, &session));
             self.claude.queue = kept;
             stopped
         };
         let (stopped, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut self.claude.runs)
             .into_iter()
-            .partition(|run| run.request.target_id == target_id);
+            .partition(|run| run.request.in_session(target_id, &session));
         self.claude.runs = kept;
-        let requests = stopped.iter().map(|run| run.request.clone()).chain(queued);
-        for request in requests.collect::<Vec<_>>() {
+        let requests: Vec<_> = stopped.iter().map(|run| run.request.clone()).chain(queued).collect();
+        stopped.into_iter().for_each(Run::cancel);
+        for request in requests {
             self.finish_claude(&request, Err("Работа остановлена.".to_owned()), None);
         }
     }
@@ -309,12 +339,20 @@ impl PolygramApp {
         }
         // Узел могли удалить с карты во время работы.
         let alive = |id: &str| self.canvas.objects.iter().any(|object| object.id == id);
-        self.claude.runs.retain(|run| alive(&run.request.target_id));
+        let (runs, gone): (Vec<Run>, Vec<Run>) =
+            std::mem::take(&mut self.claude.runs).into_iter().partition(|run| alive(&run.request.target_id));
+        self.claude.runs = runs;
+        gone.into_iter().for_each(Run::cancel);
         self.claude.queue.retain(|request| alive(&request.target_id));
 
         let mut finished = Vec::new();
+        let mut opened = Vec::new();
         for run in &mut self.claude.runs {
             while let Some(event) = run.poll() {
+                if let Event::Session(session) = &event {
+                    let step = ClaudeStep { session: session.clone(), folder: run.request.place(), message: String::new() };
+                    opened.push((run.request.target_id.clone(), run.request.chat_session.clone(), step));
+                }
                 if let Event::Finished { result, session } = event {
                     let step = (!session.is_empty()).then(|| ClaudeStep {
                         session,
@@ -326,39 +364,58 @@ impl PolygramApp {
                 }
             }
         }
-        for (request, result, step) in finished {
+        // Номер сессии сохраняется сразу: после обрыва работа продолжится в ней, а не с нуля.
+        if !opened.is_empty() {
+            for (target_id, session_id, step) in opened {
+                self.sidebar.set_claude_step(&target_id, &session_id, step);
+            }
+            persistence::save_now(self);
+        }
+        for (mut request, result, step) in finished {
             let index = self.claude.runs.iter().position(|run| run.request.request_id == request.request_id);
             let (resumed, seen) = index
                 .map(|index| self.claude.runs.remove(index))
                 .map(|mut run| (run.resumed.take(), std::mem::take(&mut run.seen_state)))
                 .unwrap_or_default();
             let lost = result.as_ref().is_err_and(|error| error.contains(run::LOST));
-            if let (true, Some(session)) = (lost, resumed) {
+            let known = || self.sidebar.session(&request.target_id, &request.chat_session)?.claude.clone();
+            if let (true, Some(session)) = (lost, resumed.or_else(|| known().map(|step| step.session))) {
                 self.sidebar.forget_claude_session(&request.target_id, &session);
+                request.started = false;
                 self.claude.queue.push_front(request);
+                continue;
+            }
+            if result.as_ref().is_err_and(|error| error.contains(run::INTERRUPTED)) {
+                self.continue_interrupted(request);
                 continue;
             }
             if step.is_some() {
                 self.sidebar.set_seen_state(&request.target_id, &request.chat_session, seen);
             }
             self.finish_claude(&request, result, step);
+            self.return_answer(&request.target_id, &request.chat_session);
         }
 
         let ready = self.claude.links.ready();
-        while self.claude.runs.len() < MAX_RUNS {
-            let busy = |request: &Request| {
-                self.claude
-                    .runs
-                    .iter()
-                    .any(|run| run.request.target_id == request.target_id)
-            };
-            // Один чат ведёт один разговор: его сообщения идут строго по очереди.
-            let Some(index) = self.claude.queue.iter().position(|request| !busy(request) && (!request.server || ready)) else {
+        while let Some(index) = self.next_request(ready) {
+            let Some(mut asked) = self.claude.queue.remove(index) else {
                 break;
             };
-            let Some(asked) = self.claude.queue.remove(index) else {
-                break;
-            };
+            if asked.started {
+                if asked.server {
+                    // Работа на сервере шла без нас, нужен только ответ.
+                    match self.claude.links.remote() {
+                        Some(remote) => self.claude.runs.push(Run::on_server(asked, None, remote)),
+                        None => {
+                            self.claude.queue.push_front(asked);
+                            break;
+                        }
+                    }
+                } else {
+                    self.continue_interrupted(asked);
+                }
+                continue;
+            }
             let (start, words) = self.claude_start(&asked);
             let mut request = asked.clone();
             let target = SidebarTarget::resolve(&self.canvas.objects, Some(&asked.target_id));
@@ -367,6 +424,13 @@ impl PolygramApp {
             let session = self.sidebar.session(&asked.target_id, &asked.chat_session);
             let known = matches!(start, Start::Continue(_)) && session.is_some_and(|session| session.seen_state == seen);
             let first: Vec<_> = (!known).then_some(state).into_iter().chain(words).collect();
+            if asked.again {
+                request.prompt = format!(
+                    "Polygram перезапустился, и работа прервалась. Сначала проверь, что уже сделано, и закончи только \
+                     оставшееся. Сделанное и отправленное не повторяй. Задача была такой:\n{}",
+                    asked.prompt
+                );
+            }
             if !first.is_empty() {
                 request.prompt = format!("{}\n\nНОВОЕ СООБЩЕНИЕ:\n{}", first.join("\n\n"), request.prompt);
             }
@@ -377,27 +441,53 @@ impl PolygramApp {
                 Start::Branch(step) => Some(step.session.clone()),
             };
             request.system.push_str(place_instruction(request.server));
-            if request.server {
-                // Начатая задача больше не ждёт: после перезапуска она не должна выполниться второй раз.
-                persistence::save_now(self);
-            }
             let started = if request.server {
                 self.claude
                     .links
                     .remote()
-                    .map(|remote| Run::start_on_server(request.clone(), start, remote))
+                    .map(|remote| Run::on_server(request.clone(), Some(start), remote))
                     .ok_or_else(|| "Сервер отключился. Отправьте сообщение ещё раз.".to_owned())
             } else {
                 self.claude_key().and_then(|key| Run::start(request.clone(), &start, key.as_deref()))
             };
             match started {
                 Ok(mut run) => {
+                    asked.started = true;
                     (run.request, run.resumed, run.seen_state) = (asked, resumed, seen);
                     self.claude.runs.push(run);
+                    // После перезапуска начатая работа не выполнится второй раз с нуля.
+                    persistence::save_now(self);
                 }
                 Err(error) => self.finish_claude(&request, Err(error), None),
             }
         }
+    }
+
+    /// Следующая работа: внутри сессии строго по порядку, а человек не ждёт работ,
+    /// которые агенты начали сами.
+    fn next_request(&self, ready: bool) -> Option<usize> {
+        let runs = &self.claude.runs;
+        let own_work = runs.iter().filter(|run| !run.request.from_user).count();
+        let queue = &self.claude.queue;
+        queue.iter().enumerate().position(|(index, request)| {
+            let same = |other: &Request| other.in_session(&request.target_id, &request.chat_session);
+            if request.server && !ready || runs.iter().any(|run| same(&run.request)) || queue.iter().take(index).any(same) {
+                return false;
+            }
+            let from_user = queue.iter().any(|other| same(other) && other.from_user);
+            request.started || has_place(runs.len(), own_work, from_user) && !run::in_use(&self.claude_start(request).0)
+        })
+    }
+
+    /// Прерванная работа продолжается один раз, в своей сессии.
+    fn continue_interrupted(&mut self, mut request: Request) {
+        if request.again {
+            let error = "Работа прервалась второй раз. Проверьте, что уже сделано, и напишите, продолжать ли.";
+            self.finish_claude(&request, Err(error.to_owned()), None);
+            return;
+        }
+        (request.started, request.again) = (false, true);
+        self.claude.queue.push_front(request);
     }
 
     /// Каждая сессия чата ведёт свою сессию Claude Code, веткой начинается только «Повторить

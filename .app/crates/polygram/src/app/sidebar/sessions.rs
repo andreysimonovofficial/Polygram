@@ -79,6 +79,17 @@ pub struct SessionLink {
     pub session_id: String,
 }
 
+/// Ответ на задачу другого узла.
+pub struct Answer {
+    pub text: String,
+    pub event_id: String,
+    pub widgets: Vec<ChatWidget>,
+    pub hop: u8,
+}
+
+/// Так начинается `event_id` возвращённого ответа.
+pub const ANSWER: &str = "answer:";
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ChatSession {
     pub id: String,
@@ -283,6 +294,39 @@ impl SidebarState {
                 .any(|message| message.session_id.as_deref() == Some(&session.id))
         });
         (!used).then(|| session.id.clone())
+    }
+
+    /// Ответ исполнителя приходит в ту сессию, из которой он получил задачу.
+    pub fn append_answer(&mut self, link: &SessionLink, source_id: &str, source_name: &str, answer: Answer) -> bool {
+        let known = self.is_empty_or_known(&link.target_id, &answer.text, &answer.event_id, &answer.widgets);
+        let human = self.node_entity(&link.target_id).is_person();
+        let Some(session) = self.session_mut(&link.target_id, &link.session_id).filter(|_| !known) else {
+            return false;
+        };
+        session.archived = false;
+        if !human {
+            session.status = SessionStatus::Running;
+            session.finished = None;
+        }
+        let mut message = SidebarMessage::new(MessageRole::User, answer.text, &link.session_id);
+        message.event_id = Some(answer.event_id);
+        message.widgets = answer.widgets;
+        message.source_id = Some(source_id.to_owned());
+        message.source_name = Some(source_name.to_owned());
+        message.hop = answer.hop;
+        self.push_message(&link.target_id, message);
+        true
+    }
+
+    /// Сколько ответов подряд агент разобрал без человека.
+    pub fn answers_in_a_row(&self, link: &SessionLink) -> usize {
+        let messages = self.chats.get(&link.target_id).map_or(&[][..], Vec::as_slice);
+        messages
+            .iter()
+            .rev()
+            .filter(|message| message.session_id.as_deref() == Some(&link.session_id) && message.role == MessageRole::User)
+            .take_while(|message| message.event_id.as_deref().is_some_and(|id| id.starts_with(ANSWER)))
+            .count()
     }
 
     /// Сообщение пользователя продолжает открытую сессию Поли и делает её текущей
@@ -547,7 +591,9 @@ impl SidebarState {
     pub fn bind_cycle(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.cycle_id = Some(cycle_id.to_owned());
-            session.open_cycles.push(cycle_id.to_owned());
+            if !session.open_cycles.iter().any(|id| id == cycle_id) {
+                session.open_cycles.push(cycle_id.to_owned());
+            }
         }
     }
 

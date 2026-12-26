@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -11,12 +10,12 @@ use super::api::Device;
 use super::client::Newcomer;
 use super::secure::{give_key, random_id, Envelope, Secret, Side};
 use super::store;
-use crate::app::claude::run::{Event, Run};
-use crate::app::claude::{default_folder, ClaudeAccess, ClaudeStep, Request, Start, MAX_RUNS};
+use crate::app::claude::run::{in_use, Event, Run};
+use crate::app::claude::{default_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
 
 const SETTINGS: &str = "claude-server.json";
-/// Устройство молчит дольше — его работа останавливается: ответ некому получить.
-const LEASE: Duration = Duration::from_secs(10 * 60);
+/// Готовые ответы, которые ещё не забрали. Они переживают перезапуск сервера.
+const ANSWERS: &str = "claude-server-answers.json";
 const MAX_KEPT: usize = 30;
 
 /// Роль этого компьютера. Хранится на нём самом: из интернета сервером его не сделать.
@@ -37,12 +36,13 @@ pub(super) struct Settings {
     linked_device: String,
 }
 
+#[derive(Deserialize, Serialize)]
 struct Job {
     id: String,
     device: String,
+    #[serde(skip)]
     run: Option<Run>,
     finished: Option<JsonValue>,
-    heard: Instant,
 }
 
 #[derive(Default)]
@@ -79,7 +79,24 @@ impl Host {
             self.settings.server = true;
             self.save();
         }
+        if let Ok(text) = std::fs::read_to_string(ANSWERS) {
+            self.jobs = serde_json::from_str(&text).unwrap_or_default();
+        }
         self.new_boot();
+    }
+
+    /// Ноутбук может быть выключен, когда работа закончится.
+    fn save_answers(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let finished: Vec<_> = self.jobs.iter().filter(|job| job.finished.is_some()).collect();
+        let saved = serde_json::to_vec(&finished)
+            .map_err(|error| error.to_string())
+            .and_then(|data| std::fs::write(ANSWERS, data).map_err(|error| error.to_string()));
+        if let Err(error) = saved {
+            self.notice = format!("Готовые ответы не сохранены: {error}");
+        }
     }
 
     fn new_boot(&mut self) {
@@ -114,7 +131,11 @@ impl Host {
     }
 
     fn forget_devices(&mut self, gone: impl Fn(&str) -> bool) {
+        let kept = self.jobs.len();
         self.jobs.retain(|job| !gone(&job.device));
+        if self.jobs.len() != kept {
+            self.save_answers();
+        }
         self.waiting.retain(|device| !gone(&device.id));
         let known: Vec<String> = self.secrets.keys().chain(&self.settings.devices).filter(|id| gone(id)).cloned().collect();
         for id in known {
@@ -223,6 +244,7 @@ impl Host {
     }
 
     pub(super) fn advance(&mut self) {
+        let mut finished = false;
         for job in &mut self.jobs {
             let Some(run) = &mut job.run else { continue };
             while let Some(event) = run.poll() {
@@ -239,9 +261,12 @@ impl Host {
             }
             if job.finished.is_some() {
                 job.run = None;
+                finished = true;
             }
         }
-        self.jobs.retain(|job| job.heard.elapsed() < LEASE);
+        if finished {
+            self.save_answers();
+        }
     }
 
     fn work(&mut self, device: &str, command: &JsonValue, key: Result<Option<String>, String>, on_map: bool) -> Result<JsonValue, String> {
@@ -249,21 +274,23 @@ impl Host {
         if text("op") == "info" {
             return Ok(json!({ "boot": self.boot, "waiting": self.waiting }));
         }
-        if self.boot.is_empty() || text("boot") != self.boot {
+        let id = text("run");
+        // Спросить об ответе и остановить можно и после перезапуска: нового это не начинает.
+        let harmless = matches!(text("op").as_str(), "poll" | "stop");
+        if !harmless && (self.boot.is_empty() || text("boot") != self.boot) {
             return Err("Polygram на сервере перезапустился, работа прервана. Отправьте сообщение ещё раз.".to_owned());
         }
-        let id = text("run");
         match text("op").as_str() {
             "start" => self.start(device, id, command, key, on_map),
             "poll" => {
                 self.advance();
                 let job = self
                     .jobs
-                    .iter_mut()
+                    .iter()
                     .find(|job| job.id == id && job.device == device)
-                    .ok_or("Сервер остановил эту работу.")?;
-                job.heard = Instant::now();
+                    .ok_or("На сервере эта работа прервана.")?;
                 Ok(json!({
+                    "session": job.run.as_ref().map(|run| run.session.clone()),
                     "activity": job.run.as_ref().map(|run| run.activity.clone()),
                     "partial": job.run.as_ref().map(|run| run.partial.clone()),
                     "finished": job.finished,
@@ -271,6 +298,7 @@ impl Host {
             }
             "stop" => {
                 self.jobs.retain(|job| job.id != id || job.device != device);
+                self.save_answers();
                 Ok(json!({}))
             }
             "approve" => {
@@ -289,11 +317,13 @@ impl Host {
         if self.started.contains(&id) {
             return Err("Эта работа уже закончена.".to_owned());
         }
-        if self.running() >= MAX_RUNS {
-            return Ok(json!({ "busy": true }));
-        }
         let request = checked(&id, command, on_map)?;
         let start = checked_start(&command["start"], &request)?;
+        let own_work = |job: &&Job| job.run.as_ref().is_some_and(|run| !run.request.from_user);
+        let full = !has_place(self.running(), self.jobs.iter().filter(own_work).count(), request.from_user);
+        if full || in_use(&start) {
+            return Ok(json!({ "busy": true }));
+        }
         let run = Run::start(request, &start, key?.as_deref())?;
         if self.jobs.len() >= MAX_KEPT {
             if let Some(index) = self.jobs.iter().position(|job| job.finished.is_some()) {
@@ -301,7 +331,7 @@ impl Host {
             }
         }
         self.started.insert(id.clone());
-        self.jobs.push(Job { id, device: device.to_owned(), run: Some(run), finished: None, heard: Instant::now() });
+        self.jobs.push(Job { id, device: device.to_owned(), run: Some(run), finished: None });
         Ok(json!({}))
     }
 }
@@ -323,7 +353,9 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
     Ok(Request {
         request_id: id.to_owned(),
         target_id: text("node"),
-        chat_session: String::new(),
+        chat_session: text("session"),
+        started: true,
+        again: false,
         event_id: String::new(),
         prompt: text("prompt"),
         system,

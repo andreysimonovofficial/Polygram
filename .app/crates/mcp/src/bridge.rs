@@ -76,7 +76,8 @@ impl BridgeClient {
 
     /// Выполняет одну команду в UI-потоке приложения.
     pub fn call(&self, method: &str, mut params: JsonValue) -> Result<JsonValue, String> {
-        sign(&mut params, std::env::var("POLYGRAM_AGENT_NODE").ok(), std::env::var("POLYGRAM_AGENT_HOP").ok());
+        let own = |name| std::env::var(name).ok();
+        sign(&mut params, own("POLYGRAM_AGENT_NODE"), own("POLYGRAM_AGENT_HOP"), own("POLYGRAM_AGENT_SESSION"));
         let url = format!(
             "http://{}:{}/rpc",
             self.connection.host, self.connection.port
@@ -134,14 +135,17 @@ impl BridgeClient {
     }
 }
 
-/// Агента внутри Polygram подписывает приложение: по узлу оно ограничивает его комнатой.
-fn sign(params: &mut JsonValue, node: Option<String>, hop: Option<String>) {
+/// Агента внутри Polygram подписывает приложение: по узлу оно ограничивает его комнатой,
+/// а по сессии знает, куда вернуть ответ.
+fn sign(params: &mut JsonValue, node: Option<String>, hop: Option<String>, session: Option<String>) {
     let Some(params) = params.as_object_mut() else { return };
     params.remove("agent_node");
     params.remove("agent_hop");
+    params.remove("agent_session");
     if let Some(node) = node {
         params.insert("agent_node".to_owned(), json!(node));
         params.insert("agent_hop".to_owned(), json!(hop.and_then(|hop| hop.parse::<u8>().ok()).unwrap_or_default()));
+        params.insert("agent_session".to_owned(), json!(session.unwrap_or_default()));
     }
 }
 
@@ -162,10 +166,10 @@ mod tests {
 
     #[test]
     fn the_agent_cannot_choose_its_own_room() {
-        let mut params = json!({ "agent_node": "чужой", "agent_hop": 0, "text": "Да" });
-        sign(&mut params, Some("205".to_owned()), Some("2".to_owned()));
-        assert_eq!(params, json!({ "agent_node": "205", "agent_hop": 2, "text": "Да" }));
-        sign(&mut params, None, None);
+        let mut params = json!({ "agent_node": "чужой", "agent_hop": 0, "agent_session": "чужая", "text": "Да" });
+        sign(&mut params, Some("205".to_owned()), Some("2".to_owned()), Some("s".to_owned()));
+        assert_eq!(params, json!({ "agent_node": "205", "agent_hop": 2, "agent_session": "s", "text": "Да" }));
+        sign(&mut params, None, None, None);
         assert_eq!(params, json!({ "text": "Да" }));
     }
 

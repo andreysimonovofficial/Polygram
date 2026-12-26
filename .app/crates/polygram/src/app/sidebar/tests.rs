@@ -879,7 +879,7 @@ fn message_actions_appear_on_hover_and_answer_the_sender() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_hover_actions");
     add_test_objects(&mut app);
     make_human(&mut app, "1");
-    app.route_node_message("205", "1", "Готово 42".to_owned(), Vec::new(), 0, None)
+    app.route_node_message("205", None, "1", "Готово 42".to_owned(), Vec::new(), 0, None)
         .expect("process reports to its department");
     app.selected_objects = vec!["1".to_owned()];
     let mut screen = Screen::new();

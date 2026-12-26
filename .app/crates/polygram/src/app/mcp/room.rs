@@ -13,10 +13,13 @@ use crate::app::PolygramApp;
 /// Узел подписывает приложение: модель этих полей не видит и подменить не может.
 const NODE: &str = "agent_node";
 const HOP: &str = "agent_hop";
+const SESSION: &str = "agent_session";
 
 pub(super) struct Room {
     node: String,
     hop: u64,
+    /// Сессия, в которой агент сейчас работает.
+    session: String,
     department: bool,
     children: BTreeSet<String>,
 }
@@ -30,6 +33,8 @@ impl Room {
     pub(super) fn of(app: &PolygramApp, params: &mut JsonValue) -> Result<Option<Self>, String> {
         let Some(fields) = params.as_object_mut() else { return Ok(None) };
         let hop = fields.remove(HOP).and_then(|hop| hop.as_u64()).unwrap_or_default();
+        let session = fields.remove(SESSION).and_then(|session| session.as_str().map(str::to_owned)).unwrap_or_default();
+        fields.remove("source_session");
         let node = match fields.remove(NODE) {
             None => return Ok(None),
             Some(JsonValue::String(node)) if node == AGENT_ROOT_ID => return Ok(None),
@@ -43,7 +48,7 @@ impl Room {
             .filter(|object| object.parent.as_deref() == Some(&node))
             .map(|object| object.id.clone())
             .collect();
-        Ok(Some(Self { hop, department: own.kind == NodeKind::Department, children, node }))
+        Ok(Some(Self { hop, session, department: own.kind == NodeKind::Department, children, node }))
     }
 
     fn has(&self, id: &str) -> bool {
@@ -72,6 +77,7 @@ impl Room {
             | "refresh_source" | "authorize_source" | "get_google_oauth_status" => Ok(()),
             "send_message" => {
                 params["source_id"] = json!(self.node);
+                params["source_session"] = json!(self.session);
                 if params.get("hop").is_none() {
                     params["hop"] = json!(self.hop + 1);
                 }
@@ -79,6 +85,7 @@ impl Room {
             }
             "mark_result" => {
                 params["source_id"] = json!(self.node);
+                params["source_session"] = json!(self.session);
                 self.inside(params, "object_id")
             }
             "request_secret" => {

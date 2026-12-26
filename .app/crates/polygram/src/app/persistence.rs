@@ -198,7 +198,7 @@ impl WorkspaceSnapshot {
                 cell_size: app.canvas.cell_size,
             },
             production: app.production.snapshot(),
-            waiting: app.claude.waiting_for_server(),
+            waiting: app.claude.unfinished(),
             view: ViewSnapshot {
                 selected_objects: app.selected_objects.clone(),
                 highlighted_metric: app.highlighted_metric.clone(),
@@ -335,7 +335,7 @@ impl WorkspaceSnapshot {
         let sessions_migrated = app.sidebar.restore(view.sidebar);
         let active_production = app.production.active_process_ids();
         let waiting: Vec<String> = self.waiting.iter().map(|request| request.chat_session.clone()).collect();
-        app.claude.restore_waiting(self.waiting);
+        app.claude.restore_unfinished(self.waiting);
         let sessions_interrupted = app.sidebar.interrupt_running_sessions(&active_production, &waiting);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;

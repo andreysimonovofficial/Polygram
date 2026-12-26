@@ -1,11 +1,12 @@
 //! Один запуск Claude Code: команда, чтение потока событий и остановка.
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as JsonValue};
 
@@ -21,9 +22,39 @@ pub(super) const NO_KEY: &str =
 
 /// Claude Code удаляет старые сессии сам. Polygram начинает заново и передаёт переписку текстом.
 pub(super) const LOST: &str = "Сессия Claude Code не найдена.";
+/// Работа оборвалась не по своей вине: Polygram один раз продолжает её сам.
+pub(super) const INTERRUPTED: &str = "работа прервана";
+
+/// Сессии, которые сейчас ведёт этот компьютер: одну нельзя продолжать двумя запусками сразу,
+/// даже если второй попросил другой компьютер.
+static ACTIVE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+struct Lock(String);
+
+impl Lock {
+    fn take(session: &str) -> Option<Self> {
+        let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+        active.insert(session.to_owned()).then(|| Self(session.to_owned()))
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        ACTIVE.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.0);
+    }
+}
+
+pub(super) fn in_use(start: &Start) -> bool {
+    match start {
+        Start::Continue(session) => ACTIVE.lock().unwrap_or_else(PoisonError::into_inner).contains(session),
+        _ => false,
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
+    /// Номер сессии известен с первого события: после обрыва работа продолжится в ней.
+    Session(String),
     Activity(String),
     /// Написанная часть ответа. Новый абзац работы заменяет прежний: итогом станет последний.
     Text { fresh: bool, text: String },
@@ -44,6 +75,8 @@ pub(super) struct Run {
     pub(super) resumed: Option<String>,
     /// Отпечаток состояния узла, переданного этому запуску.
     pub(super) seen_state: String,
+    pub(super) session: String,
+    lock: Option<Lock>,
     worker: Worker,
     events: Receiver<Event>,
 }
@@ -57,12 +90,12 @@ enum Worker {
 }
 
 impl Run {
-    /// Поручает работу Claude Code на сервере.
-    pub(super) fn start_on_server(request: Request, start: Start, remote: Remote) -> Self {
+    /// Поручает работу Claude Code на сервере. Без `start` работа там уже идёт: остаётся ждать ответ.
+    pub(super) fn on_server(request: Request, start: Option<Start>, remote: Remote) -> Self {
         let (sender, events) = channel();
         let stopped = Arc::new(AtomicBool::new(false));
         let (asked, flag) = (request.clone(), stopped.clone());
-        std::thread::spawn(move || remote.work(&asked, &start, &flag, &sender));
+        std::thread::spawn(move || remote.work(&asked, start.as_ref(), &flag, &sender));
         Self {
             request,
             activity: "думает".to_owned(),
@@ -70,12 +103,18 @@ impl Run {
             last_message: String::new(),
             resumed: None,
             seen_state: String::new(),
+            session: String::new(),
+            lock: None,
             worker: Worker::Server(stopped),
             events,
         }
     }
 
     pub(super) fn start(request: Request, start: &Start, key: Option<&str>) -> Result<Self, String> {
+        let lock = match start {
+            Start::Continue(session) => Some(Lock::take(session).ok_or("В этой сессии уже идёт работа.")?),
+            _ => None,
+        };
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
         // Командная строка Windows ограничена, а Описание бывает длинным.
         let rules = std::env::temp_dir().join(format!("{}.txt", unique_id("polygram-agent")));
@@ -137,6 +176,8 @@ impl Run {
             last_message: String::new(),
             resumed: None,
             seen_state: String::new(),
+            session: String::new(),
+            lock,
             worker: Worker::Here(child, rules),
             events,
         })
@@ -153,6 +194,12 @@ impl Run {
         };
         match &event {
             Event::Activity(activity) => self.activity.clone_from(activity),
+            Event::Session(session) => {
+                self.session.clone_from(session);
+                if self.lock.is_none() && matches!(self.worker, Worker::Here(..)) {
+                    self.lock = Lock::take(session);
+                }
+            }
             Event::Text { fresh, text } => {
                 if *fresh {
                     self.partial.clear();
@@ -166,6 +213,34 @@ impl Run {
     }
 }
 
+#[cfg(test)]
+impl Run {
+    pub(super) fn idle(request: Request) -> Self {
+        let (request_id, events) = (String::new(), channel().1);
+        Self {
+            request,
+            activity: String::new(),
+            partial: String::new(),
+            last_message: String::new(),
+            resumed: None,
+            seen_state: request_id.clone(),
+            session: request_id,
+            lock: None,
+            worker: Worker::Server(Arc::default()),
+            events,
+        }
+    }
+}
+
+impl Run {
+    /// Человек остановил работу. Без этого серверная работа идёт дальше.
+    pub(super) fn cancel(self) {
+        if let Worker::Server(stopped) = &self.worker {
+            stopped.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Drop for Run {
     fn drop(&mut self) {
         match &mut self.worker {
@@ -173,7 +248,8 @@ impl Drop for Run {
                 stop(child);
                 let _ = std::fs::remove_file(rules);
             }
-            Worker::Server(stopped) => stopped.store(true, Ordering::Relaxed),
+            // Окно закрылось, а работа на сервере продолжается: ответ заберут после запуска.
+            Worker::Server(_) => {}
         }
     }
 }
@@ -229,7 +305,7 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
         };
         arguments.extend([
             "--mcp-config".to_owned(),
-            json!({ "mcpServers": { "polygram": agent::local_server(&request.target_id, request.hop) } }).to_string(),
+            json!({ "mcpServers": { "polygram": agent::local_server(&request.target_id, request.hop, &request.chat_session) } }).to_string(),
             "--allowedTools".to_owned(),
             tools.to_owned(),
         ]);
@@ -279,6 +355,7 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
     };
     let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
     match event["type"].as_str() {
+        Some("system") if event["subtype"] == "init" => vec![Event::Session(text("session_id"))],
         // Помощники внутри Claude Code отвечают ему, а не чату.
         Some("assistant") if event["parent_tool_use_id"].is_null() => {
             let mut events = vec![Event::Message(text("uuid"))];

@@ -90,11 +90,12 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         Vec::new()
     };
     let recipients = app.allowed_message_targets(&target.id);
-    let claude_activity = app.claude.activity(&target.id);
-    let waits_for_server = app.claude.waits_for_server(&target.id);
+    let shown = app.sidebar.shown_session(&target.id).map(|session| session.id.clone()).unwrap_or_default();
+    let claude_activity = app.claude.activity(&target.id, &shown);
+    let waits_for_server = app.claude.waits_for_server(&target.id, &shown);
     let target_text_active =
         claude_activity.is_some() || app.voice.text_target_active(&target.id);
-    let partial_answer = app.claude.partial_answer(&target.id).or_else(|| app.voice.partial_answer(&target.id));
+    let partial_answer = app.claude.partial_answer(&target.id, &shown).or_else(|| app.voice.partial_answer(&target.id));
     if target_text_active {
         ctx.request_repaint_after(Duration::from_millis(100));
     }

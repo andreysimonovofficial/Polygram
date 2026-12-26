@@ -698,7 +698,7 @@ fn agent_handoff_links_sessions_and_memory_spans_them() {
     );
 
     let routed = app
-        .route_node_message("1", "205", "Сделай часть".to_owned(), Vec::new(), 1, None)
+        .route_node_message("1", None, "205", "Сделай часть".to_owned(), Vec::new(), 1, None)
         .expect("route to child");
     let id = app
         .sidebar

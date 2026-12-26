@@ -13,7 +13,7 @@ use crate::app::claude::run::Event;
 use crate::app::claude::{Request, Start};
 
 const POLL: Duration = Duration::from_millis(1500);
-/// Короткий обрыв связи работу на сервере не прерывает.
+/// Сколько ждать связи, чтобы начать работу. Начатая ждёт ответа, пока её не остановят.
 const PATIENCE: Duration = Duration::from_secs(3 * 60);
 
 #[derive(Debug, PartialEq)]
@@ -108,7 +108,7 @@ impl Remote {
     }
 
     /// Повторяет при обрыве связи. `None` — работу остановили здесь.
-    fn insist(&self, stopped: &AtomicBool, command: &JsonValue) -> Result<Option<JsonValue>, String> {
+    fn insist(&self, stopped: &AtomicBool, command: &JsonValue, events: Option<&Sender<Event>>) -> Result<Option<JsonValue>, String> {
         let started = Instant::now();
         loop {
             if stopped.load(Ordering::Relaxed) {
@@ -117,7 +117,11 @@ impl Remote {
             match self.call(command) {
                 Ok(reply) if reply["busy"] == true => {}
                 Ok(reply) => return Ok(Some(reply)),
-                Err(Failure::Offline(_)) if started.elapsed() < PATIENCE => {}
+                Err(Failure::Offline(_)) if events.is_some() || started.elapsed() < PATIENCE => {
+                    if let Some(events) = events {
+                        let _ = events.send(Event::Activity("ждёт связи с сервером, работа там продолжается".to_owned()));
+                    }
+                }
                 Err(error) => return Err(error.text()),
             }
             std::thread::sleep(POLL);
@@ -125,12 +129,11 @@ impl Remote {
     }
 
     /// Ведёт одну работу до ответа. Сообщения те же, что у Claude Code на этом компьютере.
-    pub(in crate::app::claude) fn work(&self, request: &Request, start: &Start, stopped: &AtomicBool, events: &Sender<Event>) {
+    pub(in crate::app::claude) fn work(&self, request: &Request, start: Option<&Start>, stopped: &AtomicBool, events: &Sender<Event>) {
         let run = request.request_id.clone();
-        let mut boot = String::new();
-        let result = self.follow(request, start, stopped, events, &run, &mut boot);
+        let result = self.follow(request, start, stopped, events, &run);
         if stopped.load(Ordering::Relaxed) {
-            let _ = self.call(&json!({ "op": "stop", "boot": boot, "run": run }));
+            let _ = self.call(&json!({ "op": "stop", "run": run }));
             return;
         }
         if let Err(error) = result {
@@ -141,33 +144,38 @@ impl Remote {
     fn follow(
         &self,
         request: &Request,
-        start: &Start,
+        start: Option<&Start>,
         stopped: &AtomicBool,
         events: &Sender<Event>,
         run: &str,
-        boot: &mut String,
     ) -> Result<(), String> {
         let _ = events.send(Event::Activity("подключается к серверу".to_owned()));
-        let Some(info) = self.insist(stopped, &json!({ "op": "info" }))? else { return Ok(()) };
-        *boot = info["boot"].as_str().unwrap_or_default().to_owned();
-        let start = match start {
-            Start::New => json!({ "kind": "new" }),
-            Start::Continue(session) => json!({ "kind": "continue", "session": session }),
-            Start::Branch(step) => json!({ "kind": "branch", "session": step.session, "message": step.message }),
-        };
-        let command = json!({
-            "op": "start", "boot": boot, "run": run, "prompt": request.prompt, "system": request.system,
-            "folder": request.folder, "access": request.access, "start": start,
-            "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
-            "from_user": request.from_user,
-        });
-        if self.insist(stopped, &command)?.is_none() {
-            return Ok(());
+        if let Some(start) = start {
+            let Some(info) = self.insist(stopped, &json!({ "op": "info" }), None)? else { return Ok(()) };
+            let start = match start {
+                Start::New => json!({ "kind": "new" }),
+                Start::Continue(session) => json!({ "kind": "continue", "session": session }),
+                Start::Branch(step) => json!({ "kind": "branch", "session": step.session, "message": step.message }),
+            };
+            let command = json!({
+                "op": "start", "boot": info["boot"], "run": run, "prompt": request.prompt, "system": request.system,
+                "folder": request.folder, "access": request.access, "start": start,
+                "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
+                "from_user": request.from_user, "session": request.chat_session,
+            });
+            if self.insist(stopped, &command, None)?.is_none() {
+                return Ok(());
+            }
         }
+        let mut session = String::new();
         loop {
             std::thread::sleep(POLL);
-            let command = json!({ "op": "poll", "boot": boot, "run": run });
-            let Some(state) = self.insist(stopped, &command)? else { return Ok(()) };
+            let command = json!({ "op": "poll", "run": run });
+            let Some(state) = self.insist(stopped, &command, Some(events))? else { return Ok(()) };
+            if let Some(known) = state["session"].as_str().filter(|known| !known.is_empty() && *known != session) {
+                session = known.to_owned();
+                let _ = events.send(Event::Session(session.clone()));
+            }
             if let Some(activity) = state["activity"].as_str() {
                 let _ = events.send(Event::Activity(format!("{activity} на сервере")));
             }
