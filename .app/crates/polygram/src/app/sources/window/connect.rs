@@ -1,0 +1,165 @@
+//! Экран подключения: ключ, вход через Google или ссылка. Технические поля спрятаны.
+
+use egui::Ui;
+use polygram_canvas::modal::MODAL_TEXT;
+
+use super::{footer, problem, Step};
+use crate::app::interaction::metric::kit;
+use crate::app::sidebar::style;
+use crate::app::sources::catalog::{explain, Service};
+use crate::app::sources::editor::SourceDraft;
+use crate::app::sources::model::{AuthMode, HttpMethod};
+use crate::app::PolygramApp;
+
+/// Продолжает подключение, когда пришёл ответ сервиса или Google.
+pub(super) fn advance(app: &mut PolygramApp) {
+    app.sources.continue_google();
+    let done = app.sources.ui.editor.as_ref().filter(|draft| draft.tested).map(|draft| draft.config.id.clone());
+    let Some(id) = done else { return };
+    match app.sources.save_draft() {
+        Ok(()) => app.sources.ui.window = Some(Step::Values(id)),
+        Err(error) => {
+            if let Some(draft) = &mut app.sources.ui.editor {
+                draft.tested = false;
+                draft.error = Some(error);
+            }
+        }
+    }
+}
+
+pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
+    let known_google = app.sources.google_client().is_some();
+    let Some(draft) = &mut app.sources.ui.editor else { return };
+    let service = Service::of(&draft.config);
+    let google = draft.config.auth_mode == AuthMode::OAuth2Refresh;
+    let busy = draft.test_in_flight || draft.oauth_authorization_in_flight;
+    let properties = app.sources.oauth_status.get(&draft.config.id).map(|status| status.properties.clone()).unwrap_or_default();
+    let (mut go, mut login, mut property) = (false, false, None);
+
+    ui.label(egui::RichText::new(service.explanation()).font(style::regular(14.0)).color(MODAL_TEXT));
+    ui.add_enabled_ui(!busy, |ui| {
+        if service == Service::YouTube {
+            kit::heading(ui, "Канал");
+            kit::field(ui, &mut draft.channel, "@имя или ссылка на канал", style::regular(15.0));
+        }
+        if service == Service::Other {
+            kit::field(ui, &mut draft.config.url, "https://", style::regular(15.0));
+            kit::heading(ui, "Название");
+            kit::field(ui, &mut draft.config.name, "Например, магазин", style::regular(15.0));
+        }
+        if google {
+            // Google пускает только зарегистрированную программу; второй раз её данные не спрашиваем.
+            if !known_google && draft.config.auth_secret_ref.is_empty() {
+                kit::heading(ui, "Ключ программы Google (нужен один раз)");
+                kit::field(ui, &mut draft.config.oauth_client_id, "Client ID типа Desktop app", style::regular(15.0));
+                secret(ui, &mut draft.oauth_client_secret_input, "Client secret");
+            }
+        } else if draft.config.auth_mode != AuthMode::None {
+            kit::heading(ui, "Ключ");
+            let saved = !draft.config.auth_secret_ref.is_empty();
+            secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Вставь новый, чтобы заменить" } else { "Ключ" });
+            kit::note(ui, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows");
+        }
+        if let Some(page) = service.key_page().filter(|_| !google || !known_google) {
+            if ui.link(egui::RichText::new("Где взять ключ?").font(style::regular(13.0))).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+            }
+        }
+        if draft.config.url.is_empty() && !properties.is_empty() {
+            kit::heading(ui, "Какой сайт показывать?");
+            kit::row(ui, |ui| {
+                for found in &properties {
+                    if kit::chip(ui, &found.display_name, false) {
+                        property = Some(found.property_id.clone());
+                    }
+                }
+            });
+        }
+        if matches!(service, Service::Other | Service::Analytics) {
+            egui::CollapsingHeader::new(egui::RichText::new("Для разработчика").font(style::regular(13.0)))
+                .id_salt("source_developer")
+                .show(ui, |ui| developer(ui, draft));
+        }
+    });
+    if let Some(error) = &draft.error {
+        problem(ui, &explain(error));
+    }
+    footer(ui, |ui| {
+        if busy {
+            let text = if draft.oauth_authorization_in_flight { "Жду вход в браузере…" } else { "Подключаюсь и ищу значения…" };
+            kit::note(ui, text);
+            ui.spinner();
+        } else if google {
+            login = kit::chip(ui, "Войти через Google", true);
+        } else {
+            go = kit::chip(ui, "Подключить", true);
+        }
+        if busy && kit::chip(ui, "Отмена", false) {
+            *next = Some(Step::List);
+        }
+    });
+    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter)) && !busy && !google;
+    if go || enter {
+        app.sources.connect_draft();
+    } else if login {
+        app.sources.login_google();
+    } else if let Some(property) = property {
+        app.sources.choose_property(&property);
+    }
+}
+
+fn secret(ui: &mut Ui, text: &mut String, hint: &str) {
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .password(true)
+            .desired_width(ui.available_width())
+            .margin(egui::Margin::symmetric(12, 9))
+            .font(style::regular(15.0))
+            .text_color(MODAL_TEXT)
+            .hint_text(hint),
+    );
+}
+
+fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
+    let config = &mut draft.config;
+    kit::heading(ui, "Метод");
+    kit::row(ui, |ui| {
+        for (method, name) in [(HttpMethod::Get, "GET"), (HttpMethod::Post, "POST")] {
+            if kit::chip(ui, name, config.method == method) {
+                config.method = method;
+            }
+        }
+    });
+    if config.method == HttpMethod::Post {
+        kit::heading(ui, "Тело запроса, JSON");
+        ui.add(
+            egui::TextEdit::multiline(&mut config.body)
+                .font(egui::TextStyle::Monospace)
+                .desired_rows(4)
+                .desired_width(ui.available_width()),
+        );
+    }
+    kit::heading(ui, "Авторизация");
+    kit::row(ui, |ui| {
+        for (mode, name) in [
+            (AuthMode::None, "Без ключа"),
+            (AuthMode::Bearer, "Bearer"),
+            (AuthMode::Header, "Заголовок"),
+            (AuthMode::Query, "Параметр ссылки"),
+            (AuthMode::OAuth2Refresh, "Google OAuth 2.0"),
+        ] {
+            if kit::chip(ui, name, config.auth_mode == mode) {
+                config.auth_mode = mode;
+            }
+        }
+    });
+    match config.auth_mode {
+        AuthMode::Header => drop(kit::field(ui, &mut config.auth_header, "Название заголовка", style::regular(13.0))),
+        AuthMode::Query => drop(kit::field(ui, &mut config.auth_query, "Название параметра", style::regular(13.0))),
+        AuthMode::OAuth2Refresh => {
+            kit::field(ui, &mut config.oauth_client_id, "Client ID", style::regular(13.0));
+            kit::field(ui, &mut config.oauth_scope, "Scope", style::regular(13.0));
+        }
+        AuthMode::None | AuthMode::Bearer => {}
+    }
+}

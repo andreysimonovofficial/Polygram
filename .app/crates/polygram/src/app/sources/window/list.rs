@@ -1,0 +1,148 @@
+//! Список подключений, выбор нового сервиса и вопрос перед отключением.
+
+use chrono::{DateTime, Utc};
+use egui::{Align, Layout, Margin, Ui};
+use polygram_canvas::modal::{MODAL_BORDER, MODAL_INPUT_BG, MODAL_TEXT, MODAL_TEXT_MUTED};
+
+use super::{footer, source_name, Step};
+use crate::app::design;
+use crate::app::interaction::metric::kit;
+use crate::app::sidebar::{result_report::with_unit, style};
+use crate::app::sources::catalog::{explain, needs_key, Service};
+use crate::app::sources::editor::SourceDraft;
+use crate::app::sources::model::{AuthMode, SourceConfig};
+use crate::app::PolygramApp;
+
+pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
+    kit::note(ui, "Отсюда показатели получают значения сами");
+    let sources = app.sources.registry().sources().to_vec();
+    for source in &sources {
+        let (text, trouble) = state(app, source);
+        egui::Frame::new()
+            .fill(MODAL_INPUT_BG)
+            .stroke(egui::Stroke::new(1.0, MODAL_BORDER))
+            .corner_radius(4.0)
+            .inner_margin(Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+                    design::paint_icon(ui, rect, design::source_icon(&source.icon), MODAL_TEXT_MUTED);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if source.deleted {
+                            if kit::chip(ui, "Вернуть", false) {
+                                app.sources.registry_mut().set_deleted(&source.id, false);
+                                app.sources.refresh_source(&source.id, false);
+                            }
+                            if kit::chip(ui, "Удалить", false) {
+                                *next = Some(Step::Remove(source.id.clone()));
+                            }
+                        } else if entrance(source) {
+                            let label = if source.auth_mode == AuthMode::OAuth2Refresh { "Войти" } else { "Новый ключ" };
+                            if kit::chip(ui, label, true) {
+                                app.sources.edit_source(&source.id);
+                                *next = Some(Step::Connect);
+                            }
+                        } else if kit::chip(ui, "Открыть", false) {
+                            *next = Some(Step::Values(source.id.clone()));
+                        }
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            let name = egui::RichText::new(source_name(source)).font(style::semibold(14.0)).color(MODAL_TEXT);
+                            ui.add(egui::Label::new(name).truncate());
+                            let color = if trouble { style::LIVE_RED } else { MODAL_TEXT_MUTED };
+                            ui.add(egui::Label::new(egui::RichText::new(text).font(style::regular(12.5)).color(color)).truncate());
+                        });
+                    });
+                });
+            });
+    }
+    footer(ui, |ui| {
+        if kit::chip(ui, "Подключить", true) {
+            *next = Some(Step::New);
+        }
+    });
+}
+
+/// Без нового ключа или входа подключение не заработает.
+fn entrance(source: &SourceConfig) -> bool {
+    let no_entry = source.auth_mode == AuthMode::OAuth2Refresh && source.auth_secret_ref.is_empty();
+    no_entry || source.last_error.as_deref().is_some_and(needs_key)
+}
+
+/// Строка под названием и признак сбоя.
+fn state(app: &PolygramApp, source: &SourceConfig) -> (String, bool) {
+    if source.deleted {
+        return ("Отключено. Последние значения остались на карте".to_owned(), false);
+    }
+    if app.sources.is_in_flight(&source.id) {
+        return ("Обновляю…".to_owned(), false);
+    }
+    if let Some(error) = &source.last_error {
+        return (explain(error), true);
+    }
+    if entrance(source) {
+        return ("Нужно войти".to_owned(), true);
+    }
+    let mut text = source.last_sync.map_or_else(|| "Ещё не обновлялось".to_owned(), |time| format!("Обновлено {}", ago(time, Utc::now())));
+    let shown: Vec<_> = source
+        .metrics
+        .iter()
+        .filter(|metric| !metric.bindings.is_empty())
+        .take(3)
+        .map(|metric| format!("{} {}", metric.name, with_unit(&metric.value, &metric.unit)))
+        .collect();
+    if !shown.is_empty() {
+        text = format!("{text} · {}", shown.join(", "));
+    }
+    (text, false)
+}
+
+pub(super) fn ago(time: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    match now.signed_duration_since(time).num_minutes() {
+        ..1 => "только что".to_owned(),
+        minutes @ 1..60 => format!("{minutes} мин назад"),
+        minutes @ 60..1440 => format!("{} ч назад", minutes / 60),
+        _ => time.with_timezone(&chrono::Local).format("%d.%m.%Y в %H:%M").to_string(),
+    }
+}
+
+pub(super) fn render_new(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
+    let gap = 8.0;
+    let size = egui::vec2((ui.available_width() - gap) / 2.0, 48.0);
+    ui.spacing_mut().item_spacing = egui::Vec2::splat(gap);
+    for pair in Service::ALL.chunks(2) {
+        ui.horizontal(|ui| {
+            for service in pair {
+                if kit::choice(ui, service.name(), false, size, style::regular(14.0), Some(service.icon())).clicked() {
+                    app.sources.ui.editor = Some(SourceDraft::new(service.config()));
+                    *next = Some(Step::Connect);
+                }
+            }
+        });
+    }
+    kit::note(ui, "Или просто напиши Поли: «Подключи YouTube»");
+}
+
+pub(super) fn render_remove(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Option<Step>) {
+    let Some(deleted) = app.sources.registry().get(id).map(|source| source.deleted) else { return };
+    let (question, action) = if deleted {
+        ("Удалить подключение и его историю? Вернуть их будет нельзя. Значения на карте останутся.", "Удалить")
+    } else {
+        ("Отключить? Новые значения приходить не будут, последние останутся на карте. Подключение можно вернуть.", "Отключить")
+    };
+    ui.label(egui::RichText::new(question).font(style::regular(14.0)).color(MODAL_TEXT));
+    footer(ui, |ui| {
+        if kit::chip(ui, action, true) {
+            if deleted {
+                app.sources.registry_mut().remove_source(id);
+            } else {
+                app.sources.registry_mut().set_deleted(id, true);
+            }
+            *next = Some(Step::List);
+        }
+        if kit::chip(ui, "Отмена", false) {
+            *next = Some(Step::List);
+        }
+    });
+}

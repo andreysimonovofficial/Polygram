@@ -85,7 +85,7 @@ impl eframe::App for PolygramApp {
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
-        sources::window::render(self, ui.ctx(), &published);
+        sources::window::render(self, ui.ctx());
         sidebar::render_settings(self, ui.ctx(), &published);
         search::render(self, ui.ctx());
         settings_window::render(self, ui.ctx());

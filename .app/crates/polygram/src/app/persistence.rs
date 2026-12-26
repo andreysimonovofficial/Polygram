@@ -705,9 +705,6 @@ mod tests {
         original.canvas.camera.zoom = 1.75;
         original.canvas.camera.offset = egui::vec2(120.0, -40.0);
         original.selected_objects = vec!["process".to_owned()];
-        original.sources.open();
-        original.sources.ui.view.window_position = Some([30.0, 50.0]);
-        original.sources.ui.view.window_size = Some([900.0, 550.0]);
         original.voice.set_mode(VoiceMode::Local);
         original.voice.set_node_type_model(
             crate::app::sidebar::model::SidebarTargetKind::Process,
@@ -756,8 +753,6 @@ mod tests {
         assert_eq!(restored.canvas.camera.zoom, 1.75);
         assert_eq!(restored.canvas.camera.offset, egui::vec2(120.0, -40.0));
         assert_eq!(restored.selected_objects, vec!["process".to_owned()]);
-        assert!(restored.sources.ui.view.open);
-        assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
         assert_eq!(restored.voice.mode(), VoiceMode::Local);
         assert_eq!(
             restored

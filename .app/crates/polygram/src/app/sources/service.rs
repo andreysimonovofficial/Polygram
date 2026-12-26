@@ -7,6 +7,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
+use super::buffer;
+use super::catalog::Service;
 use super::model::{
     redact_url_secrets, AuthMode, FetchOutcome, FetchPurpose, FetchedMetric, HttpMethod,
     SourceConfig,
@@ -89,7 +91,8 @@ fn fetch_json_with_oauth_endpoint(
 ) -> Result<Vec<FetchedMetric>, String> {
     let stored_secret = if config.auth_mode == AuthMode::None {
         String::new()
-    } else if config.auth_secret_ref.is_empty() {
+    } else if config.auth_secret_ref.is_empty() || !config.auth_token.trim().is_empty() {
+        // Новый ключ проверяется раньше, чем заменит сохранённый.
         config.auth_token.clone()
     } else {
         crate::app::voice::key_store::load_source_secret(&config.auth_secret_ref)?
@@ -104,9 +107,15 @@ fn fetch_json_with_oauth_endpoint(
     } else {
         config.url.clone()
     };
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(20))
-        .build();
+    let service = Service::of(config);
+    if matches!(service, Service::Buffer | Service::LinkedIn) {
+        let only = (service == Service::LinkedIn).then_some("linkedin");
+        return buffer::read(only, chrono::Utc::now(), |query| {
+            let request = agent().post(&config.url).set("Authorization", &format!("Bearer {secret}")).set("Content-Type", "application/json");
+            answer(request.send_string(&serde_json::json!({ "query": query }).to_string()), &[&secret])
+        });
+    }
+    let agent = agent();
     let mut request = match config.method {
         HttpMethod::Get => agent.get(&url),
         HttpMethod::Post => agent.post(&url),
@@ -138,28 +147,24 @@ fn fetch_json_with_oauth_endpoint(
             },
         ),
     };
+    service.read(&answer(response, &[&secret, &stored_secret])?)
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).build()
+}
+
+/// Ответ сервиса как JSON или понятная ошибка без секретов.
+fn answer(response: Result<ureq::Response, ureq::Error>, secrets: &[&str]) -> Result<JsonValue, String> {
     match response {
-        Ok(response) => {
-            let json = response
-                .into_json::<JsonValue>()
-                .map_err(|error| format!("ответ не является JSON: {error}"))?;
-            let mut metrics = Vec::new();
-            flatten_json(&json, "$", &mut metrics);
-            Ok(metrics)
-        }
-        Err(ureq::Error::Status(code, response)) => {
-            let detail = response_error_detail(response, &[&secret, &stored_secret]);
-            Err(match detail {
-                Some(detail) => format!("источник вернул HTTP {code}: {detail}"),
-                None => format!("источник вернул HTTP {code}"),
-            })
-        }
+        Ok(response) => response.into_json().map_err(|error| format!("ответ не является JSON: {error}")),
+        Err(ureq::Error::Status(code, response)) => Err(match response_error_detail(response, secrets) {
+            Some(detail) => format!("источник вернул HTTP {code}: {detail}"),
+            None => format!("источник вернул HTTP {code}"),
+        }),
         Err(ureq::Error::Transport(error)) => {
-            let message = redact_known_secrets(&error.to_string(), &[&secret, &stored_secret]);
-            Err(format!(
-                "ошибка соединения: {}",
-                redact_url_secrets(&message)
-            ))
+            let message = redact_known_secrets(&error.to_string(), secrets);
+            Err(format!("ошибка соединения: {}", redact_url_secrets(&message)))
         }
     }
 }
@@ -335,7 +340,7 @@ pub(super) fn percent_encode_query_component(value: &str) -> String {
 }
 
 /// Раскрывает объекты и массивы, сохраняя JSON-путь каждого скалярного значения.
-fn flatten_json(value: &JsonValue, path: &str, output: &mut Vec<FetchedMetric>) {
+pub(super) fn flatten_json(value: &JsonValue, path: &str, output: &mut Vec<FetchedMetric>) {
     const MAX_METRICS: usize = 1_000;
     if output.len() >= MAX_METRICS {
         return;
@@ -363,6 +368,7 @@ fn flatten_json(value: &JsonValue, path: &str, output: &mut Vec<FetchedMetric>) 
             path: path.to_owned(),
             name: metric_name(path),
             value: value.clone(),
+            ..Default::default()
         }),
     }
 }
@@ -403,6 +409,7 @@ fn flatten_metric_table(
                 path: format!("{path}.{name}"),
                 name: name.to_owned(),
                 value: JsonValue::from(0),
+                ..Default::default()
             });
         }
         return true;
@@ -460,6 +467,7 @@ fn flatten_metric_table(
             output.push(FetchedMetric {
                 path: metric_path,
                 name: name.to_owned(),
+                unit: String::new(),
                 value,
             });
         }

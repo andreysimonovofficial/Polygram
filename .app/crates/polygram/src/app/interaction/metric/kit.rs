@@ -55,6 +55,42 @@ pub fn day(ui: &mut Ui, text: &str, picked: bool, size: Vec2) -> Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Кнопка из одной иконки.
+pub fn icon_button(ui: &mut Ui, icon: Lucide, hint: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), MODAL_INPUT_HOVER_BG);
+    }
+    paint_lucide(ui, rect.shrink(5.0), icon, MODAL_TEXT);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
+}
+
+/// Строка-выбор во всю ширину: иконка, название с пояснением и значение справа.
+pub fn line(ui: &mut Ui, icon: Lucide, title: &str, sub: &str, value: &str, picked: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::click());
+    let (fill, border) = if response.hovered() || response.has_focus() {
+        (MODAL_INPUT_HOVER_BG, MODAL_INPUT_HOVER_BORDER)
+    } else {
+        (MODAL_INPUT_BG, if picked { MODAL_TEXT_MUTED } else { MODAL_BORDER })
+    };
+    ui.painter().rect(rect, CornerRadius::same(4), fill, Stroke::new(1.0, border), StrokeKind::Inside);
+    let place = egui::Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(16.0));
+    paint_lucide(ui, place, icon, if picked { MODAL_TEXT } else { MODAL_TEXT_MUTED });
+    let one_line = |text: &str, font: FontId, color: Color32, width: f32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.replace('\n', " "), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
+        ui.painter().layout_job(job)
+    };
+    let number = one_line(value, style::semibold(14.0), MODAL_TEXT, rect.width() * 0.4);
+    let room = rect.width() - number.size().x - 64.0;
+    ui.painter().galley(rect.right_center() - vec2(number.size().x + 14.0, number.size().y / 2.0), number, MODAL_TEXT);
+    ui.painter().galley(rect.min + vec2(40.0, 7.0), one_line(title, style::regular(14.0), MODAL_TEXT, room), MODAL_TEXT);
+    ui.painter().galley(rect.min + vec2(40.0, 27.0), one_line(sub, style::regular(12.0), MODAL_TEXT_MUTED, room), MODAL_TEXT);
+    let label = format!("{title}, {value}");
+    response.widget_info(move || egui::WidgetInfo::selected(egui::WidgetType::Button, true, picked, &label));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Поле ввода во всю ширину.
 pub fn field(ui: &mut Ui, text: &mut String, hint: &str, font: FontId) -> Response {
     let width = ui.available_width();

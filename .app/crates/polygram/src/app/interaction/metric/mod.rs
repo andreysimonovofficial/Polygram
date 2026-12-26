@@ -12,7 +12,7 @@ use crate::app::{persistence, PolygramApp};
 
 mod draft;
 pub mod kinds;
-mod kit;
+pub(crate) mod kit;
 pub mod menu;
 pub(crate) mod moment;
 pub mod value_row;
@@ -90,7 +90,7 @@ impl PolygramApp {
     }
 
     /// Сохраняет окно; возвращает ID записи.
-    fn save_metric(&mut self, dialog: &MetricDialog) -> Result<String, String> {
+    pub(crate) fn save_metric(&mut self, dialog: &MetricDialog) -> Result<String, String> {
         let draft = &dialog.draft;
         let (object, name) = (&dialog.object_id, draft.name.trim().to_owned());
         if name.is_empty() {

@@ -51,10 +51,11 @@ pub enum FetchPurpose {
 }
 
 /// Скалярное значение, найденное по стабильному пути в JSON-ответе.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct FetchedMetric {
     pub path: String,
     pub name: String,
+    pub unit: String,
     pub value: JsonValue,
 }
 
@@ -131,14 +132,16 @@ pub struct ExternalMetric {
 
 impl ExternalMetric {
     fn from_fetched(fetched: &FetchedMetric, observed_at: DateTime<Utc>) -> Option<Self> {
-        let kind = infer_kind(&fetched.value)?;
+        // Процент в Polygram — отдельный тип, а не единица числа.
+        let percent = fetched.unit == "%";
+        let kind = if percent { MetricKind::Percentage } else { infer_kind(&fetched.value)? };
         let mut metric = Self {
             id: unique_id("metric"),
             name: fetched.name.clone(),
             icon: "number".to_owned(),
             path: fetched.path.clone(),
             kind,
-            unit: String::new(),
+            unit: if percent { String::new() } else { fetched.unit.clone() },
             scale: 1.0,
             value: MetricValue::Null,
             updated_at: None,
@@ -322,6 +325,17 @@ pub fn url_contains_secret_query(url: &str) -> bool {
     })
 }
 
+/// Отделяет ключ, вставленный прямо в ссылку: (ссылка без ключа, имя параметра, ключ).
+pub fn split_url_secret(url: &str) -> Option<(String, String, String)> {
+    let (base, query) = url.split_once('?')?;
+    let query = query.split('#').next()?;
+    let secret = query.split('&').find(|pair| is_sensitive_query_parameter(pair))?;
+    let (name, key) = secret.split_once('=').filter(|(_, key)| !key.is_empty())?;
+    let rest: Vec<_> = query.split('&').filter(|pair| *pair != secret).collect();
+    let url = if rest.is_empty() { base.to_owned() } else { format!("{base}?{}", rest.join("&")) };
+    Some((url, name.to_owned(), key.to_owned()))
+}
+
 fn is_sensitive_query_parameter(pair: &str) -> bool {
     let name = pair
         .split_once('=')
@@ -444,37 +458,6 @@ impl SourceRegistry {
         self.bump();
     }
 
-    /// Переместить подключение в списке относительно другого подключения.
-    pub fn move_source(&mut self, source_id: &str, target_id: &str, after: bool) {
-        let Some(source_ix) = self
-            .sources
-            .iter()
-            .position(|source| source.id == source_id)
-        else {
-            return;
-        };
-        let Some(target_ix) = self
-            .sources
-            .iter()
-            .position(|source| source.id == target_id)
-        else {
-            return;
-        };
-        if source_ix == target_ix {
-            return;
-        }
-
-        let source = self.sources.remove(source_ix);
-        let target_ix = self
-            .sources
-            .iter()
-            .position(|item| item.id == target_id)
-            .expect("target remains in registry after moving another source");
-        let insert_ix = target_ix + usize::from(after);
-        self.sources.insert(insert_ix, source);
-        self.bump();
-    }
-
     /// Заменить настройки существующего источника, сохранив его идентификатор.
     pub fn update_source(&mut self, source: SourceConfig) {
         if let Some(existing) = self.sources.iter_mut().find(|item| item.id == source.id) {
@@ -541,38 +524,6 @@ impl SourceRegistry {
         self.sources.remove(source_ix);
         self.bump();
         true
-    }
-
-    /// Обновить человеческие настройки внешнего показателя.
-    pub fn update_metric(
-        &mut self,
-        source_id: &str,
-        metric_id: &str,
-        name: String,
-        icon: String,
-        kind: MetricKind,
-        unit: String,
-        scale: f64,
-    ) {
-        if let Some(metric) = self
-            .sources
-            .iter_mut()
-            .find(|source| source.id == source_id)
-            .and_then(|source| {
-                source
-                    .metrics
-                    .iter_mut()
-                    .find(|metric| metric.id == metric_id)
-            })
-        {
-            metric.name = name;
-            metric.icon = icon;
-            metric.kind = kind;
-            metric.unit = unit;
-            metric.scale = if scale.is_finite() { scale } else { 1.0 };
-            metric.value = coerce_metric_value(&metric.value, kind);
-            self.bump();
-        }
     }
 
     /// Добавить привязку внешнего показателя к показателю Polygram.
@@ -768,6 +719,7 @@ mod tests {
             path: "$.balance".to_owned(),
             name: "balance".to_owned(),
             value: json!(12_345),
+            ..Default::default()
         }];
         source.apply_fetch(&fetched, true, Utc::now());
         let metric_id = source.metrics[0].id.clone();
@@ -823,48 +775,12 @@ mod tests {
                 path: "$.v".into(),
                 name: "v".into(),
                 value: json!(2),
+                ..Default::default()
             }],
             false,
             Utc::now(),
         );
         assert!(updates.is_empty());
         assert_eq!(source.metrics[0].value, MetricValue::Number(2.0));
-    }
-
-    #[test]
-    fn registry_moves_sources_and_permanently_removes_selected_source() {
-        let mut registry = SourceRegistry::default();
-        let mut first = SourceConfig::new();
-        first.name = "Первый".into();
-        let first_id = first.id.clone();
-        let mut second = SourceConfig::new();
-        second.name = "Второй".into();
-        let second_id = second.id.clone();
-        let mut third = SourceConfig::new();
-        third.name = "Третий".into();
-        let third_id = third.id.clone();
-        registry.add_source(first);
-        registry.add_source(second);
-        registry.add_source(third);
-
-        registry.move_source(&first_id, &third_id, true);
-        assert_eq!(
-            registry
-                .sources()
-                .iter()
-                .map(|source| source.name.as_str())
-                .collect::<Vec<_>>(),
-            ["Второй", "Третий", "Первый"]
-        );
-        assert!(registry.remove_source(&second_id));
-        assert!(!registry.remove_source(&second_id));
-        assert_eq!(
-            registry
-                .sources()
-                .iter()
-                .map(|source| source.name.as_str())
-                .collect::<Vec<_>>(),
-            ["Третий", "Первый"]
-        );
     }
 }

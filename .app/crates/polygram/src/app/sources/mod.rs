@@ -1,9 +1,8 @@
 //! Универсальные подключения API: реестр, фоновая синхронизация и окна настройки.
 
-pub mod binding_targets;
+mod buffer;
+pub mod catalog;
 pub mod editor;
-pub mod editor_window;
-pub mod metric_detail;
 pub mod model;
 mod oauth;
 pub mod service;
@@ -13,57 +12,42 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+use self::catalog::Service;
 use self::editor::SourceDraft;
+use self::window::Step;
 use self::model::{BoundValueUpdate, FetchPurpose, MetricBinding, RefreshMode, SourceRegistry};
 use self::oauth::{GoogleAnalyticsProperty, OAuthEvent};
 use self::service::SourceService;
 
-/// Восстанавливаемая часть окна источников.
+/// Прежние версии требуют эти поля в файле карты; само окно после запуска закрыто.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SourcesView {
-    pub open: bool,
-    pub search: String,
-    pub selected_source: Option<String>,
-    pub selected_metric: Option<String>,
-    #[serde(default)]
-    pub window_position: Option<[f32; 2]>,
-    #[serde(default)]
-    pub window_size: Option<[f32; 2]>,
+    open: bool,
+    search: String,
+    selected_source: Option<String>,
+    selected_metric: Option<String>,
 }
 
 /// Сохраняемое состояние подсистемы источников.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourcesSnapshot {
     pub registry: SourceRegistry,
+    #[serde(default)]
     pub view: SourcesView,
 }
 
-/// Временные состояния окон, которые не нужно восстанавливать после перезапуска.
+/// Состояние окна «Подключения».
 #[derive(Default)]
 pub struct SourcesUiState {
-    pub view: SourcesView,
+    /// Пусто — окно закрыто.
+    pub window: Option<Step>,
     pub editor: Option<SourceDraft>,
-    pub editor_position: Option<[f32; 2]>,
-    pub confirm_delete: Option<SourceDeleteConfirmation>,
+    /// Показатель карты, для которого выбирают значение.
     pub pending_binding: Option<MetricBinding>,
-    pub binding_selection: Option<MetricBinding>,
-    /// Подключения, отмеченные для групповых действий (не сохраняется).
-    pub selected_sources: Vec<String>,
-    /// Подключение, которое пользователь сейчас перетаскивает в списке.
-    pub dragging_source: Option<String>,
-    /// Скрыта ли сводная очередь непривязанных показателей (не сохраняется).
-    pub awaiting_bindings_collapsed: bool,
-    /// Отдельный поиск внешних значений для текущей привязки.
-    pub binding_search: String,
-}
-
-/// Действие удаления, ожидающее подтверждения пользователя.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceDeleteConfirmation {
-    /// Идентификаторы подключений, выбранных для удаления.
-    pub source_ids: Vec<String>,
-    /// Удалить записи и их историю, а не только отключить подключения.
-    pub permanent: bool,
+    /// Процесс, в котором показывать выбранные значения.
+    pub process: Option<String>,
+    pub search: String,
+    pub error: Option<String>,
 }
 
 /// Непостоянный результат авторизации Google для агента и окна источников.
@@ -113,10 +97,7 @@ impl SourcesState {
             oauth_receivers: HashMap::new(),
             oauth_status: HashMap::new(),
             pending_browser_url: None,
-            ui: SourcesUiState {
-                view: snapshot.view,
-                ..SourcesUiState::default()
-            },
+            ui: SourcesUiState::default(),
             startup_pending: true,
             pending_updates: Vec::new(),
         }
@@ -126,7 +107,7 @@ impl SourcesState {
     pub fn snapshot(&self) -> SourcesSnapshot {
         SourcesSnapshot {
             registry: self.registry.clone(),
-            view: self.ui.view.clone(),
+            view: SourcesView::default(),
         }
     }
 
@@ -145,22 +126,15 @@ impl SourcesState {
         self.service.is_in_flight(source_id)
     }
 
-    /// Открывает централизованное окно источников.
+    /// Открывает окно: список или, если подключений ещё нет, выбор сервиса.
     pub fn open(&mut self) {
-        self.ui.view.open = true;
+        self.ui.window = Some(if self.registry.sources().is_empty() { Step::New } else { Step::List });
     }
 
     /// Открывает окно для привязки значения к существующему показателю карты.
     pub fn open_for_binding(&mut self, binding: MetricBinding) {
         self.open();
-        self.ui.awaiting_bindings_collapsed = false;
-        self.ui.binding_search.clear();
         self.ui.pending_binding = Some(binding);
-    }
-
-    /// Начинает создание источника.
-    pub fn add_source(&mut self) {
-        self.ui.editor = Some(SourceDraft::new());
     }
 
     /// Начинает изменение выбранного источника.
@@ -210,8 +184,6 @@ impl SourcesState {
             },
         );
         self.pending_browser_url = Some(url);
-        self.ui.view.open = true;
-        self.ui.view.selected_source = Some(source_id.to_owned());
         if let Some(draft) = self
             .ui
             .editor
@@ -220,7 +192,6 @@ impl SourcesState {
         {
             draft.oauth_authorization_in_flight = true;
             draft.error = None;
-            draft.notice = Some("Ожидаем подтверждение Google в браузере (до 5 минут).".to_owned());
         }
         Ok(())
     }
@@ -295,14 +266,9 @@ impl SourcesState {
                             .get(&source_id)
                             .and_then(|status| status.property_error.as_ref())
                         {
-                            draft.notice = None;
-                            draft.error = Some(format!(
-                                "Google подключён, но ресурсы GA4 не найдены: {error}"
-                            ));
+                            draft.error = Some(format!("Вход выполнен, но сайты Google Analytics не найдены: {error}"));
                         } else {
                             draft.error = None;
-                            draft.notice =
-                                Some("Google подключён; выберите ресурс GA4.".to_owned());
                         }
                     }
                 }
@@ -342,7 +308,6 @@ impl SourcesState {
             .filter(|draft| draft.config.id == source_id)
         {
             draft.oauth_authorization_in_flight = false;
-            draft.notice = None;
             draft.error = Some(error.clone());
         }
         self.oauth_status.insert(
@@ -393,7 +358,6 @@ impl SourcesState {
             draft.config.auth_token.clear();
             draft.oauth_authorization_in_flight = false;
             draft.error = None;
-            draft.notice = Some("Google подключён; ищем ресурсы GA4.".to_owned());
         }
         if let Some(mut source) = self.registry.get(source_id).cloned() {
             source.auth_secret_ref = secret_ref;
@@ -406,6 +370,108 @@ impl SourcesState {
         status.properties_pending = true;
         status.error = None;
         Ok(())
+    }
+
+    /// Подключает черновик: проверяет поля и спрашивает сервис.
+    pub(super) fn connect_draft(&mut self) {
+        let Some(draft) = &mut self.ui.editor else { return };
+        let config = &mut draft.config;
+        if Service::of(config) == Service::YouTube {
+            match catalog::youtube_url(&draft.channel) {
+                Some(url) => config.url = url,
+                None => {
+                    draft.error = Some("Напиши имя канала, например @polygram, или вставь ссылку на него.".to_owned());
+                    return;
+                }
+            }
+        }
+        config.url = config.url.trim().to_owned();
+        // Ключ из ссылки уходит в защищённое хранилище, а не в файл карты.
+        if let Some((url, name, key)) = model::split_url_secret(&config.url) {
+            config.url = url;
+            config.auth_mode = model::AuthMode::Query;
+            config.auth_query = name;
+            config.auth_token = key;
+        }
+        let host = config.url.strip_prefix("https://").or_else(|| config.url.strip_prefix("http://"));
+        let host = host.and_then(|rest| rest.split(['/', '?']).next()).unwrap_or_default().to_owned();
+        if host.is_empty() {
+            draft.error = Some("Вставь ссылку, которая начинается с https://".to_owned());
+            return;
+        }
+        if config.name.trim().is_empty() {
+            config.name = host;
+        }
+        if config.auth_mode != model::AuthMode::None && config.auth_token.trim().is_empty() && config.auth_secret_ref.is_empty() {
+            draft.error = Some("Вставь ключ.".to_owned());
+            return;
+        }
+        config.auth_token = config.auth_token.trim().to_owned();
+        self.test_draft();
+    }
+
+    /// Программа Google, данные которой уже вводили: второй раз их не спрашиваем.
+    pub(super) fn google_client(&self) -> Option<&model::SourceConfig> {
+        self.registry
+            .sources()
+            .iter()
+            .find(|source| !source.oauth_client_id.trim().is_empty() && !source.auth_secret_ref.is_empty())
+    }
+
+    /// Открывает вход Google для черновика.
+    pub(super) fn login_google(&mut self) {
+        let known = self.google_client().map(|source| (source.oauth_client_id.clone(), source.auth_secret_ref.clone()));
+        let Some(draft) = &mut self.ui.editor else { return };
+        let mut secret = Some(std::mem::take(&mut draft.oauth_client_secret_input)).filter(|text| !text.trim().is_empty());
+        if draft.config.oauth_client_id.trim().is_empty() {
+            let Some((client, reference)) = known else {
+                draft.error = Some("Вставь Client ID из Google Cloud.".to_owned());
+                return;
+            };
+            draft.config.oauth_client_id = client;
+            secret = crate::app::voice::key_store::load_source_secret(&reference)
+                .ok()
+                .and_then(|stored| oauth::client_secret_from_stored_secret(&stored));
+        }
+        let id = draft.config.id.clone();
+        let saved = match secret {
+            Some(secret) => {
+                let reference = format!("source:{id}");
+                let secret = serde_json::json!({ "client_secret": secret.trim() }).to_string();
+                crate::app::voice::key_store::save_source_secret(&reference, &secret).map(|()| draft.config.auth_secret_ref = reference)
+            }
+            None => Ok(()),
+        };
+        draft.google_pending = true;
+        if let Err(error) = saved.and_then(|()| self.start_google_authorization(&id)) {
+            self.set_oauth_error(&id, error);
+        }
+    }
+
+    /// После входа выбирает единственный сайт сам или ждёт выбора человека.
+    pub(super) fn continue_google(&mut self) {
+        let Some(draft) = self.ui.editor.as_mut().filter(|draft| draft.google_pending) else { return };
+        let Some(status) = self.oauth_status.get(&draft.config.id) else { return };
+        if !status.authorized || status.properties_pending {
+            return;
+        }
+        draft.google_pending = false;
+        if !draft.config.url.trim().is_empty() {
+            self.test_draft();
+        } else if let [only] = status.properties.as_slice() {
+            let id = only.property_id.clone();
+            self.choose_property(&id);
+        }
+    }
+
+    pub(super) fn choose_property(&mut self, id: &str) {
+        let Some(draft) = &mut self.ui.editor else { return };
+        draft.config.url = format!("https://analyticsdata.googleapis.com/v1beta/properties/{id}:runReport");
+        draft.config.method = model::HttpMethod::Post;
+        if draft.config.body.trim().is_empty() {
+            draft.config.body = catalog::analytics_body();
+        }
+        self.test_draft();
     }
 
     /// Проверяет соединение черновика в фоне.
@@ -442,7 +508,7 @@ impl SourcesState {
             return;
         }
         draft.error = None;
-        draft.notice = None;
+        draft.tested = false;
         draft.test_in_flight = self.service.fetch(draft.config.clone(), FetchPurpose::Test);
     }
 
@@ -485,15 +551,19 @@ impl SourcesState {
             self.ui.editor = Some(draft);
             return Err("Введите секрет в поле авторизации.".to_owned());
         }
-        let source_id = draft.config.id.clone();
         if draft.is_new {
             self.registry.add_source(draft.config);
         } else {
+            // Пока сервис отвечал, показатели могли привязать к карте с другого места.
+            if let Some(current) = self.registry.get(&draft.config.id) {
+                for metric in &mut draft.config.metrics {
+                    if let Some(own) = current.metrics.iter().find(|own| own.id == metric.id) {
+                        metric.bindings.clone_from(&own.bindings);
+                    }
+                }
+            }
             self.registry.update_source(draft.config);
         }
-        self.ui.view.selected_source = Some(source_id.clone());
-        self.ui.view.selected_metric = None;
-        self.refresh_source(&source_id, false);
         Ok(())
     }
 
@@ -518,6 +588,21 @@ impl SourcesState {
         };
         if self.service.fetch(source, purpose) {
             self.registry.mark_attempt(source_id);
+        }
+    }
+
+    /// Убирает прежний источник показателя: два сервиса перебивали бы друг друга.
+    pub(super) fn unbind(&mut self, binding: &MetricBinding) {
+        let bound: Vec<_> = self
+            .registry
+            .sources()
+            .iter()
+            .flat_map(|source| source.metrics.iter().map(move |metric| (source, metric)))
+            .filter(|(_, metric)| metric.bindings.contains(binding))
+            .map(|(source, metric)| (source.id.clone(), metric.id.clone()))
+            .collect();
+        for (source, metric) in bound {
+            self.registry.remove_binding(&source, &metric, binding);
         }
     }
 
@@ -622,6 +707,7 @@ mod tests {
                 path: "$.subscribers".to_owned(),
                 name: "subscribers".to_owned(),
                 value: serde_json::json!(42),
+                ..Default::default()
             }],
             true,
             chrono::Utc::now(),
@@ -645,7 +731,7 @@ mod tests {
     #[test]
     fn test_draft_waits_for_google_authorization_to_finish() {
         let mut state = SourcesState::new();
-        let mut draft = SourceDraft::new();
+        let mut draft = SourceDraft::new(SourceConfig::new());
         draft.oauth_authorization_in_flight = true;
         state.ui.editor = Some(draft);
 

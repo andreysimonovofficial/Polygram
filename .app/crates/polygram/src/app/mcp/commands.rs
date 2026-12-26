@@ -6,6 +6,7 @@ use super::{descriptions, metrics, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
+use crate::app::sources::catalog::Service;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
 
@@ -528,6 +529,9 @@ fn configure_source(
             );
         }
         config.url = url.to_owned();
+        if creating {
+            config.icon = Service::by_url(url).code().to_owned();
+        }
     }
     if let Some(method) = optional_str(params, "method")? {
         config.method = match method.as_str() {

@@ -222,13 +222,10 @@ fn render_sources(app: &mut PolygramApp, ui: &mut Ui) {
     if !empty {
         ui.add_space(8.0);
     }
-    let label = if empty { "Добавить источник" } else { "Настроить источники" };
+    let label = if empty { "Подключить" } else { "Открыть подключения" };
     if design::primary_button(ui, &theme, label).clicked() {
         app.close_settings();
         app.sources.open();
-        if empty {
-            app.sources.add_source();
-        }
     }
 }
 

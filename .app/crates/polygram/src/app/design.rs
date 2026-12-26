@@ -20,52 +20,6 @@ pub fn window_frame(theme: &Theme) -> Frame {
         .inner_margin(Margin::same(0))
 }
 
-/// Вложенная панель с выбранным или обычным состоянием.
-pub fn panel_frame(theme: &Theme, selected: bool) -> Frame {
-    Frame::new()
-        .fill(if selected {
-            theme.selected_bg
-        } else {
-            theme.panel_bg
-        })
-        .stroke(Stroke::new(
-            1.0,
-            if selected {
-                theme.accent
-            } else {
-                theme.card_border
-            },
-        ))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::same(8))
-}
-
-/// Рамка строки или поля ввода.
-pub fn input_frame(theme: &Theme, selected: bool, hovered: bool) -> Frame {
-    let fill = if hovered {
-        theme.hover_bg
-    } else {
-        theme.input_bg
-    };
-    let border = if selected {
-        theme.accent
-    } else if hovered {
-        theme.border_hover
-    } else {
-        theme.card_border
-    };
-    Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin {
-            left: 10,
-            top: 6,
-            right: 10,
-            bottom: 6,
-        })
-}
-
 /// Заголовок окна в типографике референса.
 pub fn window_title(ui: &mut Ui, theme: &Theme, title: impl Into<String>) -> egui::Response {
     ui.label(
@@ -75,28 +29,6 @@ pub fn window_title(ui: &mut Ui, theme: &Theme, title: impl Into<String>) -> egu
             .line_height(Some(22.0))
             .color(theme.accent),
     )
-}
-
-/// Перемещает окно только за выделенную область пользовательской шапки.
-pub fn drag_window(
-    ui: &mut Ui,
-    window_id: egui::Id,
-    rect: Rect,
-    position: &mut Option<[f32; 2]>,
-) -> egui::Response {
-    let response = ui.interact(rect, window_id.with("custom_title_drag"), Sense::drag());
-    if response.dragged() {
-        let delta = ui.input(|input| input.pointer.delta());
-        let current = (*position).or_else(|| {
-            ui.ctx()
-                .memory(|memory| memory.area_rect(window_id))
-                .map(|rect| [rect.left(), rect.top()])
-        });
-        if let Some([x, y]) = current {
-            *position = Some([x + delta.x, y + delta.y]);
-        }
-    }
-    response
 }
 
 /// Заголовок группы или карточки.
@@ -123,16 +55,6 @@ pub fn muted(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Respo
             .line_height(Some(14.0))
             .color(theme.text_muted),
     )
-}
-
-/// Подпись поля формы.
-pub fn field_label(ui: &mut Ui, theme: &Theme, text: impl Into<String>) {
-    ui.label(
-        RichText::new(text)
-            .family(FontFamily::Name("inter_semibold".into()))
-            .size(12.0)
-            .color(theme.text_muted),
-    );
 }
 
 /// Моноширинное значение показателя или технический путь.
@@ -207,22 +129,15 @@ pub fn status_dot(ui: &mut Ui, color: Color32) {
 
 /// Иконка источника из ограниченного набора понятных вариантов.
 pub fn source_icon(icon: &str) -> Lucide {
+    let known = super::sources::catalog::Service::ALL.into_iter().find(|service| service.code() == icon);
+    if let Some(service) = known {
+        return service.icon();
+    }
     match icon {
         "database" => Lucide::Database,
         "video" => Lucide::Video,
         "bank" => Lucide::Landmark,
         _ => Lucide::Link,
-    }
-}
-
-/// Иконка типа внешнего показателя.
-pub fn metric_icon(icon: &str) -> Lucide {
-    match icon {
-        "money" => Lucide::CircleDollarSign,
-        "text" => Lucide::Type,
-        "date" => Lucide::Calendar,
-        "binary" => Lucide::ToggleLeft,
-        _ => Lucide::Hash,
     }
 }
 

@@ -1,61 +1,65 @@
 //! Черновик добавления или изменения источника и результат проверки соединения.
 
-use super::model::{FetchOutcome, SourceConfig};
+use super::model::{AuthMode, FetchOutcome, SourceConfig};
 
-/// Редактируемая копия настроек; сохранённый источник не меняется до подтверждения.
+/// Редактируемая копия настроек; сохранённый источник не меняется до ответа сервиса.
 pub struct SourceDraft {
     pub config: SourceConfig,
     pub is_new: bool,
+    /// Канал YouTube, как его написал человек.
+    pub channel: String,
     pub test_in_flight: bool,
-    pub notice: Option<String>,
+    /// Сервис ответил: можно сохранять.
+    pub tested: bool,
     pub error: Option<String>,
     pub oauth_authorization_in_flight: bool,
-    pub oauth_property_choice: Option<String>,
+    /// Вход в Google начат из этого черновика и ещё не продолжен.
+    pub google_pending: bool,
     pub oauth_client_secret_input: String,
 }
 
 impl SourceDraft {
-    /// Создаёт черновик нового универсального источника.
-    pub fn new() -> Self {
+    pub fn new(config: SourceConfig) -> Self {
         Self {
-            config: SourceConfig::new(),
+            config,
             is_new: true,
+            channel: String::new(),
             test_in_flight: false,
-            notice: None,
+            tested: false,
             error: None,
             oauth_authorization_in_flight: false,
-            oauth_property_choice: None,
+            google_pending: false,
             oauth_client_secret_input: String::new(),
         }
     }
 
-    /// Создаёт черновик изменения существующего источника.
     pub fn from_source(source: &SourceConfig) -> Self {
+        let channel = ["forHandle=", "&id="].iter().find_map(|key| source.url.split_once(key)).map(|(_, name)| name);
         Self {
-            config: source.clone(),
             is_new: false,
-            test_in_flight: false,
-            notice: None,
-            error: None,
-            oauth_authorization_in_flight: false,
-            oauth_property_choice: None,
-            oauth_client_secret_input: String::new(),
+            channel: channel.and_then(|name| name.split('&').next()).unwrap_or_default().to_owned(),
+            ..Self::new(source.clone())
         }
     }
 
-    /// Применяет ответ на проверку соединения к черновику.
+    /// Применяет ответ сервиса к черновику.
     pub fn apply_test_outcome(&mut self, outcome: FetchOutcome) {
         self.test_in_flight = false;
         match outcome {
             FetchOutcome::Success { metrics, .. } => {
-                let count = metrics.len();
                 self.config.apply_fetch(&metrics, true, chrono::Utc::now());
-                self.error = self.config.last_error.clone();
-                self.notice = Some(format!("Соединение успешно: найдено показателей — {count}"));
+                self.config.last_attempt = self.config.last_sync;
+                self.error = None;
+                self.tested = true;
             }
             FetchOutcome::Failure { error, .. } => {
-                self.error = Some(error);
-                self.notice = None;
+                let closed = error.contains("HTTP 401") || error.contains("HTTP 403");
+                self.error = Some(if closed && self.config.auth_mode == AuthMode::None {
+                    self.config.auth_mode = AuthMode::Bearer;
+                    "Сервис просит ключ. Вставь его и подключи ещё раз.".to_owned()
+                } else {
+                    error
+                });
             }
         }
     }

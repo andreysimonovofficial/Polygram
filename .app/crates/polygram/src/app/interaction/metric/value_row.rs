@@ -2,13 +2,12 @@
 
 use chrono::{NaiveDate, NaiveDateTime};
 use egui::{
-    pos2, Align, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Layout, PointerButton,
+    pos2, Align, Color32, CornerRadius, FontFamily, FontId, Frame, Layout,
     Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
-use egui_lucide::Lucide;
 use polygram_canvas::modal::{
     MODAL_BORDER, MODAL_INPUT_BG, MODAL_INPUT_HOVER_BG, MODAL_INPUT_HOVER_BORDER, MODAL_TEXT,
-    MODAL_TEXT_MUTED, MODAL_TYPE_ACTIVE_BG, MODAL_TYPE_HOVER_BG,
+    MODAL_TEXT_MUTED,
 };
 use polygram_canvas::paint_lucide;
 use polygram_core::MetricKind;
@@ -210,11 +209,3 @@ fn text_field(
     )
 }
 
-/// Окрасить текст строкой, прижатой к правому краю прямоугольника.
-fn paint_right_aligned(ui: &Ui, rect: Rect, text: &str, pad_right: f32) {
-    let font_id = FontId::new(14.0, FontFamily::Name("inter_medium".into()));
-    let galley = ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font_id, MODAL_TEXT));
-    let x = rect.max.x - pad_right - galley.size().x;
-    let y = rect.center().y - galley.size().y / 2.0;
-    ui.painter().galley(pos2(x, y), galley, MODAL_TEXT);
-}
