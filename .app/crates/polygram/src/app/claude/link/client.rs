@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use super::secure::{random_id, Envelope, Secret, Side};
+use crate::app::claude::approval::Step;
 use crate::app::claude::run::Event;
 use crate::app::claude::{Request, Start};
 
@@ -137,7 +138,7 @@ impl Remote {
             return;
         }
         if let Err(error) = result {
-            let _ = events.send(Event::Finished { result: Err(format!("Сервер: {error}")), session: String::new() });
+            let _ = events.send(Event::Finished { result: Err(format!("Сервер: {error}")), session: String::new(), asked: None });
         }
     }
 
@@ -161,6 +162,7 @@ impl Remote {
                 "op": "start", "boot": info["boot"], "run": run, "prompt": request.prompt, "system": request.system,
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
+                "autopilot": request.autopilot, "decision": request.decision,
                 "from_user": request.from_user, "session": request.chat_session,
             });
             if self.insist(stopped, &command, None)?.is_none() {
@@ -194,7 +196,8 @@ impl Remote {
             } else {
                 Err(format!("Сервер: {}", text("text")))
             };
-            let _ = events.send(Event::Finished { result, session: text("session") });
+            let asked = Step::from_json(&finished["asked"]);
+            let _ = events.send(Event::Finished { result, session: text("session"), asked });
             return Ok(());
         }
     }

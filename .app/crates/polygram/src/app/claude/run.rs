@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{connect::own_account, default_folder, link::Remote, ClaudeAccess, Request, Start};
+use super::{approval::Step, connect::own_account, default_folder, link::Remote, ClaudeAccess, Request, Start};
 use crate::app::{id::unique_id, mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
@@ -24,6 +24,12 @@ pub(super) const NO_KEY: &str =
 pub(super) const LOST: &str = "Сессия Claude Code не найдена.";
 /// Работа оборвалась не по своей вине: Polygram один раз продолжает её сам.
 pub(super) const INTERRUPTED: &str = "работа прервана";
+
+/// Первая версия Claude Code, где Polygram может остановить важный шаг.
+const OLDEST: [u32; 3] = [2, 1, 139];
+/// Переменная среды Windows не вмещает больше.
+const MAX_WORDS: usize = 20_000;
+const OLD: &str = "Claude Code устарел и не умеет ждать разрешения на важный шаг. Обновите его командой claude update.";
 
 /// Сессии, которые сейчас ведёт этот компьютер: одну нельзя продолжать двумя запусками сразу,
 /// даже если второй попросил другой компьютер.
@@ -63,6 +69,8 @@ pub(super) enum Event {
     Finished {
         result: Result<String, String>,
         session: String,
+        /// Важный шаг, который ждёт разрешения человека.
+        asked: Option<Step>,
     },
 }
 
@@ -115,7 +123,14 @@ impl Run {
             Start::Continue(session) => Some(Lock::take(session).ok_or("В этой сессии уже идёт работа.")?),
             _ => None,
         };
+        let bridge = agent::bridge_path();
+        if !request.autopilot && !cfg!(test) && !bridge.is_file() {
+            return Err("Не хватает файла Polygram, который останавливает важные шаги. Переустановите Polygram.".to_owned());
+        }
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
+        if let Some(decision) = &request.decision {
+            command.env("POLYGRAM_ANSWER", decision.words.chars().take(MAX_WORDS).collect::<String>());
+        }
         // Командная строка Windows ограничена, а Описание бывает длинным.
         let rules = std::env::temp_dir().join(format!("{}.txt", unique_id("polygram-agent")));
         std::fs::write(&rules, &request.system).map_err(|error| format!("Правила агента не записаны: {error}"))?;
@@ -151,23 +166,26 @@ impl Run {
             text
         });
         std::thread::spawn(move || {
-            let mut finished = false;
+            let mut finished = None;
             for line in output.into_iter().flat_map(|output| BufReader::new(output).lines()) {
                 let Ok(line) = line else { break };
                 for event in parse(&line) {
-                    finished |= matches!(event, Event::Finished { .. });
-                    if sender.send(event).is_err() {
+                    // Остановленный шаг и ответ после него приходят двумя итогами подряд: верен последний.
+                    if matches!(event, Event::Finished { asked: Some(_), .. }) {
+                        finished = Some(event);
+                        continue;
+                    }
+                    let last = matches!(event, Event::Finished { .. });
+                    if sender.send(event).is_err() || last {
                         return;
                     }
                 }
             }
-            if !finished {
-                let details = errors.join().unwrap_or_default();
-                let _ = sender.send(Event::Finished {
-                    result: Err(explain(details.trim())),
-                    session: String::new(),
-                });
-            }
+            let _ = sender.send(finished.unwrap_or_else(|| Event::Finished {
+                result: Err(explain(errors.join().unwrap_or_default().trim())),
+                session: String::new(),
+                asked: None,
+            }));
         });
         Ok(Self {
             request,
@@ -190,6 +208,7 @@ impl Run {
             Err(TryRecvError::Disconnected) => Event::Finished {
                 result: Err(explain("")),
                 session: String::new(),
+                asked: None,
             },
         };
         match &event {
@@ -277,11 +296,11 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
         "stream-json",
         "--verbose",
         "--include-partial-messages",
-        // Некому нажать «Разрешить»: всё, что вне выбранного доступа, отклоняется.
+        // Важный шаг останавливает своя проверка, остальное вне выбранного доступа отклоняется.
         "--permission-prompts",
         "none",
         "--permission-mode",
-        request.access.mode(),
+        if request.autopilot { "bypassPermissions" } else { request.access.mode() },
         // Описание узла меняется, поэтому прежний системный текст не повторяется.
         "--system-prompt-snapshot",
         "off",
@@ -293,14 +312,23 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     .map(str::to_owned)
     .to_vec();
     arguments.push(rules.to_string_lossy().into_owned());
+    if !request.autopilot {
+        let mut check = vec!["--ask-first".to_owned(), request.access.code().to_owned()];
+        if let Some(decision) = &request.decision {
+            check.extend([decision.step.clone(), if decision.allow { "allow" } else { "deny" }.to_owned()]);
+        }
+        let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
+        let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|mcp__.*", "hooks": [hook] }] });
+        arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks }).to_string()]);
+    }
     if request.map {
         // Комната агента: удаление в ней всё равно подтверждает человек.
         // «Только читать» ничего не меняет, но видит комнату и передаёт задачи.
         let tools = match request.access {
-            ClaudeAccess::Read if request.from_user => {
+            ClaudeAccess::Read if request.from_user && !request.autopilot => {
                 "mcp__polygram__get_workspace,mcp__polygram__send_message,mcp__polygram__set_description"
             }
-            ClaudeAccess::Read => "mcp__polygram__get_workspace,mcp__polygram__send_message",
+            ClaudeAccess::Read if !request.autopilot => "mcp__polygram__get_workspace,mcp__polygram__send_message",
             _ => "mcp__polygram",
         };
         arguments.extend([
@@ -355,7 +383,14 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
     };
     let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
     match event["type"].as_str() {
-        Some("system") if event["subtype"] == "init" => vec![Event::Session(text("session_id"))],
+        Some("system") if event["subtype"] == "init" => {
+            let version = text("claude_code_version");
+            let numbers: Vec<u32> = version.split('.').filter_map(|part| part.parse().ok()).collect();
+            if !version.is_empty() && numbers.as_slice() < OLDEST.as_slice() {
+                return vec![Event::Finished { result: Err(OLD.to_owned()), session: String::new(), asked: None }];
+            }
+            vec![Event::Session(text("session_id"))]
+        }
         // Помощники внутри Claude Code отвечают ему, а не чату.
         Some("assistant") if event["parent_tool_use_id"].is_null() => {
             let mut events = vec![Event::Message(text("uuid"))];
@@ -401,6 +436,7 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
             vec![Event::Finished {
                 result,
                 session: text("session_id"),
+                asked: Step::from_json(&event["deferred_tool_use"]),
             }]
         }
         _ => Vec::new(),

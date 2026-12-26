@@ -17,7 +17,7 @@ use super::{
         ChatWidget, MessageRole, SidebarMessage, SidebarSnapshot, SidebarState,
     },
 };
-use crate::app::{claude::ClaudeStep, id::unique_id};
+use crate::app::{claude::{Approval, ClaudeStep}, id::unique_id};
 
 const TITLE_LIMIT: usize = 60;
 /// Сколько прошлых работ видит агент и сколько знаков ответа каждой.
@@ -120,6 +120,12 @@ pub struct ChatSession {
     /// Отпечаток состояния узла, которое Claude Code уже видел: без изменений оно не повторяется.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub seen_state: String,
+    /// Важный шаг, который ждёт кнопки «Разрешить».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Box<Approval>>,
+    /// Задачу дал внешний помощник: без сообщения человека агент здесь только читает.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
     #[serde(default)]
     pub archived: bool,
     /// Возвращена из архива вручную: автоматически больше не архивируется.
@@ -241,6 +247,36 @@ impl SidebarState {
     pub fn set_claude_step(&mut self, target_id: &str, session_id: &str, step: ClaudeStep) {
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.claude = Some(step);
+        }
+    }
+
+    /// Записывает или снимает вопрос человеку и возвращает прежний.
+    pub fn set_approval(&mut self, target_id: &str, session_id: &str, approval: Option<Approval>) -> Option<Approval> {
+        let session = self.session_mut(target_id, session_id)?;
+        std::mem::replace(&mut session.approval, approval.map(Box::new)).map(|approval| *approval)
+    }
+
+    /// Остановленная работа идёт дальше.
+    pub fn resume_session(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.status = SessionStatus::Running;
+            session.finished = None;
+            session.archived = false;
+        }
+        self.bind_cycle(target_id, session_id, cycle_id);
+    }
+
+    /// На вопрос ответили: вместо кнопок остаётся ответ.
+    pub fn answer_widgets(&mut self, target_id: &str, event_id: &str, answer: &str) {
+        let messages = self.chats.get_mut(target_id).into_iter().flatten();
+        for message in messages.filter(|message| message.event_id.as_deref() == Some(event_id)) {
+            message.widgets = vec![ChatWidget::Status { text: answer.to_owned() }];
+        }
+    }
+
+    pub fn mark_outside(&mut self, target_id: &str, session_id: &str) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.outside = true;
         }
     }
 
@@ -502,6 +538,8 @@ impl SidebarState {
             branch: None,
             claude: None,
             seen_state: String::new(),
+            approval: None,
+            outside: false,
             archived: false,
             keep: false,
             device: String::new(),
@@ -771,6 +809,8 @@ impl SidebarState {
             branch: None,
             claude: None,
             seen_state: String::new(),
+            approval: None,
+            outside: false,
                         archived: !waiting,
                         keep: false,
                         device: String::new(),

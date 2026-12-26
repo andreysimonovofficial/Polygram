@@ -1,0 +1,223 @@
+//! Важный шаг агента ждёт кнопки «Разрешить», автопилот проходит его без вопроса.
+
+use egui::Ui;
+use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
+
+use super::{ClaudeAccess, Request};
+use crate::app::sidebar::sessions::SessionStatus;
+use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
+use crate::app::{design, persistence, PolygramApp};
+
+const MAX_SHOWN: usize = 3_000;
+
+/// Шаг, перед которым Claude Code остановился.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Step {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) input: JsonValue,
+}
+
+/// Остановленная работа. Она хранится вместе с сессией и переживает перезапуск.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Approval {
+    step: String,
+    pub(super) request: Request,
+}
+
+/// Ответ человека на остановленный шаг.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Decision {
+    pub(super) step: String,
+    pub(super) allow: bool,
+    /// Человек ответил словами вместо кнопки.
+    #[serde(default)]
+    pub(super) words: String,
+}
+
+impl Step {
+    pub(super) fn from_json(value: &JsonValue) -> Option<Self> {
+        serde_json::from_value::<Self>(value.clone()).ok().filter(|step| !step.id.is_empty())
+    }
+
+    /// Что произойдёт после «Разрешить», словами человека и точным содержанием.
+    fn text(&self) -> String {
+        let field = |name: &str| self.input[name].as_str().unwrap_or_default().trim().to_owned();
+        let command = field("command");
+        let (title, details) = if !command.is_empty() {
+            let title = match command.to_lowercase() {
+                folded if folded.contains("git") && folded.contains("push") => "Отправить изменения в общий репозиторий.",
+                folded if folded.contains("release") => "Выпустить версию.",
+                folded if folded.contains("publish") || folded.contains("deploy") => "Опубликовать в интернете.",
+                _ => "Выполнить команду.",
+            };
+            (title.to_owned(), command)
+        } else {
+            let mut parts = self.name.trim_start_matches("mcp__").splitn(2, "__");
+            let service = parts.next().unwrap_or_default().trim_start_matches("claude_ai_").replace('_', " ");
+            let action = parts.next().unwrap_or_default();
+            // Подключения аккаунта могут называться длинным номером: человеку он ничего не говорит.
+            let place = if service.len() > 30 { String::new() } else { format!(" в {service}") };
+            let title = if action.contains("post") && action.contains("create") {
+                format!("Опубликовать пост{place}.")
+            } else if action.contains("send") {
+                format!("Отправить сообщение{place}.")
+            } else if action.contains("delete") {
+                format!("Удалить{place}: {}.", action.replace('_', " "))
+            } else {
+                format!("Выполнить действие{place}: {}.", action.replace('_', " "))
+            };
+            (title, serde_json::to_string_pretty(&self.input).unwrap_or_default())
+        };
+        let mut shown: String = details.chars().take(MAX_SHOWN).collect();
+        if shown.len() < details.len() {
+            shown.push_str("\n… показано не всё");
+        }
+        // Обратные кавычки внутри команды не должны закрыть блок раньше времени.
+        let shown = shown.replace("```", "'''");
+        format!("**Нужно Ваше разрешение**\n\n{title}\n\n```\n{shown}\n```")
+    }
+}
+
+impl PolygramApp {
+    /// Работа остановилась и освободила место. Продолжит её только ответ человека.
+    pub(super) fn ask_person(&mut self, request: &Request, step: &Step) {
+        let (target_id, session_id) = (&request.target_id, &request.chat_session);
+        let button = |label: &str, allow| ChatAction {
+            id: format!("approval:{}:{allow}", step.id),
+            label: label.to_owned(),
+            kind: ChatActionKind::AnswerStep {
+                target_id: target_id.clone(),
+                session_id: session_id.clone(),
+                step: step.id.clone(),
+                allow,
+            },
+        };
+        let widgets = vec![ChatWidget::Actions { actions: vec![button("Разрешить", true), button("Отклонить", false)] }];
+        let approval = Approval { step: step.id.clone(), request: Request { decision: None, again: false, started: false, ..request.clone() } };
+        self.sidebar.set_approval(target_id, session_id, Some(approval));
+        self.sidebar.close_cycle(target_id, session_id, &request.request_id);
+        self.sidebar.complete_session(
+            target_id,
+            session_id,
+            step.text(),
+            step_event(&step.id),
+            widgets,
+            SessionStatus::AwaitingHuman,
+        );
+        persistence::save_now(self);
+    }
+
+    /// Кнопка под вопросом. Старая кнопка второй раз ничего не разрешает.
+    pub(crate) fn answer_step(&mut self, target_id: &str, session_id: &str, step: &str, allow: bool) -> Result<(), String> {
+        let asked = self.sidebar.session(target_id, session_id).and_then(|session| session.approval.as_deref());
+        if asked.is_none_or(|approval| approval.step != step) {
+            return Err("На этот вопрос уже ответили.".to_owned());
+        }
+        let decision = Decision { step: step.to_owned(), allow, words: String::new() };
+        if let Some(request) = self.decide(target_id, session_id, decision) {
+            self.sidebar.resume_session(target_id, session_id, &request.request_id);
+            self.claude.queue.push_front(request);
+        }
+        Ok(())
+    }
+
+    /// Забирает остановленную работу вместе с ответом человека.
+    fn decide(&mut self, target_id: &str, session_id: &str, decision: Decision) -> Option<Request> {
+        let approval = self.sidebar.set_approval(target_id, session_id, None)?;
+        let answer = if decision.allow { "Разрешено" } else { "Отклонено" };
+        self.sidebar.answer_widgets(target_id, &step_event(&approval.step), answer);
+        Some(Request { decision: Some(decision), ..approval.request })
+    }
+
+    /// Человек написал словами вместо кнопки: шаг не выполняется, а агент получает его слова.
+    pub(super) fn answer_with_words(&mut self, target_id: &str, session_id: &str, words: &str) -> Option<Decision> {
+        let step = self.sidebar.session(target_id, session_id)?.approval.as_ref()?.step.clone();
+        let decision = Decision { step, allow: false, words: words.to_owned() };
+        self.decide(target_id, session_id, decision)?.decision
+    }
+}
+
+pub(super) fn step_event(step: &str) -> String {
+    format!("{ASKED}{step}")
+}
+
+/// Так начинается `event_id` вопроса: Claude Code знает свой вопрос и сам.
+pub(crate) const ASKED: &str = "approval:";
+
+/// Что разрешено агенту и автопилот. Включить его может только человек в этом окне.
+pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, access: &mut ClaudeAccess, autopilot: &mut bool) {
+    let theme = app.canvas.theme;
+    design::muted(ui, &theme, "Что разрешено");
+    ui.add_enabled_ui(!*autopilot, |ui| {
+        for level in ClaudeAccess::ALL {
+            ui.radio_value(access, level, level.title());
+        }
+    });
+    design::muted(ui, &theme, "Публикации, отправка наружу и другие важные шаги ждут кнопки «Разрешить» в чате.");
+    ui.add_space(10.0);
+    design::muted(ui, &theme, "Автопилот");
+    let mut on = *autopilot;
+    if ui.checkbox(&mut on, "Полный доступ без вопросов").changed() {
+        if on {
+            app.claude.ask_autopilot = Some(target_id.to_owned());
+        } else {
+            *autopilot = false;
+        }
+    }
+    design::muted(ui, &theme, "Важные шаги не ждут кнопки «Разрешить». Включить автопилот можете только Вы, агенты этого сделать не могут.");
+}
+
+pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
+    let theme = app.canvas.theme;
+    let Some(target_id) = app.claude.ask_autopilot.clone() else { return };
+    let name = app.canvas.objects.iter().find(|object| object.id == target_id).map(|object| object.name.clone());
+    let Some(name) = name else {
+        app.claude.ask_autopilot = None;
+        return;
+    };
+    let mut answer = None;
+    let modal = egui::Modal::new(egui::Id::new("claude_autopilot"))
+        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
+        .frame(design::window_frame(&theme))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+                design::window_title(ui, &theme, format!("Автопилот: {name}"));
+                ui.add_space(12.0);
+                let text = "На автопилоте агент без вопросов публикует посты, отправляет изменения и выполняет любые команды. \
+                            Отменить уже сделанное получится не всегда.";
+                ui.add(egui::Label::new(text).wrap());
+                ui.add_space(8.0);
+                design::muted(ui, &theme, "Действует только здесь, на другие отделы и процессы не переходит.");
+                ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    if design::primary_button(ui, &theme, "Включить автопилот").clicked() {
+                        answer = Some(true);
+                    }
+                    if design::secondary_button(ui, &theme, "Отмена").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        });
+    if modal.should_close() {
+        answer = Some(false);
+    }
+    if let Some(on) = answer {
+        app.claude.ask_autopilot = None;
+        if on {
+            app.set_autopilot(&target_id, true);
+        }
+    }
+}
+
+impl PolygramApp {
+    pub(crate) fn set_autopilot(&mut self, target_id: &str, on: bool) {
+        let mut config = self.sidebar.node_config(target_id);
+        config.claude.autopilot = on;
+        self.sidebar.set_node_config(target_id, config);
+        persistence::save_now(self);
+    }
+}

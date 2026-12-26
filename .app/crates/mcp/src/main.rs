@@ -1,5 +1,6 @@
 //! MCP-сервер Polygram для клиентов, запускающих сервер через стандартные потоки.
 
+mod ask_first;
 mod bridge;
 mod relay;
 mod remote;
@@ -7,7 +8,10 @@ mod server;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if std::env::args().any(|argument| argument == "--remote-gateway") {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|argument| argument == "--ask-first") {
+        ask_first::run(&arguments[1..])
+    } else if std::env::args().any(|argument| argument == "--remote-gateway") {
         remote::run().await
     } else if std::env::args().any(|argument| argument == "--relay") {
         relay::run(relay::Mode::Map).await

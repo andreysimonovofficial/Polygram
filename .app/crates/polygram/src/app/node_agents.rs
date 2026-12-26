@@ -114,6 +114,7 @@ impl PolygramApp {
         hop: u8,
         event_id: Option<String>,
     ) -> Result<RoutedMessage, String> {
+        let outside = std::mem::take(&mut self.outside_message);
         if source_id == target_id {
             return Err("Узел не может отправить сообщение сам себе.".to_owned());
         }
@@ -164,6 +165,9 @@ impl PolygramApp {
         if asked_by {
             return Err("Эту задачу дал сам получатель: ответь обычным текстом, Polygram вернёт ответ ему, когда работа закончится.".to_owned());
         }
+        // Задача внешнего помощника остаётся такой же, когда Отдел передаёт её дальше.
+        let outside = outside
+            || source_session.as_deref().and_then(|id| self.sidebar.session(source_id, id)).is_some_and(|session| session.outside);
         let widgets = transferable_widgets(widgets);
         if text.trim().is_empty() && widgets.is_empty() {
             return Err("Сообщение и передаваемые вложения пусты.".to_owned());
@@ -186,6 +190,9 @@ impl PolygramApp {
             .sidebar
             .session_of_event(target_id, &event_id)
             .unwrap_or_default();
+        if outside {
+            self.sidebar.mark_outside(target_id, &session_id);
+        }
         if let Some(source_session) = source_session {
             self.sidebar.link_session(
                 target_id,

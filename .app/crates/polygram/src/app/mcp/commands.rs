@@ -55,6 +55,8 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
                 let hop = params.get("hop").and_then(JsonValue::as_u64).unwrap_or(0);
                 let hop = u8::try_from(hop).map_err(|_| "hop is too large".to_owned())?;
                 let session = params.get("source_session").and_then(JsonValue::as_str).filter(|id| !id.is_empty());
+                // Агенты Polygram подписаны своей сессией, внешний помощник — нет.
+                app.outside_message = params.get("source_session").is_none();
                 let routed =
                     app.route_node_message(source_id, session, target_id, text, widgets, hop, event_id)?;
                 return Ok(json!({

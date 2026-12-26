@@ -156,7 +156,7 @@ fn new_key() -> Result<String, String> {
 }
 
 /// Мост лежит рядом с программой и в установке, и в сборке.
-pub(super) fn bridge_path() -> PathBuf {
+pub(in crate::app) fn bridge_path() -> PathBuf {
     let name = format!("polygram-mcp{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
         .ok()

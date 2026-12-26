@@ -2,6 +2,7 @@
 //!
 //! Решение описано в `docs/DECISIONS/ADR-013-claude-code-chats.md`.
 
+mod approval;
 mod connect;
 mod link;
 mod run;
@@ -16,7 +17,10 @@ use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
 use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
 use super::{persistence, shared_map, PolygramApp};
+use approval::Decision;
 use run::{Event, Run};
+pub use approval::Approval;
+pub(crate) use approval::{render_autopilot, ASKED};
 pub(crate) use connect::render as render_connect;
 pub(crate) use link::{render_confirmation as render_device_link, render_devices, render_internet_backups};
 pub(crate) use settings::render as render_settings;
@@ -47,6 +51,15 @@ impl ClaudeAccess {
         }
     }
 
+    /// Этот же доступ для проверки важных шагов.
+    fn code(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Edit => "edit",
+            Self::Auto => "auto",
+        }
+    }
+
     fn mode(self) -> &'static str {
         match self {
             Self::Read => "dontAsk",
@@ -66,6 +79,9 @@ pub struct ClaudeLink {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub server_folder: String,
     pub access: ClaudeAccess,
+    /// Полный доступ без вопросов. Включает его только человек, на детей он не переходит.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub autopilot: bool,
     /// Отмеченный шаг из карт до 0.1.14. При открытии карты он становится образцом.
     #[serde(skip_serializing)]
     pub success: Option<ClaudeStep>,
@@ -107,7 +123,7 @@ pub struct ClaudeStep {
     pub message: String,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Request {
     request_id: String,
     target_id: String,
@@ -123,6 +139,8 @@ pub struct Request {
     #[serde(default)]
     from_user: bool,
     access: ClaudeAccess,
+    #[serde(default)]
+    autopilot: bool,
     /// Даются ли инструменты карты этого Polygram.
     map: bool,
     server: bool,
@@ -135,6 +153,9 @@ pub struct Request {
     /// Прерванная работа, которую Polygram продолжает сам. Второй обрыв — уже ошибка.
     #[serde(default)]
     again: bool,
+    /// Ответ человека на важный шаг: Claude Code продолжит ровно с него.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decision: Option<Decision>,
 }
 
 /// Одно место из трёх всегда свободно для человека: работы, которые агенты начали сами,
@@ -146,6 +167,11 @@ fn has_place(running: usize, own_work: usize, from_user: bool) -> bool {
 impl Request {
     fn in_session(&self, target_id: &str, chat_session: &str) -> bool {
         self.target_id == target_id && self.chat_session == chat_session
+    }
+
+    /// Человек ждёт эту работу: он написал сообщение или нажал кнопку.
+    fn by_person(&self) -> bool {
+        self.from_user || self.decision.is_some()
     }
 
     /// Где живёт сессия: одинаковые пути на двух компьютерах — разные места.
@@ -173,6 +199,8 @@ pub struct ClaudeState {
     queue: VecDeque<Request>,
     connect: connect::Connect,
     links: link::ClaudeLinks,
+    /// Узел, для которого человек включает автопилот.
+    ask_autopilot: Option<String>,
 }
 
 impl ClaudeState {
@@ -237,8 +265,8 @@ impl ClaudeState {
 }
 
 impl PolygramApp {
-    /// Ставит поручение в очередь. Полный выбранный доступ получает только сообщение
-    /// пользователя из этого окна: чужой узел или внешний агент запускает лишь чтение.
+    /// Ставит поручение в очередь. Задача от Отдела или готового Запроса получает доступ, который
+    /// выбрал человек, а работа, начатая внешним помощником, только читает.
     pub(crate) fn submit_claude(
         &mut self,
         target: &SidebarTarget,
@@ -260,10 +288,13 @@ impl PolygramApp {
             self.sidebar.bind_cycle(&target.id, chat_session, &joined);
             return Ok(());
         }
+        // Слова вместо кнопки «Разрешить» — отказ с пояснением.
+        let decision = from_user.then(|| self.answer_with_words(&target.id, chat_session, &prompt)).flatten();
         let link = self.sidebar.node_config(&target.id).claude;
+        let outside = !from_user && self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.outside);
         let server = self.claude.links.work_server().is_some();
         let folder = if server { link.server_folder } else { self.folder_here(&target.id)? };
-        self.claude.queue.push_back(Request {
+        let request = Request {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
             chat_session: chat_session.to_owned(),
@@ -272,13 +303,21 @@ impl PolygramApp {
             system: String::new(),
             folder,
             from_user,
-            access: if from_user { link.access } else { ClaudeAccess::Read },
+            access: if outside { ClaudeAccess::Read } else { link.access },
+            autopilot: link.autopilot && !outside,
             map: !server || self.claude.links.map_is_shared(),
             server,
             hop,
             started: false,
             again: false,
-        });
+            decision,
+        };
+        // Ответ на вопрос агента раньше всего, что ждёт в этой сессии.
+        if request.decision.is_some() {
+            self.claude.queue.push_front(request);
+        } else {
+            self.claude.queue.push_back(request);
+        }
         Ok(())
     }
 
@@ -353,13 +392,13 @@ impl PolygramApp {
                     let step = ClaudeStep { session: session.clone(), folder: run.request.place(), message: String::new() };
                     opened.push((run.request.target_id.clone(), run.request.chat_session.clone(), step));
                 }
-                if let Event::Finished { result, session } = event {
+                if let Event::Finished { result, session, asked } = event {
                     let step = (!session.is_empty()).then(|| ClaudeStep {
                         session,
                         folder: run.request.place(),
                         message: run.last_message.clone(),
                     });
-                    finished.push((run.request.clone(), result, step));
+                    finished.push((run.request.clone(), result, step, asked));
                     break;
                 }
             }
@@ -371,7 +410,7 @@ impl PolygramApp {
             }
             persistence::save_now(self);
         }
-        for (mut request, result, step) in finished {
+        for (mut request, result, step, asked) in finished {
             let index = self.claude.runs.iter().position(|run| run.request.request_id == request.request_id);
             let (resumed, seen) = index
                 .map(|index| self.claude.runs.remove(index))
@@ -391,6 +430,13 @@ impl PolygramApp {
             }
             if step.is_some() {
                 self.sidebar.set_seen_state(&request.target_id, &request.chat_session, seen);
+            }
+            if let Some(asked) = asked {
+                if let Some(step) = step {
+                    self.sidebar.set_claude_step(&request.target_id, &request.chat_session, step);
+                }
+                self.ask_person(&request, &asked);
+                continue;
             }
             self.finish_claude(&request, result, step);
             self.return_answer(&request.target_id, &request.chat_session);
@@ -423,6 +469,10 @@ impl PolygramApp {
             let seen = shared_map::hash(&state.as_str().into());
             let session = self.sidebar.session(&asked.target_id, &asked.chat_session);
             let known = matches!(start, Start::Continue(_)) && session.is_some_and(|session| session.seen_state == seen);
+            if !matches!(start, Start::Continue(_)) || asked.again {
+                // Остановленного шага в новой сессии нет: агент дойдёт до него и спросит снова.
+                request.decision = None;
+            }
             let first: Vec<_> = (!known).then_some(state).into_iter().chain(words).collect();
             if asked.again {
                 request.prompt = format!(
@@ -433,6 +483,10 @@ impl PolygramApp {
             }
             if !first.is_empty() {
                 request.prompt = format!("{}\n\nНОВОЕ СООБЩЕНИЕ:\n{}", first.join("\n\n"), request.prompt);
+            }
+            if request.decision.is_some() {
+                // Продолжение с того же шага: новое сообщение отменило бы его.
+                request.prompt.clear();
             }
             request.system = self.node_rules(&target).unwrap_or_default();
             let resumed = match &start {
@@ -467,14 +521,19 @@ impl PolygramApp {
     /// которые агенты начали сами.
     fn next_request(&self, ready: bool) -> Option<usize> {
         let runs = &self.claude.runs;
-        let own_work = runs.iter().filter(|run| !run.request.from_user).count();
+        let own_work = runs.iter().filter(|run| !run.request.by_person()).count();
         let queue = &self.claude.queue;
         queue.iter().enumerate().position(|(index, request)| {
             let same = |other: &Request| other.in_session(&request.target_id, &request.chat_session);
             if request.server && !ready || runs.iter().any(|run| same(&run.request)) || queue.iter().take(index).any(same) {
                 return false;
             }
-            let from_user = queue.iter().any(|other| same(other) && other.from_user);
+            // Пока человек не ответил на вопрос агента, остальное в этой сессии ждёт.
+            let session = self.sidebar.session(&request.target_id, &request.chat_session);
+            if session.is_some_and(|session| session.approval.is_some()) {
+                return false;
+            }
+            let from_user = queue.iter().any(|other| same(other) && other.by_person());
             request.started || has_place(runs.len(), own_work, from_user) && !run::in_use(&self.claude_start(request).0)
         })
     }

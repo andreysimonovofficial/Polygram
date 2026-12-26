@@ -10,6 +10,7 @@ use super::api::Device;
 use super::client::Newcomer;
 use super::secure::{give_key, random_id, Envelope, Secret, Side};
 use super::store;
+use crate::app::claude::approval::Decision;
 use crate::app::claude::run::{in_use, Event, Run};
 use crate::app::claude::{default_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
 
@@ -248,13 +249,13 @@ impl Host {
         for job in &mut self.jobs {
             let Some(run) = &mut job.run else { continue };
             while let Some(event) = run.poll() {
-                if let Event::Finished { result, session } = event {
+                if let Event::Finished { result, session, asked } = event {
                     let (text, failed) = match result {
                         Ok(text) => (text, false),
                         Err(text) => (text, true),
                     };
                     job.finished = Some(json!({
-                        "text": text, "failed": failed, "session": session, "message": run.last_message,
+                        "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked,
                     }));
                     break;
                 }
@@ -319,8 +320,8 @@ impl Host {
         }
         let request = checked(&id, command, on_map)?;
         let start = checked_start(&command["start"], &request)?;
-        let own_work = |job: &&Job| job.run.as_ref().is_some_and(|run| !run.request.from_user);
-        let full = !has_place(self.running(), self.jobs.iter().filter(own_work).count(), request.from_user);
+        let own_work = |job: &&Job| job.run.as_ref().is_some_and(|run| !run.request.by_person());
+        let full = !has_place(self.running(), self.jobs.iter().filter(own_work).count(), request.by_person());
         if full || in_use(&start) {
             return Ok(json!({ "busy": true }));
         }
@@ -346,6 +347,13 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
     };
     let access: ClaudeAccess =
         serde_json::from_value(command["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
+    let decision: Option<Decision> =
+        serde_json::from_value(command["decision"].clone()).map_err(|_| "Неизвестный ответ человека.".to_owned())?;
+    // Номер шага попадает в командную строку.
+    let plain = |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_');
+    if decision.as_ref().is_some_and(|decision| decision.step.is_empty() || !decision.step.chars().all(plain)) {
+        return Err("Неверный номер шага.".to_owned());
+    }
     let mut system = text("system");
     if !on_map {
         system.push_str(" Инструментов карты у тебя нет, результат отмечает человек или руководитель.");
@@ -362,6 +370,8 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         folder,
         from_user: command["from_user"] == true,
         access,
+        autopilot: command["autopilot"] == true,
+        decision,
         map: on_map,
         server: false,
         hop: command["hop"].as_u64().and_then(|hop| u8::try_from(hop).ok()).unwrap_or_default(),

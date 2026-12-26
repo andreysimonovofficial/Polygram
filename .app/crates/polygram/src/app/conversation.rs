@@ -3,6 +3,7 @@
 //!
 //! Решение описано в `docs/DECISIONS/ADR-007-chat-sessions.md`.
 
+use super::claude::ASKED;
 use super::node_agents::message_attachment_lines;
 use super::sidebar::sessions::SessionInitiator;
 use super::sidebar::state::{MessageRole, SidebarMessage, WorkSample};
@@ -97,7 +98,9 @@ impl PolygramApp {
             .rposition(|message| message.event_id.as_deref() == Some(event_id))
             .or_else(|| messages.iter().rposition(|message| message.role == MessageRole::User))?;
         let from = messages.iter().rposition(|message| heard(message)).map_or(0, |index| index + 1);
-        let words = transcript(messages.get(from..current)?.iter().copied(), WORDS_LIMIT);
+        let asked = |message: &SidebarMessage| message.event_id.as_deref().is_some_and(|id| id.starts_with(ASKED));
+        let missed: Vec<_> = messages.get(from..current)?.iter().copied().filter(|message| !asked(message)).collect();
+        let words = transcript(missed.into_iter(), WORDS_LIMIT);
         (!words.is_empty()).then(|| format!("Раньше в этом разговоре:\n{words}"))
     }
 

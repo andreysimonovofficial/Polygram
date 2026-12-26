@@ -52,6 +52,8 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         hop: 1,
         started: false,
         again: false,
+        autopilot: false,
+        decision: None,
     }
 }
 
@@ -83,7 +85,7 @@ fn stream_gives_activity_answer_and_branch_point() {
     let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "Да", "session_id": "s"});
     assert_eq!(
         parse(&done.to_string()),
-        [Event::Finished { result: Ok("Да".to_owned()), session: "s".to_owned() }]
+        [Event::Finished { result: Ok("Да".to_owned()), session: "s".to_owned(), asked: None }]
     );
     // Такой ответ Claude Code действительно присылает при пустом балансе.
     let unpaid = json!({"type": "result", "subtype": "success", "is_error": true, "result": "Credit balance is too low", "session_id": "s"});
@@ -151,16 +153,21 @@ fn answer_returns_to_its_chat_session_with_files_and_branch_point() {
 }
 
 #[test]
-fn only_the_users_own_message_gets_the_chosen_access() {
+fn work_started_by_an_outside_helper_only_reads() {
     let (mut app, directory) = app_with_claude("claude_access", ClaudeAccess::Auto);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
     app.submit_claude(&target, "a", "", "", "Сделай".to_owned(), true, 0).unwrap();
     app.submit_claude(&target, "b", "", "", "Сделай".to_owned(), false, 0).unwrap();
     assert_eq!(app.claude.queue[0].access, ClaudeAccess::Auto);
-    assert_eq!(app.claude.queue[1].access, ClaudeAccess::Read);
+    assert_eq!(app.claude.queue[1].access, ClaudeAccess::Auto);
     assert!(app.claude.activity("205", &shown(&app)).is_some());
     app.stop_claude("205");
     assert!(app.claude.activity("205", &shown(&app)).is_none());
+    app.outside_message = true;
+    app.route_node_message("agent-poly", None, "205", "Снаружи".to_owned(), Vec::new(), 0, None).unwrap();
+    app.route_node_message("agent-poly", None, "205", "Изнутри".to_owned(), Vec::new(), 0, None).unwrap();
+    assert_eq!(app.claude.queue[0].access, ClaudeAccess::Read);
+    assert_eq!(app.claude.queue[1].access, ClaudeAccess::Auto);
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -244,6 +251,66 @@ fn interrupted_work_continues_once_in_its_own_session() {
     app.continue_interrupted(Request { started: true, ..again });
     assert!(app.claude.queue.is_empty());
     assert!(app.sidebar.chats["205"].last().unwrap().text.contains("второй раз"));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn an_important_step_waits_for_the_person_and_continues_from_the_same_place() {
+    let (mut app, directory) = app_with_claude("claude_approval", ClaudeAccess::Auto);
+    let line = json!({ "type": "result", "subtype": "success", "stop_reason": "tool_deferred", "result": "", "session_id": "s1",
+        "deferred_tool_use": { "id": "toolu_1", "name": "Bash", "input": { "command": "git push" } } });
+    let Some(Event::Finished { asked: Some(step), .. }) = parse(&line.to_string()).pop() else { panic!("step is asked") };
+    let request = say(&mut app, "Отправь");
+    let session = request.chat_session.clone();
+    let ask = |app: &mut PolygramApp, request: &Request| {
+        app.claude.queue.clear();
+        let known = ClaudeStep { session: "s1".to_owned(), folder: request.folder.clone(), message: String::new() };
+        app.sidebar.set_claude_step("205", &session, known);
+        app.ask_person(request, &step);
+    };
+    ask(&mut app, &request);
+    assert_eq!(app.sidebar.session("205", &session).unwrap().status, SessionStatus::AwaitingHuman);
+    assert!(app.sidebar.chats["205"].last().unwrap().text.contains("git push"));
+    // Работа, пришедшая от другого узла, ждёт ответа человека.
+    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    app.submit_claude(&target, "x", &session, "", "Ответ ребёнка".to_owned(), false, 0).unwrap();
+    assert_eq!(app.next_request(true), None);
+
+    // Кнопка переживает перезапуск, а второе нажатие ничего не разрешает.
+    let saved = serde_json::to_value(&app.sidebar.sessions).unwrap();
+    app.sidebar.sessions = serde_json::from_value(saved).unwrap();
+    app.answer_step("205", &session, "toolu_1", true).unwrap();
+    assert!(app.answer_step("205", &session, "toolu_1", true).is_err());
+    assert_eq!(app.next_request(true), Some(0));
+    let allowed = app.claude.queue[0].clone();
+    let (start, _) = app.claude_start(&allowed);
+    assert_eq!(start, Start::Continue("s1".to_owned()));
+    let line = arguments(&allowed, &start, Path::new("rules.txt")).join(" ");
+    assert!(line.contains(r#""--ask-first","auto","toolu_1","allow""#), "{line}");
+
+    // Слова вместо кнопки — отказ с пояснением.
+    ask(&mut app, &request);
+    app.sidebar.composer = "Сначала тесты".to_owned();
+    app.submit_sidebar_text(&target);
+    let decision = app.claude.queue[0].decision.clone().unwrap();
+    assert!(!decision.allow && decision.words == "Сначала тесты");
+    assert!(app.sidebar.session("205", &session).unwrap().approval.is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn autopilot_never_asks_and_belongs_to_one_node() {
+    let (mut app, directory) = app_with_claude("claude_autopilot", ClaudeAccess::Read);
+    app.set_autopilot("205", true);
+    let request = say(&mut app, "Сделай");
+    let line = arguments(&request, &Start::New, Path::new("rules.txt")).join(" ");
+    assert!(line.contains("bypassPermissions") && !line.contains("--ask-first"));
+    assert!(!app.sidebar.node_config("1").claude.autopilot);
+    app.set_autopilot("205", false);
+    let request = say(&mut app, "Ещё");
+    assert!(arguments(&request, &Start::New, Path::new("rules.txt")).join(" ").contains("--ask-first"));
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

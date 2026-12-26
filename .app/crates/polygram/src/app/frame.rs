@@ -89,6 +89,7 @@ impl eframe::App for PolygramApp {
         search::render(self, ui.ctx());
         settings_window::render(self, ui.ctx());
         claude::render_device_link(self, ui.ctx());
+        claude::render_autopilot(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
         persistence::autosave(self);
         ui.ctx()

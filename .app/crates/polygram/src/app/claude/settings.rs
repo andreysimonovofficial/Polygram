@@ -2,7 +2,7 @@
 
 use egui::Ui;
 
-use super::{ClaudeAccess, ClaudeLink};
+use super::{approval::render_access, ClaudeAccess, ClaudeLink};
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::{design, settings_window::Section, PolygramApp};
 
@@ -13,7 +13,6 @@ pub(crate) fn render(
     target_id: &str,
     config: &mut NodeAgentConfig,
 ) -> bool {
-    let theme = app.canvas.theme;
     let before = config.claude.clone();
     ui.checkbox(&mut config.claude.enabled, "Отвечает Claude Code");
     if !config.claude.enabled {
@@ -32,22 +31,7 @@ pub(crate) fn render(
     render_place(ui, app, link);
 
     ui.add_space(10.0);
-    design::muted(ui, &theme, "Что разрешено");
-    egui::ComboBox::from_id_salt(("claude_access", target_id))
-        .selected_text(link.access.title())
-        .width(320.0)
-        .show_ui(ui, |ui| {
-            for access in ClaudeAccess::ALL {
-                ui.selectable_value(&mut link.access, access, access.title());
-            }
-        });
-    if link.access == ClaudeAccess::Auto {
-        design::muted(
-            ui,
-            &theme,
-            "Опасные команды Claude Code отклоняет сам, но не все. Включайте только для папок, которым доверяете.",
-        );
-    }
+    render_access(ui, app, target_id, &mut link.access, &mut link.autopilot);
 
     config.claude != before
 }

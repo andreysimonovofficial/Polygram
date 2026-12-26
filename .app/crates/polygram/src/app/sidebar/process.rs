@@ -60,6 +60,7 @@ pub fn show(
             action.description_save = render_description(ui, state, target);
             action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
             render_waiting(ui, supervisor_children);
+            let autopilot_off = render_autopilot(ui, state, &target.id);
             let shown = state
                 .shown_session(&target.id)
                 .map(|session| (session.id.clone(), session.status));
@@ -167,6 +168,7 @@ pub fn show(
                             });
                     });
             });
+            action.widget_actions.extend(autopilot_off);
             let composer_action =
                 composer::render_composer(ui, state, target, recipients, voice_data);
             action.send = composer_action.send;
@@ -214,6 +216,27 @@ pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
                 todo::render_list(ui, state, &target.id, f32::INFINITY);
             });
         });
+}
+
+/// Автопилот виден в чате всегда: человек помнит о нём и выключает одним нажатием.
+fn render_autopilot(ui: &mut Ui, state: &SidebarState, target_id: &str) -> Option<ChatAction> {
+    let link = state.node_config(target_id).claude;
+    if !link.enabled || !link.autopilot {
+        return None;
+    }
+    let mut off = false;
+    Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let text = "Автопилот включён, разрешений не спрашивает";
+            ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
+            off = ui.small_button("Выключить").clicked();
+        });
+    });
+    off.then(|| ChatAction {
+        id: format!("autopilot-off:{target_id}"),
+        label: "Выключить".to_owned(),
+        kind: ChatActionKind::AutopilotOff { target_id: target_id.to_owned() },
+    })
 }
 
 fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {

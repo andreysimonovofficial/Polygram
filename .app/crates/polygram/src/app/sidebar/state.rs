@@ -141,6 +141,16 @@ pub enum ChatActionKind {
         target_id: String,
     },
     ConnectClaude,
+    /// Ответ на вопрос агента перед важным шагом.
+    AnswerStep {
+        target_id: String,
+        session_id: String,
+        step: String,
+        allow: bool,
+    },
+    AutopilotOff {
+        target_id: String,
+    },
     /// Не ждать сервер: выполнить задачу на этом компьютере.
     RunClaudeHere {
         target_id: String,

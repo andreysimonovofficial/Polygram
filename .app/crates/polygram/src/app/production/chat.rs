@@ -72,6 +72,13 @@ impl PolygramApp {
                 self.run_waiting_here(Some(&target_id));
                 Ok(())
             }
+            ChatActionKind::AnswerStep { target_id, session_id, step, allow } => {
+                self.answer_step(&target_id, &session_id, &step, allow)
+            }
+            ChatActionKind::AutopilotOff { target_id } => {
+                self.set_autopilot(&target_id, false);
+                Ok(())
+            }
             ChatActionKind::ConnectClaude => {
                 self.open_settings(crate::app::settings_window::Section::Agents);
                 Ok(())

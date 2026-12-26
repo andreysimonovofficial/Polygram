@@ -145,6 +145,8 @@ pub struct PolygramApp {
     agent_access: mcp::agent::AgentAccess,
     voice: voice::VoiceState,
     claude: claude::ClaudeState,
+    /// Следующее сообщение узлу пришло от внешнего помощника, а не от агента Polygram.
+    outside_message: bool,
     sidebar: sidebar::SidebarState,
     production: production::ProductionState,
     backups_ui: backups_window::BackupsUi,
@@ -212,6 +214,7 @@ impl PolygramApp {
             agent_access: mcp::agent::AgentAccess::default(),
             voice: voice::VoiceState::default(),
             claude: claude::ClaudeState::default(),
+            outside_message: false,
             sidebar: sidebar::SidebarState::default(),
             production: production::ProductionState::default(),
             backups_ui: backups_window::BackupsUi::default(),
