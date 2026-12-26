@@ -10,6 +10,12 @@ fn ask(state: &mut SidebarState, target: &str, text: &str) -> String {
     state.session_of_event(target, &event).expect("session")
 }
 
+/// Человек нажал «Новая сессия» и написал.
+fn ask_anew(state: &mut SidebarState, target: &str, text: &str) -> String {
+    state.start_session(target);
+    ask(state, target, text)
+}
+
 fn answer(state: &mut SidebarState, target: &str, session: &str, status: SessionStatus) {
     assert!(state.complete_session(
         target,
@@ -41,7 +47,7 @@ fn roundtrip(state: &SidebarState) -> SidebarState {
 }
 
 #[test]
-fn every_request_opens_its_own_session_with_title_time_and_initiator() {
+fn conversation_continues_until_the_user_starts_a_new_session() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "  Создай\n процесс  ");
     assert_eq!(
@@ -49,7 +55,10 @@ fn every_request_opens_its_own_session_with_title_time_and_initiator() {
         SessionStatus::Running
     );
     answer(&mut state, "205", &first, SessionStatus::Done);
-    let second = ask(&mut state, "205", &"длинный запрос ".repeat(20));
+    assert_eq!(ask(&mut state, "205", "Уточнение"), first);
+    assert_eq!(state.session("205", &first).unwrap().status, SessionStatus::Running);
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    let second = ask_anew(&mut state, "205", &"длинный запрос ".repeat(20));
     assert_ne!(first, second);
 
     let session = state.session("205", &first).unwrap();
@@ -62,7 +71,7 @@ fn every_request_opens_its_own_session_with_title_time_and_initiator() {
         .iter()
         .filter(|message| message.session_id.as_deref() == Some(&first))
         .count();
-    assert_eq!(of_first, 2);
+    assert_eq!(of_first, 4);
 }
 
 #[test]
@@ -70,7 +79,7 @@ fn done_session_is_archived_only_after_the_next_one_finishes() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "Первый");
     answer(&mut state, "205", &first, SessionStatus::Done);
-    let second = ask(&mut state, "205", "Второй");
+    let second = ask_anew(&mut state, "205", "Второй");
     assert!(!state.session("205", &first).unwrap().archived);
     answer(&mut state, "205", &second, SessionStatus::Done);
     assert!(state.session("205", &first).unwrap().archived);
@@ -99,30 +108,49 @@ fn errors_and_waiting_sessions_are_never_archived_automatically() {
 fn restored_session_stays_out_of_archive() {
     let mut state = SidebarState::default();
     for text in ["Первый", "Второй"] {
-        let id = ask(&mut state, "205", text);
+        let id = ask_anew(&mut state, "205", text);
         answer(&mut state, "205", &id, SessionStatus::Done);
     }
     let first = state.chat_sessions("205")[0].id.clone();
     state.restore_session("205", &first);
-    let third = ask(&mut state, "205", "Третий");
+    let third = ask_anew(&mut state, "205", "Третий");
     answer(&mut state, "205", &third, SessionStatus::Done);
     assert!(!state.session("205", &first).unwrap().archived);
     assert!(state.chat_sessions("205")[1].archived);
 }
 
 #[test]
-fn writing_from_an_old_session_opens_a_new_one_and_keeps_the_old_untouched() {
+fn writing_in_an_opened_old_session_continues_it_and_returns_it_from_archive() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "Первый");
     answer(&mut state, "205", &first, SessionStatus::Done);
-    let second = ask(&mut state, "205", "Второй");
+    let second = ask_anew(&mut state, "205", "Второй");
     answer(&mut state, "205", &second, SessionStatus::Done);
     state.view_session("205", &first);
     assert_eq!(state.shown_session("205").unwrap().id, first);
-    let before = state.session("205", &first).cloned();
-    let third = ask(&mut state, "205", "Третий");
-    assert_eq!(state.shown_session("205").unwrap().id, third);
-    assert_eq!(state.session("205", &first).cloned(), before);
+    assert!(state.session("205", &first).unwrap().archived);
+    let before = state.session("205", &second).cloned();
+    assert_eq!(ask(&mut state, "205", "Третий"), first);
+    assert_eq!(state.shown_session("205").unwrap().id, first);
+    assert!(!state.session("205", &first).unwrap().archived);
+    assert_eq!(state.session("205", &second).cloned(), before);
+}
+
+#[test]
+fn notice_and_task_do_not_break_the_conversation() {
+    let mut state = SidebarState::default();
+    let first = ask(&mut state, "205", "Первый");
+    answer(&mut state, "205", &first, SessionStatus::Done);
+    state.append_message_once("205", MessageRole::Agent, "Пауза".to_owned(), "n1".to_owned());
+    state.append_routed_message_once("205", "1", "Отдел", "Задача".to_owned(), "t1".to_owned(), Vec::new(), 1);
+    let task = state.session_of_event("205", "t1").unwrap();
+    answer(&mut state, "205", &task, SessionStatus::Done);
+    assert!(!state.session("205", &first).unwrap().archived, "открытый разговор не уходит в архив");
+    assert_eq!(ask(&mut state, "205", "Продолжим"), first);
+    // Человеку, который отвечает сам, каждый вопрос приходит отдельно.
+    make_human(&mut state, "206");
+    let question = ask(&mut state, "206", "Вопрос");
+    assert_ne!(ask(&mut state, "206", "Другой"), question);
 }
 
 #[test]
@@ -130,7 +158,7 @@ fn another_agent_does_not_interrupt_reading_an_old_session() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "Первый");
     answer(&mut state, "205", &first, SessionStatus::Done);
-    let second = ask(&mut state, "205", "Второй");
+    let second = ask_anew(&mut state, "205", "Второй");
     answer(&mut state, "205", &second, SessionStatus::Done);
     state.view_session("205", &first);
     state.append_routed_message_once(
@@ -193,9 +221,9 @@ fn sessions_archive_and_view_survive_restart_and_running_becomes_error() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "Первый");
     answer(&mut state, "205", &first, SessionStatus::Done);
-    let second = ask(&mut state, "205", "Второй");
+    let second = ask_anew(&mut state, "205", "Второй");
     answer(&mut state, "205", &second, SessionStatus::Done);
-    let hanging = ask(&mut state, "205", "Прерванный");
+    let hanging = ask_anew(&mut state, "205", "Прерванный");
     state.view_session("205", &first);
     state.begin_production_session("alive", "run-1", None);
     state.begin_production_session("dead", "run-2", None);

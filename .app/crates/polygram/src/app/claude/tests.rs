@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::run::{arguments, parse, Event};
 use super::*;
-use crate::app::sidebar::state::{MessageRole, NodeAgentConfig, NodeEntityKind};
+use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::test_support::test_app;
 use polygram_core::{Command, NodeKind};
 
@@ -229,7 +229,7 @@ fn answer(app: &mut PolygramApp, request: &Request, session: &str) {
 }
 
 #[test]
-fn every_run_is_a_new_session_branched_from_the_last_marked_result() {
+fn conversation_continues_and_a_task_branches_from_the_last_marked_result() {
     let (mut app, directory) = app_with_claude("claude_runs", ClaudeAccess::Edit);
     let first = say(&mut app, "Сделай");
     assert_eq!(app.claude_start(&first).0, Start::New);
@@ -245,23 +245,55 @@ fn every_run_is_a_new_session_branched_from_the_last_marked_result() {
     answer(&mut app, &addition, "s1");
     assert_eq!(session(&app, &first), SessionStatus::Done);
 
-    // Неотмеченный ответ основой не становится.
+    // Следующее сообщение продолжает тот же разговор.
     let second = say(&mut app, "Ещё раз");
-    assert_ne!(second.chat_session, first.chat_session);
-    assert_eq!(app.claude_start(&second).0, Start::New);
+    assert_eq!(second.chat_session, first.chat_session);
+    assert_eq!(app.claude_start(&second), (Start::Continue("s1".to_owned()), None));
     answer(&mut app, &second, "s2");
+
+    // Задача от другого узла идёт отдельно и человека из разговора не уводит.
+    let mut count = 0;
+    let mut task = |app: &mut PolygramApp| {
+        count += 1;
+        let text = format!("Задача {count}");
+        let event = format!("task-{count}");
+        assert!(app.sidebar.append_routed_message_once("205", "1", "Отдел", text, event, Vec::new(), 1));
+        assert!(app.queue_node_agent_reply("205", 1).unwrap());
+        app.claude.queue.back().cloned().unwrap()
+    };
+    let routed = task(&mut app);
+    assert_ne!(routed.chat_session, first.chat_session);
+    assert_eq!(app.sidebar.shown_session("205").unwrap().id, first.chat_session);
+    // Неотмеченный ответ основой не становится.
+    assert_eq!(app.claude_start(&routed).0, Start::New);
+    answer(&mut app, &routed, "t1");
+    let back = say(&mut app, "Продолжим");
+    assert_eq!(back.chat_session, first.chat_session);
+    assert_eq!(app.claude_start(&back).0, Start::Continue("s2".to_owned()));
+    answer(&mut app, &back, "s2");
 
     let marked = app.sidebar.chats["205"].last().unwrap().claude.clone();
     app.remember_claude_success("205", marked.clone());
     for name in ["s3", "s4"] {
-        let next = say(&mut app, "Повтори");
+        let next = task(&mut app);
         assert_eq!(app.claude_start(&next).0, Start::Branch(marked.clone().unwrap()));
         answer(&mut app, &next, name);
     }
 
     app.sidebar.start_session("205");
     let clean = say(&mut app, "С нуля");
-    assert_eq!(app.claude_start(&clean).0, Start::New);
+    assert_ne!(clean.chat_session, first.chat_session);
+    assert_eq!(app.claude_start(&clean), (Start::New, None));
+
+    // Первый запуск не удался: следующий знает, о чём шла речь.
+    app.claude.queue.clear();
+    app.finish_claude(&clean, Err("Нет связи".to_owned()), None);
+    let retry = say(&mut app, "Попробуй ещё");
+    assert_eq!(retry.chat_session, clean.chat_session);
+    let (start, words) = app.claude_start(&retry);
+    let words = words.unwrap();
+    assert_eq!(start, Start::New);
+    assert!(words.contains("Собеседник: С нуля") && !words.contains("Попробуй ещё"));
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

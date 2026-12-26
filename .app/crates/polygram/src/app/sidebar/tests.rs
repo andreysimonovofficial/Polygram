@@ -563,6 +563,7 @@ fn sessions_and_archive_live_inside_the_chat_and_not_in_the_tree() {
     app.selected_objects = vec!["205".to_owned()];
     for (index, title) in ["Осмотр", "Расчёт"].into_iter().enumerate() {
         let event = format!("ask-{index}");
+        app.sidebar.start_session("205");
         app.sidebar
             .append_message_once("205", MessageRole::User, title.to_owned(), event.clone());
         let id = app.sidebar.session_of_event("205", &event).unwrap();

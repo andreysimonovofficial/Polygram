@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
-use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
+use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole};
 use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
@@ -24,6 +24,8 @@ pub(crate) use settings::render as render_settings;
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
 const MAX_RUNS: usize = 3;
 const MAX_FILES: usize = 6;
+/// Сколько знаков прежнего разговора передаётся Claude Code, который его не видел.
+const EARLIER_LIMIT: usize = 8_000;
 
 /// Что Claude Code разрешено делать по сообщению пользователя.
 /// Порядок важен: каждый следующий доступ шире предыдущего.
@@ -402,9 +404,37 @@ impl PolygramApp {
         }
         let link = self.sidebar.node_config(&request.target_id).claude;
         match link.success.as_ref().filter(here) {
-            Some(step) if !session.clean => (Start::Branch(step.clone()), None),
-            _ => (Start::New, None),
+            Some(step) if !session.clean => (Start::Branch(step.clone()), self.earlier_words(request)),
+            _ => (Start::New, self.earlier_words(request)),
         }
+    }
+
+    /// Начало разговора, которого Claude Code не видел: звонок, ответы другой модели, ошибка
+    /// первого запуска или работа в другой папке.
+    fn earlier_words(&self, request: &Request) -> Option<String> {
+        let messages: Vec<_> = self
+            .sidebar
+            .chats
+            .get(&request.target_id)?
+            .iter()
+            .filter(|message| message.session_id.as_deref() == Some(&request.chat_session))
+            .collect();
+        let current = messages
+            .iter()
+            .rposition(|message| message.role == MessageRole::User && request.prompt.contains(&message.text))?;
+        let mut words = Vec::new();
+        let mut length = 0;
+        for message in messages[..current].iter().rev() {
+            let author = if message.role == MessageRole::User { "Собеседник" } else { "Ты" };
+            let line = format!("{author}: {}", message.text);
+            length += line.chars().count();
+            if length > EARLIER_LIMIT {
+                break;
+            }
+            words.push(line);
+        }
+        words.reverse();
+        (!words.is_empty()).then(|| format!("Раньше в этом разговоре:\n{}\n\nНовое сообщение:", words.join("\n")))
     }
 
     /// Ответ отмечен результатом: следующие сессии начнутся веткой от него.

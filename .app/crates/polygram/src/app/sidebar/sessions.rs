@@ -1,6 +1,6 @@
-//! Сессии внутри чата. У сотрудника (Отдела или Процесса) одна генерация всего
-//! результата — одна сессия. У Поли новую сессию вручную начинает пользователь,
-//! а сообщения продолжают открытую.
+//! Сессии внутри чата. Сообщение человека продолжает открытую сессию, новую он начинает
+//! кнопкой. Работа без человека (задача от другого узла, производственный шаг) идёт
+//! в собственной сессии.
 //!
 //! Сообщения чата хранятся прежней плоской лентой, а каждое сообщение ссылается
 //! на свою сессию. Поэтому память агента о прошлых циклах не меняется.
@@ -197,19 +197,6 @@ impl SidebarState {
         }
     }
 
-    /// Сессия идущего запуска Claude Code: открытая на экране, иначе самая ранняя.
-    fn running_claude_session(&self, target_id: &str) -> Option<String> {
-        if !self.node_config(target_id).claude.enabled {
-            return None;
-        }
-        self.shown_session(target_id)
-            .filter(|session| {
-                session.status == SessionStatus::Running && !session.open_cycles.is_empty()
-            })
-            .map(|session| session.id.clone())
-            .or_else(|| self.running_request_session(target_id))
-    }
-
     fn session_mut(&mut self, target_id: &str, session_id: &str) -> Option<&mut ChatSession> {
         self.sessions
             .get_mut(target_id)?
@@ -268,27 +255,55 @@ impl SidebarState {
             self.chat_sessions(AGENT_ROOT_ID).last()
         };
         let id = shown.map(|session| session.id.clone()).unwrap_or_default();
-        let Some(sessions) = self.sessions.get_mut(AGENT_ROOT_ID) else {
-            return id;
-        };
-        if let Some(index) = sessions.iter().position(|session| session.id == id) {
-            let mut session = sessions.remove(index);
-            session.archived = false;
-            if from_user {
-                session.status = SessionStatus::Running;
-                session.finished = None;
-                if session.title == NEW_TITLE {
-                    session.title = session_title(text, widgets);
-                    session.initiator = initiator;
-                }
-            }
-            sessions.push(session);
-        }
+        self.make_current(AGENT_ROOT_ID, &id, from_user.then_some(initiator), text, widgets);
         if from_user {
             self.viewed_sessions.remove(AGENT_ROOT_ID);
             self.session_list_open = false;
         }
         id
+    }
+
+    /// Ставит сессию последней в списке; новое сообщение человека возвращает её в работу.
+    fn make_current(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        from: Option<SessionInitiator>,
+        text: &str,
+        widgets: &[ChatWidget],
+    ) {
+        let Some(sessions) = self.sessions.get_mut(target_id) else {
+            return;
+        };
+        let Some(index) = sessions.iter().position(|session| session.id == session_id) else {
+            return;
+        };
+        let mut session = sessions.remove(index);
+        session.archived = false;
+        if let Some(initiator) = from {
+            session.status = SessionStatus::Running;
+            session.finished = None;
+            if session.title == NEW_TITLE {
+                session.title = session_title(text, widgets);
+                session.initiator = initiator;
+                session.started = now_label();
+            }
+        }
+        sessions.push(session);
+    }
+
+    /// Разговор, который продолжит сообщение человека: открытый на экране. Уведомления
+    /// разговором не считаются, а производственный шаг завершает себя сам.
+    fn conversation_session(&self, target_id: &str) -> Option<String> {
+        let shown = self.shown_session(target_id)?;
+        let session = match shown.initiator {
+            SessionInitiator::Production => return None,
+            SessionInitiator::System => self.chat_sessions(target_id).iter().rev().find(|session| {
+                !matches!(session.initiator, SessionInitiator::System | SessionInitiator::Production)
+            })?,
+            _ => shown,
+        };
+        Some(session.id.clone())
     }
 
     /// Звонок начинается приветствием собеседника, поэтому название сессии
@@ -331,8 +346,8 @@ impl SidebarState {
         true
     }
 
-    /// Начинает новый цикл сотрудника. Прежние сессии при этом не меняются.
-    /// У Поли продолжает её сессию.
+    /// Сессия для входящего сообщения. Человек продолжает открытый разговор с агентом,
+    /// остальное начинает новую сессию. У Поли сессия одна для всех.
     pub(super) fn begin_session(
         &mut self,
         target_id: &str,
@@ -351,37 +366,30 @@ impl SidebarState {
             }
             _ => SessionStatus::Running,
         };
-        let by_user = matches!(initiator, SessionInitiator::User | SessionInitiator::Voice);
-        let prepared = if by_user {
-            self.empty_session(target_id)
-                .filter(|id| self.session(target_id, id).is_some_and(|session| session.title == NEW_TITLE))
-        } else {
-            None
+        if !matches!(initiator, SessionInitiator::User | SessionInitiator::Voice) {
+            return self.push_session(target_id, initiator, session_title(text, widgets), status);
+        }
+        // Звонок — отдельный разговор, но пустую подготовленную сессию он занимает.
+        let continued = match initiator {
+            _ if human => None,
+            SessionInitiator::Voice => self.empty_session(target_id),
+            _ => self.conversation_session(target_id),
         };
-        // Сообщение во время работы Claude Code идёт в сессию этого запуска.
-        let running = (by_user && prepared.is_none())
-            .then(|| self.running_claude_session(target_id))
-            .flatten();
-        // Собственный запрос человека сразу показывается; чужой цикл не сбивает чтение.
-        if by_user {
-            self.viewed_sessions.remove(target_id);
-            self.session_list_open = false;
-        }
-        if let Some(id) = running {
-            self.view_session(target_id, &id);
-            return id;
-        }
-        if let Some(id) = prepared {
-            if let Some(session) = self.session_mut(target_id, &id) {
-                session.title = session_title(text, widgets);
-                session.initiator = initiator;
-                session.status = status;
-                session.started = now_label();
-                session.finished = None;
+        let id = match continued {
+            Some(id) => {
+                self.make_current(target_id, &id, Some(initiator), text, widgets);
+                id
             }
-            return id;
+            None => self.push_session(target_id, initiator, session_title(text, widgets), status),
+        };
+        // Задача от другого узла не уводит человека из его разговора.
+        if human {
+            self.viewed_sessions.remove(target_id);
+        } else {
+            self.viewed_sessions.insert(target_id.to_owned(), id.clone());
         }
-        self.push_session(target_id, initiator, session_title(text, widgets), status)
+        self.session_list_open = false;
+        id
     }
 
     fn push_session(
@@ -523,8 +531,9 @@ impl SidebarState {
         };
         sessions[index].status = status;
         sessions[index].finished = Some(now_label());
+        let shown = self.viewed_sessions.get(target_id);
         for session in &mut sessions[..index] {
-            if session.status == SessionStatus::Done && !session.keep {
+            if session.status == SessionStatus::Done && !session.keep && shown != Some(&session.id) {
                 session.archived = true;
             }
         }

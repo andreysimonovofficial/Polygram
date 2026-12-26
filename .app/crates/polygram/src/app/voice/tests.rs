@@ -476,7 +476,7 @@ fn node_models_inherit_application_type_and_node_with_provider_override() {
 }
 
 #[test]
-fn queued_answers_close_their_own_sessions_and_archive_the_previous_one() {
+fn queued_answers_stay_in_one_conversation() {
     use super::super::sidebar::sessions::SessionStatus;
     use crate::app::sidebar::model::SidebarTarget;
     use polygram_core::{Command, NodeKind};
@@ -526,14 +526,13 @@ fn queued_answers_close_their_own_sessions_and_archive_the_previous_one() {
     app.tick_voice();
 
     let sessions = app.sidebar.chat_sessions("205");
-    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].title, "Первый запрос");
-    assert_eq!(sessions[0].status, SessionStatus::Done);
-    assert!(sessions[0].archived);
-    assert_eq!(sessions[1].status, SessionStatus::Error);
-    let messages = &app.sidebar.chats["205"];
-    assert_eq!(messages[2].session_id.as_ref(), Some(&sessions[0].id));
-    assert_eq!(messages[3].session_id.as_ref(), Some(&sessions[1].id));
+    assert_eq!(sessions[0].status, SessionStatus::Error);
+    assert!(sessions[0].open_cycles.is_empty());
+    assert!(app.sidebar.chats["205"]
+        .iter()
+        .all(|message| message.session_id.as_ref() == Some(&sessions[0].id)));
 
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove sessions queue directory");
