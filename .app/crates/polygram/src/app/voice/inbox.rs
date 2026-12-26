@@ -22,6 +22,15 @@ impl VoiceState {
                 .any(|request| request.target_id == target_id)
     }
 
+    /// Часть ответа, которую модель уже написала этому чату.
+    pub(crate) fn partial_answer(&self, target_id: &str) -> Option<&str> {
+        self.text_request
+            .as_ref()
+            .filter(|request| request.target_id() == target_id)
+            .map(|request| request.partial().trim())
+            .filter(|text| !text.is_empty())
+    }
+
     pub(super) fn queue_event(&mut self, event: VoiceMessageEvent) {
         if event.event_id.is_empty()
             || self
@@ -57,7 +66,7 @@ impl VoiceState {
     pub(super) fn tick(&mut self) -> Vec<VoiceMessageEvent> {
         if self
             .last_read
-            .is_some_and(|last| last.elapsed() < Duration::from_millis(200))
+            .is_some_and(|last| last.elapsed() < Duration::from_millis(100))
         {
             return self.pending_events.clone();
         }
@@ -80,6 +89,9 @@ impl VoiceState {
             }
         }
 
+        if let Some(helper) = self.helper.take_if(|helper| helper.idle()) {
+            helper.stop();
+        }
         if let Some(request) = self.text_request.as_mut() {
             if let Some(event) = request.poll() {
                 self.text_request = None;

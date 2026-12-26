@@ -27,6 +27,7 @@ pub fn show(
     recipients: &[SidebarTarget],
     target_text_active: bool,
     claude_activity: Option<&str>,
+    partial_answer: Option<&str>,
     waits_for_server: bool,
     paused: bool,
 ) -> composer::ComposerAction {
@@ -121,6 +122,9 @@ pub fn show(
                                 if working {
                                     if let Some(evidence) = &current_evidence {
                                         evidence::render(ui, evidence);
+                                    }
+                                    if let Some(text) = partial_answer {
+                                        chat::render_partial(ui, text);
                                     }
                                     if target.kind == SidebarTargetKind::Poly {
                                         render_live_line(ui, "Поли работает…")
@@ -524,7 +528,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, false, false);
+                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, None, false, false);
                     });
                 });
             });

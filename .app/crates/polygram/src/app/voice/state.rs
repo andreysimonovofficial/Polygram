@@ -46,6 +46,8 @@ pub struct VoiceState {
     pub(super) key_input: String,
     pub(super) key_notice: String,
     pub(super) text_request: Option<text_request::TextRequest>,
+    /// Помощник, загруженный заранее для следующего поручения.
+    pub(super) helper: Option<text_request::Helper>,
     pub(super) pending_text_requests: VecDeque<text_request::TextRequestSpec>,
     pub(super) pending_events: Vec<VoiceMessageEvent>,
     pub(super) events_path: PathBuf,
@@ -93,6 +95,7 @@ impl Default for VoiceState {
             key_input: String::new(),
             key_notice: String::new(),
             text_request: None,
+            helper: None,
             pending_text_requests: VecDeque::new(),
             pending_events: Vec::new(),
             events_path: PathBuf::from("logs/poly-events"),

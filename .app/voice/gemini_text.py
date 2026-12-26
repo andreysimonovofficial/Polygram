@@ -4,6 +4,7 @@ import asyncio
 import copy
 import json
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_su
 from status import VoiceStatus, write_json_atomic
 
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
+# Чаще окно всё равно не перерисовывается.
+SHOW_EVERY = 0.1
 
 
 def connection_config(system_instruction=None):
@@ -42,24 +45,45 @@ def _turns(history, text):
     return turns
 
 
+async def _stream_answer(models, status, visible, **request):
+    """Собирает ответ из частей и показывает готовый текст, пока модель пишет остальное."""
+    parts = []
+    text = ""
+    shown_at = 0.0
+    async for chunk in await models.generate_content_stream(**request):
+        for candidate in (chunk.candidates or [])[:1]:
+            for part in (candidate.content and candidate.content.parts) or []:
+                parts.append(part)
+                if part.text and not part.thought:
+                    text += part.text
+        if visible and text.strip() and time.monotonic() - shown_at >= SHOW_EVERY:
+            shown_at = time.monotonic()
+            status.update(state="speaking", response=text)
+    return parts, text.strip()
+
+
 async def consume_text_model(models, tools, status, text, history=None, text_model=None, system_instruction=None):
-    """Выполняет generate_content и function calls до финального текстового ответа."""
+    """Выполняет запросы к модели и function calls до финального текстового ответа."""
+    from google.genai import types
+
     contents = _turns(history, text)
     model = text_model or os.environ.get("POLYGRAM_GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
     creation_completed = False
     tool_failed = False
     for _ in range(16):
-        response = await models.generate_content(
+        # После создания объектов ответ заменяется на «Готово.», показывать его текст незачем.
+        parts, response_text = await _stream_answer(
+            models,
+            status,
+            visible=not creation_completed or tool_failed,
             model=model,
             contents=contents,
             config=connection_config(system_instruction),
         )
-        function_calls = getattr(response, "function_calls", None) or []
+        function_calls = [part.function_call for part in parts if part.function_call]
         if function_calls:
-            from google.genai import types
-
-            candidate = response.candidates[0]
-            contents.append(candidate.content)
+            status.update(state="executing", response="")
+            contents.append(types.Content(role="model", parts=parts))
             response_parts = []
             for call in function_calls:
                 result = await tools.execute(call.name, getattr(call, "args", None) or {})
@@ -77,7 +101,6 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
             contents.append(types.Content(role="user", parts=response_parts))
             continue
 
-        response_text = (getattr(response, "text", None) or "").strip()
         if not response_text:
             raise RuntimeError("Gemini завершила текстовый ответ без содержимого.")
         if creation_completed and not tool_failed:
@@ -171,6 +194,23 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         status.update(state="speaking", response=response_text)
         return response_text
     raise RuntimeError("Превышено число шагов LiteLLM-поручения.")
+
+
+def serve_text_request(stream):
+    """Загружается заранее и ждёт одно поручение: загрузка длится дольше самого ответа.
+
+    Поручение приходит одной строкой JSON. Ключи передаются в ней же и не попадают на диск.
+    Закрытый поток означает, что Polygram закрыт или помощник больше не нужен.
+    """
+    from google import genai  # noqa: F401
+    from google.genai import types  # noqa: F401
+
+    line = stream.readline()
+    if not line.strip():
+        return 0
+    order = json.loads(line)
+    os.environ.update(order["environment"])
+    return run_text_request(order["request"], order["result"])
 
 
 def run_text_request(request_path, result_path, runner=run_gemini_text):

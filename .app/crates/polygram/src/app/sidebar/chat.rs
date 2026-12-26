@@ -84,6 +84,31 @@ fn wrap_text_to_width(ui: &mut Ui, text: &str, font: FontId, max_width: f32) -> 
     })
 }
 
+fn bubble(user: bool) -> Frame {
+    let (fill, border) = if user {
+        (style::HOVER_BG, style::BORDER)
+    } else {
+        (style::AGENT_BUBBLE_BG, style::CHIP_BORDER)
+    };
+    Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0, border))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(11, 8))
+}
+
+/// Ответ, который агент ещё пишет. В переписку он попадёт целиком.
+pub fn render_partial(ui: &mut Ui, text: &str) {
+    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+        ui.set_max_width(ui.available_width() * 0.86);
+        bubble(false).show(ui, |ui| {
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                markdown::render(ui, text, style::AGENT_TEXT);
+            });
+        });
+    });
+}
+
 fn render_message(
     ui: &mut Ui,
     state: &mut SidebarState,
@@ -105,28 +130,7 @@ fn render_message(
         };
         ui.with_layout(layout, |ui| {
             ui.set_max_width(ui.available_width() * 0.86);
-            let response = Frame::new()
-                .fill(if user {
-                    style::HOVER_BG
-                } else {
-                    style::AGENT_BUBBLE_BG
-                })
-                .stroke(Stroke::new(
-                    1.0,
-                    if user {
-                        style::BORDER
-                    } else {
-                        style::CHIP_BORDER
-                    },
-                ))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin {
-                    left: 11,
-                    top: 8,
-                    right: 11,
-                    bottom: 8,
-                })
-                .show(ui, |ui| {
+            let response = bubble(user).show(ui, |ui| {
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         if let Some(source_name) = message.source_name.as_deref() {
                             ui.label(

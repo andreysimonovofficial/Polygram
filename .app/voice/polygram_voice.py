@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import queue
+import sys
 import uuid
 from pathlib import Path
 
@@ -24,8 +25,7 @@ def main():
         help="Автономная Поли или облачный Gemini Live",
     )
     parser.add_argument("--text", help="Выполнить одну команду текстом без микрофона")
-    parser.add_argument("--request-file", help="JSON текстового поручения Polygram")
-    parser.add_argument("--result-file", help="Путь для terminal JSON текстового поручения")
+    parser.add_argument("--wait-request", action="store_true", help="Ждать одно текстовое поручение Polygram")
     parser.add_argument("--no-speech", action="store_true", help="Не произносить ответы")
     parser.add_argument("--devices", action="store_true", help="Показать звуковые устройства")
     parser.add_argument("--once", action="store_true", help="Завершиться после одной голосовой команды")
@@ -37,18 +37,15 @@ def main():
         print(sounddevice.query_devices())
         return
 
+    if args.wait_request:
+        from gemini_text import serve_text_request
+
+        raise SystemExit(serve_text_request(sys.stdin.buffer))
+
     status = VoiceStatus(mode=args.mode)
     try:
         if args.text is None:
             status.update(state="starting")
-        if args.request_file is not None:
-            if args.mode != "gemini":
-                raise RuntimeError("Файловые текстовые поручения выполняются в режиме Gemini.")
-            from gemini_text import run_text_request
-
-            request_path = Path(args.request_file)
-            result_path = Path(args.result_file) if args.result_file else request_path.with_suffix(".result.json")
-            raise SystemExit(run_text_request(request_path, result_path))
         bridge = PolygramBridge()
         if args.mode == "gemini":
             if args.text is not None:

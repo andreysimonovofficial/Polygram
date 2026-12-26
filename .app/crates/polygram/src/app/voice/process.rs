@@ -6,7 +6,7 @@ use crate::app::paths;
 use super::config::{ModelProvider, VoiceMode};
 use super::protocol::{CallSpec, VoiceStatus};
 use super::state::VoiceState;
-use super::text_request::{TextRequest, TextRequestSpec};
+use super::text_request::{Helper, TextRequest, TextRequestSpec};
 use super::VoiceMessageEvent;
 
 /// Windows ограничивает одну переменную среды 32 767 знаками.
@@ -112,6 +112,9 @@ impl VoiceState {
         if let Some(mut request) = self.text_request.take() {
             request.stop();
         }
+        if let Some(helper) = self.helper.take() {
+            helper.stop();
+        }
         self.pending_text_requests.clear();
     }
 
@@ -141,8 +144,16 @@ impl VoiceState {
         self.activate_text_request(spec)
     }
 
+    /// Человек пишет сообщение: к отправке помощник уже загрузится.
+    /// Об ошибке запуска сообщит сама отправка.
+    pub(crate) fn prepare_text_helper(&mut self) {
+        if self.helper.is_none() {
+            self.helper = Helper::start(&self.requests_path).ok();
+        }
+    }
+
     fn activate_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
-        let request = TextRequest::spawn(spec, self.requests_path.clone())?;
+        let request = TextRequest::spawn(spec, self.requests_path.clone(), self.helper.take())?;
         self.text_request = Some(request);
         if !self.active() {
             let _ = std::fs::remove_file("logs/voice-status.json");

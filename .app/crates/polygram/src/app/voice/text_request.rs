@@ -1,7 +1,11 @@
 //! Одноразовый текстовый запрос Поли и его неблокирующий файловый протокол.
+//!
+//! Помощник на Python загружается несколько секунд, поэтому запускается заранее,
+//! пока человек ещё пишет, и ждёт одно поручение.
 
 use std::{
-    path::PathBuf,
+    io::Write,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -10,9 +14,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::paths;
 
-use super::{MediaConfig, ModelProvider, VoiceMessageEvent};
+use super::{protocol::VoiceStatus, MediaConfig, ModelProvider, VoiceMessageEvent};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
+/// Столько помощник ждёт поручения, прежде чем освободить память.
+const IDLE: Duration = Duration::from_secs(5 * 60);
+const LOG_LIMIT: u64 = 1_000_000;
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct TextHistoryMessage {
@@ -61,16 +68,86 @@ struct TextResult {
     error: String,
 }
 
+/// Загруженный помощник, который ждёт одно поручение.
+pub(crate) struct Helper {
+    child: Child,
+    started: Instant,
+}
+
+impl Helper {
+    pub(crate) fn start(directory: &Path) -> Result<Self, String> {
+        let python = paths::python();
+        let script = paths::voice_script("polygram_voice.py");
+        if !python.exists() || !script.exists() {
+            return Err(paths::voice_missing());
+        }
+        std::fs::create_dir_all(directory)
+            .map_err(|error| format!("Не удалось создать папку запросов Поли: {error}"))?;
+        let log_path = directory.join("helper.log");
+        if std::fs::metadata(&log_path).is_ok_and(|log| log.len() > LOG_LIMIT) {
+            let _ = std::fs::remove_file(&log_path);
+        }
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+            .map_err(|error| format!("Не удалось открыть журнал Поли: {error}"))?;
+        let stderr = log.try_clone().map_err(|error| error.to_string())?;
+        let mut command = Command::new(python);
+        command
+            .arg(script)
+            .arg("--wait-request")
+            .env("PYTHONIOENCODING", "utf-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(stderr));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let child = command
+            .spawn()
+            .map_err(|error| format!("Не удалось запустить текстовую Поли: {error}"))?;
+        Ok(Self { child, started: Instant::now() })
+    }
+
+    pub(crate) fn idle(&self) -> bool {
+        self.started.elapsed() > IDLE
+    }
+
+    pub(crate) fn stop(mut self) {
+        terminate_child(&mut self.child);
+    }
+
+    /// Передаёт поручение одной строкой: ключи не попадают ни на диск, ни в командную строку.
+    fn assign(mut self, order: &serde_json::Value) -> Result<Child, String> {
+        let written = match self.child.stdin.take() {
+            Some(mut input) => writeln!(input, "{order}"),
+            None => Err(std::io::ErrorKind::BrokenPipe.into()),
+        };
+        match written {
+            Ok(()) => Ok(self.child),
+            Err(error) => {
+                self.stop();
+                Err(format!("Не удалось передать поручение Поли: {error}"))
+            }
+        }
+    }
+}
+
 pub(crate) struct TextRequest {
     request_id: String,
     target_id: String,
     child: Option<Child>,
+    /// Уже написанная часть ответа.
+    partial: String,
     result_path: PathBuf,
     started: Instant,
 }
 
 impl TextRequest {
-    pub(crate) fn spawn(spec: TextRequestSpec, directory: PathBuf) -> Result<Self, String> {
+    pub(crate) fn spawn(spec: TextRequestSpec, directory: PathBuf, helper: Option<Helper>) -> Result<Self, String> {
         let TextRequestSpec {
             request_id,
             target_id,
@@ -91,13 +168,12 @@ impl TextRequest {
         if config.provider == ModelProvider::LiteLlm && config.base_url.trim().is_empty() {
             return Err("Укажите адрес LiteLLM в настройках Поли.".to_owned());
         }
-        let python = paths::python();
-        let script = paths::voice_script("polygram_voice.py");
-        if !python.exists() || !script.exists() {
-            return Err(paths::voice_missing());
-        }
-        std::fs::create_dir_all(&directory)
-            .map_err(|error| format!("Не удалось создать папку запросов Поли: {error}"))?;
+        // Готовый помощник мог завершиться, пока ждал.
+        let ready = helper.and_then(|mut helper| matches!(helper.child.try_wait(), Ok(None)).then_some(helper));
+        let helper = match ready {
+            Some(helper) => helper,
+            None => Helper::start(&directory)?,
+        };
         let request_path = directory.join(format!("{request_id}.request.json"));
         let result_path = directory.join(format!("{request_id}.result.json"));
         let payload = TextRequestPayload {
@@ -122,58 +198,28 @@ impl TextRequest {
             .and_then(|_| std::fs::rename(&temporary, &request_path))
             .map_err(|error| format!("Не удалось записать текстовый запрос Поли: {error}"))?;
 
-        let log_path = directory.join(format!("{request_id}.log"));
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_path)
-            .map_err(|error| format!("Не удалось открыть журнал запроса Поли: {error}"))?;
-        let stderr = log.try_clone().map_err(|error| error.to_string())?;
-        let mut command = Command::new(python);
-        command
-            .arg(script)
-            .arg("--mode")
-            .arg("gemini")
-            .arg("--request-file")
-            .arg(&request_path)
-            .arg("--result-file")
-            .arg(&result_path)
-            .env("PYTHONIOENCODING", "utf-8")
-            .env(
-                "GEMINI_API_KEY",
-                if config.provider == ModelProvider::Gemini {
-                    &config.api_key
-                } else {
-                    ""
-                },
-            )
-            .env(
-                "LITELLM_API_KEY",
-                if config.provider == ModelProvider::LiteLlm {
-                    &config.api_key
-                } else {
-                    ""
-                },
-            )
-            .env("LITELLM_BASE_URL", &config.base_url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log))
-            .stderr(Stdio::from(stderr));
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let child = command
-            .spawn()
-            .map_err(|error| format!("Не удалось запустить текстовую Поли: {error}"))?;
+        let key = |provider| if config.provider == provider { config.api_key.as_str() } else { "" };
+        let child = helper.assign(&serde_json::json!({
+            "request": request_path,
+            "result": result_path,
+            "environment": {
+                "GEMINI_API_KEY": key(ModelProvider::Gemini),
+                "LITELLM_API_KEY": key(ModelProvider::LiteLlm),
+                "LITELLM_BASE_URL": config.base_url,
+            },
+        }))?;
         Ok(Self {
             request_id,
             target_id,
             child: Some(child),
+            partial: String::new(),
             result_path,
             started: Instant::now(),
         })
+    }
+
+    pub(crate) fn partial(&self) -> &str {
+        &self.partial
     }
 
     pub(crate) fn target_id(&self) -> &str {
@@ -190,6 +236,7 @@ impl TextRequest {
             request_id,
             target_id,
             child: None,
+            partial: String::new(),
             result_path,
             started: Instant::now(),
         }
@@ -237,6 +284,13 @@ impl TextRequest {
                 String::new(),
                 format!("Текстовая Поли завершилась без результата: {status}."),
             ));
+        }
+        // Файл может как раз заменяться; тогда часть ответа прочитается в следующий раз.
+        if let Some(status) = std::fs::read_to_string(self.result_path.with_extension("status.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<VoiceStatus>(&text).ok())
+        {
+            self.partial = status.response;
         }
         if self.started.elapsed() >= REQUEST_TIMEOUT {
             self.terminate();

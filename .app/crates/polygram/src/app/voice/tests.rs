@@ -796,3 +796,30 @@ fn branch_history_stops_at_the_chosen_answer() {
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn written_part_of_the_answer_is_visible_only_in_its_chat() {
+    let (mut app, directory) = crate::app::test_support::test_app("voice_partial_answer");
+    app.voice.events_path = directory.join("poly-events");
+    app.voice.requests_path = directory.join("poly-requests");
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "active".to_owned(),
+        "205".to_owned(),
+        directory.join("active.result.json"),
+    ));
+    app.tick_voice();
+    assert_eq!(app.voice.partial_answer("205"), None);
+
+    // Так имя составляет `with_suffix` в `gemini_text.py`.
+    let status = serde_json::json!({
+        "mode": "gemini", "state": "speaking", "last_heard": "", "response": "Добрый",
+        "error": "", "level": 0.0, "pid": 1, "updated_at": "",
+    });
+    std::fs::write(directory.join("active.result.status.json"), status.to_string()).unwrap();
+    app.voice.last_read = None;
+    app.tick_voice();
+    assert_eq!(app.voice.partial_answer("205"), Some("Добрый"));
+    assert_eq!(app.voice.partial_answer("206"), None);
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

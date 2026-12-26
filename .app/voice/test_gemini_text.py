@@ -1,17 +1,20 @@
 """Текстовые поручения Gemini проверяются без сети и микрофона."""
 
+import io
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
+
+from google.genai import types
 
 from gemini_text import (
     connection_config,
     consume_text_model,
     run_text_request,
+    serve_text_request,
 )
 from gemini_tools import GeminiToolExecutor
 
@@ -51,15 +54,33 @@ class FakeModels:
         self.responses = list(responses)
         self.calls = []
 
-    async def generate_content(self, model, contents, config):
-        self.calls.append({"model": model, "contents": contents, "config": config})
-        return self.responses.pop(0)
+    async def generate_content_stream(self, model, contents, config):
+        self.calls.append({"model": model, "contents": list(contents), "config": config})
+        parts = self.responses.pop(0)
+
+        async def chunks():
+            for part in parts:
+                content = types.Content(role="model", parts=[part])
+                yield types.GenerateContentResponse(candidates=[types.Candidate(content=content)])
+
+        return chunks()
+
+
+def say(*texts):
+    return [types.Part(text=text) for text in texts]
+
+
+def ask(*names):
+    return [
+        types.Part(function_call=types.FunctionCall(id=f"call-{name}", name=name, args={}), thought_signature=b"sign")
+        for name in names
+    ]
 
 
 class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
     async def test_history_roles_and_single_current_request(self):
         models = FakeModels([
-            SimpleNamespace(function_calls=None, text="Готово", candidates=[])
+            say("Готово")
         ])
         result = await consume_text_model(
             models,
@@ -80,24 +101,44 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             for declaration in tool.get("function_declarations", []):
                 self.assertNotIn("behavior", declaration)
 
+    async def test_answer_is_shown_while_it_is_written(self):
+        class RecordingStatus(FakeStatus):
+            shown = []
+
+            def update(self, state=None, response=None, **kwargs):
+                self.shown.append(response)
+
+        status = RecordingStatus()
+        thought = types.Part(text="Думаю", thought=True)
+        with patch("gemini_text.SHOW_EVERY", 0):
+            result = await consume_text_model(
+                FakeModels([[thought, *say("Добрый", " день")]]), FakeTools(), status, "Привет"
+            )
+        self.assertEqual(result, "Добрый день")
+        self.assertEqual(status.shown[:2], ["Добрый", "Добрый день"])
+
+    def test_waiting_helper_takes_one_request_and_leaves_with_polygram(self):
+        order = {"request": "a.request.json", "result": "a.result.json", "environment": {"GEMINI_API_KEY": "new"}}
+        with patch("gemini_text.run_text_request", return_value=0) as run, patch.dict(os.environ):
+            self.assertEqual(serve_text_request(io.BytesIO(json.dumps(order).encode() + b"\n")), 0)
+            run.assert_called_once_with("a.request.json", "a.result.json")
+            self.assertEqual(os.environ["GEMINI_API_KEY"], "new")
+            serve_text_request(io.BytesIO(b""))
+            run.assert_called_once()
+
     async def test_tool_round_trip_returns_function_response(self):
-        call = SimpleNamespace(id="call-1", name="create_object", args={"name": "Публикации"})
-        model_content = SimpleNamespace(role="model", parts=[])
         models = FakeModels([
-            SimpleNamespace(
-                function_calls=[call],
-                text=None,
-                candidates=[SimpleNamespace(content=model_content)],
-            ),
-            SimpleNamespace(function_calls=None, text="Создан процесс Публикации.", candidates=[]),
+            ask("create_object"),
+            say("Создан процесс Публикации."),
         ])
         tools = FakeTools()
         result = await consume_text_model(models, tools, FakeStatus(), "Создай")
         self.assertEqual(result, "Готово.")
         self.assertEqual(tools.calls[0][0], "create_object")
-        self.assertIs(models.calls[1]["contents"][-2], model_content)
+        # Без подписи Gemini не принимает результат своей же команды.
+        self.assertEqual(models.calls[1]["contents"][-2].parts[0].thought_signature, b"sign")
         function_response = models.calls[1]["contents"][-1].parts[0].function_response
-        self.assertEqual(function_response.id, "call-1")
+        self.assertEqual(function_response.id, "call-create_object")
         self.assertTrue(function_response.response["result"]["saved"])
 
     async def test_tool_error_keeps_model_explanation_after_creation(self):
@@ -108,18 +149,9 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
                     return {"result": {"saved": True}}
                 return {"error": "process not found"}
 
-        calls = [
-            SimpleNamespace(id="create", name="create_object", args={}),
-            SimpleNamespace(id="metric", name="add_metric", args={}),
-        ]
-        model_content = SimpleNamespace(role="model", parts=[])
         models = FakeModels([
-            SimpleNamespace(
-                function_calls=calls,
-                text=None,
-                candidates=[SimpleNamespace(content=model_content)],
-            ),
-            SimpleNamespace(function_calls=None, text="Показатель не добавлен.", candidates=[]),
+            ask("create_object", "add_metric"),
+            say("Показатель не добавлен."),
         ])
         result = await consume_text_model(
             models, PartiallyFailingTools(), FakeStatus(), "Создай процесс и показатель"
@@ -128,7 +160,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_node_prompt_and_configurable_history_reach_model(self):
         models = FakeModels([
-            SimpleNamespace(function_calls=None, text="Ответ узла", candidates=[])
+            say("Ответ узла")
         ])
         history = [{"role": "user", "text": f"Сообщение {index}"} for index in range(25)]
         result = await consume_text_model(

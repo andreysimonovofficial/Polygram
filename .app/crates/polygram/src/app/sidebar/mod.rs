@@ -88,6 +88,10 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     let waits_for_server = app.claude.waits_for_server(&target.id);
     let target_text_active =
         claude_activity.is_some() || app.voice.text_target_active(&target.id);
+    let partial_answer = app.voice.partial_answer(&target.id);
+    if target_text_active {
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
     let paused = app.is_object_paused(&target.id);
     let action = process::show(
         ui,
@@ -98,9 +102,16 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         &recipients,
         target_text_active,
         claude_activity.as_deref(),
+        partial_answer,
         waits_for_server,
         paused,
     );
+    let writes_to_model = !app.sidebar.composer.trim().is_empty()
+        && !app.sidebar.chat_entity(&target).is_person()
+        && !app.sidebar.node_config(&target.id).claude.enabled;
+    if writes_to_model {
+        app.voice.prepare_text_helper();
+    }
     if let Some(link) = action.open_session {
         open_linked_session(app, published, &link);
     }
