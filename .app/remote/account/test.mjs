@@ -26,7 +26,10 @@ before(async () => {
       ACCOUNT: { className: "Account", useSQLite: true },
       ONCE: { className: "Once", useSQLite: true },
     },
-    ratelimits: { LIMIT: { namespace_id: "1", simple: { limit: 100000, period: 60 } } },
+    ratelimits: {
+      LIMIT: { namespace_id: "1", simple: { limit: 100000, period: 60 } },
+      SIGN_IN_LIMIT: { namespace_id: "2", simple: { limit: 100000, period: 60 } },
+    },
     // Код от подставного Google и есть сведения о вошедшем: тесты не мешают друг другу.
     async outboundService(request) {
       if (request.url !== "https://oauth2.googleapis.com/token") return new Response("unexpected", { status: 500 });

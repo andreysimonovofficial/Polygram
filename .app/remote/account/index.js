@@ -44,7 +44,8 @@ export default {
   async fetch(request, env, ctx) {
     const { hostname, pathname } = new URL(request.url);
     if (pathname === "/health") return text(200, "OK");
-    const { success } = await env.LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
+    const signIn = hostname !== new URL(RESOURCE).hostname && !pathname.startsWith("/device/");
+    const { success } = await (signIn ? env.SIGN_IN_LIMIT : env.LIMIT).limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
     if (!success) return text(429, "Too many requests");
     if (Number(request.headers.get("Content-Length") || 0) > MAX_BODY) return text(413, "Too large");
     if (hostname === new URL(RESOURCE).hostname) return agents.fetch(request, env, ctx);

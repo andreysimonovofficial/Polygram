@@ -1,7 +1,6 @@
 # Вход через Google, список устройств и доступ агентов: ADR-015.
 # Публикация из этой папки: npm ci, затем npx wrangler deploy.
 # Секрет GOOGLE_CLIENT_SECRET вводит только основатель: npx wrangler secret put GOOGLE_CLIENT_SECRET
-# Номер клиента Google вписывается перед первой публикацией.
 name = "polygram-account"
 main = "index.js"
 compatibility_date = "2026-01-01"
@@ -17,7 +16,7 @@ routes = [
 enabled = false
 
 [vars]
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "245980985617-j5dqfmeqohrrl0t42k0suqck96lf88tg.apps.googleusercontent.com"
 
 [[kv_namespaces]]
 binding = "OAUTH_KV"
@@ -39,3 +38,9 @@ new_sqlite_classes = ["Account", "Once"]
 name = "LIMIT"
 namespace_id = "1003"
 simple = { limit = 600, period = 60 }
+
+# Вход и подключение агентов: каждая попытка создаёт запись, поэтому предел строже.
+[[ratelimits]]
+name = "SIGN_IN_LIMIT"
+namespace_id = "1004"
+simple = { limit = 60, period = 60 }
