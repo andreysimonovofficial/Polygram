@@ -4,6 +4,7 @@ mod chat;
 mod chat_image;
 mod composer;
 mod evidence;
+mod markdown;
 mod mention;
 pub(crate) mod model;
 mod process;

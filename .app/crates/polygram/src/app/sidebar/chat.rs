@@ -7,7 +7,7 @@ use egui::{
 use egui_lucide::Lucide;
 
 use super::{
-    composer,
+    composer, markdown,
     model::{SidebarTarget, SidebarTargetKind},
     state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage, SidebarState},
     style, text,
@@ -136,16 +136,8 @@ fn render_message(
                             );
                         }
                         if !message.text.is_empty() {
-                            let font = style::regular(12.5);
-                            ui.add(
-                                Label::new(
-                                    RichText::new(&message.text)
-                                        .font(font)
-                                        .line_height(Some(18.125))
-                                        .color(if user { style::TEXT } else { style::AGENT_TEXT }),
-                                )
-                                .wrap(),
-                            );
+                            let color = if user { style::TEXT } else { style::AGENT_TEXT };
+                            markdown::render(ui, &message.text, color);
                         }
                         for (widget_index, widget) in message.widgets.iter().enumerate() {
                             let instance_id = widget_instance_id(
