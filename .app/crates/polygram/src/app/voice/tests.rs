@@ -143,6 +143,36 @@ fn poly_submit_adds_real_request_not_pending_stub() {
 }
 
 #[test]
+fn a_person_goes_before_work_the_agents_started() {
+    let (mut app, directory) = crate::app::test_support::test_app("voice_person_first");
+    app.voice.text_request = Some(super::text_request::TextRequest::pending_for_tests(
+        "now".to_owned(),
+        "205".to_owned(),
+        directory.join("now.result.json"),
+    ));
+    for (id, hop) in [("person 1", 0), ("agent 1", 1), ("agent 2", 2), ("person 2", 0)] {
+        let spec = super::text_request::TextRequestSpec {
+            request_id: id.to_owned(),
+            target_id: "206".to_owned(),
+            text: String::new(),
+            history: Vec::new(),
+            config: app.voice.text_config(),
+            system_instruction: None,
+            poly_description: String::new(),
+            user_name: String::new(),
+            trigger_event_id: None,
+            hop,
+        };
+        app.voice.start_text_request(spec).expect("queue request");
+    }
+    let queue: Vec<_> = app.voice.pending_text_requests.iter().map(|spec| spec.request_id.as_str()).collect();
+    assert_eq!(queue, ["person 1", "person 2", "agent 1", "agent 2"]);
+    app.voice.text_request = None;
+    drop(app);
+    std::fs::remove_dir_all(directory).expect("remove test directory");
+}
+
+#[test]
 fn queued_node_request_starts_after_previous_and_keeps_target() {
     let (mut app, directory) = crate::app::test_support::test_app("voice_node_queue");
     let requests = directory.join("requests");

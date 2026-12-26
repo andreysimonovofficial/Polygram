@@ -2,7 +2,7 @@
 
 Исходный файл: `.app/crates/polygram/src/app/mcp/state.rs`.
 
-`workspace(app)` возвращает rev, objects, edges, `my_todo` (To-Do пользователя), `node_models` (модель приложения, модели Отделов и Процессов, число сообщений контекста), sources и execution(None).
+`workspace(app)` возвращает rev, objects, edges, `my_todo` (To-Do пользователя), `node_models` (модель приложения, модели Отделов и Процессов), sources и execution(None).
 
 В objects попадают только Department/Process с id/name/kind/description/parent_id/at, исполнителем `entity`, признаком `accepts_calls`, списком задач `todo`, собственной моделью `model_override`, действующими `effective_model` и `model_provider` и обоими списками записей. Каждая запись через приватный `entry_json` содержит:
 - стабильный id, видимое name, description, metric_def_id, kind/unit/direction;

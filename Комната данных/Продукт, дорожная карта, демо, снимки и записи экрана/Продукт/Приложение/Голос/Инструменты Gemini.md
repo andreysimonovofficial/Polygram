@@ -18,7 +18,7 @@
 - `control_execution(object_id,action)` — start/pause/resume.
 - `configure_model(capability,provider,model,base_url?)` — text/image/video/voice, gemini/litellm только по указанию.
 - `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (me — пользователь, agent — агент, human — другой человек), собственную модель и приём звонков; пустая модель возвращает наследование.
-- `configure_node_models(department_model?,process_model?,context_messages?)` — модели по умолчанию для Отделов и Процессов и число сообщений контекста (1–200).
+- `configure_node_models(department_model?,process_model?)` — модели по умолчанию для Отделов и Процессов.
 - `mark_result(object_id,values?)` — отметить последний проверенный ответ Процесса результатом со значениями показателей.
 - `send_message(target_id,text,event_id?)` — передать текст в разрешённый чат другого узла.
 - `get_workspace` — живая карта, значения и связи.

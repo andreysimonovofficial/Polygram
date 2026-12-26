@@ -173,7 +173,10 @@ impl VoiceState {
 
     pub(super) fn start_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
         if self.text_request.is_some() {
-            self.pending_text_requests.push_back(spec);
+            // Слова человека (hop 0) не ждут работ, которые агенты начали сами.
+            let queue = &mut self.pending_text_requests;
+            let at = queue.iter().position(|waiting| spec.hop == 0 && waiting.hop > 0).unwrap_or(queue.len());
+            queue.insert(at, spec);
             return Ok(());
         }
         self.activate_text_request(spec)
