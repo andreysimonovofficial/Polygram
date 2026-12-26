@@ -148,6 +148,24 @@ fn downloaded_version_installs_itself_once_and_only_when_free() {
 }
 
 #[test]
+fn minimized_polygram_updates_itself_despite_the_last_click() {
+    let (mut app, directory) = test_app("update_minimized");
+    app.updates = UpdateState::in_directory(true, &directory);
+    app.updates.next_check = Instant::now() + Duration::from_secs(3600);
+    app.updates.last_activity = Instant::now().checked_sub(QUIET_INTERVAL).unwrap();
+    // Подменённый файл не запускается: по отказу видно, что до установки дошло.
+    let installer = directory.join("setup.exe");
+    std::fs::write(&installer, b"tampered!").unwrap();
+    app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer);
+    let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
+    input.events.push(egui::Event::PointerGone);
+    run_ui(&egui::Context::default(), input, |ctx| app.advance_updates(ctx, true));
+    assert!(app.updates.error.is_some());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn replaced_installer_is_not_run_and_polygram_stays_open() {
     let (mut app, directory) = test_app("update_tampered");
     let installer = directory.join("setup.exe");

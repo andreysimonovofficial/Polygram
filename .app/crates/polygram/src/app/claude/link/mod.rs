@@ -17,7 +17,7 @@ use host::Host;
 use secure::Secret;
 pub(crate) use window::render as render_window;
 
-use crate::app::{voice::key_store, PolygramApp};
+use crate::app::{autostart, voice::key_store, PolygramApp};
 
 enum Answer {
     Paired(Result<Secret, String>),
@@ -35,6 +35,8 @@ pub(super) struct ClaudeLinks {
     waiting: Option<Receiver<Answer>>,
     code_input: String,
     notice: String,
+    /// Открывается ли Polygram вместе с Windows; `None` — запуск из репозитория.
+    autostart: Option<bool>,
 }
 
 impl ClaudeLinks {
@@ -54,6 +56,7 @@ impl ClaudeLinks {
     pub(super) fn show(&mut self) {
         self.open = true;
         self.notice.clear();
+        self.autostart = autostart::available().then(autostart::enabled);
         self.check();
     }
 

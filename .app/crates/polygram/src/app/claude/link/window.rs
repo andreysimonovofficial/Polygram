@@ -7,7 +7,7 @@ use polygram_canvas::Theme;
 use super::{ClaudeLinks, Host};
 use crate::app::claude::ClaudeAccess;
 use crate::app::mcp::relay_bridge::Link;
-use crate::app::{design, PolygramApp};
+use crate::app::{autostart, design, PolygramApp};
 
 pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     if !app.claude.links.open {
@@ -34,6 +34,9 @@ pub(crate) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 ui.add_space(18.0);
                 design::section_title(ui, &theme, "Этот компьютер — сервер");
                 render_host(ui, &theme, &mut links.host);
+                if links.host.enabled {
+                    render_autostart(ui, &theme, links);
+                }
             });
         });
     if close {
@@ -121,6 +124,16 @@ fn render_host(ui: &mut Ui, theme: &Theme, host: &mut Host) {
         ui.add_space(6.0);
         design::label(ui, theme, &host.notice);
     }
+}
+
+fn render_autostart(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
+    let Some(mut enabled) = links.autostart else { return };
+    ui.add_space(12.0);
+    if ui.checkbox(&mut enabled, "Открывать Polygram вместе с Windows").changed() {
+        links.host.notice = autostart::set(enabled).err().unwrap_or_default();
+        links.autostart = Some(autostart::enabled());
+    }
+    design::muted(ui, theme, "После перезагрузки сервер выйдет на связь, как только выполнен вход в Windows.");
 }
 
 fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {

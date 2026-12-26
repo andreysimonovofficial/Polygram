@@ -19,7 +19,17 @@ impl PolygramApp {
             }
             return;
         }
+        self.minimize_after_start(ctx, crate::graphics::window_works());
         self.track_native_window(ctx);
+    }
+
+    /// Сворачивает окно, только когда графика проверена: без первых кадров
+    /// Polygram решил бы, что окно не открылось, и перезапустился.
+    fn minimize_after_start(&mut self, ctx: &egui::Context, drawn: bool) {
+        if self.startup_minimize_pending && drawn {
+            self.startup_minimize_pending = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
     }
 
     fn handle_fullscreen_shortcut(&mut self, ctx: &egui::Context) -> bool {
@@ -285,6 +295,26 @@ mod tests {
             .contains(&egui::ViewportCommand::InnerSize(egui::vec2(1360.0, 820.0))));
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove native window test directory");
+    }
+
+    #[test]
+    fn quiet_start_minimizes_once_and_only_after_the_window_is_drawn() {
+        let (mut app, directory) = test_app("quiet_start");
+        let context = egui::Context::default();
+        let mut minimized = |app: &mut crate::app::PolygramApp, drawn| {
+            let input = viewport_input(true, false, [0.0, 0.0], [1920.0, 1080.0]);
+            run_ui(&context, input, |ctx| app.minimize_after_start(ctx, drawn)).viewport_output
+                [&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Minimized(true))
+        };
+        assert!(!minimized(&mut app, true), "обычный запуск не сворачивается");
+        app.startup_minimize_pending = true;
+        assert!(!minimized(&mut app, false));
+        assert!(minimized(&mut app, true));
+        assert!(!minimized(&mut app, true), "развёрнутое окно больше не сворачивается");
+        drop(app);
+        std::fs::remove_dir_all(directory).expect("remove quiet start test directory");
     }
 
     #[test]

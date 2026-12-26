@@ -7,11 +7,13 @@ use crate::app::{
 
 impl PolygramApp {
     /// Без окна продолжают работать агенты: команды карты, связь с сервером и Claude Code.
+    /// Обновление тоже идёт, иначе свёрнутый Polygram на сервере отстал бы.
     fn tick_hidden(&mut self, ctx: &egui::Context) {
         self.tick_mcp();
         self.agent_access.tick(ctx);
         self.claude.tick_link(ctx);
         self.tick_claude();
+        self.advance_updates(ctx, true);
         persistence::autosave(self);
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
     }

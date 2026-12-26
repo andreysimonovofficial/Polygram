@@ -230,11 +230,16 @@ impl UpdateState {
 impl PolygramApp {
     /// Проверяет, скачивает и по просьбе пользователя ставит новую версию.
     pub(crate) fn tick_updates(&mut self, ctx: &egui::Context) {
-        if !self.updates.enabled {
-            return;
-        }
         if ctx.input(|input| !input.events.is_empty() || input.pointer.any_down()) {
             self.updates.note_activity();
+        }
+        self.advance_updates(ctx, false);
+    }
+
+    /// У свёрнутого окна ввод остаётся от последнего кадра, поэтому здесь он не читается.
+    pub(crate) fn advance_updates(&mut self, ctx: &egui::Context, hidden: bool) {
+        if !self.updates.enabled {
+            return;
         }
         let event = self
             .updates
@@ -260,9 +265,9 @@ impl PolygramApp {
         }
         if self.updates.install_requested && matches!(self.updates.stage, Stage::Ready(..)) {
             self.updates.install_requested = false;
-            self.install_update_with(ctx, spawn_installer);
+            self.install_update_with(ctx, |path| spawn_installer(path, hidden));
         } else {
-            self.install_when_free(ctx, spawn_installer);
+            self.install_when_free(ctx, |path| spawn_installer(path, hidden));
         }
     }
 
@@ -341,10 +346,12 @@ impl PolygramApp {
 }
 
 /// Установщик сам дождётся закрытия Polygram и запустит новую версию.
-/// /SILENT оставляет на экране только окно с полосой загрузки.
-fn spawn_installer(path: &Path) -> std::io::Result<()> {
+/// /SILENT оставляет на экране только окно с полосой загрузки. Свёрнутый Polygram
+/// и после обновления открывается свёрнутым.
+fn spawn_installer(path: &Path, minimized: bool) -> std::io::Result<()> {
     std::process::Command::new(path)
         .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/POLYGRAMUPDATE=1"])
+        .args(minimized.then_some("/POLYGRAMMINIMIZED=1"))
         .spawn()
         .map(|_| ())
 }

@@ -51,8 +51,12 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 [Icons]
 Name: "{userprograms}\Polygram"; Filename: "{app}\polygram.exe"; IconFilename: "{app}\polygram.ico"
 
+[Registry]
+; Автозапуск включает сам Polygram; удаление программы убирает и его.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Polygram"; Flags: uninsdeletevalue
+
 [Run]
-Filename: "{app}\polygram.exe"; Flags: nowait; Check: LaunchAfterInstall
+Filename: "{app}\polygram.exe"; Parameters: "{code:LaunchParameters}"; Flags: nowait; Check: LaunchAfterInstall
 
 [UninstallDelete]
 ; Данные в %USERPROFILE%\Polygram не удаляются.
@@ -68,6 +72,14 @@ end;
 function LaunchAfterInstall: Boolean;
 begin
   Result := IsUpdate or not WizardSilent;
+end;
+
+{ Свёрнутый Polygram и после обновления остаётся свёрнутым. }
+function LaunchParameters(Param: String): String;
+begin
+  Result := '';
+  if ExpandConstant('{param:POLYGRAMMINIMIZED|0}') = '1' then
+    Result := '--minimized';
 end;
 
 { Запущенный exe нельзя открыть на запись. }

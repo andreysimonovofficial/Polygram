@@ -93,7 +93,8 @@ pub fn frame_started(ctx: &egui::Context) {
     }
 }
 
-fn window_works() -> bool {
+/// Окно уже показало первые кадры: графика подошла.
+pub fn window_works() -> bool {
     FRAMES.load(Ordering::Relaxed) >= FRAMES_TO_TRUST
 }
 
