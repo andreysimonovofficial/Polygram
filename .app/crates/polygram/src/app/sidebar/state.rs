@@ -12,7 +12,7 @@ use crate::app::claude::{ClaudeLink, ClaudeStep};
 use super::{
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
-    sessions::{now_label, ChatSession, SessionInitiator, SessionStatus},
+    sessions::{now_label, ChatSession, SessionInitiator, SessionStatus, NEW_TITLE},
     todo::TodoItem,
 };
 
@@ -692,9 +692,14 @@ impl SidebarState {
                 .and_then(|message| message.session_id.clone())
         });
         let session_id = match known {
-            Some(id) => id,
+            Some(id) => {
+                if !heard.trim().is_empty() {
+                    self.name_new_session(target_id, &id, heard);
+                }
+                id
+            }
             None => {
-                let title = if heard.trim().is_empty() { response } else { heard };
+                let title = if heard.trim().is_empty() { NEW_TITLE } else { heard };
                 self.begin_session(target_id, SessionInitiator::Voice, title, &[])
             }
         };

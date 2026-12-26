@@ -6,7 +6,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gemini_live import GeminiLiveSession, safe_error
+import gemini_live
+from gemini_live import GREETING, GeminiLiveSession, safe_error
 
 
 class FakeStatus:
@@ -217,6 +218,65 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
                 await self.live.handle_response(self.session, self.audio, completed)
                 await asyncio.sleep(0.01)
                 self.assertEqual(len(self.session.texts), expected, text)
+
+    async def test_call_rings_until_connected_and_greets_only_once(self):
+        steps = []
+        session = self.session
+
+        class Connection:
+            async def __aenter__(self):
+                steps.append("connected")
+                return session
+
+            async def __aexit__(self, *_):
+                return False
+
+        class CallAudio(FakeAudio):
+            def __init__(self, *_, **__):
+                super().__init__()
+
+            def start(self):
+                steps.append("microphone")
+
+            def close(self):
+                pass
+
+        async def finished(*_):
+            return None
+
+        client = SimpleNamespace(
+            aio=SimpleNamespace(live=SimpleNamespace(connect=lambda **_: Connection()))
+        )
+        ringback = SimpleNamespace(stop=lambda: steps.append("silence"))
+        live = GeminiLiveSession(FakeBridge(), self.status, ringback=ringback)
+        live._send_audio = finished
+        live._receive = finished
+        with patch.object(gemini_live, "LiveAudio", CallAudio):
+            await live.run_once(client)
+            self.assertEqual(steps, ["connected", "silence", "microphone"])
+            await live.run_once(client)
+        self.assertEqual(session.texts, [GREETING])
+
+    async def test_ringing_stops_when_the_call_fails(self):
+        steps = []
+        ringback = SimpleNamespace(
+            start=lambda: steps.append("ring"), stop=lambda: steps.append("silence")
+        )
+
+        async def failed(*_):
+            raise RuntimeError("нет связи")
+
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "key"}),
+            patch.object(gemini_live, "Ringback", lambda: ringback),
+            patch.object(gemini_live, "_keep_connected", failed),
+        ):
+            with self.assertRaises(RuntimeError):
+                await gemini_live.run_gemini_live(FakeBridge(), self.status)
+            self.assertEqual(steps, ["ring", "silence"])
+            with self.assertRaises(RuntimeError):
+                await gemini_live.run_gemini_live(FakeBridge(), self.status, speech_enabled=False)
+        self.assertEqual(steps, ["ring", "silence", "silence"])
 
     def test_tour_is_a_separate_opt_in_live_interaction(self):
         config = self.live.connection_config()

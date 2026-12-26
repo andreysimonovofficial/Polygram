@@ -288,6 +288,16 @@ impl SidebarState {
         id
     }
 
+    /// Звонок начинается приветствием собеседника, поэтому название сессии
+    /// появляется позже — по первым словам человека.
+    pub(super) fn name_new_session(&mut self, target_id: &str, session_id: &str, text: &str) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            if session.title == NEW_TITLE {
+                session.title = session_title(text, &[]);
+            }
+        }
+    }
+
     /// Начинает новую сессию от готового ответа. Исходная сессия не меняется.
     pub fn begin_branch(&mut self, target_id: &str, step_event_id: &str, text: &str) -> bool {
         let source = self

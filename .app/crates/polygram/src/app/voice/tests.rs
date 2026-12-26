@@ -754,6 +754,18 @@ fn whole_call_with_a_node_is_one_chat_session() {
 }
 
 #[test]
+fn call_opened_by_a_greeting_is_named_by_the_first_words_of_the_person() {
+    let mut state = crate::app::sidebar::SidebarState::default();
+    assert!(state.append_call_turn("205", "call-a:1", "", "Здравствуйте, это Склад."));
+    assert_eq!(state.sessions["205"][0].title, "Новая сессия");
+    assert!(state.append_call_turn("205", "call-a:2", "Сколько коробок?", "Сорок."));
+    assert!(state.append_call_turn("205", "call-a:3", "А завтра?", "Пятьдесят."));
+    assert_eq!(state.sessions["205"].len(), 1);
+    assert_eq!(state.sessions["205"][0].title, "Сколько коробок?");
+    assert_eq!(state.chats["205"].len(), 5);
+}
+
+#[test]
 fn branch_history_stops_at_the_chosen_answer() {
     use crate::app::sidebar::{model::AGENT_ROOT_ID, state::MessageRole};
     use crate::app::test_support::test_app;
