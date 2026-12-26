@@ -18,7 +18,7 @@ use crate::app::shared_map::{self, difference, hash, manifest, merge, update, Do
 use crate::app::{persistence, PolygramApp};
 
 /// Меняется вместе с составом общей карты: разные версии Polygram её друг другу не портят.
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
 const FILE: &str = "polygram.shared.json";
 /// Сервер сам говорит об изменениях, редкая проверка нужна на случай потерянного сообщения.
 const CHECK: Duration = Duration::from_secs(60);
