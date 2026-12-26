@@ -1,0 +1,201 @@
+// Проверка сервиса аккаунта в настоящем движке Workers. Google подменён, наружу ничего не уходит.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+import { build } from "esbuild";
+import { Miniflare, Response, convertV4MiniflareOptions } from "miniflare";
+
+const ACCOUNT = "https://account.polygram.id";
+const MCP = "https://mcp.polygram.id/mcp";
+const b64 = (value) => Buffer.from(value).toString("base64url");
+const s256 = (value) => createHash("sha256").update(value).digest("base64url");
+let worker;
+
+before(async () => {
+  const { outputFiles } = await build({
+    entryPoints: ["index.js"], bundle: true, format: "esm", write: false, external: ["cloudflare:*", "node:*"],
+  });
+  worker = new Miniflare(convertV4MiniflareOptions({
+    modules: true,
+    script: outputFiles[0].text,
+    compatibilityDate: "2026-01-01",
+    compatibilityFlags: ["global_fetch_strictly_public"],
+    bindings: { GOOGLE_CLIENT_ID: "client", GOOGLE_CLIENT_SECRET: "test-only" },
+    kvNamespaces: ["OAUTH_KV"],
+    durableObjects: {
+      ACCOUNT: { className: "Account", useSQLite: true },
+      ONCE: { className: "Once", useSQLite: true },
+    },
+    ratelimits: { LIMIT: { namespace_id: "1", simple: { limit: 100000, period: 60 } } },
+    // Код от подставного Google и есть сведения о вошедшем: тесты не мешают друг другу.
+    async outboundService(request) {
+      if (request.url !== "https://oauth2.googleapis.com/token") return new Response("unexpected", { status: 500 });
+      const form = new URLSearchParams(await request.text());
+      if (!form.get("code_verifier") || form.get("client_secret") !== "test-only") return new Response("refused", { status: 400 });
+      return Response.json({ id_token: `x.${form.get("code")}.x` });
+    },
+  }));
+  await worker.ready;
+});
+after(() => worker.dispose());
+
+const go = (url, options = {}) => worker.dispatchFetch(url, { redirect: "manual", ...options });
+const cookies = (response) => response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
+
+/** Google возвращает человека назад; `change` портит ответ. */
+async function google(started, user, change = {}, cookie = cookies(started)) {
+  const asked = new URL(started.headers.get("Location"));
+  assert.equal(asked.origin, "https://accounts.google.com");
+  const claims = {
+    iss: "https://accounts.google.com", aud: "client", sub: user, email: `${user}@example.com`, email_verified: true,
+    exp: Date.now() / 1000 + 600, nonce: asked.searchParams.get("nonce"), ...change,
+  };
+  return go(`${ACCOUNT}/google?code=${b64(JSON.stringify(claims))}&state=${asked.searchParams.get("state")}`, { headers: { Cookie: cookie } });
+}
+
+const begin = (verifier) => go(`${ACCOUNT}/app?challenge=${s256(verifier)}&port=50123&state=0123456789abcdef`);
+const exchange = (code, verifier, name) =>
+  go(`${ACCOUNT}/app/token`, { method: "POST", body: JSON.stringify({ code, verifier, name }) });
+
+async function signIn(user, name) {
+  const verifier = b64(randomBytes(32));
+  const back = new URL((await google(await begin(verifier), user)).headers.get("Location"));
+  assert.equal(back.host, "127.0.0.1:50123");
+  assert.equal(back.searchParams.get("state"), "0123456789abcdef");
+  const answer = await exchange(back.searchParams.get("code"), verifier, name);
+  assert.equal(answer.status, 200);
+  return answer.json();
+}
+
+const call = (device, path, body) => go(`${ACCOUNT}/device/${path}`, {
+  method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${device.token}` }, body: body && JSON.stringify(body),
+});
+const list = async (device) => (await call(device, "list")).json();
+
+/** Polygram на связи: отвечает своим именем и запоминает, что получил. */
+async function connect(device, name) {
+  const { webSocket } = await go(`${ACCOUNT}/device/connect`, { headers: { Authorization: `Bearer ${device.token}`, Upgrade: "websocket" } });
+  const state = { got: [], closed: new Promise((resolve) => webSocket.addEventListener("close", ({ code }) => resolve(code))) };
+  webSocket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(data);
+    state.got.push(message);
+    webSocket.send(JSON.stringify({ id: message.id, status: 200, content_type: "application/json", body: `"${name}"` }));
+  });
+  webSocket.accept();
+  return state;
+}
+
+/** Агент проходит весь путь: регистрация, согласие, Google, обмен кода. */
+async function agent(user, decision = "approve") {
+  const redirect = "https://claude.ai/api/mcp/auth_callback";
+  const client = await (await go(`${ACCOUNT}/oauth/register`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_name: "<b>Claude</b>", redirect_uris: [redirect], token_endpoint_auth_method: "none" }),
+  })).json();
+  const verifier = b64(randomBytes(32));
+  const url = `${ACCOUNT}/authorize?` + new URLSearchParams({
+    response_type: "code", client_id: client.client_id, redirect_uri: redirect, scope: "map", state: "s",
+    code_challenge: s256(verifier), code_challenge_method: "S256", resource: MCP,
+  });
+  const page = await go(url);
+  const html = await page.text();
+  assert.ok(!html.includes("<b>Claude</b>"), "имя агента выводится без разметки");
+  assert.ok(html.includes("claude.ai"));
+  assert.equal(page.headers.get("X-Frame-Options"), "DENY");
+  const form = new URLSearchParams({ handle: /name="handle" value="([^"]+)"/.exec(html)[1], decision });
+  const post = (cookie) => go(url, { method: "POST", body: form.toString(), headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie } });
+  assert.equal((await post("")).status, 400, "чужой браузер не может согласиться за владельца");
+  const agreed = await post(cookies(page));
+  if (decision !== "approve") return new URL(agreed.headers.get("Location"));
+  const back = new URL((await google(agreed, user)).headers.get("Location"));
+  assert.equal(back.origin, "https://claude.ai");
+  const answer = await go(`${ACCOUNT}/oauth/token`, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code", code: back.searchParams.get("code"), redirect_uri: redirect,
+      client_id: client.client_id, code_verifier: verifier, resource: MCP,
+    }).toString(),
+  });
+  assert.equal(answer.status, 200, await answer.clone().text());
+  return (await answer.json()).access_token;
+}
+
+const ask = (token) => go(MCP, {
+  method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+});
+
+describe("аккаунт", { concurrency: true }, () => {
+  it("вход привязан к браузеру и программе, код действует один раз", async () => {
+    const verifier = b64(randomBytes(32));
+    const started = await begin(verifier);
+    assert.equal((await google(started, "eve", {}, "")).status, 400, "другой браузер");
+    assert.equal((await google(started, "eve")).status, 400, "вход уже использован");
+    const back = new URL((await google(await begin(verifier), "anna")).headers.get("Location"));
+    const code = back.searchParams.get("code");
+    assert.equal((await exchange(code, "другая программа", "x")).status, 400);
+    assert.equal((await exchange(code, verifier, "x")).status, 400, "код сгорает после первой попытки");
+    assert.equal((await go(`${ACCOUNT}/app?challenge=${s256("x")}&port=80&state=0123456789abcdef`)).status, 400);
+  });
+
+  it("поддельный ответ Google отклоняется", async () => {
+    for (const change of [{ aud: "other" }, { nonce: "other" }, { iss: "https://evil.example" }, { exp: 1 }, { email_verified: false }, { sub: "" }]) {
+      assert.equal((await google(await begin("v".repeat(43)), "anna", change)).status, 400, JSON.stringify(change));
+    }
+  });
+
+  it("чужой аккаунт не видит устройства и не может им писать", async () => {
+    const [laptop, server, stranger] = [await signIn("anna", " Ноутбук\n "), await signIn("anna", "Сервер"), await signIn("boris", "Чужой")];
+    await call(server, "update", { server: true });
+    const host = await connect(server, "сервер");
+    const seen = await list(laptop);
+    assert.equal(seen.email, "anna@example.com");
+    assert.deepEqual(seen.devices.map(({ name, server, online }) => [name, server, online]), [["Ноутбук", false, false], ["Сервер", true, true]]);
+    assert.ok(!JSON.stringify(seen).includes("token"));
+    assert.deepEqual((await list(stranger)).devices.map(({ name }) => name), ["Чужой"]);
+    assert.equal((await call(stranger, "send", { to: server.id, body: "x" })).status, 404);
+    assert.deepEqual(await (await call(stranger, "remove", { id: server.id })).json(), { ok: false });
+
+    const sent = await call(laptop, "send", { to: server.id, body: "привет", from: { name: "Подмена" } });
+    assert.deepEqual(await sent.json(), { body: '"сервер"' });
+    assert.deepEqual(host.got[0].from, { id: laptop.id, name: "Ноутбук" });
+    assert.equal((await call(server, "send", { to: laptop.id, body: "x" })).status, 503, "ноутбук не в сети");
+
+    // Ключ одного аккаунта не подходит к другому, даже если подставить чужой номер.
+    const mixed = `pgd_${server.token.split("_")[1]}_${stranger.token.split("_")[2]}`;
+    assert.equal((await call({ token: mixed }, "list")).status, 401);
+  });
+
+  it("отключённое устройство теряет связь и доступ сразу", async () => {
+    const [laptop, lost] = [await signIn("vera", "Ноутбук"), await signIn("vera", "Потерянный")];
+    const socket = await connect(lost, "потерянный");
+    assert.deepEqual(await (await call(laptop, "remove", { id: lost.id })).json(), { ok: true });
+    assert.equal(await socket.closed, 4003);
+    assert.equal((await call(lost, "list")).status, 401);
+    assert.equal((await go(`${ACCOUNT}/device/connect`, { headers: { Authorization: `Bearer ${lost.token}`, Upgrade: "websocket" } })).status, 401);
+  });
+
+  it("агент попадает только в карту того, кто вошёл", async () => {
+    const [laptop, server, other] = [await signIn("gleb", "Ноутбук"), await signIn("gleb", "Сервер"), await signIn("dina", "Чужой")];
+    await call(server, "update", { server: true });
+    await connect(server, "карта сервера");
+    await connect(laptop, "карта ноутбука");
+    await connect(other, "чужая карта");
+    const refused = await ask();
+    assert.equal(refused.status, 401);
+    assert.match(refused.headers.get("WWW-Authenticate"), /resource_metadata=/);
+    assert.equal((await ask(laptop.token)).status, 401, "ключ устройства не заменяет доступ агента");
+
+    const token = await agent("gleb");
+    assert.equal(await (await ask(token)).json(), "карта сервера");
+    await call(laptop, "remove", { id: server.id });
+    assert.equal(await (await ask(token)).json(), "карта ноутбука");
+    await call(laptop, "remove", { id: laptop.id });
+    assert.match((await (await ask(token)).json()).error.message, /не в сети/);
+    assert.equal((await call({ token }, "list")).status, 401, "доступ агента не открывает список устройств");
+  });
+
+  it("отказ владельца возвращается агенту", async () => {
+    assert.equal((await agent("gleb", "deny")).searchParams.get("error"), "access_denied");
+  });
+});

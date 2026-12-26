@@ -1,0 +1,14 @@
+{
+  "name": "polygram-account",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
