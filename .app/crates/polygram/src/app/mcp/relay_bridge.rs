@@ -24,7 +24,6 @@ pub(crate) enum Link {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
     Map,
-    ClaudeCode,
     /// Устройство аккаунта: команды агентов карте и сообщения других устройств.
     Account,
 }
@@ -33,7 +32,6 @@ impl Purpose {
     fn argument(self) -> &'static str {
         match self {
             Self::Map => "--relay",
-            Self::ClaudeCode => "--claude-relay",
             Self::Account => "--account-relay",
         }
     }

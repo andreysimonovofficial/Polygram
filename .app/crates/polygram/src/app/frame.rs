@@ -12,7 +12,6 @@ impl PolygramApp {
         self.tick_mcp();
         self.agent_access.tick(ctx);
         self.claude.tick_link(ctx);
-        self.tick_account(ctx);
         self.tick_claude();
         self.advance_updates(ctx, true);
         persistence::autosave(self);
@@ -59,7 +58,6 @@ impl eframe::App for PolygramApp {
         }
         self.tick_voice();
         self.claude.tick_link(ui.ctx());
-        self.tick_account(ui.ctx());
         self.tick_claude();
         self.tick_results();
         self.tick_production();
@@ -113,7 +111,7 @@ mod tests {
         let answer = std::thread::spawn(move || {
             ureq::post(&format!("http://127.0.0.1:{}/rpc", connection["port"]))
                 .set("Authorization", &format!("Bearer {}", connection["token"].as_str().unwrap()))
-                .send_json(serde_json::json!({"method": "claude_link", "params": {"body": "x"}}))
+                .send_json(serde_json::json!({"method": "account_message", "params": {"kind": "device", "from": {"id": "a"}, "body": "x"}}))
                 .expect("answer")
                 .into_string()
                 .expect("text")
@@ -124,7 +122,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(answer.is_finished());
-        assert!(answer.join().expect("client").contains("denied"));
+        assert!(answer.join().expect("client").contains("больше не сервер"));
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove hidden directory");
     }

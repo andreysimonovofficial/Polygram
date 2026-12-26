@@ -145,21 +145,17 @@ fn only_the_users_own_message_gets_the_chosen_access() {
 }
 
 #[test]
-fn the_server_has_its_own_folder_sessions_and_files() {
+fn a_task_waits_for_the_sleeping_server_or_runs_here_by_choice() {
     let (mut app, directory) = app_with_claude("claude_server_chat", ClaudeAccess::Edit);
     std::fs::write(directory.join("бургер.png"), "").unwrap();
     let here = say(&mut app, "Сделай");
+    assert!(!here.server);
     answer(&mut app, &here, "local");
-    let local = app.sidebar.chats["205"].last().unwrap().claude.clone();
     let mut config = app.sidebar.node_config("205");
-    config.claude.server = true;
-    app.sidebar.set_node_config("205", config.clone());
-    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-    // Папка этого компьютера за серверную не сходит.
-    assert!(app.submit_claude(&target, "x", "", "Сделай".to_owned(), true).is_err());
+    config.claude.success = app.sidebar.chats["205"].last().unwrap().claude.clone();
     config.claude.server_folder.clone_from(&config.claude.folder);
-    config.claude.success = local;
     app.sidebar.set_node_config("205", config);
+    app.claude.sleeping_server_for_tests();
 
     let request = say(&mut app, "Нарисуй");
     assert!(request.server && !request.map);
@@ -167,12 +163,37 @@ fn the_server_has_its_own_folder_sessions_and_files() {
     // Даже при одинаковом пути сессию другого компьютера не продолжают.
     assert_eq!(app.claude_start(&request).0, Start::New);
     app.tick_claude();
-    assert!(app.claude.runs.is_empty());
-    assert!(app.sidebar.chats["205"].last().unwrap().text.contains("Сервер не подключён"));
+    assert_eq!(app.claude.queue.len(), 1);
+    assert!(app.claude.waits_for_server("205") && app.claude.activity("205").unwrap().contains("не в сети"));
+    // Обновлению такая задача не мешает: она сохраняется вместе с картой.
+    assert!(!app.claude.working());
+    assert_eq!(app.claude.waiting_for_server(), [request.clone()]);
 
-    let request = say(&mut app, "Ещё раз");
+    app.run_waiting_here(Some("другой"));
+    assert!(app.claude.queue[0].server);
+    app.run_waiting_here(Some("205"));
+    let moved = &app.claude.queue[0];
+    assert!(!moved.server && moved.map && !app.claude.waits_for_server("205"));
+    assert_eq!(moved.folder, app.sidebar.node_config("205").claude.folder);
+
     app.finish_claude(&request, Ok("Готово: `бургер.png`".to_owned()), None);
     assert!(app.sidebar.chats["205"].last().unwrap().widgets.is_empty());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_chat_without_a_folder_works_in_the_usual_one() {
+    let (mut app, directory) = app_with_claude("claude_usual_folder", ClaudeAccess::Edit);
+    let mut config = app.sidebar.node_config("205");
+    config.claude.folder.clear();
+    app.sidebar.set_node_config("205", config.clone());
+    let request = say(&mut app, "Сделай");
+    assert!(std::path::Path::new(&request.folder).is_dir() && request.folder.ends_with("Проекты"));
+    config.claude.folder = "C:\\нет такой".to_owned();
+    app.sidebar.set_node_config("205", config);
+    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    assert!(app.submit_claude(&target, "x", "", "Сделай".to_owned(), true).is_err());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

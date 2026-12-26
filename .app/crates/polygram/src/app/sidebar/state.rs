@@ -130,6 +130,10 @@ pub enum ChatActionKind {
         target_id: String,
     },
     ConnectClaude,
+    /// Не ждать сервер: выполнить задачу на этом компьютере.
+    RunClaudeHere {
+        target_id: String,
+    },
     OpenTodo {
         target_id: String,
     },

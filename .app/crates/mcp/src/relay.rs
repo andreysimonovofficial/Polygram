@@ -31,10 +31,9 @@ const REPLACED: u16 = 4001;
 
 type Service = StreamableHttpService<PolygramMcp, LocalSessionManager>;
 
-/// Куда идут команды: к инструментам карты или, не читая, к связи с Claude Code.
+/// Куда идут команды: к инструментам карты или, не читая, к приложению.
 enum Handler {
     Map(Box<Service>),
-    ClaudeCode,
     /// Команды агентов — карте, сообщения других устройств — приложению.
     Account(Box<Service>),
 }
@@ -43,7 +42,6 @@ enum Handler {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
     Map,
-    ClaudeCode,
     Account,
 }
 
@@ -102,7 +100,6 @@ async fn parent_closed() {
 async fn keep_connected(url: &str, key: &str, mode: Mode) -> anyhow::Result<()> {
     let handler = match mode {
         Mode::Map => Handler::Map(Box::new(service())),
-        Mode::ClaudeCode => Handler::ClaudeCode,
         Mode::Account => Handler::Account(Box::new(service())),
     };
     let handler = Arc::new(handler);
@@ -200,10 +197,6 @@ async fn answer(handler: &Handler, incoming: Incoming) -> Outgoing {
     let id = incoming.id.clone();
     let result = match handler {
         Handler::Map(service) => execute(service, incoming).await,
-        Handler::ClaudeCode => {
-            let params = serde_json::json!({ "body": incoming.body });
-            pass_to_app(incoming.id, "claude_link", params).await
-        }
         Handler::Account(service) if incoming.kind == "map" => execute(service, incoming).await,
         Handler::Account(_) => {
             let params = serde_json::json!({ "kind": incoming.kind, "from": incoming.from, "body": incoming.body });

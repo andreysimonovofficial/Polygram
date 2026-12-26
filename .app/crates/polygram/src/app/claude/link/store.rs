@@ -1,9 +1,6 @@
-//! Секреты связи лежат в Диспетчере учётных данных Windows, а не в карте и файлах.
+//! Ключи связи лежат в Диспетчере учётных данных Windows, а не в карте и файлах.
 
 use crate::app::voice::key_store;
-
-pub(super) const HOST: &str = "CLAUDE_SERVER_HOST";
-pub(super) const LAPTOP: &str = "CLAUDE_SERVER_LAPTOP";
 
 // Тесты не трогают настоящее хранилище пользователя.
 pub(super) fn load(name: &str) -> Option<String> {

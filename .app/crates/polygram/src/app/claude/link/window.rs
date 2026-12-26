@@ -1,200 +1,178 @@
-//! Раздел настроек «Устройства»: аккаунт, список устройств и связь между ними.
+//! Раздел настроек «Устройства»: вход, список, галочка «Это сервер» и где работают агенты.
 
 use egui::Ui;
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
-use super::{ClaudeLinks, Host};
-use crate::app::claude::ClaudeAccess;
-use crate::app::mcp::relay_bridge::Link;
+use super::{client::Newcomer, ClaudeLinks};
 use crate::app::{design, PolygramApp};
 
 pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
-    let wanted = super::account::render(ui, &theme, links);
-    if links.connected() {
-        ui.add_space(28.0);
-        design::section_title(ui, &theme, "Связанный сервер");
-        render_laptop(ui, &theme, links);
-    }
-    if links.host.enabled && links.host.taken() {
-        ui.add_space(28.0);
-        design::section_title(ui, &theme, "Доступ к этому компьютеру");
-        render_host(ui, &theme, &mut links.host);
+    if links.account.signed_in() {
+        render_list(ui, &theme, links);
+        ui.add_space(24.0);
+        render_server(ui, &theme, links);
+        let before = links.server().is_some();
+        render_place(ui, &theme, links);
+        let here = before && links.server().is_none();
+        if here {
+            app.run_waiting_here(None);
+        }
     } else {
-        // Запасной путь для тех, кто не входит в аккаунт.
-        ui.add_space(20.0);
-        egui::CollapsingHeader::new("Связать по коду, без аккаунта")
-            .default_open(links.host.enabled)
-            .show(ui, |ui| {
-                if !links.connected() {
-                    render_laptop(ui, &theme, links);
-                    ui.add_space(12.0);
-                }
-                render_host(ui, &theme, &mut links.host);
-            });
+        render_sign_in(ui, &theme, links);
     }
-    if let Some((server, folder)) = wanted {
-        let request = serde_json::json!({ "server_id": server, "folder": folder });
-        if let Err(error) = app.request_device_link(&request) {
-            app.claude.links.account.notice = error;
+    let links = &app.claude.links;
+    for notice in [&links.account.notice, &links.host.notice] {
+        if !notice.is_empty() {
+            ui.add_space(8.0);
+            design::label(ui, &theme, notice);
         }
     }
 }
 
-pub(super) fn status(ui: &mut Ui, theme: &Theme, ready: bool, text: &str) {
-    ui.horizontal(|ui| {
-        design::status_dot(ui, if ready { theme.status_running } else { theme.status_deficit });
-        design::label(ui, theme, text);
-    });
-}
-
-fn render_laptop(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
-    let waiting = links.waiting.is_some();
-    if !links.connected() {
-        design::muted(
-            ui,
-            theme,
-            "Здесь вставьте код с другого компьютера или, наоборот, создайте код для него.",
-        );
+fn render_sign_in(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
+    if links.account.signing_in() {
+        design::label(ui, theme, "Завершите вход в браузере.");
         ui.add_space(6.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut links.code_input)
-                .password(true)
-                .hint_text("Код с сервера")
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(6.0);
-        ui.add_enabled_ui(!waiting && !links.code_input.trim().is_empty(), |ui| {
-            if design::primary_button(ui, theme, if waiting { "Подключаюсь…" } else { "Подключить" }).clicked() {
-                links.pair();
-            }
-        });
-    } else {
-        match (&links.info, waiting) {
-            (_, true) => {
-                design::label(ui, theme, "Проверяю связь…");
-            }
-            (Some(info), _) => {
-                status(ui, theme, true, "Сервер на связи");
-                let text = if info.folders.is_empty() {
-                    "Папки ещё не разрешены: добавьте их на сервере.".to_owned()
-                } else {
-                    format!("Папки: {}. Разрешено: {}.", info.folders.join(", "), info.access.title().to_lowercase())
-                };
-                design::muted(ui, theme, text);
-                design::muted(ui, theme, "Сервер выбирают в настройках Отдела или Процесса.");
-            }
-            (None, _) => status(ui, theme, false, "Сервер не отвечает"),
+        if design::secondary_button(ui, theme, "Отмена").clicked() {
+            links.account.cancel_sign_in();
         }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.add_enabled_ui(!waiting, |ui| {
-                if design::secondary_button(ui, theme, "Проверить").clicked() {
-                    links.check();
-                }
-            });
-            if design::secondary_button(ui, theme, "Отключиться").clicked() {
-                links.forget();
-            }
-        });
+        return;
     }
-    if !links.notice.is_empty() {
-        ui.add_space(6.0);
-        design::label(ui, theme, &links.notice);
-    }
-}
-
-fn render_host(ui: &mut Ui, theme: &Theme, host: &mut Host) {
-    let mut enabled = host.enabled;
-    if ui.checkbox(&mut enabled, "Разрешить работу на этом компьютере с другого устройства").changed() {
-        if enabled {
-            host.turn_on(&ui.ctx().clone());
-        } else {
-            host.turn_off();
-        }
-    }
-    if host.enabled {
-        render_allowed(ui, theme, host);
-    }
-    if !host.notice.is_empty() {
-        ui.add_space(6.0);
-        design::label(ui, theme, &host.notice);
-    }
-}
-
-fn render_allowed(ui: &mut Ui, theme: &Theme, host: &mut Host) {
-    match host.link() {
-        Link::Connected => status(ui, theme, true, "На связи"),
-        Link::Replaced => status(ui, theme, false, "С этим кодом работает другой Polygram. Создайте новый код."),
-        Link::Connecting => status(ui, theme, false, "Подключаюсь…"),
-        Link::Off | Link::Offline => status(ui, theme, false, "Нет связи. Восстановится сама, когда появится интернет."),
-    }
+    design::label(ui, theme, "Войдите на каждом своём компьютере. Они сами найдут друг друга.");
     ui.add_space(8.0);
-
-    let paired = host.secret.as_ref().is_some_and(|secret| secret.device.is_some());
-    if paired {
-        design::label(ui, theme, "Связан с одним Вашим устройством. Другие подключиться не могут.");
-        if design::secondary_button(ui, theme, "Отключить это устройство").clicked() {
-            host.new_code(&ui.ctx().clone());
-        }
-    } else if let Some(left) = host.pairing_left() {
-        design::label(ui, theme, format!("Код действует ещё {} мин и подключает один ноутбук.", left.as_secs() / 60 + 1));
-        if design::primary_button(ui, theme, "Скопировать код").clicked() {
-            if let Some(secret) = &host.secret {
-                ui.ctx().copy_text(secret.code_text());
-                host.notice = "Код скопирован. Перенесите его только на свой ноутбук.".to_owned();
-            }
-        }
-    } else {
-        design::label(ui, theme, "Код устарел, ноутбук не подключён.");
-        if design::primary_button(ui, theme, "Создать код").clicked() {
-            host.new_code(&ui.ctx().clone());
-        }
+    if design::primary_button(ui, theme, "Войти через Google").clicked() {
+        links.account.sign_in();
     }
+}
 
-    ui.add_space(12.0);
-    design::muted(ui, theme, "Доступные папки");
-    let mut removed = None;
-    for (index, folder) in host.settings.folders.iter().enumerate() {
-        ui.horizontal(|ui| {
-            design::label(ui, theme, folder);
-            if design::icon_button(ui, theme, Lucide::X, "Убрать папку").clicked() {
-                removed = Some(index);
-            }
+fn render_list(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
+    let Some(listing) = links.account.listing.clone() else {
+        design::label(ui, theme, "Получаю список устройств…");
+        return;
+    };
+    design::muted(ui, theme, &listing.email);
+    ui.add_space(4.0);
+    let busy = links.account.busy();
+    for device in &listing.devices {
+        ui.push_id(&device.id, |ui| {
+            let row = egui::vec2(ui.available_width(), 34.0);
+            ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                design::status_dot(ui, if device.online { theme.status_running } else { theme.status_deficit });
+                design::label(ui, theme, &device.name);
+                let notes: Vec<&str> = [
+                    (device.id == listing.me, "этот компьютер"),
+                    (device.server, "сервер"),
+                    (!device.online, "не в сети"),
+                ]
+                .into_iter()
+                .filter_map(|(shown, note)| shown.then_some(note))
+                .collect();
+                design::muted(ui, theme, notes.join(", "));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if design::icon_button(ui, theme, Lucide::X, "Убрать из аккаунта").clicked() {
+                            let id = device.id.clone();
+                            links.account.change(move |api| api.remove(&id));
+                        }
+                    });
+                    if links.host.waiting.iter().any(|known| known.id == device.id)
+                        && design::secondary_button(ui, theme, "Это мой компьютер").clicked()
+                    {
+                        links.host.approve(&device.id);
+                    }
+                });
+            });
         });
     }
-    let before = host.settings.access;
-    let mut changed = removed.is_some();
-    if let Some(index) = removed {
-        host.settings.folders.remove(index);
-    }
-    if design::secondary_button(ui, theme, "Добавить папку").clicked() {
-        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-            let folder = folder.to_string_lossy().into_owned();
-            if !host.settings.folders.contains(&folder) {
-                host.settings.folders.push(folder);
-                changed = true;
-            }
-        }
-    }
-    ui.add_space(10.0);
-    design::muted(ui, theme, "Что разрешено");
-    egui::ComboBox::from_id_salt("claude_server_access")
-        .selected_text(before.title())
-        .width(320.0)
-        .show_ui(ui, |ui| {
-            for access in ClaudeAccess::ALL {
-                ui.selectable_value(&mut host.settings.access, access, access.title());
-            }
-        });
-    if changed || before != host.settings.access {
-        host.save_settings();
+}
+
+fn render_server(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
+    let mut server = links.host.settings.server;
+    if ui.checkbox(&mut server, "Этот компьютер — сервер").changed() {
+        links.set_server(server);
     }
     design::muted(
         ui,
         theme,
-        "Polygram здесь должен быть открыт. Сообщения зашифрованы между устройствами.",
+        "Агенты с других Ваших устройств работают на нём: открывают файлы и выполняют команды. Включается вместе с Windows.",
     );
+}
+
+/// Выбор виден, только когда есть из чего выбирать.
+fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
+    let Some(listing) = &links.account.listing else { return };
+    let servers: Vec<_> = listing.devices.iter().filter(|device| device.server && device.id != listing.me).cloned().collect();
+    if servers.is_empty() {
+        return;
+    }
+    ui.add_space(24.0);
+    design::section_title(ui, theme, "Где работают агенты");
+    let chosen = links.server();
+    let mut place = None;
+    for device in &servers {
+        let here = chosen.as_ref().is_some_and(|server| server.id == device.id);
+        if ui.radio(here, format!("На сервере {}", device.name)).clicked() {
+            place = Some(Some(Newcomer { id: device.id.clone(), name: device.name.clone() }));
+        }
+    }
+    if ui.radio(chosen.is_none(), "На этом компьютере").clicked() {
+        place = Some(None);
+    }
+    if let Some(server) = &chosen {
+        ui.add_space(4.0);
+        if !server.online {
+            design::muted(ui, theme, "Сервер не в сети. Задачи подождут его или выполнятся здесь, если выберете этот компьютер.");
+        } else if links.ready() {
+            design::muted(ui, theme, "Всё готово: отдельно ничего связывать не нужно.");
+        } else if links.problem.is_empty() {
+            design::muted(ui, theme, "Соединяюсь…");
+        } else {
+            design::muted(ui, theme, &links.problem);
+        }
+    }
+    if let Some(place) = place {
+        links.choose(place);
+    }
+}
+
+/// Третий и следующие компьютеры владелец узнаёт сам: украденного входа в Google мало для доступа к серверу.
+pub(crate) fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
+    let theme = app.canvas.theme;
+    let links = &mut app.claude.links;
+    let Some(device) = links.info.as_ref().and_then(|info| info.waiting.first()).cloned() else { return };
+    let mut mine = None;
+    egui::Modal::new(egui::Id::new("account_new_computer"))
+        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
+        .frame(design::window_frame(&theme))
+        .show(ctx, |ui| {
+            ui.set_width(460.0);
+            egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+                design::window_title(ui, &theme, "Это Ваш компьютер?");
+                ui.add_space(12.0);
+                let text = format!("«{}» вошёл в Ваш аккаунт и хочет работать на сервере.", device.name);
+                ui.add(egui::Label::new(text).wrap());
+                ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    if design::primary_button(ui, &theme, "Да, это мой").clicked() {
+                        mine = Some(true);
+                    }
+                    if design::secondary_button(ui, &theme, "Нет, отключить").clicked() {
+                        mine = Some(false);
+                    }
+                });
+            });
+        });
+    match mine {
+        Some(true) => links.approve(device.id),
+        Some(false) => {
+            if let Some(info) = &mut links.info {
+                info.waiting.clear();
+            }
+            links.account.change(move |api| api.remove(&device.id));
+        }
+        None => {}
+    }
 }

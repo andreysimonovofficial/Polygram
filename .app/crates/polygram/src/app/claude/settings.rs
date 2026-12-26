@@ -22,21 +22,14 @@ pub(crate) fn render(
     if !before.enabled {
         // Человек отвечает сам, поэтому Claude Code работает только за Агента.
         config.entity = NodeEntityKind::Agent;
+        // На сервере агент работает с файлами, браузером и командами, личный компьютер по умолчанию только читает.
+        if app.claude.links.server().is_some() {
+            config.claude.access = ClaudeAccess::Auto;
+        }
     }
     ui.add_space(8.0);
     let link = &mut config.claude;
-    ui.radio_value(&mut link.server, false, "На этом компьютере");
-    ui.radio_value(&mut link.server, true, "На сервере");
-    ui.add_space(8.0);
-    if link.server {
-        render_server(ui, app, target_id, link);
-    } else {
-        render_here(ui, app, link);
-    }
-    if link.server != before.server {
-        // Сессии одного компьютера на другом не открыть.
-        link.success = None;
-    }
+    render_place(ui, app, link);
 
     ui.add_space(10.0);
     design::muted(ui, &theme, "Что разрешено");
@@ -76,62 +69,47 @@ pub(crate) fn render(
     config.claude != before
 }
 
-fn render_here(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
+/// Место одно для всех чатов и выбирается в «Устройствах», здесь — только своя папка.
+fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
     let theme = app.canvas.theme;
-    if design::secondary_button(ui, &theme, "Вход в Claude Code").clicked() {
-        app.open_settings(Section::Agents);
-    }
-    ui.add_space(10.0);
-    design::muted(ui, &theme, "Папка, в которой работает Claude Code");
-    if !link.folder.is_empty() {
-        design::label(ui, &theme, &link.folder);
-    }
-    if design::secondary_button(ui, &theme, "Выбрать папку").clicked() {
-        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-            let folder = folder.to_string_lossy().into_owned();
-            if folder != link.folder {
-                link.folder = folder;
-                link.success = None;
-            }
-        }
-    }
-}
-
-fn render_server(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, link: &mut ClaudeLink) {
-    let theme = app.canvas.theme;
-    let connected = app.claude.links.connected();
-    let label = if connected { "Устройства" } else { "Подключить сервер" };
-    if design::secondary_button(ui, &theme, label).clicked() {
-        app.open_settings(Section::Devices);
-    }
-    if !connected {
-        design::muted(ui, &theme, "Сервер ещё не подключён.");
-        return;
-    }
-    ui.add_space(10.0);
-    design::muted(ui, &theme, "Папка на сервере, в которой работает Claude Code");
-    let Some(info) = &app.claude.links.info else {
-        if !link.server_folder.is_empty() {
-            design::label(ui, &theme, &link.server_folder);
-        }
-        if design::secondary_button(ui, &theme, "Показать папки сервера").clicked() {
+    let server = app.claude.links.server();
+    match &server {
+        Some(server) if server.online => design::label(ui, &theme, format!("Работает на сервере {}", server.name)),
+        Some(server) => design::label(ui, &theme, format!("Работает на сервере {}, он не в сети", server.name)),
+        None => design::label(ui, &theme, "Работает на этом компьютере"),
+    };
+    ui.horizontal(|ui| {
+        if design::secondary_button(ui, &theme, "Сменить место").clicked() {
             app.open_settings(Section::Devices);
         }
-        return;
-    };
-    let before = link.server_folder.clone();
-    egui::ComboBox::from_id_salt(("claude_server_folder", target_id))
-        .selected_text(if before.is_empty() { "Выберите папку" } else { &before })
-        .width(320.0)
-        .show_ui(ui, |ui| {
-            for folder in &info.folders {
-                ui.selectable_value(&mut link.server_folder, folder.clone(), folder);
+        if server.is_none() && design::secondary_button(ui, &theme, "Вход в Claude Code").clicked() {
+            app.open_settings(Section::Agents);
+        }
+    });
+    ui.add_space(10.0);
+    design::muted(ui, &theme, "Папка");
+    let folder = if server.is_some() { &mut link.server_folder } else { &mut link.folder };
+    let before = folder.clone();
+    if server.is_some() {
+        ui.add(
+            egui::TextEdit::singleline(folder)
+                .hint_text("Обычная папка Polygram на сервере")
+                .desired_width(f32::INFINITY),
+        );
+    } else {
+        design::label(ui, &theme, if folder.is_empty() { "Обычная папка Polygram" } else { folder.as_str() });
+        ui.horizontal(|ui| {
+            if design::secondary_button(ui, &theme, "Другая папка").clicked() {
+                if let Some(chosen) = rfd::FileDialog::new().pick_folder() {
+                    *folder = chosen.to_string_lossy().into_owned();
+                }
+            }
+            if !folder.is_empty() && design::secondary_button(ui, &theme, "Вернуть обычную").clicked() {
+                folder.clear();
             }
         });
-    if link.server_folder != before {
-        link.success = None;
     }
-    if link.access > info.access {
-        design::muted(ui, &theme, format!("Сервер разрешает не больше, чем «{}».", info.access.title()));
+    if *folder != before {
+        link.success = None;
     }
 }

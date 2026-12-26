@@ -201,7 +201,7 @@ fn sessions_archive_and_view_survive_restart_and_running_becomes_error() {
     state.begin_production_session("dead", "run-2", None);
 
     let mut restored = roundtrip(&state);
-    assert!(restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()])));
+    assert!(restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()]), &[]));
     assert!(restored.session("205", &first).unwrap().archived);
     assert_eq!(restored.shown_session("205").unwrap().id, first);
     let interrupted = restored.session("205", &hanging).unwrap();
@@ -209,7 +209,7 @@ fn sessions_archive_and_view_survive_restart_and_running_becomes_error() {
     assert!(interrupted.finished.is_some());
     assert!(restored.running_production_session("alive").is_some());
     assert!(restored.running_production_session("dead").is_none());
-    assert!(!restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()])));
+    assert!(!restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()]), &[]));
 }
 
 #[test]

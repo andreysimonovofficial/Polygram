@@ -27,6 +27,7 @@ pub fn show(
     recipients: &[SidebarTarget],
     target_text_active: bool,
     claude_activity: Option<&str>,
+    waits_for_server: bool,
     paused: bool,
 ) -> composer::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
@@ -126,6 +127,15 @@ pub fn show(
                                             .on_hover_text(&voice_data.status_title);
                                     } else if let Some(activity) = claude_activity {
                                         render_live_line(ui, activity);
+                                        if waits_for_server && ui.small_button("Выполнить здесь").clicked() {
+                                            action.widget_actions.push(ChatAction {
+                                                id: format!("run-claude-here:{}", target.id),
+                                                label: "Выполнить здесь".to_owned(),
+                                                kind: ChatActionKind::RunClaudeHere {
+                                                    target_id: target.id.clone(),
+                                                },
+                                            });
+                                        }
                                         if ui.small_button("Остановить").clicked() {
                                             action.widget_actions.push(ChatAction {
                                                 id: format!("stop-claude:{}", target.id),
@@ -514,7 +524,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, false);
+                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, false, false);
                     });
                 });
             });

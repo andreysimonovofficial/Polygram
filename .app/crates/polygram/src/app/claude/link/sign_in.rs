@@ -10,7 +10,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::json;
 
 use super::api::{post, Failure, ADDRESS};
-use crate::app::claude::link::secure::{hex, random};
+use super::secure::{hex, random};
 
 const PATIENCE: Duration = Duration::from_secs(10 * 60);
 const PAGE: &str = "<!doctype html><html lang=\"ru\"><meta charset=\"utf-8\"><title>Polygram</title><p>Готово. Вернитесь в Polygram, эту страницу можно закрыть.</p></html>";

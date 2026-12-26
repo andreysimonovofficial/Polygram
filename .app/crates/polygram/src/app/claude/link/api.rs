@@ -67,17 +67,13 @@ impl Api {
         (self.0)("remove", &json!({ "id": id })).map(|_| ())
     }
 
-    /// Сообщение Polygram на другом устройстве и его ответ.
+    /// Сообщение Polygram на другом устройстве и его ответ. Ошибка — сообщение не дошло.
     pub(super) fn send(&self, to: &str, message: &JsonValue) -> Result<JsonValue, String> {
         let answer = (self.0)("send", &json!({ "to": to, "body": message.to_string() })).map_err(Failure::text)?;
-        let reply: JsonValue = answer["body"]
+        answer["body"]
             .as_str()
             .and_then(|body| serde_json::from_str(body).ok())
-            .ok_or("Другое устройство ответило непонятно. Обновите на нём Polygram.")?;
-        match reply["error"].as_str() {
-            Some(error) => Err(error.to_owned()),
-            None => Ok(reply),
-        }
+            .ok_or_else(|| "Другое устройство ответило непонятно. Обновите на нём Polygram.".to_owned())
     }
 }
 

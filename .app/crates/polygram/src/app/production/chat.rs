@@ -68,6 +68,10 @@ impl PolygramApp {
                 self.stop_claude(&target_id);
                 Ok(())
             }
+            ChatActionKind::RunClaudeHere { target_id } => {
+                self.run_waiting_here(Some(&target_id));
+                Ok(())
+            }
             ChatActionKind::ConnectClaude => {
                 self.open_settings(crate::app::settings_window::Section::Agents);
                 Ok(())

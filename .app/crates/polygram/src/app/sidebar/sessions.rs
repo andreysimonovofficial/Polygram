@@ -692,7 +692,7 @@ impl SidebarState {
 
     /// После перезапуска запросы к моделям не продолжаются. Производственные шаги
     /// из `active_production` закрывает планировщик: их результат мог успеть записаться.
-    pub fn interrupt_running_sessions(&mut self, active_production: &BTreeSet<String>) -> bool {
+    pub fn interrupt_running_sessions(&mut self, active_production: &BTreeSet<String>, waiting: &[String]) -> bool {
         let interrupted: Vec<(String, String)> = self
             .sessions
             .iter()
@@ -701,6 +701,7 @@ impl SidebarState {
                     .iter()
                     .filter(|session| {
                         session.status == SessionStatus::Running
+                            && !waiting.contains(&session.id)
                             && !(session.initiator == SessionInitiator::Production
                                 && active_production.contains(target_id))
                     })

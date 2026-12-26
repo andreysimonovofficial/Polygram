@@ -1,4 +1,4 @@
-//! Сторона ноутбука: поручает работу Claude Code на сервере и ждёт ответ.
+//! Поручает работу Claude Code на сервере и ждёт ответ.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -8,40 +8,50 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
-use super::secure::{hex, random, Envelope, Kind, Secret, Side};
+use super::secure::{random_id, Envelope, Secret, Side};
 use crate::app::claude::run::Event;
-use crate::app::claude::{ClaudeAccess, Request, Start};
+use crate::app::claude::{Request, Start};
 
-const ADDRESS: &str = "https://agent.polygram.id/mcp";
 const POLL: Duration = Duration::from_millis(1500);
 /// Короткий обрыв связи работу на сервере не прерывает.
 const PATIENCE: Duration = Duration::from_secs(3 * 60);
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Failure {
-    /// Связь может восстановиться сама.
+    /// Сообщение не дошло: связь может восстановиться сама.
     Offline(String),
     Refused(String),
+    /// Сервер не знает ключ этого устройства: нужен новый.
+    Unknown,
+    /// Устройство ещё не подтверждено владельцем.
+    Waiting,
 }
 
 impl Failure {
     pub(super) fn text(self) -> String {
         match self {
             Self::Offline(text) | Self::Refused(text) => text,
+            Self::Unknown => "Связь с сервером обновляется. Отправьте сообщение ещё раз.".to_owned(),
+            Self::Waiting => "Подтвердите этот компьютер на другом своём устройстве: «Настройки → Устройства».".to_owned(),
         }
     }
 }
 
-/// Что сервер разрешает этому ноутбуку.
-#[derive(Clone, Debug, Default, Deserialize)]
-pub(crate) struct ServerInfo {
-    boot: String,
-    pub(crate) folders: Vec<String>,
-    pub(crate) access: ClaudeAccess,
+/// Компьютер, который ждёт подтверждения владельца.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, serde::Serialize)]
+pub(super) struct Newcomer {
+    pub(super) id: String,
+    pub(super) name: String,
 }
 
-/// Доставляет зашифрованное сообщение серверу и возвращает его ответ.
-pub(super) type Transport = Arc<dyn Fn(&str, &str) -> Result<String, Failure> + Send + Sync>;
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(super) struct ServerInfo {
+    boot: String,
+    pub(super) waiting: Vec<Newcomer>,
+}
+
+/// Доставляет сообщение серверу и возвращает его ответ.
+pub(super) type Transport = Arc<dyn Fn(&JsonValue) -> Result<JsonValue, String> + Send + Sync>;
 
 #[derive(Clone)]
 pub(in crate::app::claude) struct Remote {
@@ -50,64 +60,40 @@ pub(in crate::app::claude) struct Remote {
 }
 
 impl Remote {
-    pub(super) fn new(secret: Secret) -> Self {
-        Self { secret, transport: Arc::new(post) }
-    }
-
-    #[cfg(test)]
-    pub(super) fn with_transport(secret: Secret, transport: Transport) -> Self {
+    pub(super) fn new(secret: Secret, transport: Transport) -> Self {
         Self { secret, transport }
     }
 
-    /// Закрепляет этот ноутбук за сервером и возвращает секрет, который больше никто не знает.
-    pub(super) fn pair(&self) -> Result<Secret, String> {
-        let device = random()?;
-        // Повтор с тем же ключом безопасен: сервер мог закрепить ноутбук, а ответ потеряться.
-        let mut result = Ok(JsonValue::Null);
-        for _ in 0..3 {
-            result = self.call(Kind::Pair, &json!({ "device": hex(&device) }));
-            if !matches!(result, Err(Failure::Offline(_))) {
-                break;
-            }
-            std::thread::sleep(POLL);
-        }
-        result.map_err(Failure::text)?;
-        Ok(self.secret.with_device(device))
-    }
-
     pub(super) fn info(&self) -> Result<ServerInfo, Failure> {
-        let info = self.call(Kind::Work, &json!({ "op": "info" }))?;
+        let info = self.call(&json!({ "op": "info" }))?;
         serde_json::from_value(info).map_err(|_| Failure::Refused("Сервер ответил непонятно. Обновите на нём Polygram.".to_owned()))
     }
 
-    /// Передаёт серверу папку и доступ, которые человек подтвердил здесь.
-    pub(super) fn allow(&self, allowed: &JsonValue) -> Result<(), Failure> {
-        let mut command = allowed.clone();
-        command["boot"] = self.call(Kind::Work, &json!({ "op": "info" }))?["boot"].clone();
-        self.call(Kind::Work, &command).map(|_| ())
+    /// Владелец узнал свой новый компьютер.
+    pub(super) fn approve(&self, id: &str) -> Result<ServerInfo, Failure> {
+        let boot = self.info()?.boot;
+        self.call(&json!({ "op": "approve", "boot": boot, "device": id }))?;
+        self.info()
     }
 
-    fn call(&self, kind: Kind, command: &JsonValue) -> Result<JsonValue, Failure> {
-        let id = random::<16>().map(|bytes| hex(&bytes)).map_err(Failure::Refused)?;
-        let sent = self.secret.seal(kind, Side::Laptop, &id, command).map_err(Failure::Refused)?;
-        let body = serde_json::to_string(&sent).map_err(|error| Failure::Refused(error.to_string()))?;
-        let reply = (self.transport)(&self.secret.route(), &body)?;
-        let value: JsonValue = serde_json::from_str(&reply)
-            .map_err(|_| Failure::Offline("Polygram на сервере не ответил.".to_owned()))?;
-        if value["denied"] == true {
-            return Err(Failure::Refused(
-                "Сервер не принял ключ этого ноутбука. Создайте на сервере новый код и подключитесь заново.".to_owned(),
-            ));
+    fn call(&self, command: &JsonValue) -> Result<JsonValue, Failure> {
+        let id = random_id().map_err(Failure::Refused)?;
+        let sealed = self.secret.seal(Side::Asking, &id, command).map_err(Failure::Refused)?;
+        let reply = (self.transport)(&json!({ "step": "work", "sealed": sealed })).map_err(Failure::Offline)?;
+        if reply["unknown"] == true {
+            return Err(Failure::Unknown);
         }
-        // Так отвечает сам ретранслятор, когда до сервера не дошло.
-        if value.get("error").is_some() {
-            return Err(Failure::Offline("Polygram на сервере не в сети. Откройте его на сервере.".to_owned()));
+        if let Some(error) = reply["error"].as_str() {
+            return Err(Failure::Refused(error.to_owned()));
         }
-        let reply = serde_json::from_value::<Envelope>(value)
+        let reply = serde_json::from_value::<Envelope>(reply["sealed"].clone())
             .ok()
-            .filter(|reply| reply.id == id && reply.kind == kind)
+            .filter(|reply| reply.id == id)
             .and_then(|reply| self.secret.open(Side::Server, &reply))
             .ok_or_else(|| Failure::Refused("Ответ пришёл не от сервера и отброшен.".to_owned()))?;
+        if reply["waiting"] == true {
+            return Err(Failure::Waiting);
+        }
         match reply["error"].as_str() {
             Some(error) => Err(Failure::Refused(error.to_owned())),
             None => Ok(reply),
@@ -121,7 +107,7 @@ impl Remote {
             if stopped.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            match self.call(Kind::Work, command) {
+            match self.call(command) {
                 Ok(reply) if reply["busy"] == true => {}
                 Ok(reply) => return Ok(Some(reply)),
                 Err(Failure::Offline(_)) if started.elapsed() < PATIENCE => {}
@@ -137,7 +123,7 @@ impl Remote {
         let mut boot = String::new();
         let result = self.follow(request, start, stopped, events, &run, &mut boot);
         if stopped.load(Ordering::Relaxed) {
-            let _ = self.call(Kind::Work, &json!({ "op": "stop", "boot": boot, "run": run }));
+            let _ = self.call(&json!({ "op": "stop", "boot": boot, "run": run }));
             return;
         }
         if let Err(error) = result {
@@ -190,24 +176,5 @@ impl Remote {
             let _ = events.send(Event::Finished { result, session: text("session") });
             return Ok(());
         }
-    }
-}
-
-fn post(route: &str, body: &str) -> Result<String, Failure> {
-    let answer = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(70))
-        .redirects(0)
-        .build()
-        .post(ADDRESS)
-        .set("Authorization", &format!("Bearer {route}"))
-        .set("Content-Type", "application/json")
-        .send_string(body);
-    match answer {
-        Ok(answer) => answer
-            .into_string()
-            .map_err(|error| Failure::Offline(format!("Ответ сервера не прочитан: {error}"))),
-        Err(ureq::Error::Status(413, _)) => Err(Failure::Refused("Сообщение слишком длинное для отправки на сервер.".to_owned())),
-        Err(ureq::Error::Status(status, _)) => Err(Failure::Offline(format!("Связь с сервером не удалась, код {status}."))),
-        Err(ureq::Error::Transport(_)) => Err(Failure::Offline("Нет связи с agent.polygram.id. Проверьте интернет.".to_owned())),
     }
 }

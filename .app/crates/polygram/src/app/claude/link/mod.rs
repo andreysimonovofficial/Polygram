@@ -1,137 +1,236 @@
-//! Claude Code на сервере пользователя: ноутбук поручает работу через `agent.polygram.id`.
+//! Устройства одного аккаунта: вошли на обоих — и агенты одного работают на другом.
 //!
-//! Подключается только закреплённый ноутбук, содержимое зашифровано от него до сервера.
-//! Решение описано в `docs/DECISIONS/ADR-014-claude-code-on-server.md`.
+//! Устройства находят друг друга сами. Содержимое зашифровано от одного до другого.
+//! Решение описано в `docs/DECISIONS/ADR-015-account-and-devices.md`.
 
 mod account;
+mod api;
 mod client;
-mod handshake;
 mod host;
 mod secure;
+mod sign_in;
 mod store;
 mod window;
 
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
+use serde_json::{json, Value as JsonValue};
+
+use account::{background, ready, Account};
+use api::Listing;
 pub(super) use client::Remote;
-use client::{Failure, ServerInfo};
+use client::{Failure, Newcomer, ServerInfo};
 use host::Host;
 use secure::Secret;
-pub(crate) use account::render_confirmation;
-pub(crate) use window::render as render_devices;
+pub(crate) use window::{render as render_devices, render_confirmation};
 
-use crate::app::{voice::key_store, PolygramApp};
+use crate::app::{autostart, voice::key_store, PolygramApp};
+
+/// Как часто спрашивать сервер, не появился ли новый компьютер.
+const CHECK: Duration = Duration::from_secs(60);
+const RETRY: Duration = Duration::from_secs(5);
+
+/// Сервер, на котором работают агенты этого компьютера.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Server {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) online: bool,
+}
 
 enum Answer {
-    Paired(Result<Secret, String>),
+    Key(String, Result<Secret, String>),
     Info(Result<ServerInfo, Failure>),
 }
 
-/// Связь этого Polygram с сервером и, если разрешено, с ноутбуком.
 #[derive(Default)]
 pub(super) struct ClaudeLinks {
     host: Host,
-    account: account::Account,
-    /// Секрет закреплённого ноутбука.
-    secret: Option<Secret>,
-    pub(super) info: Option<ServerInfo>,
+    account: Account,
+    /// Ключ сервера, с которым этот компьютер уже познакомился.
+    secret: Option<(String, Secret)>,
+    info: Option<ServerInfo>,
     waiting: Option<Receiver<Answer>>,
-    pub(super) code_input: String,
-    notice: String,
+    next: Option<Instant>,
+    /// Почему сервер на связи, но поручения не принимает.
+    problem: String,
+}
+
+fn secret_name(server: &str) -> String {
+    format!("DEVICE_TO_{server}")
 }
 
 impl ClaudeLinks {
-    pub(super) fn connected(&self) -> bool {
-        self.secret.is_some()
+    pub(super) fn show(&mut self) {
+        self.account.refresh();
+        self.next = None;
     }
 
-    pub(super) fn remote(&self) -> Option<Remote> {
-        self.secret.clone().map(Remote::new)
-    }
-
-    /// Сервер сейчас работает по просьбе ноутбука.
+    /// Сервер сейчас работает по просьбе другого устройства.
     pub(super) fn working(&self) -> bool {
         self.host.running() > 0
     }
 
-    pub(super) fn show(&mut self) {
-        self.notice.clear();
-        self.check();
-    }
-
-    /// Спрашивает сервер, на связи ли он и какие папки разрешены.
-    pub(super) fn check(&mut self) {
-        let Some(remote) = self.remote().filter(|_| self.waiting.is_none()) else { return };
-        self.ask(move || Answer::Info(remote.info()));
-    }
-
-    /// Сервер только что получил связь и ещё выходит в интернет.
-    fn check_soon(&mut self) {
-        let Some(remote) = self.remote() else { return };
-        self.ask(move || {
-            let mut info = remote.info();
-            for _ in 0..5 {
-                if !matches!(info, Err(Failure::Offline(_))) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                info = remote.info();
-            }
-            Answer::Info(info)
-        });
-    }
-
-    fn pair(&mut self) {
-        let Some(secret) = Secret::from_code(&self.code_input) else {
-            self.notice = "Это не код подключения. Скопируйте его на сервере целиком.".to_owned();
-            return;
+    /// Сервер, выбранный для работы. `None` — агенты работают на этом компьютере.
+    pub(super) fn server(&self) -> Option<Server> {
+        let settings = &self.host.settings;
+        let known = settings.known.clone().filter(|_| !settings.here && self.account.signed_in())?;
+        let online = match self.account.device(&known.id) {
+            // Человек снял с него галочку «Это сервер».
+            Some(device) if !device.server => return None,
+            Some(device) => device.online && self.account.online(),
+            None => false,
         };
-        self.notice.clear();
-        self.ask(move || Answer::Paired(Remote::new(secret).pair()));
+        Some(Server { id: known.id, name: known.name, online })
     }
 
-    fn ask(&mut self, work: impl FnOnce() -> Answer + Send + 'static) {
-        let (sender, receiver) = channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(work());
-        });
-        self.waiting = Some(receiver);
+    /// Почему задача ещё не началась.
+    pub(super) fn why_waiting(&self) -> &'static str {
+        if self.server().is_some_and(|server| server.online) {
+            "Соединяюсь с сервером…"
+        } else {
+            "Сервер не в сети, задача ждёт его…"
+        }
     }
 
-    fn forget(&mut self) {
-        self.secret = None;
+    pub(super) fn remote(&self) -> Option<Remote> {
+        let server = self.server().filter(|server| server.online)?;
+        let (_, secret) = self.secret.as_ref().filter(|(id, _)| *id == server.id)?;
+        let api = self.account.api()?;
+        Some(Remote::new(secret.clone(), std::sync::Arc::new(move |message| api.send(&server.id, message))))
+    }
+
+    /// Сервер на связи и узнал этот компьютер.
+    pub(super) fn ready(&self) -> bool {
+        self.info.is_some() && self.remote().is_some()
+    }
+
+    /// `None` — работать на этом компьютере.
+    fn choose(&mut self, server: Option<Newcomer>) {
+        self.host.settings.here = server.is_none();
+        if server.is_some() {
+            self.host.settings.known = server;
+        }
+        self.host.save();
         self.info = None;
-        self.waiting = None;
-        self.notice = store::delete(store::LAPTOP).err().unwrap_or_default();
+        self.problem.clear();
+        self.next = None;
+    }
+
+    fn set_server(&mut self, server: bool) {
+        self.host.set_server(server);
+        // Сервер возвращается на связь после перезагрузки без человека.
+        if server && autostart::available() {
+            self.host.notice = autostart::set(true).err().unwrap_or_default();
+        }
+        self.account.refresh();
     }
 
     fn tick(&mut self, ctx: &egui::Context) {
-        self.host.tick(ctx);
-        let Some(waiting) = &self.waiting else { return };
-        let answer = match waiting.try_recv() {
-            Ok(answer) => answer,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                return ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        self.host.advance();
+        match self.account.tick(ctx) {
+            Some(Ok(listing)) => self.accept(&listing),
+            Some(Err(())) => {
+                self.host.keep_only(&[]);
+                self.forget_server();
+                self.account.forget();
+                self.account.notice = api::Failure::Removed.text();
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => return self.waiting = None,
-        };
-        self.waiting = None;
-        match answer {
-            Answer::Paired(Ok(secret)) => {
-                self.notice = store::save(store::LAPTOP, &secret.stored()).err().unwrap_or_default();
-                self.secret = Some(secret);
-                self.code_input.clear();
-                self.check();
+            None => {}
+        }
+        match ready(ctx, &mut self.waiting) {
+            Some(Answer::Key(server, Ok(secret))) => {
+                self.problem = store::save(&secret_name(&server), &secret.stored()).err().unwrap_or_default();
+                self.secret = Some((server, secret));
+                self.next = None;
             }
-            Answer::Paired(Err(error)) => self.notice = error,
-            Answer::Info(Ok(info)) => {
-                self.info = Some(info);
-                self.notice.clear();
-            }
-            Answer::Info(Err(error)) => {
+            Some(Answer::Key(_, Err(error)) | Answer::Info(Err(Failure::Offline(error)))) => {
                 self.info = None;
-                self.notice = error.text();
+                self.problem = error;
             }
+            Some(Answer::Info(Ok(info))) => {
+                self.info = Some(info);
+                self.problem.clear();
+                self.next = Some(Instant::now() + CHECK);
+            }
+            Some(Answer::Info(Err(error))) => {
+                self.info = None;
+                if error == Failure::Unknown {
+                    self.forget_server();
+                }
+                self.problem = error.text();
+            }
+            None => {}
+        }
+        self.meet(ctx);
+    }
+
+    /// Знакомится с сервером сам, как только оба на связи.
+    fn meet(&mut self, ctx: &egui::Context) {
+        let Some(server) = self.server().filter(|server| server.online && self.waiting.is_none()) else { return };
+        if self.next.is_some_and(|next| Instant::now() < next) {
+            return ctx.request_repaint_after(RETRY);
+        }
+        self.next = Some(Instant::now() + if cfg!(test) { Duration::ZERO } else { RETRY });
+        if self.secret.as_ref().is_none_or(|(id, _)| *id != server.id) {
+            self.info = None;
+            self.secret = store::load(&secret_name(&server.id))
+                .as_deref()
+                .and_then(Secret::from_stored)
+                .map(|secret| (server.id.clone(), secret));
+        }
+        self.waiting = if let Some(remote) = self.remote() {
+            Some(background(move || Answer::Info(remote.info())))
+        } else {
+            self.account.api().map(|api| {
+                background(move || {
+                    let key = secure::ask_key(|message| {
+                        let reply = api.send(&server.id, message)?;
+                        reply["error"].as_str().map_or(Ok(reply.clone()), |error| Err(error.to_owned()))
+                    });
+                    Answer::Key(server.id, key)
+                })
+            })
+        };
+    }
+
+    fn forget_server(&mut self) {
+        self.info = None;
+        if let Some((server, _)) = self.secret.take() {
+            self.problem = store::delete(&secret_name(&server)).err().unwrap_or_default();
+        }
+    }
+
+    fn accept(&mut self, listing: &Listing) {
+        self.host.keep_only(&listing.devices);
+        if self.secret.as_ref().is_some_and(|(id, _)| self.account.device(id).is_none()) {
+            self.forget_server();
+        }
+        // Отметку «сервер» ставит только сам компьютер, сервис лишь показывает её остальным.
+        let mine = self.host.settings.server;
+        if self.account.device(&listing.me).is_some_and(|me| me.server != mine) {
+            self.account.change(move |api| api.mark_server(mine));
+        }
+        // Первый сервер выбирается сам, дальше решает человек. Сам сервер работу никому не передаёт.
+        let settings = &mut self.host.settings;
+        if settings.known.is_none() && !settings.here && !mine {
+            let server = listing.devices.iter().find(|device| device.server && device.id != listing.me);
+            if let Some(server) = server {
+                settings.known = Some(Newcomer { id: server.id.clone(), name: server.name.clone() });
+                self.host.save();
+            }
+        }
+        self.next = None;
+    }
+
+    /// Владелец узнал новый компьютер.
+    fn approve(&mut self, id: String) {
+        if let Some(remote) = self.remote() {
+            if let Some(info) = &mut self.info {
+                info.waiting.clear();
+            }
+            self.waiting = Some(background(move || Answer::Info(remote.approve(&id))));
         }
     }
 }
@@ -139,21 +238,30 @@ impl ClaudeLinks {
 impl super::ClaudeState {
     /// Восстанавливает связь при запуске приложения.
     pub(crate) fn load_link(&mut self, ctx: &egui::Context) {
-        self.links.host.load(ctx);
-        self.links.load_account(ctx);
-        let saved = store::load(store::LAPTOP);
-        self.links.secret = saved.as_deref().and_then(Secret::from_stored).filter(|secret| secret.device.is_some());
+        self.links.host.load();
+        self.links.account.load(ctx);
+        // Ключи прежней связи по коду больше не нужны.
+        for old in ["CLAUDE_SERVER_HOST", "CLAUDE_SERVER_LAPTOP", "ACCOUNT_LINKED_SERVER"] {
+            let _ = store::delete(old);
+        }
     }
 
-    /// Это устройство связано с ноутбуком через аккаунт и работает для него сервером.
+    /// Этот компьютер работает сервером для других устройств аккаунта.
     pub(crate) fn is_server(&self) -> bool {
-        self.links.host.enabled && !self.links.host.settings.linked_device.is_empty()
+        self.links.host.settings.server
     }
 
     #[cfg(test)]
     pub(crate) fn become_server_for_tests(&mut self) {
-        self.links.host.enabled = true;
-        self.links.host.settings.linked_device = "laptop".to_owned();
+        self.links.host.settings.server = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn sleeping_server_for_tests(&mut self) {
+        let device = |id: &str, server| api::Device { id: id.to_owned(), name: id.to_owned(), server, online: !server };
+        self.links.host.settings.known = Some(Newcomer { id: "СЕРВЕР".to_owned(), name: "СЕРВЕР".to_owned() });
+        self.links.account.listing =
+            Some(Listing { me: "НОУТБУК".to_owned(), devices: vec![device("НОУТБУК", false), device("СЕРВЕР", true)], ..Default::default() });
     }
 
     pub(crate) fn tick_link(&mut self, ctx: &egui::Context) {
@@ -162,9 +270,27 @@ impl super::ClaudeState {
 }
 
 impl PolygramApp {
-    pub(crate) fn answer_claude_link(&mut self, body: &str) -> String {
+    pub(crate) fn account_message(&mut self, params: &JsonValue) -> JsonValue {
+        if params["kind"] == "changed" {
+            self.claude.links.account.refresh();
+            return json!({ "body": "{}" });
+        }
+        let text = |value: &JsonValue| value.as_str().unwrap_or_default().to_owned();
+        let message = serde_json::from_str(&text(&params["body"])).unwrap_or_default();
         let key = self.claude_key();
-        self.claude.links.host.answer(body, key)
+        let from = &params["from"];
+        let reply = self.claude.links.host.request(&text(&from["id"]), &text(&from["name"]), &message, key);
+        json!({ "body": reply.to_string() })
+    }
+
+    pub(crate) fn list_devices(&mut self) -> Result<JsonValue, String> {
+        let links = &mut self.claude.links;
+        links.account.refresh();
+        let server = links.server().map(|server| server.id);
+        let listing = links.account.listing.as_ref().ok_or("Polygram не вошёл в аккаунт. Попроси человека нажать «Войти через Google» в разделе «Настройки → Устройства».")?;
+        Ok(json!({
+            "this_device": listing.me, "agents_work_on": server.unwrap_or_else(|| listing.me.clone()), "devices": listing.devices,
+        }))
     }
 
     /// Ключ API, если работа оплачивается им, а не подпиской.

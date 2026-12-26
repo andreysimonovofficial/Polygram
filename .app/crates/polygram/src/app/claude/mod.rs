@@ -62,9 +62,6 @@ impl ClaudeAccess {
 pub struct ClaudeLink {
     pub enabled: bool,
     pub folder: String,
-    /// Работает Claude Code на сервере, а не на этом компьютере.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub server: bool,
     /// Папка на сервере: она живёт отдельно от папки этого компьютера.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub server_folder: String,
@@ -80,6 +77,27 @@ impl ClaudeLink {
     }
 }
 
+/// Обычная папка агентов: она есть всегда, выбирать её не нужно.
+fn default_folder() -> Result<String, String> {
+    let home = if cfg!(test) { Some(std::env::temp_dir().into_os_string()) } else { std::env::var_os("USERPROFILE") };
+    let folder = Path::new(&home.ok_or("Windows не назвала папку пользователя.")?).join("Polygram").join("Проекты");
+    std::fs::create_dir_all(&folder).map_err(|error| format!("Папка для агентов не создана: {error}"))?;
+    Ok(folder.to_string_lossy().into_owned())
+}
+
+/// Как агент узнаёт, где он работает. Решается перед запуском: место могли сменить, пока задача ждала.
+fn place_instruction(server: bool) -> &'static str {
+    if server {
+        "\n\nТы работаешь как Claude Code на сервере пользователя, твой ответ появится в чате Polygram на другом его \
+         компьютере. Отвечай кратко. Файлы остаются на сервере: называй их полным путём. \
+         Инструментов карты у тебя нет, результат отмечает человек или руководитель."
+    } else {
+        "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
+         Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных кавычках: \
+         Polygram покажет их в чате."
+    }
+}
+
 /// Ответ Claude Code: сессия и сообщение в ней, от которого можно начать ветку.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ClaudeStep {
@@ -90,12 +108,12 @@ pub struct ClaudeStep {
     pub message: String,
 }
 
-#[derive(Clone, Debug)]
-struct Request {
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Request {
     request_id: String,
     target_id: String,
     /// Сессия чата: у каждой своя сессия Claude Code.
-    chat_session: String,
+    pub(super) chat_session: String,
     prompt: String,
     system: String,
     folder: String,
@@ -134,9 +152,10 @@ pub struct ClaudeState {
 }
 
 impl ClaudeState {
-    /// Идёт работа агента.
+    /// Идёт работа агента. Задача, которая ждёт сервер, обновлению не мешает: она сохраняется.
     pub fn working(&self) -> bool {
-        !self.runs.is_empty() || !self.queue.is_empty() || self.links.working()
+        let ready = self.links.ready();
+        !self.runs.is_empty() || self.queue.iter().any(|request| !request.server || ready) || self.links.working()
     }
 
     pub fn refresh_login(&mut self) {
@@ -150,11 +169,29 @@ impl ClaudeState {
     /// Введённый, но не сохранённый ключ или код не остаётся в закрытом окне.
     pub fn forget_typed_secrets(&mut self) {
         self.connect.key_input.clear();
-        self.links.code_input.clear();
+    }
+
+    /// Задачи, которые ждут сервер. Они переживают перезапуск Polygram.
+    pub fn waiting_for_server(&self) -> Vec<Request> {
+        self.queue.iter().filter(|request| request.server).cloned().collect()
+    }
+
+    pub fn restore_waiting(&mut self, requests: Vec<Request>) {
+        self.queue = requests.into();
+    }
+
+    /// Задача этого чата ждёт, пока сервер сможет её принять.
+    pub fn waits_for_server(&self, target_id: &str) -> bool {
+        !self.links.ready()
+            && !self.runs.iter().any(|run| run.request.target_id == target_id)
+            && self.queue.iter().any(|request| request.server && request.target_id == target_id)
     }
 
     /// Строка о текущей работе; `None`, если чат ничего не ждёт.
     pub fn activity(&self, target_id: &str) -> Option<String> {
+        if self.waits_for_server(target_id) {
+            return Some(self.links.why_waiting().to_owned());
+        }
         let running = self
             .runs
             .iter()
@@ -181,20 +218,9 @@ impl PolygramApp {
         from_user: bool,
     ) -> Result<(), String> {
         let link = self.sidebar.node_config(&target.id).claude;
-        let folder = if link.server { link.server_folder } else { link.folder };
-        if folder.is_empty() || (!link.server && !Path::new(&folder).is_dir()) {
-            return Err("Выберите папку для Claude Code в настройках этого чата.".to_owned());
-        }
-        let mut system = self.node_system_instruction(target).unwrap_or_default();
-        system.push_str(if link.server {
-            "\n\nТы работаешь как Claude Code на сервере пользователя, твой ответ появится в чате Polygram на его \
-             ноутбуке. Отвечай кратко. Файлы остаются на сервере: называй их полным путём. \
-             Инструментов карты у тебя нет, результат отмечает человек или руководитель."
-        } else {
-            "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
-             Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных кавычках: \
-             Polygram покажет их в чате."
-        });
+        let server = self.claude.links.server().is_some();
+        let folder = if server { link.server_folder } else { self.folder_here(&target.id)? };
+        let system = self.node_system_instruction(target).unwrap_or_default();
         self.claude.queue.push_back(Request {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
@@ -203,10 +229,39 @@ impl PolygramApp {
             system,
             folder,
             access: if from_user { link.access } else { ClaudeAccess::Read },
-            map: !link.server,
-            server: link.server,
+            map: !server,
+            server,
         });
         Ok(())
+    }
+
+    fn folder_here(&self, target_id: &str) -> Result<String, String> {
+        match self.sidebar.node_config(target_id).claude.folder {
+            folder if folder.is_empty() => default_folder(),
+            folder if Path::new(&folder).is_dir() => Ok(folder),
+            folder => Err(format!("Папки «{folder}» нет. Измените её в настройках этого чата.")),
+        }
+    }
+
+    /// Человек решил не ждать сервер: ожидающие задачи этого чата или всех чатов выполнит этот компьютер.
+    pub(crate) fn run_waiting_here(&mut self, target_id: Option<&str>) {
+        let mut queue = std::mem::take(&mut self.claude.queue);
+        let mut refused = Vec::new();
+        for request in queue.iter_mut().filter(|request| request.server) {
+            if target_id.is_some_and(|id| id != request.target_id) {
+                continue;
+            }
+            match self.folder_here(&request.target_id) {
+                Ok(folder) => (request.server, request.map, request.folder) = (false, true, folder),
+                Err(error) => refused.push((request.clone(), error)),
+            }
+        }
+        queue.retain(|request| !refused.iter().any(|(other, _)| other.request_id == request.request_id));
+        self.claude.queue = queue;
+        for (request, error) in refused {
+            self.finish_claude(&request, Err(error), None);
+        }
+        persistence::save_now(self);
     }
 
     pub(crate) fn stop_claude(&mut self, target_id: &str) {
@@ -257,6 +312,7 @@ impl PolygramApp {
             self.finish_claude(&request, result, step);
         }
 
+        let ready = self.claude.links.ready();
         while self.claude.runs.len() < MAX_RUNS {
             let busy = |request: &Request| {
                 self.claude
@@ -265,7 +321,7 @@ impl PolygramApp {
                     .any(|run| run.request.target_id == request.target_id)
             };
             // Один чат ведёт один разговор: его сообщения идут строго по очереди.
-            let Some(index) = self.claude.queue.iter().position(|request| !busy(request)) else {
+            let Some(index) = self.claude.queue.iter().position(|request| !busy(request) && (!request.server || ready)) else {
                 break;
             };
             let Some(mut request) = self.claude.queue.remove(index) else {
@@ -275,12 +331,17 @@ impl PolygramApp {
             if let Some(quoted) = quoted {
                 request.prompt = format!("{quoted}\n\n{}", request.prompt);
             }
+            request.system.push_str(place_instruction(request.server));
+            if request.server {
+                // Начатая задача больше не ждёт: после перезапуска она не должна выполниться второй раз.
+                persistence::save_now(self);
+            }
             let started = if request.server {
                 self.claude
                     .links
                     .remote()
                     .map(|remote| Run::start_on_server(request.clone(), start, remote))
-                    .ok_or_else(|| "Сервер не подключён. Подключите его: «Настройки → Устройства».".to_owned())
+                    .ok_or_else(|| "Сервер отключился. Отправьте сообщение ещё раз.".to_owned())
             } else {
                 self.claude_key().and_then(|key| Run::start(request.clone(), &start, key.as_deref()))
             };

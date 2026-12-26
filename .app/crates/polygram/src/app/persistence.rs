@@ -188,6 +188,9 @@ pub struct WorkspaceSnapshot {
     pub view: ViewSnapshot,
     #[serde(default)]
     pub production: ProductionSnapshot,
+    /// Задачи агентам, которые ждут сервер.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<super::claude::Request>,
 }
 
 impl WorkspaceSnapshot {
@@ -202,6 +205,7 @@ impl WorkspaceSnapshot {
                 cell_size: app.canvas.cell_size,
             },
             production: app.production.snapshot(),
+            waiting: app.claude.waiting_for_server(),
             view: ViewSnapshot {
                 selected_objects: app.selected_objects.clone(),
                 highlighted_metric: app.highlighted_metric.clone(),
@@ -340,7 +344,9 @@ impl WorkspaceSnapshot {
         }
         let sessions_migrated = app.sidebar.restore(view.sidebar);
         let active_production = app.production.active_process_ids();
-        let sessions_interrupted = app.sidebar.interrupt_running_sessions(&active_production);
+        let waiting: Vec<String> = self.waiting.iter().map(|request| request.chat_session.clone()).collect();
+        app.claude.restore_waiting(self.waiting);
+        let sessions_interrupted = app.sidebar.interrupt_running_sessions(&active_production, &waiting);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
         app.prev_camera_zoom = app.canvas.camera.zoom;
@@ -413,6 +419,12 @@ fn backup_before_migration(path: &Path, backups: &mut BackupStore, snapshot: &Wo
     }
 }
 
+/// Задачи из старой копии уже могли выполниться: второй раз их не запускают.
+fn without_waiting(mut snapshot: WorkspaceSnapshot) -> WorkspaceSnapshot {
+    snapshot.waiting.clear();
+    snapshot
+}
+
 fn load_with_fallback(path: &Path, backups: &BackupStore) -> Option<WorkspaceSnapshot> {
     let path = path.to_path_buf();
     match read_snapshot(&path) {
@@ -422,7 +434,7 @@ fn load_with_fallback(path: &Path, backups: &BackupStore) -> Option<WorkspaceSna
                 return None;
             }
             let backup = backup_path(&path);
-            match read_snapshot(&backup) {
+            match read_snapshot(&backup).map(without_waiting) {
                 Ok(snapshot) => {
                     eprintln!(
                         "Основное рабочее пространство повреждено ({primary_error}); восстановлена резервная копия"
@@ -431,7 +443,7 @@ fn load_with_fallback(path: &Path, backups: &BackupStore) -> Option<WorkspaceSna
                 }
                 Err(backup_error) => {
                     for entry in backups.list() {
-                        if let Ok(snapshot) = read_snapshot(&entry.path) {
+                        if let Ok(snapshot) = read_snapshot(&entry.path).map(without_waiting) {
                             eprintln!(
                                 "Основное рабочее пространство повреждено ({primary_error}; {backup_error}); восстановлена версионная копия {}",
                                 entry.path.display()
@@ -563,7 +575,7 @@ pub(crate) fn backup_now(app: &mut PolygramApp, kind: BackupKind) -> Result<Opti
 /// чтобы текущее состояние не затёрло её до перезапуска.
 /// Перед этим текущее состояние сохраняется копией «Перед восстановлением».
 pub(crate) fn replace_with_backup(app: &mut PolygramApp, backup: &Path) -> Result<(), String> {
-    read_snapshot(backup).map_err(|error| format!("Копия не читается: {error}"))?;
+    let snapshot = read_snapshot(backup).map_err(|error| format!("Копия не читается: {error}"))?;
     if let Err(error) = save_now_result(app) {
         eprintln!("Текущее состояние не сохранено перед восстановлением: {error}");
     }
@@ -572,7 +584,11 @@ pub(crate) fn replace_with_backup(app: &mut PolygramApp, backup: &Path) -> Resul
         .backups
         .capture(&path, BackupKind::BeforeRestore)
         .map_err(|error| format!("Не удалось сохранить текущее состояние копией: {error}"))?;
-    let data = std::fs::read(backup).map_err(|error| error.to_string())?;
+    let data = if snapshot.waiting.is_empty() {
+        std::fs::read(backup).map_err(|error| error.to_string())?
+    } else {
+        serde_json::to_vec_pretty(&without_waiting(snapshot)).map_err(|error| error.to_string())?
+    };
     write_bytes(&path, &data)?;
     app.persistence.frozen = true;
     Ok(())
@@ -609,6 +625,7 @@ mod tests {
             },
             view: ViewSnapshot::default(),
             production: ProductionSnapshot::default(),
+            waiting: Vec::new(),
         }
     }
 

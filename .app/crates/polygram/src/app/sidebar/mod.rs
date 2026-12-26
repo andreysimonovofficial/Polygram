@@ -85,6 +85,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     };
     let recipients = app.allowed_message_targets(&target.id);
     let claude_activity = app.claude.activity(&target.id);
+    let waits_for_server = app.claude.waits_for_server(&target.id);
     let target_text_active =
         claude_activity.is_some() || app.voice.text_target_active(&target.id);
     let paused = app.is_object_paused(&target.id);
@@ -97,6 +98,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         &recipients,
         target_text_active,
         claude_activity.as_deref(),
+        waits_for_server,
         paused,
     );
     if let Some(link) = action.open_session {

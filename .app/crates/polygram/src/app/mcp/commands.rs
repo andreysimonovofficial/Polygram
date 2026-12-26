@@ -17,10 +17,8 @@ pub fn execute(
     match method {
         "get_workspace" => Ok(state::workspace(app)),
         // Сообщение от ноутбука пользователя: что в нём, знают только он и этот сервер.
-        "claude_link" => Ok(json!({ "body": app.answer_claude_link(required_str(&params, "body")?) })),
         "account_message" => Ok(app.account_message(&params)),
         "list_devices" => app.list_devices(),
-        "link_devices" => app.request_device_link(&params),
         "fix_task" => fix_task(app, &params),
         "mark_result" => app.mark_result(&params),
         "get_execution_status" => {
