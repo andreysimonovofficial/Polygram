@@ -3,6 +3,7 @@
 pub mod add_metric;
 pub mod cover_modal;
 pub mod create_process;
+pub mod linked_processes;
 pub mod metric_menu;
 pub mod overlap_notification;
 pub mod place_object;

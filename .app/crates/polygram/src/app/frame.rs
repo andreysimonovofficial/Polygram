@@ -63,6 +63,7 @@ impl eframe::App for PolygramApp {
         interaction::context_menu(self, ui.ctx(), &published, self.canvas.theme, &bounds);
         interaction::add_metric::handle_add_metric_dialog(self, ui.ctx(), &published);
         interaction::metric_menu::render_editor(self, ui.ctx());
+        interaction::linked_processes::render(self, ui.ctx());
         interaction::rename_dialog(self, ui.ctx());
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);
         interaction::place_object::handle_place_object_confirm(self, ui.ctx(), &published);

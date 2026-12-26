@@ -83,6 +83,8 @@ pub struct PolygramApp {
     right_click_object: Option<String>,
     /// Конкретный показатель под правым кликом.
     right_click_metric: Option<dialogs::MetricTarget>,
+    /// Список Процессов, связанных с нажатым показателем.
+    linked_processes: Option<interaction::linked_processes::LinkedProcesses>,
     image_loaders_installed: bool,
     inter_fonts_installed: bool,
     menu_just_opened: bool,
@@ -152,6 +154,7 @@ impl PolygramApp {
             right_click: None,
             right_click_object: None,
             right_click_metric: None,
+            linked_processes: None,
             image_loaders_installed: false,
             inter_fonts_installed: false,
             menu_just_opened: false,

@@ -4,6 +4,7 @@ use egui::{PointerButton};
 use polygram_core::types::Direction;
 use polygram_core::runtime::Published;
 use crate::app::PolygramApp;
+use crate::app::interaction::linked_processes;
 use crate::app::log::LogCategory;
 
 impl PolygramApp {
@@ -118,17 +119,18 @@ impl PolygramApp {
                         );
                     } else {
                         // Проверяем клик по строке показателя (подсветка).
-                        let metric_hotspot: Option<(String, Direction, String)> =
+                        let metric_hotspot: Option<(String, Direction, String, egui::Rect)> =
                             self.canvas.drag_metric_hotspots.iter()
                                 .find(|(_, _, _, rect)| rect.contains(pos))
-                                .map(|(id, dir, name, _)| (id.clone(), *dir, name.clone()));
+                                .map(|(id, dir, name, rect)| (id.clone(), *dir, name.clone(), *rect));
 
-                        if let Some((obj_id, dir, name)) = metric_hotspot {
-                            // Клик выделяет показатель и раскрывает родительский процесс.
+                        if let Some((obj_id, dir, name, rect)) = metric_hotspot {
+                            // Клик выделяет показатель и показывает связанные с ним процессы.
                             self.selection_box_start = None;
                             self.selected_objects = vec![obj_id.clone()];
                             self.selected_container = None;
                             self.highlighted_metric = Some((obj_id.clone(), dir, name.clone()));
+                            linked_processes::open(self, published, &obj_id, dir, &name, rect);
                             self.log_event(
                                 LogCategory::Ui,
                                 "click",
@@ -194,6 +196,7 @@ impl PolygramApp {
                     self.selected_objects.clear();
                     self.selected_container = None;
                     self.highlighted_metric = None;
+                    self.linked_processes = None;
                     self.cancel_drag();
                     self.drag_metric_source = None;
                     self.selection_box_start = None;
