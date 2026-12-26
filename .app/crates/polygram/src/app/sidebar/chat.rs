@@ -4,6 +4,7 @@ use egui::{
     Align, CornerRadius, FontId, Frame, Label, Layout, Margin, Rect, RichText, Sense, Stroke, Ui,
     Vec2,
 };
+use egui_lucide::Lucide;
 
 use super::{
     composer,
@@ -204,7 +205,7 @@ fn render_meta(
     };
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     // Справа налево порядок обратный, чтобы время всегда стояло первым.
-    let order = if user { [4, 3, 2, 1, 0] } else { [0, 1, 2, 3, 4] };
+    let order = if user { [5, 4, 3, 2, 1, 0] } else { [0, 1, 2, 3, 4, 5] };
     let branch_from = super::branch::step(state, target_id, message);
     for item in order {
         match (item, sender) {
@@ -230,14 +231,8 @@ fn render_meta(
                 }
             }
             (2, _) if is_process => {
-                // Рядом с третьей кнопкой полная надпись не помещается в узкую панель.
-                let label = if sender.is_some() || branch_from.is_some() {
-                    "Результат"
-                } else {
-                    "Отметить как результат"
-                };
-                let button = ui.small_button(label).on_hover_text("Отметить как результат");
-                if button.clicked() {
+                let label = "Отметить как результат";
+                if meta_icon(&mut ui, Lucide::Check, label).clicked() {
                     actions.push(ChatAction {
                         id: format!("result:{target_id}:{message_index}"),
                         label: label.to_owned(),
@@ -248,7 +243,12 @@ fn render_meta(
                     });
                 }
             }
-            (4, _) => {
+            (3, _) if !message.text.is_empty() => {
+                if meta_icon(&mut ui, Lucide::Copy, "Скопировать сообщение").clicked() {
+                    ui.ctx().copy_text(message.text.clone());
+                }
+            }
+            (5, _) => {
                 let Some(event_id) = branch_from else {
                     continue;
                 };
@@ -268,7 +268,7 @@ fn render_meta(
                     });
                 }
             }
-            (3, Some(sender)) => {
+            (4, Some(sender)) => {
                 let label = if branch_from.is_some() {
                     // Рядом с веткой полная надпись не помещается.
                     "Написать"
@@ -286,6 +286,20 @@ fn render_meta(
             _ => {}
         }
     }
+}
+
+/// Действие сообщения одной иконкой; название видно при наведении.
+fn meta_icon(ui: &mut Ui, icon: Lucide, label: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(META_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
+    }
+    let color = if response.hovered() { style::TEXT } else { style::TEXT_DIM };
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
+    crate::app::icons::paint_lucide_image(ui, icon_rect, icon, color);
+    response.on_hover_text(label)
 }
 
 /// «22.12.2026 18:20» → «18:20»; полная дата видна при наведении на время.
@@ -707,6 +721,57 @@ mod tests {
                 "bubble escaped right at {width}: {bubble:?} / {clip:?}"
             );
         }
+    }
+
+    #[test]
+    fn check_marks_the_result_and_copy_takes_the_whole_message() {
+        let mut message = SidebarMessage::new(MessageRole::Agent, "Отчёт\nготов".to_owned(), "s");
+        message.event_id = Some("answer".to_owned());
+        let context = egui::Context::default();
+        let mut state = SidebarState::default();
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let mut bubble = Rect::NOTHING;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(400.0, 300.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    bubble = render_message(
+                        ui, &mut state, "205", &[], true, &message, 0, &mut actions,
+                    );
+                });
+            });
+            output.textures_delta.clear();
+            (bubble, actions, output.platform_output.commands)
+        };
+        let (bubble, _, _) = frame(Vec::new());
+        let (mut marked, mut copied) = (0, Vec::new());
+        for step in 0..36 {
+            let pos = egui::pos2(bubble.left() + step as f32 * 11.0, bubble.bottom() + 11.0);
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let (_, actions, commands) = frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+                marked += actions
+                    .iter()
+                    .filter(|action| matches!(action.kind, ChatActionKind::MarkResult { .. }))
+                    .count();
+                copied.extend(commands.into_iter().filter_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text),
+                    _ => None,
+                }));
+            }
+        }
+        assert!(marked > 0, "галочка не нажимается");
+        assert!(!copied.is_empty(), "копирование не нажимается");
+        assert!(copied.iter().all(|text| text == "Отчёт\nготов"));
     }
 
     #[test]
