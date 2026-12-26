@@ -53,7 +53,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
 
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
         if let Some(link) = process::show_user(ui, &mut app.sidebar) {
-            open_linked_session(app, &link);
+            app.open_session(&link);
         }
         app.serve_notes(&ctx, model::USER_ROOT_ID);
         return;
@@ -112,7 +112,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.voice.prepare_text_helper();
     }
     if let Some(link) = action.open_session {
-        open_linked_session(app, &link);
+        app.open_session(&link);
     }
     for widget_action in action.widget_actions {
         app.execute_chat_action(widget_action);
@@ -171,13 +171,13 @@ fn save_description(app: &mut PolygramApp, object_id: String, description: Strin
 }
 
 /// Переход к исходной сессии: выбирает её узел тем же путём, что и клик в дереве.
-fn open_linked_session(app: &mut PolygramApp, link: &sessions::SessionLink) {
-    app.select_node(&link.target_id);
-    app.sidebar.tab = state::Tab::Chat;
-    app.sidebar.view_session(&link.target_id, &link.session_id);
-}
-
 impl PolygramApp {
+    pub(crate) fn open_session(&mut self, link: &sessions::SessionLink) {
+        self.select_node(&link.target_id);
+        self.sidebar.tab = state::Tab::Chat;
+        self.sidebar.view_session(&link.target_id, &link.session_id);
+    }
+
     /// Выполняет то, о чём попросили заметки и ссылки: диалоги, загрузку, переходы.
     fn serve_notes(&mut self, ctx: &egui::Context, node: &str) {
         let notes = &mut self.sidebar.notes;
@@ -392,6 +392,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .todos
         .retain(|id, _| model::is_root_id(id) || live_objects.contains(id.as_str()));
+    app.sidebar.unread.retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
     if app.sidebar.tab != state::Tab::Chat {
         let names = published.geometry.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
         app.sidebar.node_names = names.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect();

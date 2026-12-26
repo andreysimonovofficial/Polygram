@@ -209,6 +209,17 @@ fn apply_row_action(
     }
 }
 
+/// Красная точка — ждёт человека, белая — новый ответ. Свёрнутая ветвь показывает точку за всех внутри.
+fn dot(state: &SidebarState, node: &SidebarNode, folded: bool) -> Option<(Color32, &'static str)> {
+    fn any(node: &SidebarNode, folded: bool, test: &dyn Fn(&str) -> bool) -> bool {
+        test(&node.id) || folded && node.children.iter().any(|child| any(child, true, test))
+    }
+    if any(node, folded, &|id| state.waits_for_me(id)) {
+        return Some((style::LIVE_RED, "Ждёт тебя"));
+    }
+    any(node, folded, &|id| state.unread.contains(id)).then_some((Color32::WHITE, "Новый ответ"))
+}
+
 fn render_row(
     ui: &mut Ui,
     state: &SidebarState,
@@ -291,13 +302,19 @@ fn render_row(
                 .x
         })
     };
+    let dot = dot(state, row.node, row.has_children && !row.expanded);
     let label_rect = Rect::from_min_max(
         egui::pos2(x, rect.top()),
         egui::pos2(
-            (rect.right() - 8.0 - code_width - 6.0).max(x),
+            (rect.right() - 8.0 - code_width - 6.0 - if dot.is_some() { 12.0 } else { 0.0 }).max(x),
             rect.bottom(),
         ),
     );
+    if let Some((color, hint)) = dot {
+        let center = egui::pos2(rect.right() - 8.0 - code_width - if code_width > 0.0 { 9.0 } else { 3.0 }, center_y);
+        ui.painter().circle_filled(center, 3.0, color);
+        response.clone().on_hover_text(hint);
+    }
     text::paint_single_line(
         ui,
         label_rect,

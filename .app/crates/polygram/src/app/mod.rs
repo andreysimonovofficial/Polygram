@@ -33,6 +33,7 @@ mod log_panel;
 mod map_settings;
 mod mcp;
 mod native_window;
+mod notices;
 mod open_path;
 mod navigation;
 mod node_agents;
@@ -141,6 +142,7 @@ pub struct PolygramApp {
     startup_fullscreen_pending: bool,
     /// Polygram открыли свёрнутым: вместе с Windows или после обновления.
     startup_minimize_pending: bool,
+    pub(crate) notices: notices::Notices,
     background: background::Background,
     persistence: persistence::PersistenceState,
     mcp: Option<mcp::McpState>,
@@ -210,6 +212,7 @@ impl PolygramApp {
             window: persistence::NativeWindowSnapshot::default(),
             startup_fullscreen_pending: true,
             startup_minimize_pending: autostart::starts_minimized(),
+            notices: notices::Notices::default(),
             background: background::Background::default(),
             persistence: persistence::PersistenceState::new(),
             mcp: None,

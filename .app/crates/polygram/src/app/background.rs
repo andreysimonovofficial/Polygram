@@ -66,7 +66,7 @@ impl PolygramApp {
         self.in_background()
     }
 
-    fn leave_background(&mut self, ctx: &egui::Context) {
+    pub(super) fn leave_background(&mut self, ctx: &egui::Context) {
         self.background = Background::Off;
         ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
         self.startup_fullscreen_pending = true;

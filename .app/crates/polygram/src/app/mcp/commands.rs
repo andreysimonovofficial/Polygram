@@ -200,7 +200,7 @@ pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<Json
     let state = optional_str(params, "state")?.map(|code| TodoState::from_code(&code)).transpose()?;
     let item = app.sidebar.record_todo(&owner, &title, &details.join("\n"), append, done);
     if let Some(due) = due {
-        item.due = due;
+        item.set_due(due, chrono::Local::now().naive_local());
     }
     if let Some(state) = state {
         item.state = state;

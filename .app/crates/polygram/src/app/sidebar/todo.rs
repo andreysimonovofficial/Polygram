@@ -1,6 +1,6 @@
 //! To-Do пользователя, Поли, Отделов и Процессов: список задач прямо в Polygram.
 
-use chrono::{NaiveDateTime, NaiveTime};
+use chrono::{Duration, NaiveDateTime, NaiveTime};
 use egui::{
     CornerRadius, CursorIcon, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui,
     Vec2,
@@ -13,7 +13,7 @@ use super::{
     state::{NodeEntityKind, SidebarState},
     style,
 };
-use crate::app::{id::unique_id, interaction::metric::moment::{show_date, show_time, Moment}};
+use crate::app::{id::unique_id, interaction::metric::kit::note, interaction::metric::moment::{show_date, show_time, Moment}};
 
 /// Уже этой ширины срок и состояние уходят под название.
 const WIDE_ROW: f32 = 560.0;
@@ -64,6 +64,9 @@ pub struct TodoItem {
     /// Срок по местным часам; полночь означает весь день.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<NaiveDateTime>,
+    /// Когда напомнить о сроке в следующий раз.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remind: Option<NaiveDateTime>,
     #[serde(skip_serializing_if = "TodoState::is_open")]
     pub state: TodoState,
 }
@@ -101,6 +104,22 @@ impl TodoItem {
             TodoState::Open if self.due.is_some_and(|due| due.date() <= now.date()) => Group::Today,
             TodoState::Open => Group::Later,
         }
+    }
+
+    /// Ставит срок и напоминания: за день до него и в сам срок. Срок на весь день напоминает в 9 утра.
+    pub fn set_due(&mut self, due: Option<NaiveDateTime>, now: NaiveDateTime) {
+        self.due = due;
+        self.remind = self.due_moment().and_then(|moment| [moment - Duration::days(1), moment].into_iter().find(|remind| *remind > now));
+    }
+
+    fn due_moment(&self) -> Option<NaiveDateTime> {
+        self.due.map(|due| if due.time() == NaiveTime::MIN { due + Duration::hours(9) } else { due })
+    }
+
+    /// Отмечает напоминание показанным и называет срок. Сделанная и замороженная задачи молчат.
+    pub fn take_reminder(&mut self, now: NaiveDateTime) -> Option<String> {
+        self.remind = self.due_moment().filter(|moment| *moment > now);
+        (!self.done && self.state != TodoState::Frozen).then(|| self.due_text(now))
     }
 
     pub fn is_late(&self, now: NaiveDateTime) -> bool {
@@ -226,12 +245,18 @@ impl SidebarState {
         self.todos.iter().filter(|(owner, _)| all || *owner == target_id).flat_map(|(_, items)| items).filter(|item| !item.done).count()
     }
 
+    /// Агент этого узла остановился и ждёт человека.
+    pub(crate) fn waits_for_me(&self, owner: &str) -> bool {
+        self.node_configs.get(owner).is_none_or(|config| config.entity != NodeEntityKind::Human)
+            && self.sessions.get(owner).into_iter().flatten().any(|session| session.status == SessionStatus::AwaitingHuman)
+    }
+
     /// Чаты, где агент остановился и ждёт человека: по одной последней сессии на узел.
     fn waiting_chats(&self, target_id: &str) -> Vec<(String, SessionLink)> {
         self.sessions
             .iter()
             .filter(|(owner, _)| target_id == USER_ROOT_ID || *owner == target_id)
-            .filter(|(owner, _)| self.node_configs.get(*owner).is_none_or(|config| config.entity != NodeEntityKind::Human))
+            .filter(|(owner, _)| self.waits_for_me(owner))
             .filter_map(|(owner, sessions)| {
                 let session = sessions.iter().rev().find(|session| session.status == SessionStatus::AwaitingHuman)?;
                 Some((session.title.clone(), SessionLink { target_id: owner.clone(), session_id: session.id.clone() }))
@@ -621,11 +646,14 @@ fn due_button(ui: &mut Ui, item: &mut TodoItem, now: NaiveDateTime) {
             ui.set_width(460.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             moment.ui(ui, true);
-            item.due = moment.value();
+            if item.due != moment.value() {
+                item.set_due(moment.value(), now);
+            }
             if item.due.is_some() && ui.button("Убрать срок").clicked() {
-                item.due = None;
+                item.set_due(None, now);
                 moment = Moment::default();
             }
+            note(ui, "Напомню за день и в срок");
             ui.data_mut(|data| data.insert_temp(id, (item.due, moment)));
         });
 }
