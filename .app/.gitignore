@@ -1,6 +1,5 @@
 # Build output
 target/
-Cargo.lock
 *.rlib
 *.d
 

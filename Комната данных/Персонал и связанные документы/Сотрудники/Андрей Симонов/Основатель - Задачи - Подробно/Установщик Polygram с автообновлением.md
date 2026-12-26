@@ -102,7 +102,7 @@
    $env:POLYGRAM_VOICE_ROOT = "C:\Dev\Polygram\.app\voice"
    .\.app\installer\release.ps1 -Version 0.1.7
    ```
-3. Закоммитить новый номер в `.app/Cargo.toml` и отправить `main`.
+3. Закоммитить новый номер в `.app/Cargo.toml` и `.app/Cargo.lock` и отправить `main`.
 4. Опубликовать. Все три файла обязательны, `--latest` тоже:
 
    ```powershell
