@@ -150,6 +150,12 @@ pub enum Command {
         direction: Direction,
         description: String,
     },
+    /// Результат считается по формуле; пустая строка возвращает обычный ввод.
+    SetFormula {
+        object: String,
+        entry: String,
+        formula: String,
+    },
 
     Connect {
         from_object: String,

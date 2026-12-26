@@ -293,6 +293,8 @@ pub struct UpdateMetricArgs {
     pub required: Option<JsonValue>,
     pub fact: Option<JsonValue>,
     pub max: Option<JsonValue>,
+    /// Результат по формуле из показателей этого же Процесса: «Комментарии / Просмотры * 100». Пустая строка убирает формулу.
+    pub formula: Option<String>,
     /// Какие значения очистить: value, required, fact или max. Непереданные поля не меняются.
     pub clear: Option<Vec<String>>,
 }

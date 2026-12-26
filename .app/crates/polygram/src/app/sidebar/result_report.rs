@@ -16,7 +16,7 @@ use super::{
 };
 use crate::app::conversation::Marker;
 use crate::app::id::unique_id;
-use crate::app::interaction::add_metric::{fields::render_value_row, parse_metric_value};
+use crate::app::interaction::metric::{parse_metric_value, value_row::render_value_row};
 use crate::app::node_agents::{entry_owner, transferable_widgets};
 use crate::app::{persistence, PolygramApp};
 

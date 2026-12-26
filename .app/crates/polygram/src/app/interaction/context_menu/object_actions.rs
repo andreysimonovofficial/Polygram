@@ -25,36 +25,14 @@ pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
         app.right_click = None;
     }
     if actions.add_metric_request {
-        if let Some(id) = &app.right_click_object {
-            let count = app
-                .canvas
-                .objects
-                .iter()
-                .find(|object| object.id == *id)
-                .map(|object| object.requests.len())
-                .unwrap_or(0);
-            app.dialogs.add_metric_defaults(
-                id.clone(),
-                polygram_core::types::Direction::Request,
-                count,
-            );
+        if let Some(id) = app.right_click_object.clone() {
+            app.open_new_metric(&id, polygram_core::types::Direction::Request);
         }
         app.right_click = None;
     }
     if actions.add_metric_result {
-        if let Some(id) = &app.right_click_object {
-            let count = app
-                .canvas
-                .objects
-                .iter()
-                .find(|object| object.id == *id)
-                .map(|object| object.results.len())
-                .unwrap_or(0);
-            app.dialogs.add_metric_defaults(
-                id.clone(),
-                polygram_core::types::Direction::Result,
-                count,
-            );
+        if let Some(id) = app.right_click_object.clone() {
+            app.open_new_metric(&id, polygram_core::types::Direction::Result);
         }
         app.right_click = None;
     }

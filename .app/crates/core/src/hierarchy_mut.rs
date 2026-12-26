@@ -145,6 +145,7 @@ impl Hierarchy {
             alive: true,
             in_process: false,
             description: String::new(),
+            formula: String::new(),
         });
         self.by_ext_entry.insert((oix, entry_id.clone()), eix);
         // Создаём объект-метрику в общем массиве объектов.

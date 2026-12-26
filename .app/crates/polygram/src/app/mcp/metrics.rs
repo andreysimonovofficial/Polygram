@@ -159,6 +159,16 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             (false, false) => Ok(None),
         }
     };
+    let formula = optional_str(params, "formula")?;
+    if let Some(text) = &formula {
+        let formula = match text.trim() {
+            "" => String::new(),
+            text => app.engine.read_formula(object_id, text)?,
+        };
+        commands.push(Command::SetFormula { object: object_id.to_owned(), entry: entry_id.to_owned(), formula });
+    } else if !metadata.formula.is_empty() && ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null())) {
+        return Err("Это значение считает формула. Чтобы записать своё, сначала убери её: formula=\"\"".to_owned());
+    }
     for (key, required) in [("value", false), ("required", true)] {
         if let Some(value) = field(key)? {
             commands.push(if required {

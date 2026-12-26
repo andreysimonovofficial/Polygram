@@ -14,6 +14,7 @@ pub mod engine_internal;
 pub mod entries;
 pub mod event;
 pub mod error;
+pub mod formula;
 pub mod geometry;
 pub mod hierarchy;
 pub mod hierarchy_mut;

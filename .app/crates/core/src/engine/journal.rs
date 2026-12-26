@@ -20,6 +20,7 @@ fn references_skipped_entry(
         | Command::RemoveMetricEntry { object, entry }
         | Command::RenameMetricEntry { object, entry, .. }
         | Command::SetEntryDescription { object, entry, .. }
+        | Command::SetFormula { object, entry, .. }
         | Command::SetInProcess { object, entry, .. } => contains(object, entry),
         Command::AddMetricEntry {
             object,
@@ -147,6 +148,7 @@ impl Engine {
                         | Command::RemoveMetricEntry { .. }
                         | Command::RenameMetricEntry { .. }
                         | Command::SetEntryDescription { .. }
+                        | Command::SetFormula { .. }
                             if matches!(
                                 error,
                                 EngineError::EntryNotFound(_) | EngineError::ObjectNotFound(_)

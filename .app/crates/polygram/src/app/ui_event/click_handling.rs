@@ -92,21 +92,7 @@ impl PolygramApp {
 
                     if let Some((obj_id, dir)) = add_metric_hit {
                         // Клик на "+ Добавить показатель" — открыть диалог добавления показателя.
-                        let n = match dir {
-                            Direction::Request => self.canvas.objects.iter()
-                                .find(|o| o.id == obj_id)
-                                .map(|o| o.requests.len())
-                                .unwrap_or(0),
-                            Direction::Result => self.canvas.objects.iter()
-                                .find(|o| o.id == obj_id)
-                                .map(|o| o.results.len())
-                                .unwrap_or(0),
-                        };
-                        self.dialogs.add_metric_defaults(obj_id.clone(), dir, n);
-                        self.dialogs.add_metric_process_name = self.canvas.objects.iter()
-                            .find(|o| o.id == obj_id)
-                            .map(|o| o.name.clone())
-                            .unwrap_or_default();
+                        self.open_new_metric(&obj_id, dir);
                         self.cancel_drag();
                         self.log_event(
                             LogCategory::Ui,

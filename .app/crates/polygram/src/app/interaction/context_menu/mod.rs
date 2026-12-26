@@ -30,7 +30,7 @@ pub fn context_menu(
         return;
     };
     if app.right_click_metric.is_some() {
-        super::metric_menu::render_menu(app, ctx, published);
+        super::metric::menu::render_menu(app, ctx);
         return;
     }
 

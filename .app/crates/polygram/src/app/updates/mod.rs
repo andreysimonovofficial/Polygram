@@ -307,8 +307,7 @@ impl PolygramApp {
             || dialogs.rename_target.is_some()
             || dialogs.edit_target.is_some()
             || dialogs.place_object_confirm.is_some()
-            || dialogs.add_metric_target.is_some()
-            || dialogs.metric_edit.is_some()
+            || dialogs.metric.is_some()
             || dialogs.delete_confirm.is_some()
             || dialogs.cover_modal_open
     }

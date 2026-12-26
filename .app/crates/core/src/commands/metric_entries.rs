@@ -203,6 +203,17 @@ pub fn handle_set_entry_description(
     Ok(Applied::default())
 }
 
+/// Формула есть только у Результата: факт Запроса приходит по связям.
+pub fn handle_set_formula(engine: &mut Engine, object: &str, entry: &str, formula: String) -> Result<Applied> {
+    let (_, e) = engine.find_entry_in_direction(object, entry, Direction::Result)?;
+    if engine.formula_loops(e, &formula) {
+        return Err(crate::error::EngineError::InvalidConnection("формула ссылается сама на себя".to_owned()));
+    }
+    engine.hier.object_metrics[e.idx()].formula = formula.trim().to_owned();
+    engine.pending.push(crate::event::EventKind::MetricChanged { metric: e.0 });
+    Ok(Applied::default())
+}
+
 pub fn handle_set_value(
     engine: &mut Engine,
     object: &str,

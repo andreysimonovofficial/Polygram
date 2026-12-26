@@ -128,7 +128,7 @@ fn with_zone(value: &MetricValue) -> JsonValue {
     json
 }
 
-fn entry_json(app: &PolygramApp, _object_id: &str, entry: &EntryGeom) -> JsonValue {
+fn entry_json(app: &PolygramApp, object_id: &str, entry: &EntryGeom) -> JsonValue {
     let entry_ix = EntryIx(entry.ix);
     let hierarchy = app.engine.hierarchy();
     let metadata = hierarchy.object_metric(entry_ix);
@@ -151,6 +151,7 @@ fn entry_json(app: &PolygramApp, _object_id: &str, entry: &EntryGeom) -> JsonVal
         "status": status,
         "status_text": status.label_ru(metadata.direction),
         "connected": hierarchy.has_edges(entry_ix),
+        "formula": (!metadata.formula.is_empty()).then(|| app.engine.show_formula(object_id, &metadata.formula)),
     })
 }
 

@@ -206,6 +206,7 @@ _DECLARATIONS = [
             "required": {},
             "fact": {},
             "max": {},
+            "formula": {"type": "STRING", "description": "Результат по формуле из показателей этого же Процесса: «Комментарии / Просмотры * 100». Пустая строка убирает формулу."},
             "clear": {"type": "ARRAY", "items": {"type": "STRING", "enum": ["value", "required", "fact", "max"]}},
         },
         ["object_id", "entry_id"],

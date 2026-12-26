@@ -1,4 +1,4 @@
-//! Иконка типа показателя, логика циклического перебора типов и парсинг значений.
+//! Иконка типа показателя и чтение значения из текста.
 
 use chrono::{NaiveDate, NaiveDateTime};
 use egui_lucide::Lucide;
@@ -12,25 +12,10 @@ pub fn metric_kind_icon(kind: MetricKind) -> Lucide {
         MetricKind::Deadline => Lucide::CalendarClock,
         MetricKind::Repeat => Lucide::Repeat,
         MetricKind::Percentage => Lucide::Percent,
-        MetricKind::Binary => Lucide::ToggleRight,
-        MetricKind::Duration => Lucide::Clock,
+        MetricKind::Binary => Lucide::SquareCheck,
+        MetricKind::Duration => Lucide::Timer,
         MetricKind::Text => Lucide::FileText,
         _ => Lucide::Hash,
-    }
-}
-
-/// Следующий тип показателя при клике на иконку типа.
-pub fn metric_kind_next(kind: MetricKind) -> MetricKind {
-    match kind {
-        MetricKind::Number => MetricKind::Date,
-        MetricKind::Date => MetricKind::Deadline,
-        MetricKind::Deadline => MetricKind::Repeat,
-        MetricKind::Repeat => MetricKind::Percentage,
-        MetricKind::Percentage => MetricKind::Binary,
-        MetricKind::Binary => MetricKind::Duration,
-        MetricKind::Duration => MetricKind::Text,
-        MetricKind::Text => MetricKind::Number,
-        _ => MetricKind::Number,
     }
 }
 

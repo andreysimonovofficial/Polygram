@@ -20,7 +20,7 @@ pub use metric_defs::{
 };
 pub use metric_entries::{
     handle_add_metric_entry, handle_remove_metric_entry, handle_rename_metric_entry,
-    handle_reorder_metric_entry, handle_set_entry_description, handle_set_fact,
+    handle_reorder_metric_entry, handle_set_entry_description, handle_set_formula, handle_set_fact,
     handle_set_in_process, handle_set_max, handle_set_required, handle_set_value,
 };
 
@@ -148,6 +148,7 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             direction,
             description,
         } => handle_set_entry_description(engine, &object, &entry, direction, description),
+        Command::SetFormula { object, entry, formula } => handle_set_formula(engine, &object, &entry, formula),
         Command::Connect {
             from_object,
             from_entry,

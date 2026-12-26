@@ -79,8 +79,7 @@ impl eframe::App for PolygramApp {
 
         let bounds = screen_bounds::screen_cell_bounds(self, ui.clip_rect());
         interaction::context_menu(self, ui.ctx(), &published, self.canvas.theme, &bounds);
-        interaction::add_metric::handle_add_metric_dialog(self, ui.ctx(), &published);
-        interaction::metric_menu::render_editor(self, ui.ctx());
+        interaction::metric::render(self, ui.ctx());
         interaction::linked_processes::render(self, ui.ctx());
         interaction::rename_dialog(self, ui.ctx());
         interaction::rename::inline_rename_editor(self, ui.ctx(), &published);

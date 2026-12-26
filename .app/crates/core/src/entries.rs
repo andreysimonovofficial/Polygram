@@ -14,4 +14,6 @@ pub struct ObjectMetricData {
     pub in_process: bool,
     /// Описание конкретной записи Показателя, общее для UI и MCP.
     pub description: String,
+    /// Формула вместо ручного значения; пусто — значение вводят или присылают.
+    pub formula: String,
 }

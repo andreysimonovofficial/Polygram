@@ -24,7 +24,7 @@ pub enum Every {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repeat {
     pub every: Every,
-    /// Время дня в минутах; у повтора по минутам не используется.
+    /// Время дня в минутах; у повтора по минутам — сдвиг от начала суток.
     pub at: u16,
     pub next: DateTime<Utc>,
 }
@@ -32,7 +32,9 @@ pub struct Repeat {
 impl Repeat {
     /// Повтор, который впервые наступит после `now`.
     pub fn after(every: Every, at: u16, now: DateTime<Utc>) -> Self {
-        let mut repeat = Self { every, at: at.min(24 * 60 - 1), next: now };
+        // Отсчёт от начала суток: «каждые 3 ч» это 0:00, 3:00, 6:00, а не «три часа от этой минуты».
+        let start = now.date_naive().and_time(NaiveTime::MIN).and_utc() + Duration::minutes(i64::from(at));
+        let mut repeat = Self { every, at: at.min(24 * 60 - 1), next: start };
         repeat.next = repeat.following(now);
         repeat
     }
@@ -41,6 +43,14 @@ impl Repeat {
     /// «по будням в 9», «15-го числа в 12:00», «каждые 3 ч», «каждые 30 мин».
     pub fn parse(text: &str, now: DateTime<Utc>) -> Option<Self> {
         let text = text.trim().to_lowercase();
+        if let Some(minute) = text.strip_prefix("каждый час") {
+            let at = match minute.trim().strip_prefix("в :") {
+                Some(minute) => minute.parse().ok().filter(|minute| *minute < 60)?,
+                None if minute.trim().is_empty() => 0,
+                None => return None,
+            };
+            return Some(Self::after(Every::Minutes(60), at, now));
+        }
         if let Some(step) = text.strip_prefix("каждые ").or_else(|| text.strip_prefix("каждый ")).filter(|step| step.starts_with(|sign: char| sign.is_ascii_digit())) {
             let digits = step.trim_start_matches(|sign: char| sign.is_ascii_digit());
             let number: u32 = step[..step.len() - digits.len()].parse().ok()?;
@@ -110,6 +120,8 @@ impl std::fmt::Display for Repeat {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let time = format!("{:02}:{:02}", self.at / 60, self.at % 60);
         match self.every {
+            Every::Minutes(60) if self.at % 60 > 0 => write!(f, "каждый час в :{:02}", self.at % 60),
+            Every::Minutes(60) => write!(f, "каждый час"),
             Every::Minutes(minutes) if minutes % 60 == 0 && minutes > 0 => write!(f, "каждые {} ч", minutes / 60),
             Every::Minutes(minutes) => write!(f, "каждые {minutes} мин"),
             Every::Week(days) if days & EVERY_DAY == 0 || days & EVERY_DAY == EVERY_DAY => write!(f, "каждый день в {time}"),
@@ -139,7 +151,7 @@ mod tests {
         assert_eq!(next(Every::Week(EVERY_DAY), 540, "26.12.2026 09:00"), at("27.12.2026 09:00"));
         assert_eq!(next(Every::Week(WORK_DAYS), 540, "26.12.2026 08:00"), at("28.12.2026 09:00"));
         assert_eq!(next(Every::Month(31), 0, "01.02.2027 00:00"), at("28.02.2027 00:00"));
-        assert_eq!(next(Every::Minutes(180), 0, "26.12.2026 08:00"), at("26.12.2026 11:00"));
+        assert_eq!(next(Every::Minutes(180), 0, "26.12.2026 08:00"), at("26.12.2026 09:00"));
     }
 
     #[test]
@@ -160,7 +172,7 @@ mod tests {
         let mut repeat = Repeat::after(Every::Minutes(60), 0, at("26.12.2026 08:00"));
         repeat.next = repeat.following(at("26.12.2026 15:30"));
         assert_eq!(repeat.next, at("26.12.2026 16:00"));
-        assert_eq!(repeat.to_string(), "каждые 1 ч");
+        assert_eq!(repeat.to_string(), "каждый час");
         assert_eq!(Repeat::after(Every::Week(0b101), 545, at("26.12.2026 08:00")).to_string(), "пн, ср в 09:05");
     }
 }

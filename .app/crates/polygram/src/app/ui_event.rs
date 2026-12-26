@@ -222,7 +222,7 @@ impl PolygramApp {
         if canvas_response.drag_started_by(PointerButton::Primary)
             && self.drag_objects.is_empty()
             && self.drag_metric_source.is_none()
-            && self.dialogs.add_metric_target.is_none()
+            && self.dialogs.metric.is_none()
         {
             if let Some(pos) = canvas_response.interact_pointer_pos() {
                 // Не начинаем драг, если клик на кнопке "+ Добавить показатель":
@@ -300,7 +300,7 @@ impl PolygramApp {
             && !ui.input(|i| i.pointer.button_down(PointerButton::Primary))
         {
             // Если открыт диалог — отменяем драг без перемещения объекта.
-            if self.dialogs.add_metric_target.is_some() || self.right_click_object.is_some() {
+            if self.dialogs.metric.is_some() || self.right_click_object.is_some() {
                 self.cancel_drag();
             } else {
                 if self.drag_object_dir.is_some() {
