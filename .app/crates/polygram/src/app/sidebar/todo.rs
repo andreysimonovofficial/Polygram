@@ -253,7 +253,7 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
     state.own_todo_input(target_id);
     render_new_task(ui, state, target_id);
     ui.add_space(4.0);
-    render_search(ui, state);
+    search_field(ui, &mut state.todo_query, "Найти задачу");
     ui.add_space(8.0);
     let mut opened = None;
     egui::ScrollArea::vertical()
@@ -321,9 +321,9 @@ fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
     });
 }
 
-fn render_search(ui: &mut Ui, state: &mut SidebarState) {
+pub(super) fn search_field(ui: &mut Ui, query: &mut String, hint: &str) {
     let width = ui.available_width();
-    let field = text_field(ui, &mut state.todo_query, "Найти задачу", width, 32);
+    let field = text_field(ui, query, hint, width, 32);
     let icon = Rect::from_center_size(
         egui::pos2(field.rect.left() + 17.0, field.rect.center().y),
         Vec2::splat(14.0),

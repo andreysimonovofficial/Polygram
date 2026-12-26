@@ -4,6 +4,7 @@ pub(crate) mod agent;
 pub(crate) mod commands;
 mod descriptions;
 mod metrics;
+mod notes;
 mod objects;
 pub(crate) mod relay_bridge;
 mod room;

@@ -126,6 +126,32 @@ pub struct FixTaskArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct FindNotesArgs {
+    pub query: Option<String>,
+    /// Отдел или Процесс; user-me — заметки пользователя.
+    pub object_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ReadNoteArgs {
+    pub note_id: Option<String>,
+    /// Название, если note_id неизвестен.
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct WriteNoteArgs {
+    /// Пусто — новая заметка с названием title.
+    pub note_id: Option<String>,
+    pub title: Option<String>,
+    /// Полный текст заметки или дополнение при append=true.
+    pub text: String,
+    /// Чья новая заметка: Отдел или Процесс; пусто — пользователя, у агента — его узла.
+    pub object_id: Option<String>,
+    pub append: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ConnectMetricsArgs {
     pub from_object: String,
     pub from_entry: String,
@@ -341,7 +367,26 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Отметить последний ответ Процесса результатом и записать значения его показателей. Отмечает сам Процесс, Отдел над ним, Поли или пользователь. От отмеченного ответа ветками начинаются следующие запуски Claude Code."
+        description = "Найти заметки по названию и тексту. Без query — недавно изменённые, с object_id — только этого узла. Возвращает note_id, название, папку и отрывок."
+    )]
+    fn find_notes(&self, Parameters(args): Parameters<FindNotesArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("find_notes", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Прочитать заметку целиком и узнать, какие заметки на неё ссылаются.")]
+    fn read_note(&self, Parameters(args): Parameters<ReadNoteArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("read_note", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
+        description = "Создать заметку или изменить её по note_id. Текст в Markdown, ссылка на другую заметку — [[Название]]. append=true дописывает в конец."
+    )]
+    fn write_note(&self, Parameters(args): Parameters<WriteNoteArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("write_note", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
+        description = "Отметить последний ответ Процесса результатом и записать значения его показателей. Отмечает сам Процесс, Отдел над ним, Поли или пользователь. Ответ, отмеченный человеком, становится образцом следующих работ."
     )]
     fn mark_result(
         &self,

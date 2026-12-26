@@ -26,7 +26,7 @@ ring = "0.17"
 chrono = "0.4"
 sha2 = "0.11"
 thiserror = "1"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 # Числа карты сравниваются между компьютерами, поэтому читаются без потери последнего знака.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ureq = { version = "2.12", features = ["json"] }

@@ -436,6 +436,14 @@ impl PolygramApp {
         prompt.push_str("\nОТКРЫТЫЕ ЗАДАЧИ To-Do ЭТОГО УЗЛА:\n");
         push_lines(&mut prompt, &self.sidebar.open_todo_lines(&target.id));
 
+        let notes = &self.sidebar.notes;
+        let own = notes.search("", |note| note.owner == target.id);
+        if !own.is_empty() {
+            prompt.push_str(&format!("\nЗАМЕТКИ ЭТОГО УЗЛА, всего {} (читай через find_notes и read_note):\n", own.len()));
+            let titles: Vec<String> = own.iter().take(20).filter_map(|id| Some(notes.get(id)?.title.clone())).collect();
+            push_lines(&mut prompt, &titles);
+        }
+
         prompt.push_str("\nВХОДЯЩИЕ СВЯЗИ (Результат → Запрос этого узла):\n");
         push_lines(&mut prompt, &incoming);
         prompt.push_str("\nИСХОДЯЩИЕ СВЯЗИ (Результат этого узла → Запрос):\n");

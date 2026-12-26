@@ -66,6 +66,28 @@ _DECLARATIONS = [
         ["title", "text"],
     ),
     _tool(
+        "find_notes",
+        "Найти заметки по названию и тексту. Без query — недавно изменённые, с object_id — только этого узла, user-me — пользователя.",
+        {"query": {"type": "STRING"}, "object_id": {"type": "STRING"}},
+    ),
+    _tool(
+        "read_note",
+        "Прочитать заметку целиком по note_id из find_notes или по названию.",
+        {"note_id": {"type": "STRING"}, "title": {"type": "STRING"}},
+    ),
+    _tool(
+        "write_note",
+        "Создать заметку или изменить её по note_id. Длинный текст, план, решение — это заметка; дело, которое надо выполнить, — fix_task. Ссылка на другую заметку: [[Название]]. append=true дописывает в конец.",
+        {
+            "note_id": {"type": "STRING"},
+            "title": {"type": "STRING", "description": "Название новой заметки."},
+            "text": {"type": "STRING", "description": "Полный текст или дополнение при append=true."},
+            "object_id": {"type": "STRING", "description": "Чья новая заметка; пусто — пользователя."},
+            "append": {"type": "BOOLEAN"},
+        },
+        ["text"],
+    ),
+    _tool(
         "control_execution",
         "Начать работу Процесса сейчас (start), поставить на паузу (pause) или продолжить (resume). Сам Процесс начинает, как только все показатели его Запроса удовлетворены; для работы по времени добавь в Запрос показатель kind=repeat.",
         {**_OBJECT_ID, "action": {"type": "STRING", "enum": ["start", "pause", "resume"]}},

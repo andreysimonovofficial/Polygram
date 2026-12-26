@@ -10,7 +10,7 @@ use polygram_canvas::Theme;
 use super::{
     chat, composer, evidence,
     model::{SidebarTarget, SidebarTargetKind},
-    session_panel,
+    notes_view, session_panel,
     sessions::{SessionLink, SessionStatus},
     state::{ChatAction, ChatActionKind, NodeEntityKind, SidebarState, Tab},
     style, text, todo,
@@ -23,6 +23,8 @@ use crate::app::{
 
 /// Ширина колонки текста на полном экране.
 const COLUMN: f32 = 780.0;
+/// Заметки шире: слева от текста стоит их список.
+const NOTES: f32 = 1040.0;
 
 /// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
@@ -50,8 +52,8 @@ pub fn show(
     let contents = |ui: &mut Ui, state: &mut SidebarState| {
             render_header(ui, state, target);
             render_tabs(ui, state, target);
-            if state.tab == Tab::Tasks {
-                action.open_session = render_tasks(ui, state, &target.id);
+            if state.tab != Tab::Chat {
+                action.open_session = render_page(ui, state, target);
                 return;
             }
             action.description_save = render_description(ui, state, target);
@@ -83,7 +85,7 @@ pub fn show(
                         .as_ref()
                         .is_some_and(|(_, status)| *status == SessionStatus::Running);
             let entity = state.chat_entity(target);
-            let mut measure = ui.new_child(egui::UiBuilder::new().max_rect(column_rect(ui)));
+            let mut measure = ui.new_child(egui::UiBuilder::new().max_rect(column_rect(ui, COLUMN)));
             let composer_height = composer::composer_height(&mut measure, state, voice_data, entity.reply_label());
             let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
@@ -96,7 +98,7 @@ pub fn show(
                     ))
                     .auto_shrink([false, false])
                     .stick_to_bottom(!list_open)
-                    .show(ui, |ui| column(ui, |ui| {
+                    .show(ui, |ui| column(ui, COLUMN, |ui| {
                         Frame::new()
                             .inner_margin(Margin {
                                 left: 16,
@@ -167,7 +169,7 @@ pub fn show(
                     }));
             });
             action.widget_actions.extend(autopilot_off.into_iter().chain(run_action));
-            let composer_action = column(ui, |ui| composer::render_composer(ui, state, target, recipients, voice_data));
+            let composer_action = column(ui, COLUMN, |ui| composer::render_composer(ui, state, target, recipients, voice_data));
             action.send = composer_action.send;
             action.attach_files = composer_action.attach_files;
             action.human_reply = composer_action.human_reply;
@@ -188,7 +190,7 @@ pub fn show_user(ui: &mut Ui, state: &mut SidebarState) -> Option<SessionLink> {
     panel(ui, state, |ui, state| {
         render_header(ui, state, &target);
         render_tabs(ui, state, &target);
-        opened = render_tasks(ui, state, &target.id);
+        opened = render_page(ui, state, &target);
     });
     opened
 }
@@ -219,13 +221,13 @@ fn panel(ui: &mut Ui, state: &mut SidebarState, contents: impl FnOnce(&mut Ui, &
 }
 
 /// На широком экране текст идёт колонкой посередине: длинные строки трудно читать.
-fn column_rect(ui: &Ui) -> Rect {
+fn column_rect(ui: &Ui, width: f32) -> Rect {
     let rect = ui.available_rect_before_wrap();
-    rect.shrink2(Vec2::new(((rect.width() - COLUMN) / 2.0).max(0.0), 0.0))
+    rect.shrink2(Vec2::new(((rect.width() - width) / 2.0).max(0.0), 0.0))
 }
 
-fn column<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    let rect = column_rect(ui);
+fn column<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let rect = column_rect(ui, width);
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_width(rect.width());
         contents(ui)
@@ -233,14 +235,37 @@ fn column<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-fn render_tasks(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Option<SessionLink> {
-    column(ui, |ui| Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| todo::render_tab(ui, state, target_id)).inner)
+/// Вкладки, открытые у узла: у «Я» нет чата, у Поли — своих заметок.
+fn tabs(target: &SidebarTarget) -> &'static [Tab] {
+    match target.kind {
+        SidebarTargetKind::User => &[Tab::Tasks, Tab::Notes],
+        SidebarTargetKind::Poly => &[Tab::Chat, Tab::Tasks],
+        SidebarTargetKind::Department | SidebarTargetKind::Process => &[Tab::Chat, Tab::Tasks, Tab::Notes],
+    }
+}
+
+fn render_page(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) -> Option<SessionLink> {
+    let notes = state.tab == Tab::Notes;
+    let width = if notes { NOTES } else { COLUMN };
+    column(ui, width, |ui| {
+        Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
+            if notes {
+                notes_view::render_tab(ui, state, &target.id);
+                None
+            } else {
+                todo::render_tab(ui, state, &target.id)
+            }
+        })
+        .inner
+    })
 }
 
 fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
-    let person = target.kind == SidebarTargetKind::User;
-    let tabs: &[Tab] = if person { &[Tab::Tasks] } else { &[Tab::Chat, Tab::Tasks] };
-    let shown = if tabs.contains(&state.tab) { state.tab } else { tabs[0] };
+    let tabs = tabs(target);
+    if !tabs.contains(&state.tab) {
+        state.tab = tabs[0];
+    }
+    let shown = state.tab;
     let row = Frame::new().inner_margin(Margin { left: 12, right: 12, top: 0, bottom: 0 }).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -251,6 +276,7 @@ fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
                     Tab::Chat => "Чат".to_owned(),
                     Tab::Tasks if open > 0 => format!("Задачи {open}"),
                     Tab::Tasks => "Задачи".to_owned(),
+                    Tab::Notes => "Заметки".to_owned(),
                 };
                 let picked = *tab == shown;
                 let color = if picked { style::TEXT } else { style::TEXT_MUTED };

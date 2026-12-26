@@ -103,7 +103,8 @@ pub fn render_partial(ui: &mut Ui, text: &str) {
         ui.set_max_width(ui.available_width() * 0.86);
         bubble(false).show(ui, |ui| {
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                markdown::render(ui, text, style::AGENT_TEXT);
+                // Ссылки нажимаются, когда ответ дописан.
+                let _ = markdown::render(ui, text, style::AGENT_TEXT, markdown::TEXT_SIZE, &mut |_, _| false);
             });
         });
     });
@@ -141,7 +142,16 @@ fn render_message(
                         }
                         if !message.text.is_empty() {
                             let color = if user { style::TEXT } else { style::AGENT_TEXT };
-                            markdown::render(ui, &message.text, color);
+                            let folder = state.node_config(target_id).claude.folder;
+                            let mut image = |ui: &mut Ui, path: &str| {
+                                let path = std::path::Path::new(&folder).join(path);
+                                // Сетевой адрес не открывается сам: он выдал бы вход Windows чужому серверу.
+                                let shown = !crate::app::open_path::is_network(&path) && path.is_absolute();
+                                super::notes_view::draw_image(ui, state, Some(path.as_path()).filter(|_| shown))
+                            };
+                            if let Some(link) = markdown::render(ui, &message.text, color, markdown::TEXT_SIZE, &mut image) {
+                                state.follow = Some(link);
+                            }
                         }
                         for (widget_index, widget) in message.widgets.iter().enumerate() {
                             let instance_id = widget_instance_id(

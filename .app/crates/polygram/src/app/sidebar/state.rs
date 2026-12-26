@@ -13,6 +13,7 @@ use super::{
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, ChatSession, SessionInitiator, SessionLink, SessionStatus, NEW_TITLE},
+    notes::{NoteMap, Notes},
     todo::TodoItem,
 };
 
@@ -310,6 +311,8 @@ pub struct SidebarSnapshot {
     pub internet_backups: bool,
     /// Имя пользователя на вершине иерархии. `None` — файл версии, где «Я» ещё не было.
     pub user_name: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes: NoteMap,
     /// Чат развёрнут на весь экран, древо скрыто.
     #[serde(default)]
     pub full: bool,
@@ -340,6 +343,7 @@ impl Default for SidebarSnapshot {
             claude_own_key: false,
             internet_backups: false,
             user_name: None,
+            notes: NoteMap::new(),
             full: false,
             tree_hidden: false,
         }
@@ -352,6 +356,7 @@ pub enum Tab {
     #[default]
     Chat,
     Tasks,
+    Notes,
 }
 
 /// Полное состояние Sidebar, включая временные поля редактирования и ввода.
@@ -377,6 +382,9 @@ pub struct SidebarState {
     pub internet_backups: bool,
     /// Результаты, отмеченные исполнителем до конца ответа.
     pub pending_results: Vec<super::result_report::PendingResult>,
+    pub notes: Notes,
+    /// Нажатая в чате ссылка.
+    pub follow: Option<super::markdown::Link>,
     /// Чат занимает всё место карты.
     pub full: bool,
     pub tree_hidden: bool,
@@ -438,6 +446,8 @@ impl Default for SidebarState {
             claude_own_key: false,
             internet_backups: false,
             pending_results: Vec::new(),
+            notes: Notes::default(),
+            follow: None,
             full: false,
             tree_hidden: false,
             tab: Tab::default(),
@@ -955,6 +965,7 @@ impl SidebarState {
             claude_own_key: self.claude_own_key,
             internet_backups: self.internet_backups,
             user_name: Some(self.user_name.trim().to_owned()),
+            notes: self.notes.items().clone(),
             full: self.full,
             tree_hidden: self.tree_hidden,
         }
@@ -986,6 +997,7 @@ impl SidebarState {
         self.todos = snapshot.todos;
         self.claude_own_key = snapshot.claude_own_key;
         self.internet_backups = snapshot.internet_backups;
+        self.notes.replace(snapshot.notes);
         self.full = snapshot.full;
         self.tree_hidden = snapshot.tree_hidden;
         self.todo_owner = USER_ROOT_ID.to_owned();

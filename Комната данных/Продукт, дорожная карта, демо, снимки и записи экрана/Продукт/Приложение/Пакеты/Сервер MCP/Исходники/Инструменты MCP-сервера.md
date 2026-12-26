@@ -34,9 +34,10 @@
 
 # Инструменты
 
-`#[tool_router]` объявляет 29 вызовов:
+`#[tool_router]` объявляет 33 вызова:
 - чтение get_workspace, get_execution_status, list_sources, get_source, get_action_result;
 - задачи fix_task — запись в To-Do пользователя, Поли, Отдела или Процесса, со сроком и состоянием;
+- заметки find_notes, read_note, write_note;
 - результат mark_result — отметить ответ Процесса результатом со значениями показателей;
 - request_secret — просьба к человеку ввести ключ в защищённое поле Polygram; агент получает только ссылку;
 - работа control_execution, get_execution_status, create_image, configure_model;

@@ -25,6 +25,7 @@ const CHAT: &str = "chat/";
 const SESSIONS: &str = "sessions/";
 const NODE: &str = "node/";
 const TODO: &str = "todo/";
+const NOTE: &str = "note/";
 const SOURCE: &str = "source/";
 /// Разделы одного Отдела или Процесса: при смене его номера переезжают вместе с ним.
 const OF_NODE: [&str; 4] = [CHAT, SESSIONS, NODE, TODO];
@@ -142,6 +143,9 @@ fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
     for (id, items) in &sidebar.todos {
         doc.insert(format!("{TODO}{id}"), value(items));
     }
+    for (id, note) in sidebar.notes.items() {
+        doc.insert(format!("{NOTE}{id}"), value(note));
+    }
     for source in app.sources.registry().sources() {
         let mut section = value(source);
         if let Some(fields) = section.as_object_mut() {
@@ -240,6 +244,10 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
     if let Some(id) = of(TODO) {
         let items = if gone { None } else { Some(read(name, section)?) };
         return Ok(Box::new(move |app| set(&mut app.sidebar.todos, id, items)));
+    }
+    if let Some(id) = of(NOTE) {
+        let note = if gone { None } else { Some(read(name, section)?) };
+        return Ok(Box::new(move |app| app.sidebar.notes.set(id, note)));
     }
     if let Some(id) = of(SOURCE) {
         if gone {

@@ -70,6 +70,13 @@ impl Room {
         Err("Перемещать и удалять агент может только своих прямых детей.".to_owned())
     }
 
+    fn not_outside(&self, app: &PolygramApp) -> Result<(), String> {
+        if app.sidebar.session(&self.node, &self.session).is_some_and(|session| session.outside) {
+            return Err("Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned());
+        }
+        Ok(())
+    }
+
     /// Проверяет команду и подписывает её узлом агента. Незнакомая команда запрещена.
     pub(super) fn check(&self, app: &PolygramApp, method: &str, params: &mut JsonValue) -> Result<(), String> {
         match method {
@@ -92,11 +99,18 @@ impl Room {
                 params["target_id"] = json!(self.node);
                 Ok(())
             }
-            "create_image" => {
-                let outside = app.sidebar.session(&self.node, &self.session).is_some_and(|session| session.outside);
-                if outside {
-                    return Err("Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned());
+            "find_notes" | "read_note" | "write_note" => {
+                params[super::notes::VISIBLE] = self.children.iter().chain([&self.node]).cloned().collect();
+                if method == "write_note" {
+                    self.not_outside(app)?;
+                    if text(params, "object_id").is_none() {
+                        params["object_id"] = json!(self.node);
+                    }
                 }
+                if text(params, "object_id").is_some() { self.inside(params, "object_id") } else { Ok(()) }
+            }
+            "create_image" => {
+                self.not_outside(app)?;
                 params["object_id"] = json!(self.node);
                 Ok(())
             }
@@ -284,6 +298,24 @@ mod tests {
         ask(&mut app, "marketing", "rename_object", json!({ "object_id": "youtube", "name": "Видео" })).unwrap();
         ask(&mut app, "marketing", "fix_task", json!({ "object_id": "ads", "title": "Сделать баннер" })).unwrap();
         ask(&mut app, "marketing", "fix_task", json!({ "title": "Решить человеку" })).unwrap();
+        let foreign = app.sidebar.notes.add("app", "Чужая", "секрет соседа");
+        let mine = ask(&mut app, "marketing", "write_note", json!({ "title": "План", "text": "Первый шаг" })).unwrap();
+        let find = json!({ "query": "", "visible_nodes": ["app"] });
+        let found = ask(&mut app, "marketing", "find_notes", find).unwrap();
+        assert_eq!((&found["total"], &found["notes"][0]["note_id"]), (&json!(1), &mine["note_id"]));
+        for (method, params) in [
+            ("read_note", json!({ "note_id": foreign })),
+            ("read_note", json!({ "title": "Чужая" })),
+            ("write_note", json!({ "note_id": foreign, "text": "x" })),
+            ("write_note", json!({ "title": "Новая", "text": "x", "object_id": "app" })),
+            // Совпавшее название не затирает готовый текст.
+            ("write_note", json!({ "title": "план", "text": "x" })),
+        ] {
+            assert!(ask(&mut app, "marketing", method, params.clone()).is_err(), "{method} {params}");
+        }
+        ask(&mut app, "marketing", "write_note", json!({ "title": "План", "text": "Второй", "append": true })).unwrap();
+        let read = ask(&mut app, "marketing", "read_note", json!({ "title": "план" })).unwrap();
+        assert_eq!(read["text"], "Первый шаг\n\nВторой");
         assert_eq!(app.sidebar.todos["ads"][0].title, "Сделать баннер");
         assert_eq!(app.sidebar.todos[USER_ROOT_ID][0].title, "Решить человеку");
         // Сообщение подписано самим агентом, а не тем, кем он назвался.

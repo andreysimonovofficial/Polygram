@@ -2,7 +2,7 @@
 
 use serde_json::{Value as JsonValue, json};
 
-use super::{descriptions, metrics, objects, room::Room, state};
+use super::{descriptions, metrics, notes, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
@@ -34,6 +34,9 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         "account_message" => Ok(app.account_message(&params)),
         "list_devices" => app.list_devices(),
         "fix_task" => fix_task(app, &params),
+        "find_notes" => notes::find(app, &params),
+        "read_note" => notes::read(app, &params),
+        "write_note" => notes::write(app, &params),
         "mark_result" => app.mark_result(&params),
         "get_execution_status" => {
             let object_id = params.get("object_id").and_then(JsonValue::as_str);

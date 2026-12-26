@@ -376,6 +376,12 @@ impl PersistenceState {
         self.saves
     }
 
+    /// Папка вложений заметок рядом с файлом карты.
+    pub(crate) fn attachments(&self) -> PathBuf {
+        let path = std::path::absolute(&self.path).unwrap_or_else(|_| self.path.clone());
+        path.with_file_name("polygram.attachments")
+    }
+
     /// Создаёт хранилище в рабочей папке приложения.
     pub fn new() -> Self {
         let path = configured_workspace_path();
