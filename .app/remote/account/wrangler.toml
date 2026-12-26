@@ -9,7 +9,8 @@ workers_dev = false
 preview_urls = false
 routes = [
   { pattern = "account.polygram.id", custom_domain = true },
-  { pattern = "mcp.polygram.id", custom_domain = true },
+  # Запись DNS этого имени осталась от туннеля (ADR-009): сервис перехватывает запросы до него.
+  { pattern = "mcp.polygram.id/*", zone_name = "polygram.id" },
 ]
 
 [observability]
