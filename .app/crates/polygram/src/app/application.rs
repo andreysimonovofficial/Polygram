@@ -4,6 +4,7 @@ use crate::app::{persistence, PolygramApp};
 impl PolygramApp {
     /// Закрывает приложение; состояние сохраняется при освобождении `PolygramApp`.
     pub fn close_application(ctx: &egui::Context) {
+        super::background::mark_closing(ctx);
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 

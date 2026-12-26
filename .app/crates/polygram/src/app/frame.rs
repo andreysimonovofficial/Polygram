@@ -41,6 +41,16 @@ impl eframe::App for PolygramApp {
             self.inter_fonts_installed = true;
         }
 
+        if self.in_background() {
+            self.tick_hidden(ui.ctx());
+            self.tick_sources();
+            self.tick_voice();
+            self.tick_results();
+            self.tick_production();
+            self.render_background(ui);
+            return;
+        }
+
         self.tick_mcp();
         self.agent_access.tick(ui.ctx());
         self.tick_sources();

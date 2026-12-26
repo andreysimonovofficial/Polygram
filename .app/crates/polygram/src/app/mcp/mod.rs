@@ -82,6 +82,7 @@ impl PolygramApp {
             self.mcp = Some(McpState::start(ctx)?);
             self.agent_access = agent::AgentAccess::load(ctx);
             self.claude.load_link(ctx);
+            self.start_in_background();
         }
         Ok(())
     }

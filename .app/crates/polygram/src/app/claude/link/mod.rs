@@ -150,6 +150,17 @@ impl super::ClaudeState {
         self.links.secret = saved.as_deref().and_then(Secret::from_stored).filter(|secret| secret.device.is_some());
     }
 
+    /// Это устройство связано с ноутбуком через аккаунт и работает для него сервером.
+    pub(crate) fn is_server(&self) -> bool {
+        self.links.host.enabled && !self.links.host.settings.linked_device.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn become_server_for_tests(&mut self) {
+        self.links.host.enabled = true;
+        self.links.host.settings.linked_device = "laptop".to_owned();
+    }
+
     pub(crate) fn tick_link(&mut self, ctx: &egui::Context) {
         self.links.tick(ctx);
     }

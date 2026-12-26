@@ -13,6 +13,7 @@ use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 mod actions;
 mod application;
 mod autostart;
+mod background;
 mod backups;
 mod backups_window;
 mod claude;
@@ -135,6 +136,7 @@ pub struct PolygramApp {
     startup_fullscreen_pending: bool,
     /// Polygram открыли свёрнутым: вместе с Windows или после обновления.
     startup_minimize_pending: bool,
+    background: background::Background,
     persistence: persistence::PersistenceState,
     mcp: Option<mcp::McpState>,
     agent_access: mcp::agent::AgentAccess,
@@ -201,6 +203,7 @@ impl PolygramApp {
             window: persistence::NativeWindowSnapshot::default(),
             startup_fullscreen_pending: true,
             startup_minimize_pending: autostart::starts_minimized(),
+            background: background::Background::default(),
             persistence: persistence::PersistenceState::new(),
             mcp: None,
             agent_access: mcp::agent::AgentAccess::default(),

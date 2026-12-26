@@ -9,6 +9,10 @@ impl PolygramApp {
 
     /// Принудительно применяет Full Screen после создания нативного окна.
     pub(super) fn update_native_window(&mut self, ctx: &egui::Context) {
+        // Размер маленького окна сервера не запоминается как размер карты.
+        if self.update_background(ctx, crate::graphics::window_works()) {
+            return;
+        }
         if self.handle_fullscreen_shortcut(ctx) {
             return;
         }
