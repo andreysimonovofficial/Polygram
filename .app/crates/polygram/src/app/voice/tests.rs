@@ -749,7 +749,11 @@ fn whole_call_with_a_node_is_one_chat_session() {
     assert!(!state.append_call_turn("205", "call-a:2", "А план?", "План на месте."));
     assert_eq!(state.sessions["205"].len(), 1);
     assert_eq!(state.chats["205"].len(), 4);
+    // Следующий звонок продолжает тот же разговор, новый начинает только кнопка.
     assert!(state.append_call_turn("205", "call-b:1", "Новый звонок", "Слушаю."));
+    assert_eq!(state.sessions["205"].len(), 1);
+    state.start_session("205");
+    assert!(state.append_call_turn("205", "call-c:1", "О другом", "Слушаю."));
     assert_eq!(state.sessions["205"].len(), 2);
 }
 

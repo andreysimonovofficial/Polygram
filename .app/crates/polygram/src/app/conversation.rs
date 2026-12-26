@@ -12,6 +12,8 @@ use super::PolygramApp;
 pub(crate) const WORDS_LIMIT: usize = 30_000;
 /// Образец короче: он показывает готовую работу, а не пересказывает её историю.
 const SAMPLE_LIMIT: usize = 8_000;
+/// Звонку хватает последних слов: он начинается сразу и продолжает живой разговор.
+const CALL_LIMIT: usize = 6_000;
 
 /// Кто отметил результат. Отметку человека не заменяет отметка агента,
 /// а отметку руководителя — отметка самого исполнителя.
@@ -97,6 +99,12 @@ impl PolygramApp {
         let from = messages.iter().rposition(|message| heard(message)).map_or(0, |index| index + 1);
         let words = transcript(messages.get(from..current)?.iter().copied(), WORDS_LIMIT);
         (!words.is_empty()).then(|| format!("Раньше в этом разговоре:\n{words}"))
+    }
+
+    /// Последние слова чата: звонок продолжает тот же разговор.
+    pub(crate) fn call_words(&self, target_id: &str) -> String {
+        let session = self.sidebar.conversation_session(target_id).unwrap_or_default();
+        transcript(self.session_messages(target_id, &session), CALL_LIMIT)
     }
 
     /// Последняя принятая работа вместе с поправками. Её получает только новая работа:

@@ -115,6 +115,7 @@ impl VoiceState {
                 "POLYGRAM_USER_NAME": text(&call.user_name),
                 "POLYGRAM_CALL_TARGET": call.target_id,
                 "POLYGRAM_NODE_INSTRUCTION": text(call.node_instruction.as_deref().unwrap_or_default()),
+                "POLYGRAM_CALL_WORDS": call.words,
             },
         });
         let child = Helper::ready(self.helper.take(), &self.requests_path).and_then(|helper| helper.assign(&order));

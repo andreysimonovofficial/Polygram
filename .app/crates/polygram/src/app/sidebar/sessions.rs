@@ -1,4 +1,4 @@
-//! Сессии внутри чата. Сообщение человека продолжает открытую сессию, новую он начинает
+//! Сессии внутри чата. Сообщения и звонки продолжают открытую сессию, новую человек начинает
 //! кнопкой. Работа без человека (задача от другого узла, производственный шаг) идёт
 //! в собственной сессии.
 //!
@@ -384,9 +384,9 @@ impl SidebarState {
         sessions.push(session);
     }
 
-    /// Разговор, который продолжит сообщение человека: открытый на экране. Уведомления
+    /// Разговор, который продолжит сообщение или звонок человека: открытый на экране. Уведомления
     /// разговором не считаются, а производственный шаг завершает себя сам.
-    fn conversation_session(&self, target_id: &str) -> Option<String> {
+    pub fn conversation_session(&self, target_id: &str) -> Option<String> {
         let shown = self.shown_session(target_id)?;
         let session = match shown.initiator {
             SessionInitiator::Production => return None,
@@ -460,12 +460,7 @@ impl SidebarState {
         if !matches!(initiator, SessionInitiator::User | SessionInitiator::Voice) {
             return self.push_session(target_id, initiator, session_title(text, widgets), status);
         }
-        // Звонок — отдельный разговор, но пустую подготовленную сессию он занимает.
-        let continued = match initiator {
-            _ if human => None,
-            SessionInitiator::Voice => self.empty_session(target_id),
-            _ => self.conversation_session(target_id),
-        };
+        let continued = if human { None } else { self.conversation_session(target_id) };
         let id = match continued {
             Some(id) => {
                 self.make_current(target_id, &id, Some(initiator), text, widgets);

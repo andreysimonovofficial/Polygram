@@ -533,6 +533,7 @@ impl PolygramApp {
             poly_description: self.sidebar.poly_description.clone(),
             user_name: self.sidebar.user_name.clone(),
             node_instruction: self.node_system_instruction(target, None),
+            words: self.call_words(&target.id),
         };
         self.voice.start(&call);
     }

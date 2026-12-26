@@ -38,6 +38,8 @@ pub(super) struct CallSpec {
     pub(super) user_name: String,
     /// Контекст Отдела или Процесса; у Поли собственный промпт.
     pub(super) node_instruction: Option<String>,
+    /// Последние слова разговора в чате: звонок его продолжает.
+    pub(super) words: String,
 }
 
 fn default_poly_target() -> String {

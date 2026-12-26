@@ -153,8 +153,12 @@ def call_instruction():
     """Собеседник звонка: Поли либо Отдел или Процесс со своим контекстом."""
     node = (os.environ.get("POLYGRAM_NODE_INSTRUCTION") or "").strip()
     if node:
-        return f"{node}\n{CALL_RULES}"
-    return poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION"), os.environ.get("POLYGRAM_USER_NAME"))
+        instruction = f"{node}\n{CALL_RULES}"
+    else:
+        instruction = poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION"), os.environ.get("POLYGRAM_USER_NAME"))
+    if words := (os.environ.get("POLYGRAM_CALL_WORDS") or "").strip():
+        instruction = f"{instruction.rstrip()}\n\nПОСЛЕДНИЕ СЛОВА ЭТОГО РАЗГОВОРА В ЧАТЕ, звонок его продолжает:\n{words}\n"
+    return instruction
 
 
 def poly_instruction(description, user_name=None):

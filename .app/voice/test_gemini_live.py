@@ -315,13 +315,15 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
     def test_call_to_a_node_speaks_for_that_node(self):
         with patch.dict(
             os.environ,
-            {"POLYGRAM_NODE_INSTRUCTION": "Ты — Агент Процесса «Склад»", "POLYGRAM_CALL_TARGET": "205"},
+            {"POLYGRAM_NODE_INSTRUCTION": "Ты — Агент Процесса «Склад»", "POLYGRAM_CALL_TARGET": "205",
+             "POLYGRAM_CALL_WORDS": "Собеседник: Коробок сорок"},
             clear=False,
         ):
             live = GeminiLiveSession(FakeBridge(), FakeStatus())
             instruction = live.connection_config()["system_instruction"]
         self.assertTrue(instruction.startswith("Ты — Агент Процесса «Склад»"))
         self.assertIn("голосовой звонок", instruction)
+        self.assertIn("Коробок сорок", instruction)
         self.assertEqual(live.tools.source_node_id, "205")
 
     def test_diagnostic_error_does_not_expose_api_key(self):
