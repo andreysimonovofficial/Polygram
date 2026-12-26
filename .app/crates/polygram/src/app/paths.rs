@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Файл рядом с `polygram.exe`, по которому узнаётся установленная версия.
 pub const INSTALL_MARKER: &str = "installed.txt";
-/// Переопределяет папку данных установленной версии (для проверок).
+/// Отдельная папка данных установленной версии: для проверок и пробной карты.
 pub const DATA_DIR_ENV: &str = "POLYGRAM_DATA_DIR";
 
 const VOICE_MODEL: &str = "voice/models/vosk-model-small-ru-0.22";
@@ -44,6 +44,11 @@ pub fn prepare() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Карта открыта в отдельной папке данных, например для репетиции.
+pub fn separate_data() -> bool {
+    std::env::var_os(DATA_DIR_ENV).is_some()
 }
 
 fn data_dir() -> Option<PathBuf> {
