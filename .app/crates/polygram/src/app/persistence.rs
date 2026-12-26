@@ -83,10 +83,6 @@ fn default_litellm_url() -> String {
     super::voice::DEFAULT_LITELLM_BASE_URL.to_owned()
 }
 
-fn default_node_context_messages() -> usize {
-    20
-}
-
 /// Поля удалённого окна «Показатели». Всегда пишутся пустыми: без них прежние
 /// версии Polygram не прочитают рабочий файл. Убрать, когда такие версии уйдут.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -116,8 +112,6 @@ pub struct ViewSnapshot {
     pub department_text_model: String,
     #[serde(default)]
     pub process_text_model: String,
-    #[serde(default = "default_node_context_messages")]
-    pub node_context_messages: usize,
     #[serde(default)]
     pub voice_live_model: String,
     #[serde(default)]
@@ -160,7 +154,6 @@ impl Default for ViewSnapshot {
             voice_text_model: String::new(),
             department_text_model: String::new(),
             process_text_model: String::new(),
-            node_context_messages: default_node_context_messages(),
             voice_live_model: String::new(),
             text_provider: ModelProvider::Gemini,
             image_provider: ModelProvider::LiteLlm,
@@ -221,7 +214,6 @@ impl WorkspaceSnapshot {
                     .voice
                     .node_type_model(super::sidebar::model::SidebarTargetKind::Process)
                     .to_owned(),
-                node_context_messages: app.voice.node_context_messages(),
                 voice_live_model: app.voice.live_model().to_owned(),
                 text_provider: app.voice.provider(ModelCapability::Text),
                 image_provider: app.voice.provider(ModelCapability::Image),
@@ -277,8 +269,6 @@ impl WorkspaceSnapshot {
             super::sidebar::model::SidebarTargetKind::Process,
             view.process_text_model,
         );
-        app.voice
-            .set_node_context_messages(view.node_context_messages);
         app.voice.set_live_model(view.voice_live_model);
         app.voice.set_mode(view.voice_mode);
         app.voice
@@ -717,7 +707,6 @@ mod tests {
             crate::app::sidebar::model::SidebarTargetKind::Process,
             "litellm:process-default".to_owned(),
         );
-        original.voice.set_node_context_messages(35);
         original.sidebar.set_node_config(
             "process",
             crate::app::sidebar::state::NodeAgentConfig {
@@ -764,7 +753,6 @@ mod tests {
         assert!(restored.sources.ui.view.open);
         assert_eq!(restored.sources.ui.view.window_size, Some([900.0, 550.0]));
         assert_eq!(restored.voice.mode(), VoiceMode::Local);
-        assert_eq!(restored.voice.node_context_messages(), 35);
         assert_eq!(
             restored
                 .voice

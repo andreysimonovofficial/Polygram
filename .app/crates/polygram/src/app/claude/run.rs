@@ -19,6 +19,9 @@ const MISSING: &str =
 pub(super) const NO_KEY: &str =
     "Ключ API не сохранён. Добавьте его в разделе «Настройки → Агенты» или выберите там подписку.";
 
+/// Claude Code удаляет старые сессии сам. Polygram начинает заново и передаёт переписку текстом.
+pub(super) const LOST: &str = "Сессия Claude Code не найдена.";
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
     Activity(String),
@@ -37,6 +40,8 @@ pub(super) struct Run {
     pub(super) activity: String,
     pub(super) partial: String,
     pub(super) last_message: String,
+    /// Сессия Claude Code, от которой начат запуск.
+    pub(super) resumed: Option<String>,
     worker: Worker,
     events: Receiver<Event>,
 }
@@ -60,6 +65,7 @@ impl Run {
             activity: "думает".to_owned(),
             partial: String::new(),
             last_message: String::new(),
+            resumed: None,
             worker: Worker::Server(stopped),
             events,
         }
@@ -117,6 +123,7 @@ impl Run {
             activity: "думает".to_owned(),
             partial: String::new(),
             last_message: String::new(),
+            resumed: None,
             worker: Worker::Here(child),
             events,
         })
@@ -321,7 +328,7 @@ fn explain(error: &str) -> String {
     } else if folded.contains("/login") || folded.contains("not logged in") {
         "Claude Code не вошёл в аккаунт. Как войти, написано в разделе «Настройки → Агенты».".to_owned()
     } else if folded.contains("no conversation found") {
-        "Сессия Claude Code, от которой начинается работа, не найдена. Нажмите «Новая сессия» в этом чате.".to_owned()
+        LOST.to_owned()
     } else if error.is_empty() {
         "Claude Code завершился без ответа.".to_owned()
     } else {

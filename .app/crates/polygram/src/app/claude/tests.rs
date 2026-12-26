@@ -1,8 +1,9 @@
 use serde_json::json;
 
+use crate::app::conversation::Marker;
 use super::run::{arguments, parse, Event};
 use super::*;
-use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
+use crate::app::sidebar::state::{MessageRole, NodeAgentConfig, NodeEntityKind};
 use crate::app::test_support::test_app;
 use polygram_core::{Command, NodeKind};
 
@@ -40,6 +41,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         request_id: "request".to_owned(),
         target_id: "205".to_owned(),
         chat_session: String::new(),
+        event_id: String::new(),
         prompt: "Сделай".to_owned(),
         system: "Контекст".to_owned(),
         folder: app.sidebar.node_config("205").claude.folder,
@@ -143,8 +145,8 @@ fn answer_returns_to_its_chat_session_with_files_and_branch_point() {
 fn only_the_users_own_message_gets_the_chosen_access() {
     let (mut app, directory) = app_with_claude("claude_access", ClaudeAccess::Auto);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-    app.submit_claude(&target, "a", "", "Сделай".to_owned(), true, 0).unwrap();
-    app.submit_claude(&target, "b", "", "Сделай".to_owned(), false, 0).unwrap();
+    app.submit_claude(&target, "a", "", "", "Сделай".to_owned(), true, 0).unwrap();
+    app.submit_claude(&target, "b", "", "", "Сделай".to_owned(), false, 0).unwrap();
     assert_eq!(app.claude.queue[0].access, ClaudeAccess::Auto);
     assert_eq!(app.claude.queue[1].access, ClaudeAccess::Read);
     assert!(app.claude.activity("205").is_some());
@@ -162,7 +164,6 @@ fn a_task_waits_for_the_sleeping_server_or_runs_here_by_choice() {
     assert!(!here.server);
     answer(&mut app, &here, "local");
     let mut config = app.sidebar.node_config("205");
-    config.claude.success = app.sidebar.chats["205"].last().unwrap().claude.clone();
     config.claude.server_folder.clone_from(&config.claude.folder);
     app.sidebar.set_node_config("205", config);
     app.claude.sleeping_server_for_tests();
@@ -203,7 +204,7 @@ fn a_chat_without_a_folder_works_in_the_usual_one() {
     config.claude.folder = "C:\\нет такой".to_owned();
     app.sidebar.set_node_config("205", config);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-    assert!(app.submit_claude(&target, "x", "", "Сделай".to_owned(), true, 0).is_err());
+    assert!(app.submit_claude(&target, "x", "", "", "Сделай".to_owned(), true, 0).is_err());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -229,7 +230,7 @@ fn answer(app: &mut PolygramApp, request: &Request, session: &str) {
 }
 
 #[test]
-fn conversation_continues_and_a_task_branches_from_the_last_marked_result() {
+fn conversation_continues_and_a_task_gets_the_marked_work_as_text() {
     let (mut app, directory) = app_with_claude("claude_runs", ClaudeAccess::Edit);
     let first = say(&mut app, "Сделай");
     assert_eq!(app.claude_start(&first).0, Start::New);
@@ -264,21 +265,32 @@ fn conversation_continues_and_a_task_branches_from_the_last_marked_result() {
     let routed = task(&mut app);
     assert_ne!(routed.chat_session, first.chat_session);
     assert_eq!(app.sidebar.shown_session("205").unwrap().id, first.chat_session);
-    // Неотмеченный ответ основой не становится.
-    assert_eq!(app.claude_start(&routed).0, Start::New);
+    // Неотмеченный ответ образцом не становится.
+    assert_eq!(app.claude_start(&routed), (Start::New, None));
     answer(&mut app, &routed, "t1");
     let back = say(&mut app, "Продолжим");
     assert_eq!(back.chat_session, first.chat_session);
     assert_eq!(app.claude_start(&back).0, Start::Continue("s2".to_owned()));
     answer(&mut app, &back, "s2");
 
-    let marked = app.sidebar.chats["205"].last().unwrap().claude.clone();
-    app.remember_claude_success("205", marked.clone());
+    // Отметка разговор не закрывает, а новая работа получает его текстом вместе с поправками.
+    let marked = app.sidebar.chats["205"].last().unwrap().event_id.clone();
+    app.remember_sample("205", marked, Marker::Person);
     for name in ["s3", "s4"] {
         let next = task(&mut app);
-        assert_eq!(app.claude_start(&next).0, Start::Branch(marked.clone().unwrap()));
+        let (start, words) = app.claude_start(&next);
+        let words = words.unwrap();
+        assert_eq!(start, Start::New);
+        assert!(words.starts_with("Образец") && words.contains("Собеседник: И ещё логотип") && words.contains("Ты: Ответ s2"));
         answer(&mut app, &next, name);
+        // Отметку человека не заменяет отметка самого исполнителя.
+        let own = app.sidebar.chats["205"].last().unwrap().event_id.clone();
+        app.remember_sample("205", own, Marker::Worker);
     }
+    let after = say(&mut app, "Чуть ярче");
+    assert_eq!(after.chat_session, first.chat_session);
+    assert_eq!(app.claude_start(&after), (Start::Continue("s2".to_owned()), None));
+    answer(&mut app, &after, "s2");
 
     app.sidebar.start_session("205");
     let clean = say(&mut app, "С нуля");
@@ -294,6 +306,43 @@ fn conversation_continues_and_a_task_branches_from_the_last_marked_result() {
     let words = words.unwrap();
     assert_eq!(start, Start::New);
     assert!(words.contains("Собеседник: С нуля") && !words.contains("Попробуй ещё"));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_lost_session_starts_again_with_the_whole_conversation() {
+    let (mut app, directory) = app_with_claude("claude_lost", ClaudeAccess::Edit);
+    let first = say(&mut app, "да");
+    answer(&mut app, &first, "s1");
+    // Слова звонка Claude Code не слышал; короткое «да» не путается с первым.
+    let session = first.chat_session.clone();
+    assert!(app.sidebar.append_to_session("205", &session, "Сказано в звонке".to_owned(), "call".to_owned(), Vec::new()));
+    let second = say(&mut app, "да");
+    let (start, words) = app.claude_start(&second);
+    assert_eq!(start, Start::Continue("s1".to_owned()));
+    assert_eq!(words.unwrap(), "Раньше в этом разговоре:\nТы: Сказано в звонке");
+
+    app.sidebar.forget_claude_session("205", "s1");
+    let (start, words) = app.claude_start(&second);
+    assert_eq!(start, Start::New);
+    assert_eq!(words.unwrap(), "Раньше в этом разговоре:\nСобеседник: да\nТы: Ответ s1\nТы: Сказано в звонке");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_marked_step_of_an_old_map_becomes_the_sample() {
+    let (mut app, directory) = app_with_claude("claude_old_mark", ClaudeAccess::Edit);
+    let first = say(&mut app, "Сделай");
+    answer(&mut app, &first, "s1");
+    let marked = app.sidebar.chats["205"].last().unwrap().clone();
+    let mut saved = serde_json::to_value(app.sidebar.snapshot()).unwrap();
+    saved["node_configs"]["205"]["claude"]["success"] = json!(marked.claude);
+    app.sidebar.restore(serde_json::from_value(saved).unwrap());
+    let config = app.sidebar.node_config("205");
+    assert_eq!(config.sample.map(|sample| sample.event_id), marked.event_id);
+    assert!(config.claude.success.is_none());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

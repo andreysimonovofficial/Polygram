@@ -260,17 +260,6 @@ pub(crate) fn render_settings(
                 theme,
                 "Пусто = уровень выше. Для исключения провайдера: gemini:модель или litellm:модель.",
             );
-            let mut context_messages = state.node_context_messages();
-            if ui
-                .add(
-                    egui::DragValue::new(&mut context_messages)
-                        .range(1..=200)
-                        .prefix("Сообщений в контексте узла: "),
-                )
-                .changed()
-            {
-                state.set_node_context_messages(context_messages);
-            }
         });
 
     state.set_mode(selected_mode);

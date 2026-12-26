@@ -590,7 +590,7 @@ fn poly_configures_node_entities_models_and_routes_messages() {
     call(
         &mut app,
         "configure_node_models",
-        json!({"process_model": "litellm:process-default", "context_messages": 30}),
+        json!({"process_model": "litellm:process-default"}),
     );
     let configured = call(
         &mut app,
@@ -619,10 +619,6 @@ fn poly_configures_node_entities_models_and_routes_messages() {
     assert_eq!(message.source_name.as_deref(), Some("Отдел"));
     assert_eq!(message.text, "Задача отдела");
     assert!(app.sidebar.awaiting_human_reply(&process_id));
-    assert_eq!(
-        call(&mut app, "get_workspace", json!({}))["node_models"]["context_messages"],
-        30
-    );
 
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove node MCP test directory");

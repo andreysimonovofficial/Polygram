@@ -27,7 +27,6 @@ pub struct VoiceState {
     text_model: String,
     department_text_model: String,
     process_text_model: String,
-    node_context_messages: usize,
     image_model: String,
     video_model: String,
     live_model: String,
@@ -76,7 +75,6 @@ impl Default for VoiceState {
                 .unwrap_or_else(|_| DEFAULT_TEXT_MODEL.to_owned()),
             department_text_model: String::new(),
             process_text_model: String::new(),
-            node_context_messages: 20,
             image_model: std::env::var("POLYGRAM_IMAGE_MODEL")
                 .or_else(|_| std::env::var("POLYGRAM_GEMINI_IMAGE_MODEL"))
                 .unwrap_or_else(|_| DEFAULT_IMAGE_MODEL.to_owned()),
@@ -197,14 +195,6 @@ impl VoiceState {
         node_models
             .iter()
             .any(|model| self.override_provider(model) == provider)
-    }
-
-    pub(crate) fn node_context_messages(&self) -> usize {
-        self.node_context_messages.clamp(1, 200)
-    }
-
-    pub(crate) fn set_node_context_messages(&mut self, value: usize) {
-        self.node_context_messages = value.clamp(1, 200);
     }
 
     fn override_provider(&self, value: &str) -> ModelProvider {

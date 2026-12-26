@@ -1,5 +1,5 @@
+use crate::app::conversation::{last_words, message_text, WORDS_LIMIT};
 use crate::app::id::unique_id;
-use crate::app::node_agents::message_attachment_lines;
 use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::sessions::SessionStatus;
@@ -54,19 +54,6 @@ pub(super) fn fixed_task_params_from_response(response: &str) -> Option<serde_js
         "result": result,
         "constraints": constraints,
     }))
-}
-
-/// Продолженная сессия Поли стоит в истории последней, иначе лимит отрезал бы её
-/// сообщения более поздними из других сессий. У сотрудников порядок не меняется.
-fn session_last<'a>(
-    target_id: &str,
-    session_id: Option<&str>,
-    mut messages: Vec<&'a SidebarMessage>,
-) -> Vec<&'a SidebarMessage> {
-    if target_id == AGENT_ROOT_ID {
-        messages.sort_by_key(|message| message.session_id.as_deref() == session_id);
-    }
-    messages
 }
 
 impl PolygramApp {
@@ -230,8 +217,8 @@ impl PolygramApp {
             message.event_id.as_deref() == Some(trigger_event_id)
                 && message.role == MessageRole::User
         })?;
-        let text = message_prompt_text(&messages[trigger_index]);
-        let limit = self.voice.node_context_messages();
+        let text = message_text(&messages[trigger_index]);
+        // Ответ, пришедший, пока сообщение ждало очереди, агент тоже помнит.
         let previous = messages
             .iter()
             .enumerate()
@@ -242,22 +229,7 @@ impl PolygramApp {
             .map(|(_, message)| message)
             .collect();
         let session_id = messages[trigger_index].session_id.as_deref();
-        let history = self
-            .conversation(target_id, session_id, previous)
-            .into_iter()
-            .rev()
-            .take(limit)
-            .map(|message| TextHistoryMessage {
-                role: match message.role {
-                    MessageRole::User => "user".to_owned(),
-                    MessageRole::Agent => "model".to_owned(),
-                },
-                text: message_prompt_text(message),
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
+        let history = history_messages(self.conversation(target_id, session_id, previous));
         Some((text, history))
     }
 
@@ -373,13 +345,14 @@ impl PolygramApp {
             return Ok(false);
         }
         let history = self.node_text_history(target_id, true);
-        let text = message_prompt_text(&incoming);
+        let text = message_text(&incoming);
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         if self.sidebar.node_config(target_id).claude.enabled {
             let from_user = incoming.source_id.is_none();
-            let started = self.submit_claude(&target, &request_id, &session_id, text, from_user, hop);
+            let event_id = incoming.event_id.clone().unwrap_or_default();
+            let started = self.submit_claude(&target, &request_id, &session_id, &event_id, text, from_user, hop);
             return self.reply_started(target_id, &session_id, &request_id, started);
         }
         let config = if target.kind == SidebarTargetKind::Poly {
@@ -389,7 +362,10 @@ impl PolygramApp {
                 .node_text_config(target.kind, &self.sidebar.node_config(target_id).model)
                 .config
         };
-        let system_instruction = self.node_system_instruction(&target);
+        let mut system_instruction = self.node_system_instruction(&target);
+        if let (Some(system), Some(sample)) = (&mut system_instruction, self.work_sample(target_id, &session_id)) {
+            system.push_str(&format!("\n\n{sample}"));
+        }
         let spec = TextRequestSpec {
             request_id: request_id.clone(),
             target_id: target_id.to_owned(),
@@ -440,40 +416,34 @@ impl PolygramApp {
         }
     }
 
-    /// Ветка помнит разговор до выбранного ответа и собственные сообщения.
+    /// Агент помнит только свою сессию; ветка — ещё и разговор до выбранного ответа.
     fn conversation<'a>(
         &self,
         target_id: &str,
         session_id: Option<&str>,
         mut messages: Vec<&'a SidebarMessage>,
     ) -> Vec<&'a SidebarMessage> {
-        let session = session_id.and_then(|id| self.sidebar.session(target_id, id));
-        if session.is_some_and(|session| session.clean) {
-            messages.retain(|message| message.session_id.as_deref() == session_id);
-            return messages;
-        }
-        let step = session
-            .and_then(|session| session.branch.as_deref())
+        let step = session_id
+            .and_then(|id| self.sidebar.session(target_id, id)?.branch.as_deref())
             .and_then(|event_id| {
                 messages
                     .iter()
                     .position(|message| message.event_id.as_deref() == Some(event_id))
             })
             .filter(|step| messages[*step].session_id.as_deref() != session_id);
-        let Some(step) = step else {
-            return session_last(target_id, session_id, messages);
-        };
-        let mut own = messages.split_off(step + 1);
-        own.retain(|message| message.session_id.as_deref() == session_id);
-        let source = messages[step].session_id.as_deref();
-        let mut history = self.conversation(target_id, source, messages);
-        history.extend(own);
+        let earlier = step.map(|step| {
+            let earlier: Vec<_> = messages.drain(..=step).collect();
+            let source = earlier[step].session_id.as_deref();
+            self.conversation(target_id, source, earlier)
+        });
+        messages.retain(|message| message.session_id.as_deref() == session_id);
+        let mut history = earlier.unwrap_or_default();
+        history.extend(messages);
         history
     }
 
-    /// История узла ограничивается настройкой; текущее входящее не дублируется.
+    /// Разговор до текущего сообщения; само сообщение передаётся отдельно.
     pub(super) fn node_text_history(&self, target_id: &str, skip_last: bool) -> Vec<TextHistoryMessage> {
-        let limit = self.voice.node_context_messages();
         let messages = self
             .sidebar
             .chats
@@ -483,21 +453,7 @@ impl PolygramApp {
             .last()
             .and_then(|message| message.session_id.as_deref());
         let length = messages.len().saturating_sub(usize::from(skip_last));
-        self.conversation(target_id, session_id, messages[..length].iter().collect())
-            .into_iter()
-            .rev()
-            .take(limit)
-            .map(|message| TextHistoryMessage {
-                role: match message.role {
-                    MessageRole::User => "user".to_owned(),
-                    MessageRole::Agent => "model".to_owned(),
-                },
-                text: message_prompt_text(message),
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect()
+        history_messages(self.conversation(target_id, session_id, messages[..length].iter().collect()))
     }
 
     /// Выбирает локальные файлы для следующего сообщения узла.
@@ -595,21 +551,15 @@ impl PolygramApp {
     }
 }
 
-fn message_prompt_text(message: &SidebarMessage) -> String {
-    let mut text = String::new();
-    if let Some(source_name) = message.source_name.as_deref() {
-        text.push_str(&format!(
-            "Сообщение от узла «{source_name}» (#{}).\n",
-            message.source_id.as_deref().unwrap_or("неизвестно")
-        ));
-    }
-    text.push_str(&message.text);
-    let attachments = message_attachment_lines(&message.widgets);
-    if !attachments.is_empty() {
-        text.push_str("\nВложения и доказательства:\n");
-        for attachment in attachments {
-            text.push_str(&format!("- {attachment}\n"));
-        }
-    }
-    text
+fn history_messages(messages: Vec<&SidebarMessage>) -> Vec<TextHistoryMessage> {
+    last_words(messages.into_iter(), WORDS_LIMIT)
+        .into_iter()
+        .map(|(role, text)| TextHistoryMessage {
+            role: match role {
+                MessageRole::User => "user".to_owned(),
+                MessageRole::Agent => "model".to_owned(),
+            },
+            text,
+        })
+        .collect()
 }

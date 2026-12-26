@@ -471,8 +471,6 @@ fn node_models_inherit_application_type_and_node_with_provider_override() {
     assert_eq!(application.config.model, "app-model");
     assert_eq!(application.config.provider, ModelProvider::Gemini);
 
-    state.set_node_context_messages(35);
-    assert_eq!(state.node_context_messages(), 35);
 }
 
 #[test]
@@ -566,7 +564,6 @@ fn poly_session_stays_running_until_every_queued_answer_and_keeps_its_memory() {
         "206".to_owned(),
         directory.join("busy.result.json"),
     ));
-    app.voice.set_node_context_messages(2);
     app.sidebar.append_voice_turn("a", "Тема А", "Ответ А", "");
     let first = app.sidebar.chat_sessions(AGENT_ROOT_ID)[0].id.clone();
     app.sidebar.start_poly_session();

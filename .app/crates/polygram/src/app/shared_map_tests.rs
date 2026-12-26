@@ -117,17 +117,21 @@ fn folders_runs_and_sessions_stay_with_their_computer() {
     let mut config = one.sidebar.node_config("001");
     config.claude.enabled = true;
     config.claude.folder = "C:\\Ноутбук".to_owned();
-    config.claude.success = Some(crate::app::claude::ClaudeStep { session: "s".to_owned(), folder: "C:\\Ноутбук".to_owned(), message: "m".to_owned() });
     one.sidebar.set_node_config("001", config.clone());
+    let id = one.sidebar.sessions["001"][0].id.clone();
+    let here = crate::app::claude::ClaudeStep { session: "s".to_owned(), folder: "C:\\Ноутбук".to_owned(), message: "m".to_owned() };
+    one.sidebar.set_claude_step("001", &id, here);
+    let step = |app: &PolygramApp| app.sidebar.sessions["001"][0].claude.clone().unwrap();
     let doc = capture_on(&one, "НОУТБУК");
     let changes = difference(&capture_on(&two, "СЕРВЕР"), &doc);
     apply_on(&mut two, changes, "СЕРВЕР").unwrap();
     let theirs = two.sidebar.node_config("001").claude;
     assert!(theirs.enabled && theirs.folder.is_empty());
-    assert_eq!(theirs.success.unwrap().folder, "компьютер НОУТБУК:C:\\Ноутбук");
+    assert_eq!(step(&two).folder, "компьютер НОУТБУК:C:\\Ноутбук");
     // Вернувшись домой, шаг снова продолжается.
     apply_on(&mut one, doc, "НОУТБУК").unwrap();
     assert_eq!(one.sidebar.node_config("001"), config);
+    assert_eq!(step(&one).folder, "C:\\Ноутбук");
 
     // Перезапуск сервера не обрывает сессию, которая идёт на ноутбуке.
     let sessions = two.sidebar.sessions.get_mut("001").unwrap();

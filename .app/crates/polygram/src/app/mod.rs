@@ -17,6 +17,7 @@ mod background;
 mod backups;
 mod backups_window;
 mod claude;
+mod conversation;
 mod departments;
 mod design;
 mod dialogs;

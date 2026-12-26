@@ -103,9 +103,6 @@ pub struct ChatSession {
     /// Последний шаг Claude Code: следующее сообщение этой сессии продолжит его.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude: Option<ClaudeStep>,
-    /// Начата кнопкой «Новая сессия»: прежние разговоры в неё не попадают.
-    #[serde(default)]
-    pub clean: bool,
     #[serde(default)]
     pub archived: bool,
     /// Возвращена из архива вручную: автоматически больше не архивируется.
@@ -197,6 +194,21 @@ impl SidebarState {
         }
     }
 
+    /// Claude Code больше не знает эту сессию: её шаги нельзя ни продолжить, ни взять в ветку.
+    pub fn forget_claude_session(&mut self, target_id: &str, lost: &str) {
+        let forget = |step: &mut Option<ClaudeStep>| {
+            if step.as_ref().is_some_and(|step| step.session == lost) {
+                *step = None;
+            }
+        };
+        for session in self.sessions.get_mut(target_id).into_iter().flatten() {
+            forget(&mut session.claude);
+        }
+        for message in self.chats.get_mut(target_id).into_iter().flatten() {
+            forget(&mut message.claude);
+        }
+    }
+
     fn session_mut(&mut self, target_id: &str, session_id: &str) -> Option<&mut ChatSession> {
         self.sessions
             .get_mut(target_id)?
@@ -211,15 +223,12 @@ impl SidebarState {
     /// Пользователь вручную начинает новую сессию; пустая используется повторно.
     pub fn start_session(&mut self, target_id: &str) {
         if self.empty_session(target_id).is_none() {
-            let id = self.push_session(
+            self.push_session(
                 target_id,
                 SessionInitiator::User,
                 NEW_TITLE.to_owned(),
                 SessionStatus::Done,
             );
-            if let Some(session) = self.session_mut(target_id, &id) {
-                session.clean = target_id != AGENT_ROOT_ID;
-            }
         }
         self.viewed_sessions.remove(target_id);
         self.session_list_open = false;
@@ -341,7 +350,6 @@ impl SidebarState {
         if let Some(session) = self.session_mut(target_id, &id) {
             session.source = Some(source);
             session.branch = Some(step_event_id.to_owned());
-            session.clean = false;
         }
         true
     }
@@ -415,7 +423,6 @@ impl SidebarState {
             source: None,
             branch: None,
             claude: None,
-            clean: false,
             archived: false,
             keep: false,
             device: String::new(),
@@ -682,7 +689,6 @@ impl SidebarState {
                         source: None,
             branch: None,
             claude: None,
-            clean: false,
                         archived: !waiting,
                         keep: false,
                         device: String::new(),

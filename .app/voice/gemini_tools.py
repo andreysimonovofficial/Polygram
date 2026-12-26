@@ -95,8 +95,8 @@ _DECLARATIONS = [
     ),
     _tool(
         "configure_node_models",
-        "Настроить наследование моделей для всех Отделов/Процессов и число последних сообщений контекста (1–200, по умолчанию 20). Пустые строки означают наследование приложения.",
-        {"department_model": {"type": "STRING"}, "process_model": {"type": "STRING"}, "context_messages": {"type": "INTEGER"}},
+        "Настроить наследование моделей для всех Отделов/Процессов. Пустые строки означают наследование приложения.",
+        {"department_model": {"type": "STRING"}, "process_model": {"type": "STRING"}},
     ),
     _tool(
         "mark_result",

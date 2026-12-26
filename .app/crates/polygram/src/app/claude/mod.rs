@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
-use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole};
+use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
 use super::{persistence, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
@@ -24,8 +24,6 @@ pub(crate) use settings::render as render_settings;
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
 const MAX_RUNS: usize = 3;
 const MAX_FILES: usize = 6;
-/// Сколько знаков прежнего разговора передаётся Claude Code, который его не видел.
-const EARLIER_LIMIT: usize = 8_000;
 
 /// Что Claude Code разрешено делать по сообщению пользователя.
 /// Порядок важен: каждый следующий доступ шире предыдущего.
@@ -68,8 +66,8 @@ pub struct ClaudeLink {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub server_folder: String,
     pub access: ClaudeAccess,
-    /// Последнее успешное выполнение: от него ветками начинаются новые сессии.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Отмеченный шаг из карт до 0.1.14. При открытии карты он становится образцом.
+    #[serde(skip_serializing)]
     pub success: Option<ClaudeStep>,
 }
 
@@ -115,6 +113,9 @@ pub struct Request {
     target_id: String,
     /// Сессия чата: у каждой своя сессия Claude Code.
     pub(super) chat_session: String,
+    /// Сообщение чата, на которое отвечает агент.
+    #[serde(default)]
+    event_id: String,
     prompt: String,
     system: String,
     folder: String,
@@ -227,6 +228,7 @@ impl PolygramApp {
         target: &SidebarTarget,
         request_id: &str,
         chat_session: &str,
+        event_id: &str,
         prompt: String,
         from_user: bool,
         hop: u8,
@@ -239,6 +241,7 @@ impl PolygramApp {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
             chat_session: chat_session.to_owned(),
+            event_id: event_id.to_owned(),
             prompt,
             system,
             folder,
@@ -321,9 +324,14 @@ impl PolygramApp {
             }
         }
         for (request, result, step) in finished {
-            self.claude
-                .runs
-                .retain(|run| run.request.request_id != request.request_id);
+            let index = self.claude.runs.iter().position(|run| run.request.request_id == request.request_id);
+            let resumed = index.and_then(|index| self.claude.runs.remove(index).resumed.take());
+            let lost = result.as_ref().is_err_and(|error| error.contains(run::LOST));
+            if let (true, Some(session)) = (lost, resumed) {
+                self.sidebar.forget_claude_session(&request.target_id, &session);
+                self.claude.queue.push_front(request);
+                continue;
+            }
             self.finish_claude(&request, result, step);
         }
 
@@ -339,13 +347,19 @@ impl PolygramApp {
             let Some(index) = self.claude.queue.iter().position(|request| !busy(request) && (!request.server || ready)) else {
                 break;
             };
-            let Some(mut request) = self.claude.queue.remove(index) else {
+            let Some(asked) = self.claude.queue.remove(index) else {
                 break;
             };
-            let (start, quoted) = self.claude_start(&request);
-            if let Some(quoted) = quoted {
-                request.prompt = format!("{quoted}\n\n{}", request.prompt);
+            let (start, words) = self.claude_start(&asked);
+            let mut request = asked.clone();
+            if let Some(words) = words {
+                request.prompt = format!("{words}\n\nНовое сообщение:\n{}", request.prompt);
             }
+            let resumed = match &start {
+                Start::New => None,
+                Start::Continue(session) => Some(session.clone()),
+                Start::Branch(step) => Some(step.session.clone()),
+            };
             request.system.push_str(place_instruction(request.server));
             if request.server {
                 // Начатая задача больше не ждёт: после перезапуска она не должна выполниться второй раз.
@@ -361,38 +375,49 @@ impl PolygramApp {
                 self.claude_key().and_then(|key| Run::start(request.clone(), &start, key.as_deref()))
             };
             match started {
-                Ok(run) => self.claude.runs.push(run),
+                Ok(mut run) => {
+                    (run.request, run.resumed) = (asked, resumed);
+                    self.claude.runs.push(run);
+                }
                 Err(error) => self.finish_claude(&request, Err(error), None),
             }
         }
     }
 
-    /// Каждая сессия чата ведёт свою сессию Claude Code. Новая начинается веткой: от выбранного
-    /// сообщения, иначе от последнего успешного выполнения. Решается перед самым запуском,
+    /// Каждая сессия чата ведёт свою сессию Claude Code, веткой начинается только «Повторить
+    /// в новой ветке». Вместе с началом даются слова, которых Claude Code не слышал. Решается перед самым запуском,
     /// когда предыдущее сообщение той же сессии уже получило ответ.
     fn claude_start(&self, request: &Request) -> (Start, Option<String>) {
         let here = |step: &&ClaudeStep| step.folder == request.place();
-        let Some(session) = self.sidebar.session(&request.target_id, &request.chat_session) else {
+        let (target_id, session_id) = (&request.target_id, &request.chat_session);
+        let Some(session) = self.sidebar.session(target_id, session_id) else {
             return (Start::New, None);
         };
         if let Some(step) = session.claude.as_ref().filter(here) {
-            return (Start::Continue(step.session.clone()), None);
+            let heard = |message: &SidebarMessage| message.claude.as_ref().is_some_and(|step| here(&step));
+            let words = self.missed_words(target_id, session_id, &request.event_id, heard);
+            return (Start::Continue(step.session.clone()), words);
         }
+        let words = self.missed_words(target_id, session_id, &request.event_id, |_| false);
+        let with_words = |first: Option<String>| {
+            let parts: Vec<_> = first.into_iter().chain(words.clone()).collect();
+            (!parts.is_empty()).then(|| parts.join("\n\n"))
+        };
         if let Some(event_id) = &session.branch {
             let messages = self.sidebar.chats.get(&request.target_id).map_or(&[][..], Vec::as_slice);
             let Some(index) = messages
                 .iter()
                 .position(|message| message.event_id.as_deref() == Some(event_id))
             else {
-                return (Start::New, None);
+                return (Start::New, words);
             };
             let source = &messages[index];
             if let Some(step) = source.claude.as_ref().filter(here) {
-                return (Start::Branch(step.clone()), None);
+                return (Start::Branch(step.clone()), words);
             }
             // У запроса, чужого ответа и ошибки своего шага нет: сообщение передаётся текстом,
             // а разговор до него — веткой от предыдущего шага той же сессии.
-            let quoted = Some(format!("Сообщение, от которого начата ветка:\n{}", source.text));
+            let quoted = with_words(Some(format!("Сообщение, от которого начата ветка:\n{}", source.text)));
             let previous = messages[..index].iter().rev().find_map(|message| {
                 let same = message.session_id == source.session_id;
                 message.claude.as_ref().filter(here).filter(|_| same)
@@ -402,48 +427,7 @@ impl PolygramApp {
                 None => (Start::New, quoted),
             };
         }
-        let link = self.sidebar.node_config(&request.target_id).claude;
-        match link.success.as_ref().filter(here) {
-            Some(step) if !session.clean => (Start::Branch(step.clone()), self.earlier_words(request)),
-            _ => (Start::New, self.earlier_words(request)),
-        }
-    }
-
-    /// Начало разговора, которого Claude Code не видел: звонок, ответы другой модели, ошибка
-    /// первого запуска или работа в другой папке.
-    fn earlier_words(&self, request: &Request) -> Option<String> {
-        let messages: Vec<_> = self
-            .sidebar
-            .chats
-            .get(&request.target_id)?
-            .iter()
-            .filter(|message| message.session_id.as_deref() == Some(&request.chat_session))
-            .collect();
-        let current = messages
-            .iter()
-            .rposition(|message| message.role == MessageRole::User && request.prompt.contains(&message.text))?;
-        let mut words = Vec::new();
-        let mut length = 0;
-        for message in messages[..current].iter().rev() {
-            let author = if message.role == MessageRole::User { "Собеседник" } else { "Ты" };
-            let line = format!("{author}: {}", message.text);
-            length += line.chars().count();
-            if length > EARLIER_LIMIT {
-                break;
-            }
-            words.push(line);
-        }
-        words.reverse();
-        (!words.is_empty()).then(|| format!("Раньше в этом разговоре:\n{}\n\nНовое сообщение:", words.join("\n")))
-    }
-
-    /// Ответ отмечен результатом: следующие сессии начнутся веткой от него.
-    pub(crate) fn remember_claude_success(&mut self, target_id: &str, step: Option<ClaudeStep>) {
-        let mut config = self.sidebar.node_config(target_id);
-        if step.is_some() && config.claude.enabled {
-            config.claude.success = step;
-            self.sidebar.set_node_config(target_id, config);
-        }
+        (Start::New, with_words(self.work_sample(target_id, session_id)))
     }
 
     fn finish_claude(

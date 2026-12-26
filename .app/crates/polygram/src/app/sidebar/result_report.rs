@@ -14,6 +14,7 @@ use super::{
     state::{ChatWidget, MessageRole},
     style,
 };
+use crate::app::conversation::Marker;
 use crate::app::id::unique_id;
 use crate::app::interaction::add_metric::{fields::render_value_row, parse_metric_value};
 use crate::app::node_agents::{entry_owner, transferable_widgets};
@@ -174,6 +175,11 @@ impl PolygramApp {
             };
             values.insert(metric.id.clone(), value);
         }
+        let marker = match source {
+            None | Some(USER_ROOT_ID) => Marker::Person,
+            Some(id) if id == process_id => Marker::Worker,
+            Some(_) => Marker::Supervisor,
+        };
         let mut report = ResultReport {
             process_id: process_id.to_owned(),
             message_index: 0,
@@ -206,7 +212,7 @@ impl PolygramApp {
         report.message_index = self
             .last_answer(process_id, None)
             .ok_or("В чате Процесса нет ответа, который можно отметить результатом")?;
-        self.apply_result_report(&report, Some(&by))?;
+        self.apply_result_report(&report, Some(&by), marker)?;
         Ok(json!({ "object_id": process_id, "marked": true, "pending": false }))
     }
 
@@ -237,7 +243,7 @@ impl PolygramApp {
             } else if let Some(index) = self.last_answer(&process_id, Some(&pending.session_id)) {
                 pending.report.message_index = index;
                 // Значения уже проверены; Процесс или показатель могли удалить во время работы.
-                if let Err(error) = self.apply_result_report(&pending.report, Some(&pending.by)) {
+                if let Err(error) = self.apply_result_report(&pending.report, Some(&pending.by), Marker::Worker) {
                     self.sidebar.append_to_session(
                         &process_id,
                         &pending.session_id,
@@ -251,7 +257,7 @@ impl PolygramApp {
     }
 
     /// Меняет факты, помечает сообщение отчётом и показывает его процессам-потребителям.
-    fn apply_result_report(&mut self, report: &ResultReport, by: Option<&str>) -> Result<(), String> {
+    fn apply_result_report(&mut self, report: &ResultReport, by: Option<&str>, marker: Marker) -> Result<(), String> {
         let metrics = self.result_metrics(&report.process_id);
         let changes = changes(&metrics, report)?;
         let message = self
@@ -312,7 +318,7 @@ impl PolygramApp {
         {
             message.widgets.extend(statuses);
         }
-        self.remember_claude_success(&report.process_id, message.claude.clone());
+        self.remember_sample(&report.process_id, message.event_id.clone(), marker);
         let source_name = self
             .canvas
             .objects
@@ -442,7 +448,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             confirm |= modal::footer(ui);
         });
     if confirm {
-        match app.apply_result_report(&report, None) {
+        match app.apply_result_report(&report, None, Marker::Person) {
             Ok(()) => close = true,
             Err(error) => report.error = Some(error),
         }
@@ -544,15 +550,15 @@ mod tests {
             metrics.into_iter().map(|metric| metric.fact).collect::<Vec<_>>()
         };
 
-        assert!(app.apply_result_report(&report, None).is_err());
+        assert!(app.apply_result_report(&report, None, Marker::Person).is_err());
         // Ошибка во второй строке не даёт измениться и первой.
         set(&mut report, "+2", "много");
-        assert!(app.apply_result_report(&report, None).is_err());
+        assert!(app.apply_result_report(&report, None, Marker::Person).is_err());
         assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Number(100.0)]);
         assert!(!app.sidebar.chats.contains_key("206"));
 
         set(&mut report, "+2", "250");
-        app.apply_result_report(&report, None).expect("apply report");
+        app.apply_result_report(&report, None, Marker::Person).expect("apply report");
         assert_eq!(facts(&app), [MetricValue::Number(5.0), MetricValue::Number(250.0)]);
         let status = |widgets: &[ChatWidget], change: &str| {
             widgets
@@ -571,7 +577,7 @@ mod tests {
 
         // Пустая строка оставляет показатель прежним.
         set(&mut report, "4", " ");
-        app.apply_result_report(&report, None).expect("replace fact");
+        app.apply_result_report(&report, None, Marker::Person).expect("replace fact");
         assert_eq!(facts(&app), [MetricValue::Number(4.0), MetricValue::Number(250.0)]);
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove report directory");

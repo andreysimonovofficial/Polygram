@@ -65,7 +65,6 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
             "application": app.voice.text_model(),
             "departments": app.voice.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Department),
             "processes": app.voice.node_type_model(crate::app::sidebar::model::SidebarTargetKind::Process),
-            "context_messages": app.voice.node_context_messages(),
         },
         "sources": app.sources.registry().sources().iter().map(|source| source_json(app, source)).collect::<Vec<_>>(),
         "execution": app.execution_status(None),

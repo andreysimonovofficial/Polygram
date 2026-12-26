@@ -270,17 +270,10 @@ fn configure_node_models(app: &mut PolygramApp, params: &JsonValue) -> Result<Js
         app.voice
             .set_node_type_model(SidebarTargetKind::Process, model);
     }
-    if let Some(value) = optional_u64(params, "context_messages")? {
-        if !(1..=200).contains(&value) {
-            return Err("context_messages must be between 1 and 200".to_owned());
-        }
-        app.voice.set_node_context_messages(value as usize);
-    }
     persistence::save_now_result(app)?;
     Ok(json!({
         "department_model": app.voice.node_type_model(SidebarTargetKind::Department),
         "process_model": app.voice.node_type_model(SidebarTargetKind::Process),
-        "context_messages": app.voice.node_context_messages(),
         "saved": true,
     }))
 }

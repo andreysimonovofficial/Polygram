@@ -49,23 +49,6 @@ pub(crate) fn render(
         );
     }
 
-    ui.add_space(10.0);
-    if link.success.is_some() {
-        design::muted(
-            ui,
-            &theme,
-            "Новая задача от другого узла начинается от ответа, который последним отметили результатом.",
-        );
-        if design::secondary_button(ui, &theme, "Начинать с чистой сессии").clicked() {
-            link.success = None;
-        }
-    } else {
-        design::muted(
-            ui,
-            &theme,
-            "Разговор продолжается, пока не нажата «Новая сессия». Когда ответ отметят результатом, от него начнутся задачи других узлов.",
-        );
-    }
     config.claude != before
 }
 
@@ -89,7 +72,6 @@ fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
     ui.add_space(10.0);
     design::muted(ui, &theme, "Папка");
     let folder = if server.is_some() { &mut link.server_folder } else { &mut link.folder };
-    let before = folder.clone();
     if server.is_some() {
         ui.add(
             egui::TextEdit::singleline(folder)
@@ -108,8 +90,5 @@ fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
                 folder.clear();
             }
         });
-    }
-    if *folder != before {
-        link.success = None;
     }
 }

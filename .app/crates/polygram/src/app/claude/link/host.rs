@@ -324,6 +324,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         request_id: id.to_owned(),
         target_id: text("node"),
         chat_session: String::new(),
+        event_id: String::new(),
         prompt: text("prompt"),
         system,
         folder,
