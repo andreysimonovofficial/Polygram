@@ -94,7 +94,8 @@ fn render_devices(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) -> Option
                 ui.add_enabled_ui(!busy && !draft.folder.trim().is_empty(), |ui| {
                     if design::primary_button(ui, theme, "Дальше").clicked() {
                         wanted = Some((draft.server.clone(), draft.folder.clone()));
-                        draft = Draft::default();
+                        // Папка остаётся: после ошибки её не нужно вводить заново.
+                        draft.server.clear();
                     }
                 });
             }
@@ -113,7 +114,7 @@ fn render_waiting(ui: &mut Ui, theme: &Theme, host: &mut Host) {
         ui.add_space(8.0);
         design::label(ui, theme, format!("«{name}»: число сверки {number}. На том устройстве должно быть такое же."));
     }
-    if host.secret.is_none() {
+    if !host.taken() {
         ui.add_space(8.0);
         match host.first_link_left() {
             Some(left) => {
@@ -193,11 +194,26 @@ fn buttons(ui: &mut Ui, theme: &Theme, (no, yes): (&str, &str), ready: bool) -> 
     choice
 }
 
+/// Почему связь не создана. Остаётся на экране, пока человек не закроет.
+fn render_failure(ctx: &egui::Context, theme: &Theme, failure: &mut Option<String>) {
+    let Some(error) = failure.as_deref() else { return };
+    let mut close = false;
+    modal(ctx, theme, "account_link_failure", "Связь не создана", |ui| {
+        ui.add(egui::Label::new(error).wrap());
+        ui.add_space(18.0);
+        close = design::primary_button(ui, theme, "Понятно").clicked();
+    });
+    if close {
+        *failure = None;
+    }
+}
+
 /// Последнее слово человека: настоящие имена, полный путь и доступ, а не слова агента.
 pub(crate) fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
     render_server_question(ctx, &theme, &mut links.host);
+    render_failure(ctx, &theme, &mut links.account.failure);
     let me = links.account.listing.as_ref().and_then(|listing| links.account.device(&listing.me)).map(|device| device.name.clone());
     let Some(request) = &links.account.request else { return };
     let mut choice = None;

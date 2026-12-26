@@ -104,7 +104,8 @@ fn refusal_leaves_no_access() {
     agree_on_laptop(&mut laptop, &server);
     server.lock().unwrap().host.decide(false);
     wait(&mut laptop, |links| links.account.request.is_none());
-    assert!(laptop.account.notice.contains("Отказать"), "{}", laptop.account.notice);
+    let failure = laptop.account.failure.clone().unwrap();
+    assert!(failure.contains("Отказать"), "{failure}");
     assert!(!server.lock().unwrap().host.enabled && !laptop.connected());
 
     // Ноутбук передумал после «Связать»: вопрос на сервере исчезает.

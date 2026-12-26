@@ -83,7 +83,7 @@ pub(super) struct Host {
 fn read_allowed(allowed: &JsonValue) -> Result<(String, ClaudeAccess), String> {
     let folder = allowed["folder"].as_str().unwrap_or_default();
     if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
-        return Err("Такой папки на сервере нет.".to_owned());
+        return Err("Такой папки на сервере нет. Создайте её на нём или укажите другую.".to_owned());
     }
     let access = serde_json::from_value(allowed["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
     Ok((folder.to_owned(), access))
@@ -138,15 +138,21 @@ impl Host {
             Ok(secret) => {
                 self.secret = Some(secret);
                 self.pairing_until = Some(Instant::now() + PAIRING);
+                self.wait_for_first_link();
                 self.connect(ctx);
             }
             Err(error) => self.notice = error,
         }
     }
 
-    /// 15 минут после входа принимает первую связь от устройства того же аккаунта.
+    /// Ноутбук уже закреплён. Код, которым никто не воспользовался, места не занимает.
+    pub(super) fn taken(&self) -> bool {
+        self.secret.as_ref().is_some_and(|secret| secret.device.is_some())
+    }
+
+    /// 15 минут после входа или разрешения подключаться принимает первую связь от устройства того же аккаунта.
     pub(super) fn wait_for_first_link(&mut self) {
-        if self.secret.is_none() {
+        if !self.taken() {
             self.first_link_until = Some(Instant::now() + PAIRING);
         }
     }
@@ -158,13 +164,13 @@ impl Host {
     }
 
     pub(super) fn first_link_left(&self) -> Option<Duration> {
-        self.first_link_until?.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
+        self.first_link_until.filter(|_| !self.taken())?.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
     }
 
     /// Сообщение другого устройства того же аккаунта. Отправителя называет сервис аккаунта.
     pub(super) fn link_request(&mut self, device: &str, name: &str, message: &JsonValue) -> Result<JsonValue, String> {
         let step = message["step"].as_str().unwrap_or_default();
-        if let Some(secret) = &self.secret {
+        if let Some(secret) = self.secret.as_ref().filter(|_| self.taken()) {
             // Ответ на согласие мог потеряться: то же устройство присылает его ещё раз.
             let repeated = step == "confirm" && self.settings.linked_device == device;
             return match repeated.then(|| confirmed(secret, message)).flatten() {
@@ -592,6 +598,35 @@ pub(super) mod tests {
         assert_eq!((host.settings.access, host.settings.folders.len()), (ClaudeAccess::Edit, 1));
         host.turn_off();
         assert!(host.settings.linked_device.is_empty() && start(&mut host, "мой").is_err());
+    }
+
+    #[test]
+    fn an_unused_code_does_not_block_the_account_link() {
+        use crate::app::claude::link::handshake::{confirm, link};
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let mut host = host(&folder, ClaudeAccess::Read);
+        let code = host.secret.clone().unwrap();
+        let start = |host: &mut Host| link(|message| host.link_request("мой", "Ноутбук", message));
+        host.wait_for_first_link();
+        let linked = start(&mut host).unwrap();
+        let consent = confirm(&linked.secret, &json!({ "folder": folder, "access": "read" })).unwrap();
+        host.link_request("мой", "Ноутбук", &consent).unwrap();
+        assert!(host.asking().is_some());
+
+        // Пока вопрос открыт, ноутбук подключился по коду: второй доступ не открывается.
+        let mut other = super::tests::host(&folder, ClaudeAccess::Read);
+        other.wait_for_first_link();
+        let linked_other = start(&mut other).unwrap();
+        let consent = confirm(&linked_other.secret, &json!({ "folder": folder, "access": "read" })).unwrap();
+        other.link_request("мой", "Ноутбук", &consent).unwrap();
+        other.secret = other.secret.map(|secret| secret.with_device([7; 32]));
+        other.decide(true);
+        assert!(other.settings.linked_device.is_empty() && other.secret.as_ref().unwrap().device == Some([7; 32]));
+        assert!(start(&mut other).is_err());
+
+        host.decide(true);
+        assert!(host.taken() && host.settings.linked_device == "мой");
+        assert!(send(&mut host, &code, Kind::Pair, json!({ "device": hex(&[7; 32]) })).is_none(), "прежний код больше не действует");
     }
 
     #[test]

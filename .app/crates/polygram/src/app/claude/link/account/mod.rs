@@ -71,6 +71,8 @@ pub(super) struct Account {
     /// Исход для агента: номер действия и результат.
     outcome: Option<(String, JsonValue)>,
     pub(super) notice: String,
+    /// Почему последняя связь не создана.
+    failure: Option<String>,
     #[cfg(test)]
     api: Option<Api>,
 }
@@ -174,6 +176,7 @@ impl Account {
             return Err("Этот ноутбук уже связан с сервером. Сначала отключитесь от него.".to_owned());
         }
         let id = device.id.clone();
+        self.failure = None;
         self.request = Some(Request {
             action,
             server: device,
@@ -320,7 +323,7 @@ impl ClaudeLinks {
                 if let Some(request) = self.account.request.take() {
                     self.account.outcome = Some((request.action, json!({ "status": "error", "error": error })));
                 }
-                self.account.notice = error;
+                self.account.failure = Some(error);
             }
             None => {}
         }
