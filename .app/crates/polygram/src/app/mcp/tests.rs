@@ -315,6 +315,14 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
     ] {
         assert!(commands::execute(&mut app, "update_metric", wrong).is_err());
     }
+    call(
+        &mut app,
+        "add_metric",
+        json!({ "object_id": object_id, "name": "Бюджет", "direction": "request", "description": "Сколько нужно" }),
+    );
+    let own = json!({ "object_id": object_id, "entry_id": "Бюджет", "value": 5 });
+    assert!(commands::execute(&mut app, "update_metric", own).unwrap_err().contains("по связи"));
+    call(&mut app, "update_metric", json!({ "object_id": object_id, "entry_id": "Бюджет", "required": 5 }));
 
     call(
         &mut app,

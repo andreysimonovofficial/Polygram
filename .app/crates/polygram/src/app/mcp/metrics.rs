@@ -132,6 +132,9 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         .hierarchy()
         .metric_def(metadata.metric_def)
         .clone();
+    if metadata.direction == Direction::Request && ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null())) {
+        return Err("Значение Запроса приходит по связи из Результата другого Процесса. Здесь задаётся только нужное: required".to_owned());
+    }
     let mut commands = Vec::new();
     if let Some(name) = optional_str(params, "name")? {
         if name.trim().is_empty() {

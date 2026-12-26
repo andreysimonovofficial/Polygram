@@ -326,9 +326,9 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
         // «Только читать» ничего не меняет, но видит комнату и передаёт задачи.
         let tools = match request.access {
             ClaudeAccess::Read if request.from_user && !request.autopilot => {
-                "mcp__polygram__get_workspace,mcp__polygram__send_message,mcp__polygram__set_description"
+                "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__set_description"
             }
-            ClaudeAccess::Read if !request.autopilot => "mcp__polygram__get_workspace,mcp__polygram__send_message",
+            ClaudeAccess::Read if !request.autopilot => "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message",
             _ => "mcp__polygram",
         };
         arguments.extend([
