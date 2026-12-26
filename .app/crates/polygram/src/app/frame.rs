@@ -72,9 +72,12 @@ impl eframe::App for PolygramApp {
         let published = self.published();
 
         sidebar::render(self, ui, &published);
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.handle_canvas_panel(ui, &published);
-        });
+        // Развёрнутый чат занимает место карты.
+        if !self.sidebar.full {
+            egui::CentralPanel::default().show(ui, |ui| {
+                self.handle_canvas_panel(ui, &published);
+            });
+        }
         log_panel::render_log_panel(self, ui);
 
         let bounds = screen_bounds::screen_cell_bounds(self, ui.clip_rect());

@@ -19,7 +19,7 @@ pub struct TreeAction {
 }
 
 pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Option<TreeAction> {
-    if !state.pinned && !state.tree_preview {
+    if state.tree_hidden || !state.pinned && !state.tree_preview && !state.full {
         return None;
     }
     let panel_id = ui.scope_id().with_salt(egui::IdSalt::new("workspace_tree_sidebar"));

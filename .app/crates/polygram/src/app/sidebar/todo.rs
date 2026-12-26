@@ -1,18 +1,57 @@
 //! To-Do пользователя, Поли, Отделов и Процессов: список задач прямо в Polygram.
 
+use chrono::{NaiveDateTime, NaiveTime};
 use egui::{
     CornerRadius, CursorIcon, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui,
     Vec2,
 };
-use polygram_canvas::modal;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    model::{SidebarTarget, USER_ROOT_ID},
-    state::SidebarState,
+    model::USER_ROOT_ID,
+    sessions::{SessionLink, SessionStatus},
+    state::{NodeEntityKind, SidebarState},
     style,
 };
-use crate::app::{id::unique_id, PolygramApp};
+use crate::app::{id::unique_id, interaction::metric::moment::{show_date, show_time, Moment}};
+
+/// Уже этой ширины срок и состояние уходят под название.
+const WIDE_ROW: f32 = 560.0;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoState {
+    #[default]
+    Open,
+    /// Дальше может только человек.
+    Waiting,
+    Frozen,
+}
+
+impl TodoState {
+    const ALL: [Self; 3] = [Self::Open, Self::Waiting, Self::Frozen];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Open => "открыта",
+            Self::Waiting => "ждёт меня",
+            Self::Frozen => "заморожено",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Result<Self, String> {
+        match code {
+            "open" => Ok(Self::Open),
+            "waiting" => Ok(Self::Waiting),
+            "frozen" => Ok(Self::Frozen),
+            other => Err(format!("Неизвестное состояние задачи: {other}")),
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        *self == Self::Open
+    }
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
@@ -22,6 +61,59 @@ pub struct TodoItem {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub details: String,
     pub done: bool,
+    /// Срок по местным часам; полночь означает весь день.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<NaiveDateTime>,
+    #[serde(skip_serializing_if = "TodoState::is_open")]
+    pub state: TodoState,
+}
+
+/// Раздел общего списка.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Group {
+    Waiting,
+    Today,
+    Later,
+    Frozen,
+    Done,
+}
+
+impl Group {
+    const ALL: [Self; 5] = [Self::Waiting, Self::Today, Self::Later, Self::Frozen, Self::Done];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Waiting => "Ждёт меня",
+            Self::Today => "Сегодня и раньше",
+            Self::Later => "Дальше",
+            Self::Frozen => "Заморожено",
+            Self::Done => "Выполнено",
+        }
+    }
+}
+
+impl TodoItem {
+    fn group(&self, now: NaiveDateTime) -> Group {
+        match self.state {
+            _ if self.done => Group::Done,
+            TodoState::Waiting => Group::Waiting,
+            TodoState::Frozen => Group::Frozen,
+            TodoState::Open if self.due.is_some_and(|due| due.date() <= now.date()) => Group::Today,
+            TodoState::Open => Group::Later,
+        }
+    }
+
+    pub fn is_late(&self, now: NaiveDateTime) -> bool {
+        self.due.is_some_and(|due| if due.time() == NaiveTime::MIN { due.date() < now.date() } else { due < now })
+    }
+
+    fn due_text(&self, now: NaiveDateTime) -> String {
+        let Some(due) = self.due else { return "Срок".to_owned() };
+        let date = show_date(due.date(), now.date());
+        // «завтра, 27 декабря» в строке списка слишком длинно.
+        let date = date.split_once(", ").map_or(date.as_str(), |(near, _)| near);
+        if due.time() == NaiveTime::MIN { date.to_owned() } else { format!("{date}, {}", show_time(due.time())) }
+    }
 }
 
 /// Задача, которую перетаскивают.
@@ -44,12 +136,13 @@ fn move_todo(items: &mut Vec<TodoItem>, id: &str, before: Option<&str>) {
 }
 
 impl SidebarState {
-    pub fn open_todo(&mut self, target_id: &str) {
-        // Набранное раньше осталось либо в открытом окне, либо в списке на странице «Я».
-        let owner = self.todo_target.take().unwrap_or_else(|| USER_ROOT_ID.to_owned());
-        self.add_typed_todo(&owner);
-        self.todo_target = Some(target_id.to_owned());
-        self.todo_query.clear();
+    /// Набранное и не добавленное остаётся в том списке, где его печатали.
+    fn own_todo_input(&mut self, target_id: &str) {
+        if self.todo_owner != target_id {
+            let owner = std::mem::replace(&mut self.todo_owner, target_id.to_owned());
+            self.add_typed_todo(&owner);
+            self.todo_query.clear();
+        }
     }
 
     /// Записывает набранную, но ещё не добавленную задачу.
@@ -70,7 +163,7 @@ impl SidebarState {
         details: &str,
         append: bool,
         done: Option<bool>,
-    ) {
+    ) -> &mut TodoItem {
         let items = self.todos.entry(target_id.to_owned()).or_default();
         self.last_todo_owner = target_id.to_owned();
         let same = |item: &TodoItem| item.title.trim().to_lowercase() == title.to_lowercase();
@@ -89,8 +182,9 @@ impl SidebarState {
                 title: title.to_owned(),
                 details: details.to_owned(),
                 done: done.unwrap_or(false),
+                ..TodoItem::default()
             });
-            return;
+            return items.last_mut().expect("задача только что добавлена");
         };
         let item = &mut items[index];
         if append && !item.details.is_empty() && !details.is_empty() {
@@ -101,17 +195,46 @@ impl SidebarState {
         if let Some(done) = done {
             item.done = done;
         }
+        item
     }
 
+    /// Открытые задачи узла для его агента.
     pub fn open_todo_lines(&self, target_id: &str) -> Vec<String> {
         self.open_todos(target_id)
             .map(|item| {
-                let details = item.details.replace('\n', "; ");
-                if details.is_empty() {
-                    item.title.clone()
-                } else {
-                    format!("{}: {details}", item.title)
+                let mut line = item.title.clone();
+                if let Some(due) = item.due {
+                    let whole_day = due.time() == NaiveTime::MIN;
+                    line += &format!(" (срок {})", due.format(if whole_day { "%d.%m.%Y" } else { "%d.%m.%Y %H:%M" }));
                 }
+                line += match item.state {
+                    TodoState::Open => "",
+                    TodoState::Waiting => " (ждёт человека)",
+                    TodoState::Frozen => " (заморожено, не начинать)",
+                };
+                if !item.details.is_empty() {
+                    line += &format!(": {}", item.details.replace('\n', "; "));
+                }
+                line
+            })
+            .collect()
+    }
+
+    /// Сколько открытых задач видно на вкладке узла: у «Я» это задачи всей карты.
+    pub(super) fn open_todo_count(&self, target_id: &str) -> usize {
+        let all = target_id == USER_ROOT_ID;
+        self.todos.iter().filter(|(owner, _)| all || *owner == target_id).flat_map(|(_, items)| items).filter(|item| !item.done).count()
+    }
+
+    /// Чаты, где агент остановился и ждёт человека: по одной последней сессии на узел.
+    fn waiting_chats(&self, target_id: &str) -> Vec<(String, SessionLink)> {
+        self.sessions
+            .iter()
+            .filter(|(owner, _)| target_id == USER_ROOT_ID || *owner == target_id)
+            .filter(|(owner, _)| self.node_configs.get(*owner).is_none_or(|config| config.entity != NodeEntityKind::Human))
+            .filter_map(|(owner, sessions)| {
+                let session = sessions.iter().rev().find(|session| session.status == SessionStatus::AwaitingHuman)?;
+                Some((session.title.clone(), SessionLink { target_id: owner.clone(), session_id: session.id.clone() }))
             })
             .collect()
     }
@@ -125,55 +248,41 @@ impl SidebarState {
     }
 }
 
-/// Кнопка в шапке чата; рядом с открытыми задачами видно их число в подсказке.
-pub(super) fn render_button(ui: &mut Ui, state: &mut SidebarState, rect: Rect, target_id: &str) {
-    let open = state.open_todos(target_id).count();
-    let response = ui.interact(rect, ui.scope_id().with("todo_button"), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
-    }
-    let color = if response.hovered() || open > 0 {
-        style::TEXT
-    } else {
-        style::TEXT_DIM
-    };
-    style::paint_icon(
-        ui,
-        Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
-        "list-todo",
-        color,
-    );
-    let hint = if open == 0 {
-        "To-Do".to_owned()
-    } else {
-        format!("To-Do: открытых задач {open}")
-    };
-    if response
-        .on_hover_text(hint)
-        .on_hover_cursor(CursorIcon::PointingHand)
-        .clicked()
-    {
-        state.open_todo(target_id);
-    }
-}
-
-/// Поля новой задачи и поиска, затем открытые задачи, под ними выполненные.
-/// Прокручиваются только задачи.
-pub(super) fn render_list(
-    ui: &mut Ui,
-    state: &mut SidebarState,
-    target_id: &str,
-    max_height: f32,
-) {
+/// Вкладка «Задачи»: у «Я» собраны задачи всей карты. Возвращает чат, который открывают.
+pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Option<SessionLink> {
+    state.own_todo_input(target_id);
     render_new_task(ui, state, target_id);
     ui.add_space(4.0);
     render_search(ui, state);
     ui.add_space(8.0);
+    let mut opened = None;
     egui::ScrollArea::vertical()
         .id_salt(("todo_list", target_id))
-        .max_height(max_height)
-        .show(ui, |ui| render_items(ui, state, target_id));
+        .auto_shrink([false, true])
+        .show(ui, |ui| opened = render_items(ui, state, target_id));
+    opened
+}
+
+fn group_title(ui: &mut Ui, text: &str) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(text).font(style::semibold(12.5)).color(style::TEXT_MUTED));
+    ui.add_space(2.0);
+}
+
+fn waiting_row(ui: &mut Ui, title: &str, owner: Option<&str>) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - 90.0).max(80.0));
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add(egui::Label::new(RichText::new(title).font(style::regular(13.0)).color(style::TEXT)).truncate());
+            let place = owner.map_or_else(|| "Ответ в чате".to_owned(), |owner| format!("Ответ в чате: {owner}"));
+            ui.add(egui::Label::new(RichText::new(place).font(style::regular(11.5)).color(style::TEXT_MUTED)).truncate());
+        });
+        clicked = ui.small_button("Открыть").clicked();
+    });
+    ui.add_space(4.0);
+    clicked
 }
 
 fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
@@ -256,71 +365,96 @@ fn text_field(
     )
 }
 
-fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
-    let Some(items) = state.todos.get_mut(target_id) else {
-        return;
-    };
+fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Option<SessionLink> {
+    let all = target_id == USER_ROOT_ID;
+    let now = chrono::Local::now().naive_local();
     let query = state.todo_query.trim().to_lowercase();
-    // Задача, которую сейчас правят, не исчезает из найденного на середине слова.
+    let names = std::mem::take(&mut state.node_names);
+    let name_of = |owner: &str| names.get(owner).map(String::as_str).filter(|_| all && owner != USER_ROOT_ID);
+    // Задача, которую сейчас правят, не исчезает из найденного и не меняет раздел на середине слова.
     let edited = ui.scope_id().with("edited");
     let kept: Option<String> = ui.data(|data| data.get_temp(edited)).flatten();
     let mut editing_now: Option<String> = None;
-    let visible: Vec<bool> = items
-        .iter()
-        .map(|item| matches(item, &query) || kept.as_ref() == Some(&item.id))
-        .collect();
-    if !items.is_empty() && !visible.contains(&true) {
-        ui.label(
-            RichText::new("Ничего не найдено")
-                .font(style::regular(12.5))
-                .color(style::TEXT_DIM),
-        );
-        return;
-    }
-    let mut removed = None;
-    let mut moved = None;
-    for done in [false, true] {
-        let shown = |item: &TodoItem, visible: &bool| item.done == done && *visible;
-        if done && items.iter().zip(&visible).any(|(item, visible)| shown(item, visible)) {
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new("ВЫПОЛНЕНО")
-                    .font(style::semibold(11.0))
-                    .color(style::TEXT_DIM),
-            );
+    let mut found: Vec<(Group, String, usize)> = Vec::new();
+    for (owner, items) in state.todos.iter().filter(|(owner, _)| all || *owner == target_id) {
+        for (index, item) in items.iter().enumerate() {
+            if matches(item, &query) || kept.as_ref() == Some(&item.id) {
+                found.push((item.group(now), owner.clone(), index));
+            }
         }
-        let mut rows: Vec<(String, Rect)> = Vec::new();
-        for (item, visible) in items.iter_mut().zip(&visible) {
-            if !shown(item, visible) {
+    }
+    let chats: Vec<_> = state.waiting_chats(target_id).into_iter().filter(|(title, _)| title.to_lowercase().contains(&query)).collect();
+    if found.is_empty() && chats.is_empty() {
+        let text = if query.is_empty() { "Открытых задач нет" } else { "Ничего не найдено" };
+        ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_DIM));
+    }
+    let (mut opened, mut removed, mut moved) = (None, None, None);
+    for group in Group::ALL {
+        let mut rows: Vec<_> = found.iter().filter(|(own, _, _)| *own == group).map(|(_, owner, index)| (owner.clone(), *index)).collect();
+        if group == Group::Today {
+            rows.sort_by_key(|(owner, index)| state.todos[owner][*index].due);
+        }
+        let chats = if group == Group::Waiting { chats.as_slice() } else { &[] };
+        if rows.is_empty() && chats.is_empty() {
+            continue;
+        }
+        if group == Group::Done {
+            // Выполненное не мешает: раскрывается нажатием, а поиск показывает его сразу.
+            let sign = if state.todo_done_open || !query.is_empty() { "Скрыть" } else { "Показать" };
+            ui.add_space(8.0);
+            let text = RichText::new(format!("Выполнено: {}. {sign}", rows.len())).font(style::semibold(12.5)).color(style::TEXT_MUTED);
+            if ui.add(egui::Label::new(text).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                state.todo_done_open = !state.todo_done_open;
+            }
+            if !state.todo_done_open && query.is_empty() {
                 continue;
             }
-            let row = ui.push_id(item.id.clone(), |ui| {
-                // Порядок найденных задач не меняют: между ними есть скрытые.
-                let (remove, editing) = render_item(ui, item, query.is_empty());
-                if remove {
-                    removed = Some(item.id.clone());
-                }
-                if editing {
-                    editing_now = Some(item.id.clone());
-                }
-            });
-            rows.push((item.id.clone(), row.response.rect));
+        } else {
+            group_title(ui, group.title());
         }
-        if let Some((id, before)) = drop_place(ui, &rows) {
-            moved = Some((id, before));
+        for (title, link) in chats {
+            if ui.push_id(&link.session_id, |ui| waiting_row(ui, title, name_of(&link.target_id))).inner {
+                opened = Some(link.clone());
+            }
+        }
+        // Порядок найденных задач не меняют: между ними есть скрытые. Срочные стоят по сроку.
+        let movable = query.is_empty() && group != Group::Today;
+        let mut places: Vec<(String, Rect)> = Vec::new();
+        for (owner, index) in rows {
+            let Some(item) = state.todos.get_mut(&owner).and_then(|items| items.get_mut(index)) else { continue };
+            let row = ui.push_id(item.id.clone(), |ui| render_item(ui, item, name_of(&owner), movable, now));
+            let (remove, editing) = row.inner;
+            if remove {
+                removed = Some(item.id.clone());
+            }
+            if editing {
+                editing_now = Some(item.id.clone());
+            }
+            places.push((item.id.clone(), row.response.rect));
+        }
+        if movable {
+            moved = moved.or(drop_place(ui, &places));
         }
     }
-    if let Some((id, before)) = moved {
-        move_todo(items, &id, before.as_deref());
+    if let Some((id, after)) = moved {
+        for items in state.todos.values_mut().filter(|items| items.iter().any(|item| item.id == id)) {
+            // В общем списке ниже может стоять задача другого узла.
+            let before = after.iter().find(|next| items.iter().any(|item| item.id == **next));
+            move_todo(items, &id, before.map(String::as_str));
+        }
     }
     ui.data_mut(|data| data.insert_temp(edited, editing_now));
     if let Some(id) = removed {
-        items.retain(|item| item.id != id);
+        for items in state.todos.values_mut() {
+            items.retain(|item| item.id != id);
+        }
     }
+    state.node_names = names;
+    opened
 }
 
-/// Показывает линией место перетаскиваемой задачи среди `rows` и возвращает его, когда её отпустили.
-fn drop_place(ui: &Ui, rows: &[(String, Rect)]) -> Option<(String, Option<String>)> {
+/// Показывает линией место перетаскиваемой задачи среди `rows` и возвращает задачи ниже него, когда её отпустили.
+fn drop_place(ui: &Ui, rows: &[(String, Rect)]) -> Option<(String, Vec<String>)> {
     let dragged = egui::DragAndDrop::payload::<DraggedTodo>(ui.ctx())?;
     let pointer = ui.ctx().pointer_interact_pos()?;
     // Открытые и выполненные задачи переставляются каждая в своей части списка.
@@ -328,7 +462,8 @@ fn drop_place(ui: &Ui, rows: &[(String, Rect)]) -> Option<(String, Option<String
         return None;
     }
     let (_, last) = rows.last()?;
-    let next = rows.iter().find(|(_, rect)| pointer.y < rect.center().y);
+    let below = rows.iter().position(|(_, rect)| pointer.y < rect.center().y).unwrap_or(rows.len());
+    let next = rows.get(below);
     let y = next.map_or(last.bottom(), |(_, rect)| rect.top()) - 2.0;
     ui.painter()
         .hline(last.x_range(), y, Stroke::new(2.0, style::BORDER_FOCUS));
@@ -348,11 +483,11 @@ fn drop_place(ui: &Ui, rows: &[(String, Rect)]) -> Option<(String, Option<String
     }
 
     ui.input(|input| input.pointer.any_released())
-        .then(|| (dragged.0.clone(), next.map(|(id, _)| id.clone())))
+        .then(|| (dragged.0.clone(), rows[below..].iter().map(|(id, _)| id.clone()).collect()))
 }
 
 /// Возвращает, удаляют ли задачу и правят ли её сейчас.
-fn render_item(ui: &mut Ui, item: &mut TodoItem, movable: bool) -> (bool, bool) {
+fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: bool, now: NaiveDateTime) -> (bool, bool) {
     let mut remove = false;
     let mut editing = false;
     ui.horizontal_top(|ui| {
@@ -375,7 +510,8 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, movable: bool) -> (bool, bool) 
         }
         let was_done = item.done;
         ui.checkbox(&mut item.done, "");
-        let width = (ui.available_width() - 28.0).max(80.0);
+        let wide = ui.available_width() > WIDE_ROW;
+        let width = (ui.available_width() - if wide { 268.0 } else { 28.0 }).max(80.0);
         ui.vertical(|ui| {
             ui.set_width(width);
             let color = if was_done { style::TEXT_DIM } else { style::TEXT };
@@ -408,7 +544,25 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, movable: bool) -> (bool, bool) 
                 );
                 editing |= details.has_focus();
             }
+            if let Some(owner) = owner {
+                ui.label(RichText::new(owner).font(style::regular(11.5)).color(style::TEXT_MUTED));
+            }
+            if !wide && !was_done {
+                ui.horizontal(|ui| {
+                    due_button(ui, item, now);
+                    state_button(ui, item);
+                });
+            }
         });
+        if wide {
+            ui.allocate_ui_with_layout(Vec2::new(232.0, 20.0), egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                ui.set_min_width(232.0);
+                if !was_done {
+                    state_button(ui, item);
+                    due_button(ui, item, now);
+                }
+            });
+        }
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
         let color = if response.hovered() {
             style::TEXT
@@ -430,44 +584,58 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, movable: bool) -> (bool, bool) 
     (remove, editing)
 }
 
-pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    let Some(target_id) = app.sidebar.todo_target.clone() else {
-        return;
-    };
-    let name = if target_id == USER_ROOT_ID {
-        SidebarTarget::user(&app.sidebar.user_name).name
+fn small(text: &str, color: egui::Color32) -> RichText {
+    RichText::new(text).font(style::regular(11.5)).color(color)
+}
+
+fn state_button(ui: &mut Ui, item: &mut TodoItem) {
+    let color = if item.state == TodoState::Open { style::TEXT_DIM } else { style::TEXT_SECONDARY };
+    ui.menu_button(small(item.state.title(), color), |ui| {
+        for state in TodoState::ALL {
+            if ui.selectable_label(item.state == state, state.title()).clicked() {
+                item.state = state;
+                ui.close();
+            }
+        }
+    });
+}
+
+fn due_button(ui: &mut Ui, item: &mut TodoItem, now: NaiveDateTime) {
+    let color = if item.is_late(now) {
+        style::LIVE_RED
+    } else if item.due.is_some() {
+        style::TEXT_SECONDARY
     } else {
-        SidebarTarget::resolve(&app.canvas.objects, Some(&target_id)).name
+        style::TEXT_DIM
     };
-    let mut close = ctx.input(|input| input.key_pressed(Key::Escape));
-    egui::Modal::new(egui::Id::new("todo_window"))
-        .backdrop_color(egui::Color32::from_black_alpha(modal::MODAL_OVERLAY_ALPHA))
-        .frame(modal::modal_frame())
-        .show(ctx, |ui| {
-            ui.set_width(520.0);
-            close |= modal::header(ui, "To-Do", &name, None);
-            egui::Frame::new()
-                .inner_margin(Margin::symmetric(20, 4))
-                .show(ui, |ui| {
-                    ui.set_width(480.0);
-                    render_list(ui, &mut app.sidebar, &target_id, 380.0);
-                    ui.add_space(8.0);
-                });
-            close |= modal::footer(ui);
+    let button = ui.button(small(&item.due_text(now), color));
+    egui::Popup::from_toggle_button_response(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let id = ui.id().with("due");
+            let shown = ui.data(|data| data.get_temp::<(Option<NaiveDateTime>, Moment)>(id));
+            let mut moment = match shown {
+                Some((due, moment)) if due == item.due => moment,
+                _ => Moment::new(item.due.map(|due| due.date()), item.due.map(|due| due.time()).filter(|time| *time != NaiveTime::MIN)),
+            };
+            ui.set_width(460.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            moment.ui(ui, true);
+            item.due = moment.value();
+            if item.due.is_some() && ui.button("Убрать срок").clicked() {
+                item.due = None;
+                moment = Moment::default();
+            }
+            ui.data_mut(|data| data.insert_temp(id, (item.due, moment)));
         });
-    if close {
-        // Закрытие не теряет набранное, даже если «плюс» не нажали.
-        app.sidebar.add_typed_todo(&target_id);
-        app.sidebar.todo_target = None;
-        app.sidebar.todo_query.clear();
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::mcp::commands::execute;
-    use crate::app::sidebar::model::AGENT_ROOT_ID;
+    use crate::app::sidebar::model::{SidebarTarget, AGENT_ROOT_ID};
+    use crate::app::PolygramApp;
     use crate::app::test_support::{run_ui, test_app, viewport_input};
     use serde_json::json;
 
@@ -542,6 +710,7 @@ mod tests {
         directory: std::path::PathBuf,
         context: egui::Context,
         texts: Vec<(String, Rect)>,
+        target: String,
     }
 
     impl Window {
@@ -558,7 +727,6 @@ mod tests {
                 icon: None,
                 description: None,
             });
-            app.sidebar.open_todo(target_id);
             let context = egui::Context::default();
             polygram_canvas::register_inter_fonts(&context);
             Self {
@@ -566,13 +734,20 @@ mod tests {
                 directory,
                 context,
                 texts: Vec::new(),
+                target: target_id.to_owned(),
             }
         }
 
         fn frame(&mut self, events: Vec<egui::Event>) {
             let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
             input.events = events;
-            let output = run_ui(&self.context, input, |ctx| render(&mut self.app, ctx));
+            let output = run_ui(&self.context, input, |ctx| {
+                egui::Area::new(egui::Id::new("todo")).fixed_pos([360.0, 100.0]).show(ctx, |ui| {
+                    ui.set_width(480.0);
+                    ui.set_min_height(680.0);
+                    render_tab(ui, &mut self.app.sidebar, &self.target);
+                });
+            });
             self.texts = output
                 .shapes
                 .iter()
@@ -646,28 +821,38 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_window_keeps_the_typed_task() {
-        let mut window = Window::new("todo_done", "205");
+    fn typed_task_stays_with_the_node_where_it_was_typed() {
+        let mut window = Window::new("todo_typed", USER_ROOT_ID);
         window.settle();
-        for (task, close) in [("Первая", "Готово"), ("Вторая", "Escape"), ("  ", "Готово")] {
-            window.app.sidebar.open_todo("205");
-            window.settle();
-            let field = window.at("Новая задача");
-            window.click(field);
-            window.write(task);
-            if close == "Escape" {
-                window.press(Key::Escape);
-            } else {
-                let button = window.at(close);
-                window.click(button);
-            }
-            assert!(window.app.sidebar.todo_target.is_none());
-        }
-        assert_eq!(window.titles("205"), ["Первая", "Вторая"]);
-        window.app.sidebar.todo_input = "Моя".to_owned();
-        window.app.sidebar.open_todo("205");
+        window.click(window.at("Новая задача"));
+        window.write("Моя");
+        window.target = "205".to_owned();
+        window.settle();
         assert_eq!(window.titles(USER_ROOT_ID), ["Моя"]);
-        assert_eq!(window.titles("205"), ["Первая", "Вторая"]);
+        assert!(window.titles("205").is_empty());
+        window.close();
+    }
+
+    #[test]
+    fn my_list_gathers_the_whole_map_by_due_and_state() {
+        let mut window = Window::new("todo_all", USER_ROOT_ID);
+        let now = chrono::Local::now().naive_local();
+        let sidebar = &mut window.app.sidebar;
+        sidebar.node_names.insert("205".to_owned(), "Склад".to_owned());
+        sidebar.record_todo(USER_ROOT_ID, "Без срока", "", false, None);
+        sidebar.record_todo("205", "Просрочена", "", false, None).due = Some(now - chrono::Duration::days(2));
+        sidebar.record_todo("205", "Отложена", "", false, None).state = TodoState::Frozen;
+        sidebar.record_todo("205", "Решить", "", false, None).state = TodoState::Waiting;
+        sidebar.record_todo("205", "Сделана", "", false, Some(true));
+        window.settle();
+        let order = ["Ждёт меня", "Решить", "Сегодня и раньше", "Просрочена", "Дальше", "Без срока", "Заморожено", "Отложена"];
+        let heights: Vec<f32> = order.iter().map(|text| window.at(text).y).collect();
+        assert!(heights.is_sorted(), "{heights:?}");
+        assert!(window.shows("Склад") && !window.shows("Сделана"));
+        window.click(window.at("Выполнено: 1. Показать"));
+        assert!(window.shows("Сделана"));
+        assert_eq!(window.app.sidebar.open_todo_count(USER_ROOT_ID), 4);
+        assert!(window.app.sidebar.open_todo_lines("205").iter().any(|line| line.contains("Отложена (заморожено")));
         window.close();
     }
 
@@ -678,7 +863,7 @@ mod tests {
         sidebar.record_todo(USER_ROOT_ID, "Моя задача", "", false, None);
         sidebar.record_todo(AGENT_ROOT_ID, "Позвонить", "", false, None);
         window.settle();
-        assert!(window.shows("Позвонить") && window.shows("Поли"));
+        assert!(window.shows("Позвонить"));
         assert!(!window.shows("Моя задача"));
         window.close();
     }
@@ -694,14 +879,7 @@ mod tests {
             window.press(Key::Enter);
             // Поле остаётся активным: следующую задачу можно писать сразу.
             window.write("Вторая");
-            let button = window
-                .context
-                .content_rect()
-                .center()
-                .x
-                + 224.0;
-            // Окно выросло на одну задачу и сдвинулось.
-            window.click(egui::pos2(button, window.at("Вторая").y));
+            window.click(egui::pos2(824.0, window.at("Вторая").y));
             assert_eq!(window.titles(target_id), ["Первая", "Вторая"]);
             window.close();
         }
@@ -765,7 +943,7 @@ mod tests {
             .sidebar
             .record_todo("205", "Готовая", "", false, Some(true));
         window.settle();
-        let left = window.context.content_rect().center().x - 233.0;
+        let left = 367.0;
         let drag = |window: &mut Window, from: &str, to: &str, shift: f32| {
             let (from, to) = (window.at(from).y, window.at(to).y);
             window.mouse(egui::pos2(left, from), true);

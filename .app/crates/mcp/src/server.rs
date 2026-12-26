@@ -116,6 +116,10 @@ pub struct FixTaskArgs {
     pub object_id: Option<String>,
     /// true — задача выполнена, false — снова открыта.
     pub done: Option<bool>,
+    /// Срок: «2026-12-28», «2026-12-28T15:00» или словами «завтра в 9». Пустая строка убирает срок.
+    pub due: Option<String>,
+    /// open — открыта, waiting — дальше может только человек, frozen — заморожена.
+    pub state: Option<String>,
     pub goal: Option<String>,
     pub result: Option<String>,
     pub constraints: Option<String>,

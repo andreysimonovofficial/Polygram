@@ -96,7 +96,7 @@ fn user_row_opens_settings_where_the_name_is_changed() {
     let context = egui::Context::default();
     context.set_pixels_per_point(1.0);
     let text = frame_text(&mut app, &context, input());
-    assert!(text.contains("Вершина иерархии"), "{text}");
+    assert!(text.contains("Новая задача"), "{text}");
     assert!(!text.contains("Отправить"), "{text}");
     let position = |name: &str| text.lines().position(|line| line == name);
     assert!(position("Я") < position("Поли"), "{text}");

@@ -80,7 +80,8 @@ impl PolygramApp {
                 Ok(())
             }
             ChatActionKind::OpenTodo { target_id } => {
-                self.sidebar.open_todo(&target_id);
+                self.select_node(&target_id);
+                self.sidebar.tab = crate::app::sidebar::state::Tab::Tasks;
                 Ok(())
             }
             ChatActionKind::RepeatInBranch {
@@ -111,7 +112,8 @@ impl PolygramApp {
     }
 
     fn reveal_chat(&mut self) {
-        if !self.sidebar.pinned {
+        self.sidebar.tab = crate::app::sidebar::state::Tab::Chat;
+        if !self.sidebar.pinned && !self.sidebar.full {
             self.sidebar.pinned = true;
             self.sidebar.tree_preview = false;
             self.sidebar.process_preview = true;

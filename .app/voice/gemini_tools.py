@@ -57,6 +57,8 @@ _DECLARATIONS = [
             "append": {"type": "BOOLEAN", "description": "true для дополнения существующей задачи."},
             "object_id": {"type": "STRING", "description": "Отдел или Процесс, если пользователь назвал его."},
             "done": {"type": "BOOLEAN", "description": "true, если задача выполнена."},
+            "due": {"type": "STRING", "description": "Срок: 2026-12-28, 2026-12-28T15:00 или словами «завтра в 9». Пустая строка убирает срок."},
+            "state": {"type": "STRING", "enum": ["open", "waiting", "frozen"], "description": "open — открыта, waiting — ждёт человека, frozen — заморожена."},
             "goal": {"type": "STRING", "description": "Цель, если пользователь явно её назвал."},
             "result": {"type": "STRING", "description": "Результат, если пользователь явно его назвал."},
             "constraints": {"type": "STRING", "description": "Ограничения, если пользователь явно их назвал."},

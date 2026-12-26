@@ -310,6 +310,11 @@ pub struct SidebarSnapshot {
     pub internet_backups: bool,
     /// Имя пользователя на вершине иерархии. `None` — файл версии, где «Я» ещё не было.
     pub user_name: Option<String>,
+    /// Чат развёрнут на весь экран, древо скрыто.
+    #[serde(default)]
+    pub full: bool,
+    #[serde(default)]
+    pub tree_hidden: bool,
 }
 
 impl Default for SidebarSnapshot {
@@ -335,8 +340,18 @@ impl Default for SidebarSnapshot {
             claude_own_key: false,
             internet_backups: false,
             user_name: None,
+            full: false,
+            tree_hidden: false,
         }
     }
+}
+
+/// Что показано под шапкой узла.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Tab {
+    #[default]
+    Chat,
+    Tasks,
 }
 
 /// Полное состояние Sidebar, включая временные поля редактирования и ввода.
@@ -358,12 +373,19 @@ pub struct SidebarState {
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     pub poly_description: String,
     pub todos: BTreeMap<String, Vec<TodoItem>>,
-    /// Чей To-Do открыт в окне и что в нём набирают.
     pub claude_own_key: bool,
     pub internet_backups: bool,
     /// Результаты, отмеченные исполнителем до конца ответа.
     pub pending_results: Vec<super::result_report::PendingResult>,
-    pub todo_target: Option<String>,
+    /// Чат занимает всё место карты.
+    pub full: bool,
+    pub tree_hidden: bool,
+    pub tab: Tab,
+    /// Названия узлов для общего списка задач; обновляются, пока он открыт.
+    pub node_names: BTreeMap<String, String>,
+    /// Чья новая задача сейчас набрана в поле.
+    pub todo_owner: String,
+    pub todo_done_open: bool,
     pub todo_input: String,
     pub todo_query: String,
     /// Куда записана последняя задача: на этот список ведёт кнопка в ответе Поли.
@@ -416,7 +438,12 @@ impl Default for SidebarState {
             claude_own_key: false,
             internet_backups: false,
             pending_results: Vec::new(),
-            todo_target: None,
+            full: false,
+            tree_hidden: false,
+            tab: Tab::default(),
+            node_names: BTreeMap::new(),
+            todo_owner: USER_ROOT_ID.to_owned(),
+            todo_done_open: false,
             todo_input: String::new(),
             todo_query: String::new(),
             last_todo_owner: USER_ROOT_ID.to_owned(),
@@ -860,7 +887,7 @@ impl SidebarState {
 
     /// При неактивном Pin показывает панели только при наведении на левый край или сам Sidebar.
     pub fn update_hover_previews(&mut self, pointer: Option<egui::Pos2>) {
-        if self.pinned {
+        if self.pinned || self.full {
             self.tree_preview = false;
             self.process_preview = false;
             return;
@@ -871,7 +898,7 @@ impl SidebarState {
             return;
         };
         let tree_present = self.tree_preview;
-        let tree_right = if tree_present { self.tree_width } else { 0.0 };
+        let tree_right = if tree_present && !self.tree_hidden { self.tree_width } else { 0.0 };
         if !self.tree_preview && (0.0..=12.0).contains(&pointer.x) {
             self.tree_preview = true;
             self.process_preview = true;
@@ -880,7 +907,7 @@ impl SidebarState {
             self.process_preview = true;
         }
 
-        let expanded_right = (if self.tree_preview {
+        let expanded_right = (if self.tree_preview && !self.tree_hidden {
             self.tree_width
         } else {
             0.0
@@ -896,9 +923,14 @@ impl SidebarState {
         }
     }
 
+    /// Панель узла на экране: закреплена, вызвана указателем или занимает весь экран.
+    pub fn is_shown(&self) -> bool {
+        self.pinned || self.process_preview || self.full
+    }
+
     /// Открыто окно, в котором мог остаться недописанный текст.
     pub fn editing_in_window(&self) -> bool {
-        self.result_report.is_some() || self.branch_draft.is_some() || self.todo_target.is_some()
+        self.result_report.is_some() || self.branch_draft.is_some() || !self.todo_input.trim().is_empty()
     }
 
     pub fn snapshot(&self) -> SidebarSnapshot {
@@ -923,6 +955,8 @@ impl SidebarState {
             claude_own_key: self.claude_own_key,
             internet_backups: self.internet_backups,
             user_name: Some(self.user_name.trim().to_owned()),
+            full: self.full,
+            tree_hidden: self.tree_hidden,
         }
     }
 
@@ -952,7 +986,9 @@ impl SidebarState {
         self.todos = snapshot.todos;
         self.claude_own_key = snapshot.claude_own_key;
         self.internet_backups = snapshot.internet_backups;
-        self.todo_target = None;
+        self.full = snapshot.full;
+        self.tree_hidden = snapshot.tree_hidden;
+        self.todo_owner = USER_ROOT_ID.to_owned();
         self.todo_input.clear();
         self.todo_query.clear();
         self.result_report = None;

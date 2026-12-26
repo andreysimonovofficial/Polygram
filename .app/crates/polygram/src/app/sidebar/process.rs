@@ -11,8 +11,8 @@ use super::{
     chat, composer, evidence,
     model::{SidebarTarget, SidebarTargetKind},
     session_panel,
-    sessions::SessionStatus,
-    state::{ChatAction, ChatActionKind, NodeEntityKind, SidebarState},
+    sessions::{SessionLink, SessionStatus},
+    state::{ChatAction, ChatActionKind, NodeEntityKind, SidebarState, Tab},
     style, text, todo,
 };
 use crate::app::{
@@ -20,6 +20,9 @@ use crate::app::{
     runs::{RunLine, RunState},
     voice,
 };
+
+/// Ширина колонки текста на полном экране.
+const COLUMN: f32 = 780.0;
 
 /// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
@@ -39,29 +42,18 @@ pub fn show(
     let agent_active = state.agent_is_active(&target.id)
         || target_text_active
         || (target.kind == SidebarTargetKind::Poly && voice_data.working);
-    if !state.pinned && !state.process_preview {
+    if !state.is_shown() {
         return composer::ComposerAction::default();
     }
     let current_evidence = state.current_evidence(&target.id).cloned();
     let mut action = composer::ComposerAction::default();
-    let available_width = ui.available_width().max(0.0);
-    let panel_id = ui
-        .scope_id()
-        .with_salt(egui::IdSalt::new("workspace_process_sidebar"));
-    let minimum_width = available_width.min(320.0);
-    let maximum_width = available_width.min(720.0).max(minimum_width);
-    let response = Panel::left("workspace_process_sidebar")
-        .default_size(state.process_width.min(maximum_width))
-        .size_range(minimum_width..=maximum_width)
-        .resizable(true)
-        .frame(
-            Frame::new()
-                .fill(style::BG)
-                .inner_margin(Margin::same(0))
-                .outer_margin(Margin::same(0)),
-        )
-        .show(ui, |ui| {
+    let contents = |ui: &mut Ui, state: &mut SidebarState| {
             render_header(ui, state, target);
+            render_tabs(ui, state, target);
+            if state.tab == Tab::Tasks {
+                action.open_session = render_tasks(ui, state, &target.id);
+                return;
+            }
             action.description_save = render_description(ui, state, target);
             action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
             render_waiting(ui, supervisor_children);
@@ -91,7 +83,8 @@ pub fn show(
                         .as_ref()
                         .is_some_and(|(_, status)| *status == SessionStatus::Running);
             let entity = state.chat_entity(target);
-            let composer_height = composer::composer_height(ui, state, voice_data, entity.reply_label());
+            let mut measure = ui.new_child(egui::UiBuilder::new().max_rect(column_rect(ui)));
+            let composer_height = composer::composer_height(&mut measure, state, voice_data, entity.reply_label());
             let messages_height = (ui.available_height() - composer_height).max(0.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
@@ -103,7 +96,7 @@ pub fn show(
                     ))
                     .auto_shrink([false, false])
                     .stick_to_bottom(!list_open)
-                    .show(ui, |ui| {
+                    .show(ui, |ui| column(ui, |ui| {
                         Frame::new()
                             .inner_margin(Margin {
                                 left: 16,
@@ -171,58 +164,112 @@ pub fn show(
                                     render_live_line(ui, waiting);
                                 }
                             });
-                    });
+                    }));
             });
             action.widget_actions.extend(autopilot_off.into_iter().chain(run_action));
-            let composer_action =
-                composer::render_composer(ui, state, target, recipients, voice_data);
+            let composer_action = column(ui, |ui| composer::render_composer(ui, state, target, recipients, voice_data));
             action.send = composer_action.send;
             action.attach_files = composer_action.attach_files;
             action.human_reply = composer_action.human_reply;
             action.talk = composer_action.talk;
             action.pause = composer_action.pause;
-        });
-    let width = egui::containers::panel::PanelState::load(ui.ctx(), panel_id)
-        .map(|panel| panel.outer_rect.width())
-        .unwrap_or_else(|| available_width.min(state.process_width));
-    if width >= 320.0 {
-        state.process_width = width.clamp(320.0, 720.0);
-    }
+    };
+    panel(ui, state, contents);
     action
 }
 
-/// «Я» — человек, а не агент: чата и сессий здесь нет, только имя и настройки.
-pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
-    if !state.pinned && !state.process_preview {
-        return;
+/// «Я» — человек, а не агент: чата и сессий здесь нет, зато собраны задачи всей карты.
+pub fn show_user(ui: &mut Ui, state: &mut SidebarState) -> Option<SessionLink> {
+    if !state.is_shown() {
+        return None;
     }
     let target = SidebarTarget::user(&state.user_name);
+    let mut opened = None;
+    panel(ui, state, |ui, state| {
+        render_header(ui, state, &target);
+        render_tabs(ui, state, &target);
+        opened = render_tasks(ui, state, &target.id);
+    });
+    opened
+}
+
+/// Панель рядом с картой или вместо неё, если чат развёрнут.
+fn panel(ui: &mut Ui, state: &mut SidebarState, contents: impl FnOnce(&mut Ui, &mut SidebarState)) {
+    let frame = Frame::new().fill(style::BG);
+    if state.full {
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| contents(ui, state));
+        return;
+    }
     let available_width = ui.available_width().max(0.0);
+    let panel_id = ui.scope_id().with_salt(egui::IdSalt::new("workspace_process_sidebar"));
     let minimum_width = available_width.min(320.0);
     let maximum_width = available_width.min(720.0).max(minimum_width);
     Panel::left("workspace_process_sidebar")
         .default_size(state.process_width.min(maximum_width))
         .size_range(minimum_width..=maximum_width)
         .resizable(true)
-        .frame(Frame::new().fill(style::BG))
-        .show(ui, |ui| {
-            render_header(ui, state, &target);
-            Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.add(
-                    Label::new(
-                        RichText::new("Вершина иерархии. Имя меняется в настройках.")
-                            .font(style::regular(12.5))
-                            .color(style::TEXT_DIM),
-                    )
-                    .wrap(),
-                );
-                ui.add_space(14.0);
-                todo::render_list(ui, state, &target.id, f32::INFINITY);
-            });
-        });
+        .frame(frame)
+        .show(ui, |ui| contents(ui, state));
+    let width = egui::containers::panel::PanelState::load(ui.ctx(), panel_id)
+        .map(|panel| panel.outer_rect.width())
+        .unwrap_or_else(|| available_width.min(state.process_width));
+    if width >= 320.0 {
+        state.process_width = width.clamp(320.0, 720.0);
+    }
 }
 
-/// Автопилот виден в чате всегда: человек помнит о нём и выключает одним нажатием.
+/// На широком экране текст идёт колонкой посередине: длинные строки трудно читать.
+fn column_rect(ui: &Ui) -> Rect {
+    let rect = ui.available_rect_before_wrap();
+    rect.shrink2(Vec2::new(((rect.width() - COLUMN) / 2.0).max(0.0), 0.0))
+}
+
+fn column<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let rect = column_rect(ui);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_width(rect.width());
+        contents(ui)
+    })
+    .inner
+}
+
+fn render_tasks(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Option<SessionLink> {
+    column(ui, |ui| Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| todo::render_tab(ui, state, target_id)).inner)
+}
+
+fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
+    let person = target.kind == SidebarTargetKind::User;
+    let tabs: &[Tab] = if person { &[Tab::Tasks] } else { &[Tab::Chat, Tab::Tasks] };
+    let shown = if tabs.contains(&state.tab) { state.tab } else { tabs[0] };
+    let row = Frame::new().inner_margin(Margin { left: 12, right: 12, top: 0, bottom: 0 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for tab in tabs {
+                let open = if *tab == Tab::Tasks { state.open_todo_count(&target.id) } else { 0 };
+                let text = match tab {
+                    Tab::Chat => "Чат".to_owned(),
+                    Tab::Tasks if open > 0 => format!("Задачи {open}"),
+                    Tab::Tasks => "Задачи".to_owned(),
+                };
+                let picked = *tab == shown;
+                let color = if picked { style::TEXT } else { style::TEXT_MUTED };
+                let label = Label::new(RichText::new(text).font(style::medium(13.0)).color(color)).sense(Sense::click()).selectable(false);
+                let response = Frame::new().inner_margin(Margin::symmetric(8, 9)).show(ui, |ui| ui.add(label)).inner;
+                if picked {
+                    let line = response.rect.expand2(Vec2::new(0.0, 9.0));
+                    ui.painter().hline(line.x_range(), line.bottom(), Stroke::new(2.0, style::TEXT));
+                }
+                if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    state.tab = *tab;
+                }
+            }
+        });
+    });
+    style::bottom_border(ui, row.response.rect);
+}
+
+/// Автопилот виден/// Автопилот виден в чате всегда: человек помнит о нём и выключает одним нажатием.
 fn render_autopilot(ui: &mut Ui, state: &SidebarState, target_id: &str) -> Option<ChatAction> {
     let link = state.node_config(target_id).claude;
     if !link.enabled || !link.autopilot {
@@ -310,6 +357,12 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                 .on_hover_text(target.settings_title())
                 .on_hover_cursor(CursorIcon::PointingHand);
 
+            let tree = if state.tree_hidden { ("panel-left-open", "Показать боковую панель") } else { ("panel-left-close", "Скрыть") };
+            let tree_width = header_button(ui, rect.left_top(), tree.0, tree.1, rect.width() > 520.0);
+            if tree_width.1 {
+                state.tree_hidden = !state.tree_hidden;
+            }
+            let rect = rect.with_min_x(rect.left() + tree_width.0 + 8.0);
             style::paint_icon(
                 ui,
                 Rect::from_center_size(
@@ -319,14 +372,14 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                 target.icon_name,
                 style::TEXT_SECONDARY,
             );
-            // У «Я» список открыт прямо в панели, кнопка ему не нужна.
-            let todo_rect = settings_rect.translate(egui::vec2(-30.0, 0.0));
-            let buttons_left = if target.kind == SidebarTargetKind::User {
-                settings_rect.left()
-            } else {
-                todo::render_button(ui, state, todo_rect, &target.id);
-                todo_rect.left()
-            };
+            let full_rect = settings_rect.translate(egui::vec2(-30.0, 0.0));
+            let full = if state.full { ("minimize-2", "Вернуть карту") } else { ("maximize-2", "На весь экран") };
+            if header_button(ui, full_rect.min, full.0, full.1, false).1 {
+                state.full = !state.full;
+                // После возврата карты панель остаётся на виду.
+                state.pinned = true;
+            }
+            let buttons_left = full_rect.left();
             let code = target.code();
             let code_width = code.as_ref().map_or(0.0, |code| {
                 ui.fonts_mut(|fonts| {
@@ -365,6 +418,25 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
             }
         });
     style::bottom_border(ui, header.response.rect);
+}
+
+/// Кнопка шапки: иконка и, если есть место, подпись. Возвращает ширину и нажатие.
+fn header_button(ui: &mut Ui, at: egui::Pos2, icon: &str, hint: &str, labelled: bool) -> (f32, bool) {
+    let font = style::regular(12.5);
+    let label = if labelled { ui.fonts_mut(|fonts| fonts.layout_no_wrap(hint.to_owned(), font.clone(), style::TEXT).size().x) + 8.0 } else { 0.0 };
+    let rect = Rect::from_min_size(at, Vec2::new(26.0 + label, 26.0));
+    let response = ui.interact(rect, ui.scope_id().with(("header", hint)), Sense::click());
+    let color = if response.hovered() { style::TEXT } else { style::TEXT_DIM };
+    if response.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
+    }
+    style::paint_icon(ui, Rect::from_center_size(at + Vec2::splat(13.0), Vec2::splat(15.0)), icon, color);
+    if labelled {
+        ui.painter().text(at + Vec2::new(26.0, 13.0), egui::Align2::LEFT_CENTER, hint, font, color);
+    }
+    let label = hint.to_owned();
+    response.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    (rect.width(), response.on_hover_text(hint).on_hover_cursor(CursorIcon::PointingHand).clicked())
 }
 
 fn render_description(

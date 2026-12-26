@@ -16,7 +16,7 @@ mod settings;
 pub(crate) mod state;
 pub(crate) mod style;
 pub(crate) mod text;
-mod todo;
+pub(crate) mod todo;
 mod tree;
 
 use std::collections::BTreeSet;
@@ -46,26 +46,13 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
         app.selected_container = None;
-        if action.kind == model::SidebarNodeKind::User {
-            app.selected_objects.clear();
-            app.sidebar.select_user();
-        } else if action.kind == model::SidebarNodeKind::Agent {
-            app.selected_objects.clear();
-            app.sidebar.select_poly();
-        } else {
-            app.selected_objects = vec![action.object_id.clone()];
-            app.sidebar.select_target(action.object_id.clone());
-            app.focus_object(action.object_id.clone());
-            app.sidebar.expanded.extend(model::ancestor_ids(
-                &published.geometry.objects,
-                &action.object_id,
-            ));
-        }
+        app.select_node(&action.object_id);
     }
 
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
-        process::show_user(ui, &mut app.sidebar);
-        todo::render(app, &ctx);
+        if let Some(link) = process::show_user(ui, &mut app.sidebar) {
+            open_linked_session(app, &link);
+        }
         return;
     }
     let mut target = model::SidebarTarget::resolve(
@@ -122,7 +109,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.voice.prepare_text_helper();
     }
     if let Some(link) = action.open_session {
-        open_linked_session(app, published, &link);
+        open_linked_session(app, &link);
     }
     for widget_action in action.widget_actions {
         app.execute_chat_action(widget_action);
@@ -155,7 +142,6 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     render_forward_picker(app, &ctx);
     result_report::render(app, &ctx);
     branch::render(app, &ctx);
-    todo::render(app, &ctx);
 }
 
 /// Описание Отдела и Процесса принадлежит Engine, описание Поли — Sidebar: на карте её нет.
@@ -181,20 +167,28 @@ fn save_description(app: &mut PolygramApp, object_id: String, description: Strin
 }
 
 /// Переход к исходной сессии: выбирает её узел тем же путём, что и клик в дереве.
-fn open_linked_session(app: &mut PolygramApp, published: &Published, link: &sessions::SessionLink) {
-    if link.target_id == model::AGENT_ROOT_ID {
-        app.selected_objects.clear();
-        app.sidebar.select_poly();
-    } else {
-        app.selected_objects = vec![link.target_id.clone()];
-        app.sidebar.select_target(link.target_id.clone());
-        app.focus_object(link.target_id.clone());
-        app.sidebar.expanded.extend(model::ancestor_ids(
-            &published.geometry.objects,
-            &link.target_id,
-        ));
-    }
+fn open_linked_session(app: &mut PolygramApp, link: &sessions::SessionLink) {
+    app.select_node(&link.target_id);
+    app.sidebar.tab = state::Tab::Chat;
     app.sidebar.view_session(&link.target_id, &link.session_id);
+}
+
+impl PolygramApp {
+    /// Выбирает узел так же, как нажатие в древе.
+    pub(crate) fn select_node(&mut self, id: &str) {
+        if id == model::USER_ROOT_ID {
+            self.selected_objects.clear();
+            self.sidebar.select_user();
+        } else if id == model::AGENT_ROOT_ID {
+            self.selected_objects.clear();
+            self.sidebar.select_poly();
+        } else {
+            self.selected_objects = vec![id.to_owned()];
+            self.sidebar.select_target(id.to_owned());
+            self.focus_object(id.to_owned());
+            self.sidebar.expanded.extend(model::ancestor_ids(&self.canvas.objects, id));
+        }
+    }
 }
 
 fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) {
@@ -287,13 +281,9 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .todos
         .retain(|id, _| model::is_root_id(id) || live_objects.contains(id.as_str()));
-    if app
-        .sidebar
-        .todo_target
-        .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id))
-    {
-        app.sidebar.todo_target = None;
+    if app.sidebar.tab == state::Tab::Tasks {
+        let names = published.geometry.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
+        app.sidebar.node_names = names.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect();
     }
     if app
         .sidebar

@@ -6,6 +6,7 @@ use super::{descriptions, metrics, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
+use crate::app::sidebar::todo::TodoState;
 use crate::app::sources::catalog::Service;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
@@ -143,6 +144,28 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
     }
 }
 
+/// Срок от агента: дата, время по RFC3339 или слова «завтра в 9». Пустая строка убирает срок.
+fn read_due(text: &str) -> Result<Option<chrono::NaiveDateTime>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if let Ok(moment) = chrono::DateTime::parse_from_rfc3339(text) {
+        return Ok(Some(moment.with_timezone(&chrono::Local).naive_local()));
+    }
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+        return Ok(Some(date.and_time(chrono::NaiveTime::MIN)));
+    }
+    for format in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
+        if let Ok(moment) = chrono::NaiveDateTime::parse_from_str(text, format) {
+            return Ok(Some(moment));
+        }
+    }
+    let (date, time) = crate::app::interaction::metric::moment::read_words(text, chrono::Local::now().naive_local())
+        .ok_or_else(|| format!("Непонятный срок «{text}». Например: 2026-12-28, завтра в 9, в пятницу"))?;
+    Ok(Some(date.and_time(time.unwrap_or_default())))
+}
+
 /// Записывает задачу в To-Do: пользователя «Я» либо указанного Отдела, Процесса или Поли.
 pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let title = required_str(params, "title")?.trim().to_owned();
@@ -170,8 +193,15 @@ pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<Json
     }
     let append = optional_bool(params, "append")?.unwrap_or(false);
     let done = optional_bool(params, "done")?;
-    app.sidebar
-        .record_todo(&owner, &title, &details.join("\n"), append, done);
+    let due = optional_str(params, "due")?.map(|text| read_due(&text)).transpose()?;
+    let state = optional_str(params, "state")?.map(|code| TodoState::from_code(&code)).transpose()?;
+    let item = app.sidebar.record_todo(&owner, &title, &details.join("\n"), append, done);
+    if let Some(due) = due {
+        item.due = due;
+    }
+    if let Some(state) = state {
+        item.state = state;
+    }
     app.voice.mark_notes_changed();
     persistence::save_now_result(app)?;
     Ok(json!({

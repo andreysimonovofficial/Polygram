@@ -12,7 +12,7 @@
 
 # 36 инструментов
 
-- `fix_task(title,text,append?,object_id?,done?,goal?,result?,constraints?)` — запись задачи в To-Do словами пользователя: без object_id — в его собственный, с object_id — в To-Do Поли, Отдела или Процесса; `done=true` отмечает выполнение.
+- `fix_task(title,text,append?,object_id?,done?,due?,state?,goal?,result?,constraints?)` — запись задачи в To-Do словами пользователя: без object_id — в его собственный, с object_id — в To-Do Поли, Отдела или Процесса; `done=true` отмечает выполнение, `due` задаёт срок, `state` — ждёт человека или заморожена.
 - `create_image(prompt,input_path,name)` — создать или изменить изображение; инструмент ждёт готовый файл.
 - `control_execution(object_id,action)` — start/pause/resume.
 - `configure_model(capability,provider,model,base_url?)` — text/image/video/voice, gemini/litellm только по указанию.
