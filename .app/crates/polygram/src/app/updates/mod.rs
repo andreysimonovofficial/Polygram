@@ -25,6 +25,8 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(60);
 const RETRY_DOWNLOAD_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Сколько должно быть тихо перед установкой без кнопки.
 const QUIET_INTERVAL: Duration = Duration::from_secs(10);
+/// Дольше этого открытые, но забытые настройки обновление не держат.
+const SETTINGS_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const SETTINGS_FILE: &str = "updates.json";
 const DOWNLOAD_DIR: &str = "updates";
 
@@ -293,7 +295,7 @@ impl PolygramApp {
             || self.voice.active()
             || self.voice.text_request_active()
             || self.claude.working()
-            || self.settings_window.is_open()
+            || (self.settings_window.is_open() && self.updates.last_activity.elapsed() < SETTINGS_INTERVAL)
             || self.sidebar.editing_in_window()
             || self.actions.waiting()
             || self.rename_target.is_some()

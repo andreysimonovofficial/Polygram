@@ -133,10 +133,14 @@ fn downloaded_version_installs_itself_once_and_only_when_free() {
     app.updates.settings.automatic = false;
     assert!(!installs_without_button(&mut app), "автообновление выключено");
     app.updates.settings.automatic = true;
+    app.open_settings(crate::app::settings_window::Section::Devices);
+    assert!(!installs_without_button(&mut app), "человек читает настройки");
+    app.updates.last_activity = Instant::now().checked_sub(SETTINGS_INTERVAL).unwrap();
 
-    assert!(installs_without_button(&mut app));
+    assert!(installs_without_button(&mut app), "забытые настройки не держат обновление");
     assert!(app.persistence.backups.list().iter().any(|copy| copy.kind == BackupKind::BeforeUpdate));
     // Установка не удалась, и открылась прежняя версия: по кругу она не ставится.
+    app.close_settings();
     app.updates = UpdateState::in_directory(true, &directory);
     app.updates.last_activity = quiet;
     app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer.clone());
