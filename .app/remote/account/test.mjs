@@ -205,3 +205,63 @@ describe("аккаунт", { concurrency: true }, () => {
     assert.equal((await agent("gleb", "deny")).searchParams.get("error"), "access_denied");
   });
 });
+
+describe("копии карты", () => {
+  const id = () => randomBytes(16).toString("hex");
+  const put = async (device, id, part, data, last) =>
+    (await call(device, "backup/put", { id, part, data: Buffer.from(data).toString("base64"), last })).status;
+  const backups = async (device) => (await (await call(device, "backup/list", {})).json()).backups;
+
+  it("новый компьютер владельца забирает копию целиком, чужой её не видит", async () => {
+    const [laptop, stranger] = [await signIn("backup-owner", "Ноутбук"), await signIn("backup-stranger", "Чужой")];
+    const [name, first, second] = [id(), randomBytes(700 * 1024), Buffer.from("конец")];
+    assert.equal(await put(laptop, name, 0, first, false), 200);
+    assert.deepEqual(await backups(laptop), [], "недосланная копия в списке не видна");
+    assert.equal(await put(laptop, name, 1, second, true), 200);
+    // Оба прежних компьютера пропали.
+    await call(laptop, "remove", {});
+    const fresh = await signIn("backup-owner", "Новый");
+    const [known] = await backups(fresh);
+    assert.equal(known.size, first.length + second.length);
+    const parts = [];
+    for (let part = 0, last = false; !last; part++) {
+      const answer = await (await call(fresh, "backup/get", { id: known.id, part })).json();
+      parts.push(Buffer.from(answer.data, "base64"));
+      last = answer.last;
+    }
+    assert.ok(Buffer.concat(parts).equals(Buffer.concat([first, second])));
+    assert.deepEqual(await backups(stranger), []);
+    assert.equal((await call(stranger, "backup/get", { id: known.id, part: 0 })).status, 400);
+    assert.equal((await go(`${ACCOUNT}/device/backup/list`, { method: "POST", body: "{}" })).status, 401);
+    await call(fresh, "backup/clear", {});
+    assert.deepEqual(await backups(fresh), []);
+  });
+
+  it("одновременные первые копии с двух компьютеров читаются обе", async () => {
+    const devices = [await signIn("backup-race", "Первый"), await signIn("backup-race", "Второй")];
+    const key = id();
+    const results = await Promise.all([put(devices[0], key, 0, "a", true), call(devices[1], "backup/put", {
+      id: id(), part: 0, data: Buffer.from("b").toString("base64"), last: true,
+    }).then((answer) => answer.status)]);
+    assert.deepEqual(results, [200, 200]);
+    const read = [];
+    for (const copy of await backups(devices[0])) {
+      const { data } = await (await call(devices[1], "backup/get", { id: copy.id, part: 0 })).json();
+      read.push(Buffer.from(data, "base64").toString());
+    }
+    assert.deepEqual(read.sort(), ["a", "b"]);
+  });
+
+  it("неверные части отклоняются, старые копии за один день не копятся", async () => {
+    const device = await signIn("backup-prune", "Ноутбук");
+    const name = id();
+    assert.equal(await put(device, "../x", 0, "x", true), 400);
+    assert.equal(await put(device, name, 1, "x", true), 400, "начало пропущено");
+    assert.equal(await put(device, name, 0, randomBytes(701 * 1024), true), 400);
+    assert.equal(await put(device, name, 0, "x", true), 200);
+    assert.equal(await put(device, name, 1, "x", true), 400, "готовую копию нельзя дописать");
+    for (let count = 0; count < 9; count++) assert.equal(await put(device, id(), 0, "y", true), 200);
+    const kept = await backups(device);
+    assert.ok(kept.length <= 6 && kept.length >= 5, String(kept.length));
+  });
+});

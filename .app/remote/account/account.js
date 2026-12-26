@@ -1,6 +1,7 @@
 // Один аккаунт: его устройства, их связь и доставка сообщений между ними.
 // Чужого здесь нет: в объект попадают только с ключом его устройства или после входа владельца.
 import { DurableObject } from "cloudflare:workers";
+import { Backups } from "./backup.js";
 import { digest, random } from "./crypto.js";
 
 const MAX_DEVICES = 20;
@@ -19,6 +20,7 @@ export class Account extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS device (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, server INTEGER NOT NULL DEFAULT 0,
       token TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL)`);
+    this.backups = new Backups(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -40,6 +42,10 @@ export class Account extends DurableObject {
     const path = new URL(request.url).pathname;
     if (path === "/device/connect") return this.connect(me);
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    if (path.startsWith("/device/backup/")) {
+      const answer = await this.backups.answer(path.slice("/device/backup/".length), me, body);
+      return answer ? Response.json(answer) : Response.json({ error: "backup" }, { status: 400 });
+    }
     switch (path) {
       case "/device/list":
         return Response.json({ email: await this.ctx.storage.get("email"), me: me.id, devices: this.list() });
