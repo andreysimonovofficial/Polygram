@@ -22,6 +22,8 @@ pub(super) const NO_KEY: &str =
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
     Activity(String),
+    /// Написанная часть ответа. Новый абзац работы заменяет прежний: итогом станет последний.
+    Text { fresh: bool, text: String },
     /// Очередной ответ модели: от него можно начать ветку.
     Message(String),
     Finished {
@@ -33,6 +35,7 @@ pub(super) enum Event {
 pub(super) struct Run {
     pub(super) request: Request,
     pub(super) activity: String,
+    pub(super) partial: String,
     pub(super) last_message: String,
     worker: Worker,
     events: Receiver<Event>,
@@ -55,6 +58,7 @@ impl Run {
         Self {
             request,
             activity: "думает".to_owned(),
+            partial: String::new(),
             last_message: String::new(),
             worker: Worker::Server(stopped),
             events,
@@ -111,6 +115,7 @@ impl Run {
         Ok(Self {
             request,
             activity: "думает".to_owned(),
+            partial: String::new(),
             last_message: String::new(),
             worker: Worker::Here(child),
             events,
@@ -128,6 +133,12 @@ impl Run {
         };
         match &event {
             Event::Activity(activity) => self.activity.clone_from(activity),
+            Event::Text { fresh, text } => {
+                if *fresh {
+                    self.partial.clear();
+                }
+                self.partial.push_str(text);
+            }
             Event::Message(id) => self.last_message.clone_from(id),
             Event::Finished { .. } => {}
         }
@@ -166,6 +177,7 @@ pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
         "--output-format",
         "stream-json",
         "--verbose",
+        "--include-partial-messages",
         // Некому нажать «Разрешить»: всё, что вне выбранного доступа, отклоняется.
         "--permission-prompts",
         "none",
@@ -240,6 +252,19 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
                 }
             }
             events
+        }
+        Some("stream_event") if event["parent_tool_use_id"].is_null() => {
+            let step = &event["event"];
+            let written = |fresh, text: &JsonValue| {
+                vec![Event::Text { fresh, text: text.as_str().unwrap_or_default().to_owned() }]
+            };
+            if step["type"] == "content_block_start" && step["content_block"]["type"] == "text" {
+                written(true, &step["content_block"]["text"])
+            } else if step["delta"]["type"] == "text_delta" {
+                written(false, &step["delta"]["text"])
+            } else {
+                Vec::new()
+            }
         }
         Some("result") => {
             let answer = text("result");

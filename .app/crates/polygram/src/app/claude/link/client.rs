@@ -167,6 +167,10 @@ impl Remote {
             if let Some(activity) = state["activity"].as_str() {
                 let _ = events.send(Event::Activity(format!("{activity} на сервере")));
             }
+            // Прежние версии сервера части ответа не присылают.
+            if let Some(text) = state["partial"].as_str() {
+                let _ = events.send(Event::Text { fresh: true, text: text.to_owned() });
+            }
             let finished = &state["finished"];
             if finished.is_null() {
                 continue;

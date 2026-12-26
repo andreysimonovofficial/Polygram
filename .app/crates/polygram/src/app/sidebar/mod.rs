@@ -88,7 +88,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     let waits_for_server = app.claude.waits_for_server(&target.id);
     let target_text_active =
         claude_activity.is_some() || app.voice.text_target_active(&target.id);
-    let partial_answer = app.voice.partial_answer(&target.id);
+    let partial_answer = app.claude.partial_answer(&target.id).or_else(|| app.voice.partial_answer(&target.id));
     if target_text_active {
         ctx.request_repaint_after(Duration::from_millis(100));
     }

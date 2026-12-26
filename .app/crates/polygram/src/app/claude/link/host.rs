@@ -261,6 +261,7 @@ impl Host {
                 job.heard = Instant::now();
                 Ok(json!({
                     "activity": job.run.as_ref().map(|run| run.activity.clone()),
+                    "partial": job.run.as_ref().map(|run| run.partial.clone()),
                     "finished": job.finished,
                 }))
             }

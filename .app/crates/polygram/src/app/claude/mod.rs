@@ -187,6 +187,15 @@ impl ClaudeState {
             && self.queue.iter().any(|request| request.server && request.target_id == target_id)
     }
 
+    /// Часть ответа, которую Claude Code уже написал этому чату.
+    pub fn partial_answer(&self, target_id: &str) -> Option<&str> {
+        self.runs
+            .iter()
+            .find(|run| run.request.target_id == target_id)
+            .map(|run| run.partial.trim())
+            .filter(|text| !text.is_empty())
+    }
+
     /// Строка о текущей работе; `None`, если чат ничего не ждёт.
     pub fn activity(&self, target_id: &str) -> Option<String> {
         if self.waits_for_server(target_id) {

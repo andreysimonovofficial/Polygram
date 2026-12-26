@@ -64,6 +64,16 @@ fn stream_gives_activity_answer_and_branch_point() {
     );
     let helper = json!({"type": "assistant", "uuid": "m2", "parent_tool_use_id": "t", "message": {"content": []}});
     assert!(parse(&helper.to_string()).is_empty());
+    let step = |event| parse(&json!({"type": "stream_event", "parent_tool_use_id": null, "event": event}).to_string());
+    assert_eq!(
+        step(json!({"type": "content_block_start", "content_block": {"type": "text", "text": ""}})),
+        [Event::Text { fresh: true, text: String::new() }]
+    );
+    assert_eq!(
+        step(json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Да"}})),
+        [Event::Text { fresh: false, text: "Да".to_owned() }]
+    );
+    assert!(step(json!({"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "М"}})).is_empty());
     let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "Да", "session_id": "s"});
     assert_eq!(
         parse(&done.to_string()),
