@@ -649,7 +649,7 @@ fn parse_date(value: &JsonValue) -> Result<DateTime<Utc>, String> {
         .ok_or_else(|| "ожидалась строка даты".to_owned())?
         .trim();
     if let Ok(date) = DateTime::parse_from_rfc3339(text) {
-        return Ok(date.with_timezone(&Utc));
+        return Ok(polygram_core::types::local_clock(date));
     }
     for format in ["%d.%m.%Y %H:%M", "%d.%m.%Y"] {
         if let Ok(date) = chrono::NaiveDateTime::parse_from_str(text, format) {
@@ -671,14 +671,11 @@ pub fn metric_from_json(
 ) -> Result<MetricValue, String> {
     let scale = if scale.is_finite() { scale } else { 1.0 };
     match kind {
-        MetricKind::Number | MetricKind::Time | MetricKind::Formula | MetricKind::Timestamp => {
+        MetricKind::Number => {
             parse_number(value).map(|number| MetricValue::Number(number * scale))
         }
         MetricKind::Percentage => {
             parse_number(value).map(|number| MetricValue::Percentage(number * scale))
-        }
-        MetricKind::Money => {
-            parse_number(value).map(|number| MetricValue::Money((number * scale).round() as i64))
         }
         MetricKind::Duration => {
             parse_number(value).map(|number| MetricValue::Duration((number * scale).round() as i64))
@@ -720,16 +717,13 @@ fn coercible_number(value: &MetricValue) -> Option<f64> {
 /// Приводит внешнее значение к типу показателя Polygram без потери числового смысла.
 pub fn coerce_metric_value(value: &MetricValue, target: MetricKind) -> MetricValue {
     match target {
-        MetricKind::Number | MetricKind::Time | MetricKind::Formula | MetricKind::Timestamp => {
+        MetricKind::Number => {
             coercible_number(value)
                 .map(MetricValue::Number)
                 .unwrap_or_else(|| value.clone())
         }
         MetricKind::Percentage => coercible_number(value)
             .map(MetricValue::Percentage)
-            .unwrap_or_else(|| value.clone()),
-        MetricKind::Money => coercible_number(value)
-            .map(|number| MetricValue::Money(number.round() as i64))
             .unwrap_or_else(|| value.clone()),
         MetricKind::Duration => coercible_number(value)
             .map(|number| MetricValue::Duration(number.round() as i64))
@@ -778,7 +772,7 @@ mod tests {
         source.apply_fetch(&fetched, true, Utc::now());
         let metric_id = source.metrics[0].id.clone();
         source.metrics[0].name = "Баланс".to_owned();
-        source.metrics[0].kind = MetricKind::Money;
+        source.metrics[0].kind = MetricKind::Number;
         source.metrics[0].scale = 0.01;
         source.metrics[0].bindings.push(MetricBinding {
             object: "p1".into(),
@@ -788,7 +782,7 @@ mod tests {
         let updates = source.apply_fetch(&fetched, false, Utc::now());
         assert_eq!(source.metrics.len(), 1);
         assert_eq!(source.metrics[0].name, "Баланс");
-        assert_eq!(source.metrics[0].value, MetricValue::Money(123));
+        assert_eq!(source.metrics[0].value, MetricValue::Number(123.45));
         assert_eq!(source.metrics[0].history.len(), 2);
         assert_eq!(updates.len(), 1);
         assert_eq!(source.metrics[0].id, metric_id);

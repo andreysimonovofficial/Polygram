@@ -198,7 +198,7 @@ impl Values {
             StatusCode::Ok
         } else if kind == MetricKind::Deadline {
             match self.value[i] {
-                MetricValue::Deadline(date) | MetricValue::Date(date) if date < Utc::now() => {
+                MetricValue::Deadline(date) | MetricValue::Date(date) if date < local_clock(Utc::now()) => {
                     StatusCode::Expected
                 }
                 _ if h.object_metric(e).in_process => StatusCode::InProgress,
@@ -310,19 +310,14 @@ fn is_numeric(kind: MetricKind) -> bool {
     matches!(
         kind,
         MetricKind::Number
-            | MetricKind::Time
             | MetricKind::Percentage
-            | MetricKind::Money
             | MetricKind::Duration
-            | MetricKind::Formula
-            | MetricKind::Timestamp
     )
 }
 
 fn numeric_value(kind: MetricKind, value: f64) -> MetricValue {
     match kind {
         MetricKind::Percentage => MetricValue::Percentage(value),
-        MetricKind::Money => MetricValue::Money(value.round() as i64),
         MetricKind::Duration => MetricValue::Duration(value.round() as i64),
         _ => MetricValue::Number(value),
     }
@@ -332,7 +327,6 @@ fn same_val(left: &MetricValue, right: &MetricValue) -> bool {
     match (left, right) {
         (MetricValue::Number(a), MetricValue::Number(b)) => (a - b).abs() <= EPS,
         (MetricValue::Percentage(a), MetricValue::Percentage(b)) => (a - b).abs() <= EPS,
-        (MetricValue::Money(a), MetricValue::Money(b)) => a == b,
         (MetricValue::Duration(a), MetricValue::Duration(b)) => a == b,
         _ => left == right,
     }

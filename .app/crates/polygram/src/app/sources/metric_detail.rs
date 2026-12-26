@@ -131,7 +131,6 @@ pub(super) fn render(
                 .show_ui(ui, |ui| {
                     for candidate in [
                         MetricKind::Number,
-                        MetricKind::Money,
                         MetricKind::Percentage,
                         MetricKind::Duration,
                         MetricKind::Binary,
@@ -246,10 +245,9 @@ fn update_metric(
 fn kind_label(kind: MetricKind) -> &'static str {
     match kind {
         MetricKind::Number => "Число",
-        MetricKind::Money => "Деньги",
         MetricKind::Percentage => "Процент",
         MetricKind::Duration => "Длительность",
-        MetricKind::Binary => "Да / нет",
+        MetricKind::Binary => "Флажок",
         MetricKind::Text => "Текст",
         MetricKind::Date => "Дата",
         MetricKind::Deadline => "Срок",

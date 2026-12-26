@@ -224,8 +224,10 @@ fn open_editor(app: &mut PolygramApp, published: &Published, target: &MetricTarg
         Direction::Result => published.dynamic.value[entry_ix.idx()].clone(),
     };
     let (date, time) = match &value {
-        MetricValue::Date(date_time) => (Some(date_time.date_naive()), None),
-        MetricValue::Deadline(date_time) => (Some(date_time.date_naive()), Some(date_time.time())),
+        MetricValue::Date(date_time) if date_time.time() == chrono::NaiveTime::MIN => {
+            (Some(date_time.date_naive()), None)
+        }
+        MetricValue::Date(date_time) | MetricValue::Deadline(date_time) => (Some(date_time.date_naive()), Some(date_time.time())),
         _ => (None, None),
     };
     app.dialogs.metric_edit = Some(MetricEditDialog {
@@ -274,7 +276,11 @@ fn apply_editor(app: &mut PolygramApp, dialog: &MetricEditDialog) -> Result<(), 
     let value = if dialog.value == display_value(&dialog.original_value) {
         dialog.original_value.clone()
     } else {
-        parse_metric_value(&dialog.value, dialog.kind)
+        let value = parse_metric_value(&dialog.value, dialog.kind);
+        if value.is_null() && !dialog.value.trim().is_empty() {
+            return Err("Такое значение не подходит этому типу показателя".to_owned());
+        }
+        value
     };
     let mut commands = vec![
         Command::RenameMetricEntry {

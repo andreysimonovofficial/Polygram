@@ -1,7 +1,7 @@
 //! Команды агента над показателями, их значениями и вычислительными связями.
 
-use chrono::{DateTime, Utc};
-use polygram_core::{Command, Direction, MetricKind, MetricValue, NodeKind, Scope};
+use chrono::DateTime;
+use polygram_core::{types::local_clock, Command, Direction, MetricKind, MetricValue, NodeKind, Scope};
 use serde_json::{json, Value as JsonValue};
 
 use super::commands::{optional_str, required_str};
@@ -26,17 +26,14 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
             .unwrap_or("result"),
     )?;
     let kind = match optional_str(params, "kind")?.as_deref() {
-        None | Some("number") => MetricKind::Number,
-        Some("time") => MetricKind::Time,
+        // Прежние названия принимаются от агентов со старым описанием инструмента.
+        None | Some("number" | "money" | "time" | "formula" | "timestamp") => MetricKind::Number,
         Some("date") => MetricKind::Date,
         Some("deadline") => MetricKind::Deadline,
         Some("percentage") => MetricKind::Percentage,
         Some("binary") => MetricKind::Binary,
         Some("duration") => MetricKind::Duration,
-        Some("money") => MetricKind::Money,
         Some("text") => MetricKind::Text,
-        Some("formula") => MetricKind::Formula,
-        Some("timestamp") => MetricKind::Timestamp,
         Some(other) => return Err(format!("Unsupported metric kind: {other}")),
     };
     // Как и в UI, человекочитаемое имя является ID записи по умолчанию.
@@ -344,11 +341,8 @@ fn parse_metric_value(
             .ok_or_else(|| format!("{key} must be a finite number"))
     };
     match kind {
-        MetricKind::Number | MetricKind::Time | MetricKind::Formula | MetricKind::Timestamp => {
-            Ok(MetricValue::Number(number()?))
-        }
+        MetricKind::Number => Ok(MetricValue::Number(number()?)),
         MetricKind::Percentage => Ok(MetricValue::Percentage(number()?)),
-        MetricKind::Money => Ok(MetricValue::Money(number()?.round() as i64)),
         MetricKind::Duration => Ok(MetricValue::Duration(number()?.round() as i64)),
         MetricKind::Binary => value
             .as_bool()
@@ -359,8 +353,8 @@ fn parse_metric_value(
                 .as_str()
                 .ok_or_else(|| format!("{key} must be an RFC3339 date string"))?;
             let parsed = DateTime::parse_from_rfc3339(text)
-                .map_err(|error| format!("Invalid date in {key}: {error}"))?
-                .with_timezone(&Utc);
+                .map(local_clock)
+                .map_err(|error| format!("Invalid date in {key}: {error}"))?;
             if kind == MetricKind::Date {
                 Ok(MetricValue::Date(parsed))
             } else {

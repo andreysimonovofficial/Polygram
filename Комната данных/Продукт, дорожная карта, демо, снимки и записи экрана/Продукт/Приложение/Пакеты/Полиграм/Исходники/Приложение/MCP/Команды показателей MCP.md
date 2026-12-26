@@ -20,11 +20,11 @@
 
 `parse_direction` принимает request/result. `parse_metric_value`:
 - Null всегда Null;
-- Number/Time/Formula/Timestamp → Number;
+- Number → Number; прежние названия `money`, `time`, `formula`, `timestamp` в `kind` принимаются как Number;
 - Percentage → Percentage;
-- Money/Duration → округлённый i64;
+- Duration → округлённый i64;
 - Binary требует JSON bool;
-- Date/Deadline требуют RFC3339 и переводятся в UTC;
+- Date/Deadline требуют RFC3339 и переводятся в местное время; агенту они отдаются с часовым поясом;
 - остальные типы требуют строку Text.
 
 Числа принимаются JSON number либо строкой с заменой запятой точкой и обязаны быть finite.

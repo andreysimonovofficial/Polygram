@@ -1,7 +1,7 @@
 //! Санитизированные представления живого состояния для MCP-клиентов.
 
 use polygram_core::geometry::EntryGeom;
-use polygram_core::{EntryIx, Hierarchy, NodeKind};
+use polygram_core::{EntryIx, Hierarchy, MetricValue, NodeKind};
 use serde_json::{json, Value as JsonValue};
 
 use super::super::sources::model::SourceConfig;
@@ -107,11 +107,22 @@ pub fn source_json(app: &PolygramApp, source: &SourceConfig) -> JsonValue {
             "kind": metric.kind,
             "unit": metric.unit,
             "scale": metric.scale,
-            "value": metric.value,
+            "value": with_zone(&metric.value),
             "updated_at": metric.updated_at,
             "bindings": metric.bindings,
         })).collect::<Vec<_>>(),
     })
+}
+
+/// Дата и срок хранят местные часы; агент получает их с настоящим часовым поясом.
+fn with_zone(value: &MetricValue) -> JsonValue {
+    let mut json = json!(value);
+    if let MetricValue::Date(clock) | MetricValue::Deadline(clock) = value {
+        if let Some(moment) = clock.naive_utc().and_local_timezone(chrono::Local).earliest() {
+            json["value"] = json!(moment.to_rfc3339());
+        }
+    }
+    json
 }
 
 fn entry_json(app: &PolygramApp, _object_id: &str, entry: &EntryGeom) -> JsonValue {
@@ -129,11 +140,11 @@ fn entry_json(app: &PolygramApp, _object_id: &str, entry: &EntryGeom) -> JsonVal
         "kind": definition.kind,
         "unit": definition.unit,
         "direction": metadata.direction,
-        "value": values.value[entry_ix.idx()],
-        "supplied": values.supplied[entry_ix.idx()],
-        "required": values.required[entry_ix.idx()],
-        "max": values.max[entry_ix.idx()],
-        "fact": values.fact[entry_ix.idx()],
+        "value": with_zone(&values.value[entry_ix.idx()]),
+        "supplied": with_zone(&values.supplied[entry_ix.idx()]),
+        "required": with_zone(&values.required[entry_ix.idx()]),
+        "max": values.max[entry_ix.idx()].as_ref().map(with_zone),
+        "fact": with_zone(&values.fact[entry_ix.idx()]),
         "status": status,
         "status_text": status.label_ru(metadata.direction),
         "connected": hierarchy.has_edges(entry_ix),

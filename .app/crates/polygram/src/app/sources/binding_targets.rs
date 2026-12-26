@@ -132,7 +132,6 @@ fn object_path(
 
 fn metric_icon(kind: MetricKind) -> &'static str {
     match kind {
-        MetricKind::Money => "money",
         MetricKind::Text => "text",
         MetricKind::Date | MetricKind::Deadline => "date",
         MetricKind::Binary => "binary",

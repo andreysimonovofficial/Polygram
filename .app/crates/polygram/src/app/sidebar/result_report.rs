@@ -62,10 +62,7 @@ impl ResultMetric {
     }
 
     fn adds(&self) -> bool {
-        matches!(
-            self.kind,
-            MetricKind::Number | MetricKind::Money | MetricKind::Percentage
-        )
+        matches!(self.kind, MetricKind::Number | MetricKind::Percentage)
     }
 
     /// Новый факт: «+2» и «-1» меняют текущее число, значение без знака заменяет его.
@@ -89,9 +86,6 @@ impl ResultMetric {
         }
         Ok(match (&self.fact, parsed) {
             (MetricValue::Number(old), MetricValue::Number(add)) => MetricValue::Number(old + add),
-            (MetricValue::Money(old), MetricValue::Money(add)) => {
-                MetricValue::Money(old.saturating_add(add))
-            }
             (MetricValue::Percentage(old), MetricValue::Percentage(add)) => {
                 MetricValue::Percentage(old + add)
             }
@@ -511,7 +505,7 @@ mod tests {
             Command::AddMetricDef {
                 id: Some("revenue".to_owned()),
                 name: "Выручка".to_owned(),
-                kind: MetricKind::Money,
+                kind: MetricKind::Number,
                 unit: "$".to_owned(),
                 api: None,
             },
@@ -521,7 +515,7 @@ mod tests {
                 id: Some("выручка".to_owned()),
                 metric_def: "revenue".to_owned(),
                 name: "Выручка".to_owned(),
-                value: MetricValue::Money(100),
+                value: MetricValue::Number(100.0),
                 required: MetricValue::Null,
                 max: None,
                 fact: MetricValue::Null,
@@ -554,12 +548,12 @@ mod tests {
         // Ошибка во второй строке не даёт измениться и первой.
         set(&mut report, "+2", "много");
         assert!(app.apply_result_report(&report, None).is_err());
-        assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Money(100)]);
+        assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Number(100.0)]);
         assert!(!app.sidebar.chats.contains_key("206"));
 
         set(&mut report, "+2", "250");
         app.apply_result_report(&report, None).expect("apply report");
-        assert_eq!(facts(&app), [MetricValue::Number(5.0), MetricValue::Money(250)]);
+        assert_eq!(facts(&app), [MetricValue::Number(5.0), MetricValue::Number(250.0)]);
         let status = |widgets: &[ChatWidget], change: &str| {
             widgets
                 .iter()
@@ -578,7 +572,7 @@ mod tests {
         // Пустая строка оставляет показатель прежним.
         set(&mut report, "4", " ");
         app.apply_result_report(&report, None).expect("replace fact");
-        assert_eq!(facts(&app), [MetricValue::Number(4.0), MetricValue::Money(250)]);
+        assert_eq!(facts(&app), [MetricValue::Number(4.0), MetricValue::Number(250.0)]);
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove report directory");
     }

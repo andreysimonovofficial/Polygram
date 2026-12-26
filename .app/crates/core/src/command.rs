@@ -259,19 +259,3 @@ pub struct Applied {
     pub created: Option<String>,
     pub at: Option<[i32; 2]>,
 }
-
-pub fn default_unit(kind: MetricKind) -> &'static str {
-    match kind {
-        MetricKind::Number => "ед.",
-        MetricKind::Time => "чч:мм",
-        MetricKind::Date => "дд.мм.гггг",
-        MetricKind::Deadline => "дд.мм.гггг чч:мм",
-        MetricKind::Percentage => "%",
-        MetricKind::Binary => "",
-        MetricKind::Duration => "чч:мм",
-        MetricKind::Money => "₽",
-        MetricKind::Text => "",
-        MetricKind::Formula => "",
-        MetricKind::Timestamp => "",
-    }
-}

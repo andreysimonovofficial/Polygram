@@ -196,7 +196,9 @@ pub fn render_metric_form(
                     }
                 }
                 *form.value = match (*form.date, *form.time) {
-                    (Some(date), Some(_time)) => date.format("%d.%m.%Y %H:%M").to_string(),
+                    (Some(date), Some(time)) => {
+                        date.and_time(time).format("%d.%m.%Y %H:%M").to_string()
+                    }
                     (Some(date), None) => date.format("%d.%m.%Y").to_string(),
                     _ => String::new(),
                 };

@@ -4,7 +4,7 @@
 //! Запись контейнера (ObjectMetric) — локальная в объекте, ссылается на MetricDef,
 //! хранит своё значение, необходимое и максимум для этого объекта.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Допуск сравнения чисел.
@@ -37,22 +37,22 @@ ix_type!(EntryIx);
 ix_type!(EdgeIx);
 
 /// Логический тип показателя. Определяет семантику значения и способ расчёта статуса.
+///
+/// Деньги, часы и штуки — это число со своей единицей измерения. Прежние отдельные типы
+/// («Деньги», «Время», «Формула», «Отметка времени») читаются из старых карт как число.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum MetricKind {
     #[default]
+    #[serde(alias = "money", alias = "time", alias = "formula", alias = "timestamp")]
     Number,
-    Time,
     Date,
     Deadline,
     Percentage,
     Binary,
     Duration,
-    Money,
     Text,
-    Formula,
-    Timestamp,
 }
 
 /// Типизированное значение показателя.
@@ -61,13 +61,14 @@ pub enum MetricKind {
 #[non_exhaustive]
 pub enum MetricValue {
     Null,
+    #[serde(alias = "Money")]
     Number(f64),
+    /// Дата и срок хранят местное время как есть: «18:30» остаётся «18:30» на любом компьютере.
     Date(DateTime<Utc>),
     Deadline(DateTime<Utc>),
     Duration(i64),
     Percentage(f64),
     Binary(bool),
-    Money(i64),
     Text(String),
 }
 
@@ -83,7 +84,6 @@ impl MetricValue {
         match self {
             MetricValue::Number(v) => Some(*v),
             MetricValue::Percentage(v) => Some(*v),
-            MetricValue::Money(v) => Some(*v as f64),
             MetricValue::Duration(v) => Some(*v as f64),
             _ => None,
         }
@@ -98,8 +98,11 @@ impl std::fmt::Display for MetricValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MetricValue::Null => write!(f, "–"),
-            MetricValue::Number(v) => write!(f, "{v}"),
-            MetricValue::Date(dt) => write!(f, "{}", dt.format("%d.%m.%Y")),
+            MetricValue::Number(v) => write!(f, "{}", without_noise(*v)),
+            MetricValue::Date(dt) if dt.time() == chrono::NaiveTime::MIN => {
+                write!(f, "{}", dt.format("%d.%m.%Y"))
+            }
+            MetricValue::Date(dt) => write!(f, "{}", dt.format("%d.%m.%Y %H:%M")),
             MetricValue::Deadline(dt) => write!(f, "{}", dt.format("%d.%m.%Y %H:%M")),
             MetricValue::Duration(ms) => {
                 let secs = *ms / 1000;
@@ -107,12 +110,26 @@ impl std::fmt::Display for MetricValue {
                 let m = (secs % 3600) / 60;
                 write!(f, "{h}:{m:02}")
             }
-            MetricValue::Percentage(v) => write!(f, "{v}%"),
+            MetricValue::Percentage(v) => write!(f, "{}%", without_noise(*v)),
             MetricValue::Binary(b) => write!(f, "{}", if *b { "да" } else { "нет" }),
-            MetricValue::Money(v) => write!(f, "{v}"),
             MetricValue::Text(s) => write!(f, "{s}"),
         }
     }
+}
+
+/// Убирает хвост двоичной дроби: 0.1 + 0.2 показывается как 0.3.
+fn without_noise(value: f64) -> f64 {
+    let rounded = (value * 1e6).round() / 1e6;
+    if rounded.is_finite() {
+        rounded
+    } else {
+        value
+    }
+}
+
+/// Момент по местным часам в том виде, в каком его хранят дата и срок.
+pub fn local_clock<Tz: TimeZone>(moment: DateTime<Tz>) -> DateTime<Utc> {
+    moment.with_timezone(&Local).naive_local().and_utc()
 }
 
 /// Направление контейнера: Запрос (вход) или Результат.

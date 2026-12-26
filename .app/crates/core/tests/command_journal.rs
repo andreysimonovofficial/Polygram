@@ -1029,3 +1029,23 @@ fn legacy_department_metric_does_not_erase_whole_workspace() {
     assert!(engine.hierarchy().find_object("department").is_some());
     assert!(engine.find_entry("department", "output").is_err());
 }
+
+#[test]
+fn metrics_of_removed_kinds_open_as_numbers_without_losing_values() {
+    use polygram_core::MetricValue::Number;
+    for kind in ["money", "time", "formula", "timestamp"] {
+        let command: Command = serde_json::from_value(serde_json::json!({
+            "cmd": "add_metric_def", "id": "m", "name": "Выручка", "kind": kind, "unit": "$", "api": null
+        }))
+        .unwrap();
+        let Command::AddMetricDef { kind, unit, .. } = command else {
+            panic!("ожидалось определение показателя");
+        };
+        assert_eq!((kind, unit.as_str()), (MetricKind::Number, "$"));
+    }
+    let read = |json: &str| serde_json::from_str::<MetricValue>(json).unwrap();
+    assert_eq!(read(r#"{"kind":"Money","value":1250}"#), Number(1250.0));
+    assert_eq!(read(r#"{"kind":"Money","value":-3}"#), Number(-3.0));
+    assert_eq!(read(r#"{"kind":"Number","value":19.99}"#).to_string(), "19.99");
+    assert_eq!(Number(0.1 + 0.2).to_string(), "0.3");
+}
