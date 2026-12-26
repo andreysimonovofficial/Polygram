@@ -21,7 +21,12 @@ $Cloudflared = Join-Path ${env:ProgramFiles(x86)} 'cloudflared\cloudflared.exe'
 $Obsidian = Join-Path $HOME 'AppData\Local\Programs\Obsidian\Obsidian.exe'
 # Без этих параметров Windows усыпляет неактивное окно и MCP отвечает раз в минуту.
 $AwakeFlags = '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'
-$Connection = Join-Path (Split-Path $PSScriptRoot) 'logs\mcp-connection.json'
+# Если Polygram установлен, шлюз ведёт в него, а не в запуск из исходников: карты у них разные.
+$Connection = if (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Polygram\installed.txt')) {
+    Join-Path $HOME 'Polygram\Данные\logs\mcp-connection.json'
+} else {
+    Join-Path (Split-Path $PSScriptRoot) 'logs\mcp-connection.json'
+}
 
 function Start-Gateway {
     # Токен виден только процессу шлюза: туннель запускается без него.
