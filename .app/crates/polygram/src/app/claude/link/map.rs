@@ -81,6 +81,11 @@ impl SharedMap {
         self.saved = std::fs::read(FILE).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
     }
 
+    /// Пусто — общей карты с сервером ещё нет.
+    pub(super) fn shared_id(&self) -> &str {
+        self.saved.common.as_ref().map_or("", |common| &common.map)
+    }
+
     pub(super) fn last_backup(&self) -> &str {
         &self.saved.backup
     }
@@ -339,6 +344,14 @@ impl PolygramApp {
                 "map": self.claude.links.map.saved.hosted,
                 "sections": manifest(&shared_map::capture(self)),
             })),
+            // Агент получает карту сервера, только если его узел есть на ней.
+            Some("map_node") => {
+                let hosted = &self.claude.links.map.saved.hosted;
+                let known = !hosted.is_empty()
+                    && command["map"] == hosted.as_str()
+                    && self.canvas.objects.iter().any(|object| command["node"] == object.id.as_str());
+                known.then(|| json!({})).ok_or_else(|| "Этого узла на карте сервера нет.".to_owned())
+            }
             Some("map_get") => self.give_map(device, command),
             Some("map_part") => {
                 let part = decode(&command["data"]).ok_or("Часть карты повреждена.")?;

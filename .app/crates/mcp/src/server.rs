@@ -98,6 +98,13 @@ pub struct MarkResultArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct SendMessageArgs {
+    /// Получатель из списка recipients инструмента get_workspace.
+    pub target_id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct FixTaskArgs {
     /// Краткое название задачи.
     pub title: String,
@@ -312,6 +319,19 @@ impl PolygramMcp {
         Parameters(args): Parameters<FixTaskArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("fix_task", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
+        description = "Поставить задачу или передать сообщение другому узлу от своего имени: Отдел — своим детям, Процесс — потребителю своего Результата или своему Отделу. Получатель сразу начинает работу. Только для агентов внутри Polygram."
+    )]
+    fn send_message(
+        &self,
+        Parameters(args): Parameters<SendMessageArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if std::env::var_os("POLYGRAM_AGENT_NODE").is_none() {
+            return tool_result(Err("Сообщения узлам отправляют агенты внутри Polygram.".to_owned()));
+        }
+        tool_result(self.call("send_message", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(

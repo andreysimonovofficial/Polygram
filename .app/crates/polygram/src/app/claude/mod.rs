@@ -89,8 +89,7 @@ fn default_folder() -> Result<String, String> {
 fn place_instruction(server: bool) -> &'static str {
     if server {
         "\n\nТы работаешь как Claude Code на сервере пользователя, твой ответ появится в чате Polygram на другом его \
-         компьютере. Отвечай кратко. Файлы остаются на сервере: называй их полным путём. \
-         Инструментов карты у тебя нет, результат отмечает человек или руководитель."
+         компьютере. Отвечай кратко. Файлы остаются на сервере: называй их полным путём."
     } else {
         "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
          Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных кавычках: \
@@ -121,6 +120,9 @@ pub struct Request {
     /// Даются ли инструменты карты этого Polygram.
     map: bool,
     server: bool,
+    /// Номер в автоматической цепочке передач: она не должна идти бесконечно.
+    #[serde(default)]
+    hop: u8,
 }
 
 impl Request {
@@ -225,6 +227,7 @@ impl PolygramApp {
         chat_session: &str,
         prompt: String,
         from_user: bool,
+        hop: u8,
     ) -> Result<(), String> {
         let link = self.sidebar.node_config(&target.id).claude;
         let server = self.claude.links.work_server().is_some();
@@ -238,8 +241,9 @@ impl PolygramApp {
             system,
             folder,
             access: if from_user { link.access } else { ClaudeAccess::Read },
-            map: !server,
+            map: !server || self.claude.links.map_is_shared(),
             server,
+            hop,
         });
         Ok(())
     }

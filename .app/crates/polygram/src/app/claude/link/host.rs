@@ -165,7 +165,11 @@ impl Host {
                 } else {
                     let result = match command["op"].as_str() {
                         Some(op) if op.starts_with("map") => map(device, &command),
-                        _ => self.work(device, &command, key),
+                        op => {
+                            let node = json!({ "op": "map_node", "map": command["map"], "node": command["node"] });
+                            let on_map = op == Some("start") && map(device, &node).is_ok();
+                            self.work(device, &command, key, on_map)
+                        }
                     };
                     result.unwrap_or_else(|error| json!({ "error": error }))
                 };
@@ -240,7 +244,7 @@ impl Host {
         self.jobs.retain(|job| job.heard.elapsed() < LEASE);
     }
 
-    fn work(&mut self, device: &str, command: &JsonValue, key: Result<Option<String>, String>) -> Result<JsonValue, String> {
+    fn work(&mut self, device: &str, command: &JsonValue, key: Result<Option<String>, String>, on_map: bool) -> Result<JsonValue, String> {
         let text = |name: &str| command[name].as_str().unwrap_or_default().to_owned();
         if text("op") == "info" {
             return Ok(json!({ "boot": self.boot, "waiting": self.waiting }));
@@ -250,7 +254,7 @@ impl Host {
         }
         let id = text("run");
         match text("op").as_str() {
-            "start" => self.start(device, id, command, key),
+            "start" => self.start(device, id, command, key, on_map),
             "poll" => {
                 self.advance();
                 let job = self
@@ -277,7 +281,7 @@ impl Host {
         }
     }
 
-    fn start(&mut self, device: &str, id: String, command: &JsonValue, key: Result<Option<String>, String>) -> Result<JsonValue, String> {
+    fn start(&mut self, device: &str, id: String, command: &JsonValue, key: Result<Option<String>, String>, on_map: bool) -> Result<JsonValue, String> {
         // Повтор после обрыва связи не запускает работу второй раз.
         if self.jobs.iter().any(|job| job.id == id && job.device == device) {
             return Ok(json!({}));
@@ -288,7 +292,7 @@ impl Host {
         if self.running() >= MAX_RUNS {
             return Ok(json!({ "busy": true }));
         }
-        let request = checked(&id, command)?;
+        let request = checked(&id, command, on_map)?;
         let start = checked_start(&command["start"], &request)?;
         let run = Run::start(request, &start, key?.as_deref())?;
         if self.jobs.len() >= MAX_KEPT {
@@ -303,7 +307,7 @@ impl Host {
 }
 
 /// Без папки работа идёт в обычной папке Polygram на сервере.
-fn checked(id: &str, command: &JsonValue) -> Result<Request, String> {
+fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, String> {
     let text = |name: &str| command[name].as_str().unwrap_or_default().to_owned();
     let folder = match text("folder") {
         folder if folder.is_empty() => default_folder()?,
@@ -312,17 +316,21 @@ fn checked(id: &str, command: &JsonValue) -> Result<Request, String> {
     };
     let access: ClaudeAccess =
         serde_json::from_value(command["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
+    let mut system = text("system");
+    if !on_map {
+        system.push_str(" Инструментов карты у тебя нет, результат отмечает человек или руководитель.");
+    }
     Ok(Request {
         request_id: id.to_owned(),
-        target_id: String::new(),
+        target_id: text("node"),
         chat_session: String::new(),
         prompt: text("prompt"),
-        system: text("system"),
+        system,
         folder,
         access,
-        // Карта на сервере — не та, из которой пришло поручение.
-        map: false,
+        map: on_map,
         server: false,
+        hop: command["hop"].as_u64().and_then(|hop| u8::try_from(hop).ok()).unwrap_or_default(),
     })
 }
 

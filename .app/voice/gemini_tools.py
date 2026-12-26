@@ -298,13 +298,24 @@ def has_tool_error(response):
     return isinstance(response, dict) and "error" in response
 
 
+class RoomBridge:
+    """Подписывает команды узлом агента: приложение не выпускает его из своей комнаты."""
+
+    def __init__(self, bridge, node_id):
+        self.bridge = bridge
+        self.node_id = node_id
+
+    def call(self, method, params=None):
+        return self.bridge.call(method, {**(params or {}), "agent_node": self.node_id})
+
+
 class GeminiToolExecutor:
     """Выполняет команды последовательно и ждёт модальные подтверждения."""
 
     def __init__(self, bridge, status, source_node_id=None, hop=0):
-        self.bridge = bridge
-        self.status = status
         self.source_node_id = source_node_id or "agent-poly"
+        self.bridge = bridge if self.source_node_id == "agent-poly" else RoomBridge(bridge, self.source_node_id)
+        self.status = status
         self.hop = int(hop or 0)
         self.tour_steps = []
         self.tour_index = 0

@@ -46,6 +46,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         access,
         map: true,
         server: false,
+        hop: 1,
     }
 }
 
@@ -87,17 +88,16 @@ fn stream_gives_activity_answer_and_branch_point() {
 }
 
 #[test]
-fn command_never_bypasses_permissions_and_reading_gets_no_map_tools() {
+fn command_never_bypasses_permissions_and_keeps_the_agent_in_its_room() {
     let (app, directory) = app_with_claude("claude_arguments", ClaudeAccess::Read);
     for access in ClaudeAccess::ALL {
         let arguments = arguments(&request(&app, access), &Start::Continue("old".to_owned()));
         assert!(!arguments.iter().any(|argument| argument.contains("bypass") || argument.contains("dangerously")));
         assert!(arguments.windows(2).any(|pair| pair == ["--permission-prompts", "none"]));
         assert!(arguments.windows(2).any(|pair| pair == ["--resume", "old"]));
-        assert_eq!(
-            arguments.iter().any(|argument| argument == "mcp__polygram"),
-            access != ClaudeAccess::Read
-        );
+        let tools = if access == ClaudeAccess::Read { "mcp__polygram__get_workspace,mcp__polygram__send_message" } else { "mcp__polygram" };
+        assert!(arguments.windows(2).any(|pair| pair == ["--allowedTools", tools]));
+        assert!(arguments.iter().any(|argument| argument.contains(r#""POLYGRAM_AGENT_NODE":"205""#)));
     }
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
@@ -143,8 +143,8 @@ fn answer_returns_to_its_chat_session_with_files_and_branch_point() {
 fn only_the_users_own_message_gets_the_chosen_access() {
     let (mut app, directory) = app_with_claude("claude_access", ClaudeAccess::Auto);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-    app.submit_claude(&target, "a", "", "Сделай".to_owned(), true).unwrap();
-    app.submit_claude(&target, "b", "", "Сделай".to_owned(), false).unwrap();
+    app.submit_claude(&target, "a", "", "Сделай".to_owned(), true, 0).unwrap();
+    app.submit_claude(&target, "b", "", "Сделай".to_owned(), false, 0).unwrap();
     assert_eq!(app.claude.queue[0].access, ClaudeAccess::Auto);
     assert_eq!(app.claude.queue[1].access, ClaudeAccess::Read);
     assert!(app.claude.activity("205").is_some());
@@ -203,7 +203,7 @@ fn a_chat_without_a_folder_works_in_the_usual_one() {
     config.claude.folder = "C:\\нет такой".to_owned();
     app.sidebar.set_node_config("205", config);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-    assert!(app.submit_claude(&target, "x", "", "Сделай".to_owned(), true).is_err());
+    assert!(app.submit_claude(&target, "x", "", "Сделай".to_owned(), true, 0).is_err());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

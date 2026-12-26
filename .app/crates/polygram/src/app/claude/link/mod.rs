@@ -107,7 +107,12 @@ impl ClaudeLinks {
         let server = self.server().filter(|server| server.online)?;
         let (_, secret) = self.secret.as_ref().filter(|(id, _)| *id == server.id)?;
         let api = self.account.api()?;
-        Some(Remote::new(secret.clone(), std::sync::Arc::new(move |message| api.send(&server.id, message))))
+        Some(Remote::new(secret.clone(), std::sync::Arc::new(move |message| api.send(&server.id, message)), self.map.shared_id().to_owned()))
+    }
+
+    /// Карта этого компьютера и сервера одна и та же.
+    pub(super) fn map_is_shared(&self) -> bool {
+        !self.map.shared_id().is_empty()
     }
 
     /// Сервер на связи и узнал этот компьютер.

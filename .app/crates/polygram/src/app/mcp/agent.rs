@@ -176,9 +176,14 @@ pub(super) fn connection_path() -> PathBuf {
 }
 
 /// Мост именно к этому окну Polygram: программа может работать из любой папки.
-pub(crate) fn local_server() -> JsonValue {
+/// Узел и номер передачи держат агента в его комнате.
+pub(crate) fn local_server(node: &str, hop: u8) -> JsonValue {
     let mut server = server_entry(&bridge_path());
-    server["env"] = json!({ "POLYGRAM_MCP_CONNECTION": connection_path().to_string_lossy() });
+    server["env"] = json!({
+        "POLYGRAM_MCP_CONNECTION": connection_path().to_string_lossy(),
+        "POLYGRAM_AGENT_NODE": node,
+        "POLYGRAM_AGENT_HOP": hop.to_string(),
+    });
     server
 }
 

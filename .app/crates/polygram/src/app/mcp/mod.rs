@@ -6,6 +6,7 @@ mod descriptions;
 mod metrics;
 mod objects;
 pub(crate) mod relay_bridge;
+mod room;
 mod server;
 mod state;
 #[cfg(test)]

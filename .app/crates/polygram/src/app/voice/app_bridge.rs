@@ -376,7 +376,7 @@ impl PolygramApp {
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         if self.sidebar.node_config(target_id).claude.enabled {
             let from_user = incoming.source_id.is_none();
-            let started = self.submit_claude(&target, &request_id, &session_id, text, from_user);
+            let started = self.submit_claude(&target, &request_id, &session_id, text, from_user, hop);
             return self.reply_started(target_id, &session_id, &request_id, started);
         }
         let config = if target.kind == SidebarTargetKind::Poly {

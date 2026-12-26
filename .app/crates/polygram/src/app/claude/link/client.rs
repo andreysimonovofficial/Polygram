@@ -57,11 +57,13 @@ pub(super) type Transport = Arc<dyn Fn(&JsonValue) -> Result<JsonValue, String> 
 pub(in crate::app::claude) struct Remote {
     secret: Secret,
     transport: Transport,
+    /// Номер общей карты: по нему сервер узнаёт, что узел на его карте тот же.
+    shared_map: String,
 }
 
 impl Remote {
-    pub(super) fn new(secret: Secret, transport: Transport) -> Self {
-        Self { secret, transport }
+    pub(super) fn new(secret: Secret, transport: Transport, shared_map: String) -> Self {
+        Self { secret, transport, shared_map }
     }
 
     pub(super) fn info(&self) -> Result<ServerInfo, Failure> {
@@ -156,6 +158,7 @@ impl Remote {
         let command = json!({
             "op": "start", "boot": boot, "run": run, "prompt": request.prompt, "system": request.system,
             "folder": request.folder, "access": request.access, "start": start,
+            "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
         });
         if self.insist(stopped, &command)?.is_none() {
             return Ok(());

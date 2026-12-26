@@ -75,7 +75,8 @@ impl BridgeClient {
     }
 
     /// Выполняет одну команду в UI-потоке приложения.
-    pub fn call(&self, method: &str, params: JsonValue) -> Result<JsonValue, String> {
+    pub fn call(&self, method: &str, mut params: JsonValue) -> Result<JsonValue, String> {
+        sign(&mut params, std::env::var("POLYGRAM_AGENT_NODE").ok(), std::env::var("POLYGRAM_AGENT_HOP").ok());
         let url = format!(
             "http://{}:{}/rpc",
             self.connection.host, self.connection.port
@@ -133,6 +134,17 @@ impl BridgeClient {
     }
 }
 
+/// Агента внутри Polygram подписывает приложение: по узлу оно ограничивает его комнатой.
+fn sign(params: &mut JsonValue, node: Option<String>, hop: Option<String>) {
+    let Some(params) = params.as_object_mut() else { return };
+    params.remove("agent_node");
+    params.remove("agent_hop");
+    if let Some(node) = node {
+        params.insert("agent_node".to_owned(), json!(node));
+        params.insert("agent_hop".to_owned(), json!(hop.and_then(|hop| hop.parse::<u8>().ok()).unwrap_or_default()));
+    }
+}
+
 fn decode_response(response: Result<JsonValue, std::io::Error>) -> Result<JsonValue, String> {
     let body = response.map_err(|error| format!("Invalid Polygram response: {error}"))?;
     if let Some(error) = body.get("error").and_then(JsonValue::as_str) {
@@ -147,6 +159,15 @@ fn decode_response(response: Result<JsonValue, std::io::Error>) -> Result<JsonVa
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_agent_cannot_choose_its_own_room() {
+        let mut params = json!({ "agent_node": "чужой", "agent_hop": 0, "text": "Да" });
+        sign(&mut params, Some("205".to_owned()), Some("2".to_owned()));
+        assert_eq!(params, json!({ "agent_node": "205", "agent_hop": 2, "text": "Да" }));
+        sign(&mut params, None, None);
+        assert_eq!(params, json!({ "text": "Да" }));
+    }
 
     #[test]
     fn response_errors_are_not_returned_as_successful_values() {

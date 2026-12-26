@@ -192,13 +192,18 @@ pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
     .to_vec();
     // Командная строка Windows ограничена 32 767 знаками.
     arguments.push(request.system.chars().take(12_000).collect());
-    if request.map && request.access != ClaudeAccess::Read {
-        // Карта этого Polygram: удаление на ней всё равно подтверждает человек.
+    if request.map {
+        // Комната агента: удаление в ней всё равно подтверждает человек.
+        // «Только читать» ничего не меняет, но видит комнату и передаёт задачи.
+        let tools = match request.access {
+            ClaudeAccess::Read => "mcp__polygram__get_workspace,mcp__polygram__send_message",
+            _ => "mcp__polygram",
+        };
         arguments.extend([
             "--mcp-config".to_owned(),
-            json!({ "mcpServers": { "polygram": agent::local_server() } }).to_string(),
+            json!({ "mcpServers": { "polygram": agent::local_server(&request.target_id, request.hop) } }).to_string(),
             "--allowedTools".to_owned(),
-            "mcp__polygram".to_owned(),
+            tools.to_owned(),
         ]);
     }
     match start {

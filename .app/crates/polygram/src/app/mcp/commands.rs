@@ -2,18 +2,29 @@
 
 use serde_json::{Value as JsonValue, json};
 
-use super::{descriptions, metrics, objects, state};
+use super::{descriptions, metrics, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
 
 /// Исполняет один запрос в UI-потоке и не раскрывает секреты в ответах.
+/// Агент Отдела или Процесса остаётся в своей комнате.
 pub fn execute(
     app: &mut PolygramApp,
     method: &str,
-    params: JsonValue,
+    mut params: JsonValue,
 ) -> Result<JsonValue, String> {
+    let Some(room) = Room::of(app, &mut params)? else {
+        return run(app, method, params);
+    };
+    room.check(app, method, &mut params)?;
+    let mut result = run(app, method, params)?;
+    room.trim(app, method, &mut result);
+    Ok(result)
+}
+
+fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonValue, String> {
     match method {
         "get_workspace" => Ok(state::workspace(app)),
         // Сообщение от ноутбука пользователя: что в нём, знают только он и этот сервер.

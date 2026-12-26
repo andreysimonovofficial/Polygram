@@ -1,0 +1,274 @@
+//! Комната агента: он видит и меняет только свой узел и прямых детей.
+//!
+//! Решение описано в `docs/DECISIONS/ADR-018-agent-rooms.md`.
+
+use std::collections::BTreeSet;
+
+use polygram_core::NodeKind;
+use serde_json::{json, Value as JsonValue};
+
+use crate::app::sidebar::model::{AGENT_ROOT_ID, USER_ROOT_ID};
+use crate::app::PolygramApp;
+
+/// Узел подписывает приложение: модель этих полей не видит и подменить не может.
+const NODE: &str = "agent_node";
+const HOP: &str = "agent_hop";
+
+pub(super) struct Room {
+    node: String,
+    hop: u64,
+    department: bool,
+    children: BTreeSet<String>,
+}
+
+fn text<'a>(params: &'a JsonValue, name: &str) -> Option<&'a str> {
+    params.get(name).and_then(JsonValue::as_str).filter(|text| !text.trim().is_empty())
+}
+
+impl Room {
+    /// `None` — команда человека, Поли или внешнего помощника: им видна вся карта.
+    pub(super) fn of(app: &PolygramApp, params: &mut JsonValue) -> Result<Option<Self>, String> {
+        let Some(fields) = params.as_object_mut() else { return Ok(None) };
+        let hop = fields.remove(HOP).and_then(|hop| hop.as_u64()).unwrap_or_default();
+        let node = match fields.remove(NODE) {
+            None => return Ok(None),
+            Some(JsonValue::String(node)) if node == AGENT_ROOT_ID => return Ok(None),
+            Some(JsonValue::String(node)) => node,
+            Some(_) => return Err("Неверный узел агента.".to_owned()),
+        };
+        let objects = &app.canvas.objects;
+        let own = objects.iter().find(|object| object.id == node).ok_or("Узла этого агента больше нет на карте.")?;
+        let children = objects
+            .iter()
+            .filter(|object| object.parent.as_deref() == Some(&node))
+            .map(|object| object.id.clone())
+            .collect();
+        Ok(Some(Self { hop, department: own.kind == NodeKind::Department, children, node }))
+    }
+
+    fn has(&self, id: &str) -> bool {
+        id == self.node || self.children.contains(id)
+    }
+
+    fn inside(&self, params: &JsonValue, name: &str) -> Result<(), String> {
+        match text(params, name) {
+            Some(id) if self.has(id) => Ok(()),
+            Some(id) => Err(format!("«{id}» вне комнаты этого агента. Доступны он сам и его прямые дети.")),
+            None => Err(format!("Укажите {name}.")),
+        }
+    }
+
+    fn child(&self, id: &str) -> Result<(), String> {
+        if self.children.contains(id) {
+            return Ok(());
+        }
+        Err("Перемещать и удалять агент может только своих прямых детей.".to_owned())
+    }
+
+    /// Проверяет команду и подписывает её узлом агента. Незнакомая команда запрещена.
+    pub(super) fn check(&self, app: &PolygramApp, method: &str, params: &mut JsonValue) -> Result<(), String> {
+        match method {
+            "get_workspace" | "get_action_result" | "save_workspace" | "list_sources" | "get_source" | "add_source"
+            | "refresh_source" | "authorize_source" | "get_google_oauth_status" => Ok(()),
+            "send_message" => {
+                params["source_id"] = json!(self.node);
+                if params.get("hop").is_none() {
+                    params["hop"] = json!(self.hop + 1);
+                }
+                Ok(())
+            }
+            "mark_result" => {
+                params["source_id"] = json!(self.node);
+                self.inside(params, "object_id")
+            }
+            "request_secret" => {
+                params["target_id"] = json!(self.node);
+                Ok(())
+            }
+            // Без получателя задача попадает человеку.
+            "fix_task" if text(params, "object_id").is_none_or(|id| id == USER_ROOT_ID) => Ok(()),
+            "get_execution_status" if text(params, "object_id").is_none() => {
+                params["object_id"] = json!(self.node);
+                Ok(())
+            }
+            "fix_task" | "get_execution_status" | "control_execution" | "set_description" | "focus_object" | "add_metric"
+            | "update_metric" | "delete_metric" | "rename_object" | "set_object_icon" | "configure_node"
+            | "bind_source_metric" => self.inside(params, "object_id"),
+            "connect_metrics" | "disconnect_metrics" => {
+                self.inside(params, "from_object")?;
+                self.inside(params, "to_object")
+            }
+            "create_object" => {
+                if !self.department {
+                    return Err("Новые узлы создаёт Отдел.".to_owned());
+                }
+                match text(params, "parent_id") {
+                    None => params["parent_id"] = json!(self.node),
+                    Some(parent) if parent == self.node => {}
+                    Some(_) => return Err("Отдел создаёт узлы только внутри себя.".to_owned()),
+                }
+                Ok(())
+            }
+            "move_object" => {
+                self.child(text(params, "object_id").unwrap_or_default())?;
+                if text(params, "parent_id").is_none() {
+                    params["parent_id"] = json!(self.node);
+                }
+                self.inside(params, "parent_id")
+            }
+            "delete_objects" => {
+                let ids = params.get("object_ids").and_then(JsonValue::as_array).ok_or("Укажите object_ids.")?;
+                ids.iter().try_for_each(|id| self.child(id.as_str().unwrap_or_default()))
+            }
+            "update_source" | "delete_source" => {
+                let source = text(params, "source_id").and_then(|id| app.sources.registry().get(id));
+                let foreign = source
+                    .into_iter()
+                    .flat_map(|source| &source.metrics)
+                    .flat_map(|metric| &metric.bindings)
+                    .any(|binding| !self.has(&binding.object));
+                if foreign {
+                    return Err("Это подключение нужно и другим узлам. Его меняет человек или Поли.".to_owned());
+                }
+                Ok(())
+            }
+            _ => Err("Это действие доступно только человеку и Поли.".to_owned()),
+        }
+    }
+
+    /// Убирает из ответа всё, что вне комнаты.
+    pub(super) fn trim(&self, app: &PolygramApp, method: &str, result: &mut JsonValue) {
+        self.hide_bindings(result);
+        if method != "get_workspace" {
+            return;
+        }
+        let is = |value: &JsonValue, test: &dyn Fn(&str) -> bool| value.as_str().is_some_and(test);
+        let keep = |list: &mut JsonValue, test: &dyn Fn(&JsonValue) -> bool| {
+            if let Some(items) = list.as_array_mut() {
+                items.retain(|item| test(item));
+            }
+        };
+        keep(&mut result["objects"], &|object| is(&object["id"], &|id| self.has(id)));
+        // Связь с соседом видна только тому, кого она касается.
+        keep(&mut result["edges"], &|edge| {
+            let (from, to) = (&edge["from_object"], &edge["to_object"]);
+            is(from, &|id| id == self.node)
+                || is(to, &|id| id == self.node)
+                || is(from, &|id| self.has(id)) && is(to, &|id| self.has(id))
+        });
+        keep(&mut result["sources"], &|source| {
+            source["metrics"]
+                .as_array()
+                .is_some_and(|metrics| metrics.iter().any(|metric| metric["bindings"].as_array().is_some_and(|list| !list.is_empty())))
+        });
+        let recipients = app.allowed_message_targets(&self.node);
+        result["agent_id"] = json!(self.node);
+        result["recipients"] = recipients.iter().map(|target| json!({ "id": target.id, "name": target.name })).collect();
+        result["execution"] = app.execution_status(Some(&self.node));
+        if let Some(fields) = result.as_object_mut() {
+            fields.remove("my_todo");
+            fields.remove("poly_todo");
+        }
+    }
+
+    fn hide_bindings(&self, value: &mut JsonValue) {
+        match value {
+            JsonValue::Array(items) => items.iter_mut().for_each(|item| self.hide_bindings(item)),
+            JsonValue::Object(fields) => {
+                if let Some(JsonValue::Array(bindings)) = fields.get_mut("bindings") {
+                    bindings.retain(|binding| binding["object"].as_str().is_some_and(|id| self.has(id)));
+                }
+                fields.values_mut().for_each(|item| self.hide_bindings(item));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use polygram_core::Command;
+
+    use super::super::commands::execute;
+    use super::*;
+    use crate::app::test_support::test_app;
+
+    /// Отдел «Маркетинг» с Процессом и дочерним Отделом, внутри которого свой Процесс, и чужой Отдел с Процессом.
+    fn company(name: &str) -> (PolygramApp, std::path::PathBuf) {
+        let (mut app, directory) = test_app(name);
+        for (index, (id, kind, parent)) in [
+            ("marketing", NodeKind::Department, None),
+            ("youtube", NodeKind::Process, Some("marketing")),
+            ("ads", NodeKind::Department, Some("marketing")),
+            ("banner", NodeKind::Process, Some("ads")),
+            ("dev", NodeKind::Department, None),
+            ("app", NodeKind::Process, Some("dev")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            app.apply_cmd(Command::AddObject {
+                id: Some(id.to_owned()), name: id.to_owned(), kind, author: None, at: Some([index as i32 * 40, 0]),
+                parent: parent.map(str::to_owned), direction: None, icon: None, description: None,
+            });
+        }
+        (app, directory)
+    }
+
+    fn ask(app: &mut PolygramApp, node: &str, method: &str, mut params: JsonValue) -> Result<JsonValue, String> {
+        params[NODE] = json!(node);
+        execute(app, method, params)
+    }
+
+    fn ids(list: &JsonValue) -> BTreeSet<&str> {
+        list.as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn an_agent_sees_only_itself_and_its_children() {
+        let (mut app, directory) = company("room_view");
+        let seen = ask(&mut app, "marketing", "get_workspace", json!({})).unwrap();
+        assert_eq!(ids(&seen["objects"]), BTreeSet::from(["marketing", "youtube", "ads"]));
+        assert_eq!(ids(&seen["recipients"]), BTreeSet::from(["youtube", "ads"]));
+        assert!(seen.get("my_todo").is_none());
+        let seen = ask(&mut app, "youtube", "get_workspace", json!({})).unwrap();
+        assert_eq!(ids(&seen["objects"]), BTreeSet::from(["youtube"]));
+        assert_eq!(ids(&seen["recipients"]), BTreeSet::from(["marketing"]));
+        for whole in [json!({}), json!({ "agent_node": "agent-poly" })] {
+            assert_eq!(execute(&mut app, "get_workspace", whole).unwrap()["objects"].as_array().unwrap().len(), 6);
+        }
+        assert!(ask(&mut app, "gone", "get_workspace", json!({})).is_err());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn an_agent_changes_nothing_outside_of_its_room() {
+        let (mut app, directory) = company("room_changes");
+        for (method, params) in [
+            ("rename_object", json!({ "object_id": "dev", "name": "Чужое" })),
+            ("rename_object", json!({ "object_id": "banner", "name": "Внук" })),
+            ("create_object", json!({ "name": "Новый", "kind": "process", "parent_id": "dev" })),
+            ("move_object", json!({ "object_id": "youtube", "parent_id": "dev" })),
+            ("move_object", json!({ "object_id": "marketing" })),
+            ("delete_objects", json!({ "object_ids": ["youtube", "app"] })),
+            ("fix_task", json!({ "object_id": "app", "title": "Чужая задача" })),
+            ("mark_result", json!({ "object_id": "app", "source_id": "agent-poly" })),
+            ("send_message", json!({ "target_id": "app", "text": "Привет", "source_id": "dev" })),
+            ("configure_model", json!({ "capability": "text", "provider": "gemini", "model": "x" })),
+            ("account_message", json!({})),
+        ] {
+            assert!(ask(&mut app, "marketing", method, params.clone()).is_err(), "{method} {params}");
+        }
+        ask(&mut app, "marketing", "rename_object", json!({ "object_id": "youtube", "name": "Видео" })).unwrap();
+        ask(&mut app, "marketing", "fix_task", json!({ "object_id": "ads", "title": "Сделать баннер" })).unwrap();
+        ask(&mut app, "marketing", "fix_task", json!({ "title": "Решить человеку" })).unwrap();
+        assert_eq!(app.sidebar.todos["ads"][0].title, "Сделать баннер");
+        assert_eq!(app.sidebar.todos[USER_ROOT_ID][0].title, "Решить человеку");
+        // Сообщение подписано самим агентом, а не тем, кем он назвался.
+        ask(&mut app, "marketing", "send_message", json!({ "target_id": "youtube", "text": "Сними видео", "source_id": "dev" })).unwrap();
+        assert_eq!(app.sidebar.chats["youtube"].last().unwrap().source_id.as_deref(), Some("marketing"));
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
