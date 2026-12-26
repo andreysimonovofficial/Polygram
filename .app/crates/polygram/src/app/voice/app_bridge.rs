@@ -181,11 +181,12 @@ impl PolygramApp {
                 if target.id != spec.target_id {
                     return None;
                 }
+                let session_id = self.sidebar.session_of_event(&target.id, trigger_event_id);
                 Some((
                     spec.request_id.clone(),
                     text,
                     history,
-                    self.node_system_instruction(&target),
+                    self.node_system_instruction(&target, session_id.as_deref()),
                 ))
             })
             .collect::<Vec<_>>();
@@ -362,10 +363,7 @@ impl PolygramApp {
                 .node_text_config(target.kind, &self.sidebar.node_config(target_id).model)
                 .config
         };
-        let mut system_instruction = self.node_system_instruction(&target);
-        if let (Some(system), Some(sample)) = (&mut system_instruction, self.work_sample(target_id, &session_id)) {
-            system.push_str(&format!("\n\n{sample}"));
-        }
+        let system_instruction = self.node_system_instruction(&target, Some(&session_id));
         let spec = TextRequestSpec {
             request_id: request_id.clone(),
             target_id: target_id.to_owned(),
@@ -525,7 +523,7 @@ impl PolygramApp {
             target_id: target.id.clone(),
             poly_description: self.sidebar.poly_description.clone(),
             user_name: self.sidebar.user_name.clone(),
-            node_instruction: self.node_system_instruction(target),
+            node_instruction: self.node_system_instruction(target, None),
         };
         self.voice.start(&call);
     }

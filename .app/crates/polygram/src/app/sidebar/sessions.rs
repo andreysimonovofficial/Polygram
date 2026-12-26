@@ -20,6 +20,9 @@ use super::{
 use crate::app::{claude::ClaudeStep, id::unique_id};
 
 const TITLE_LIMIT: usize = 60;
+/// Сколько прошлых работ видит агент и сколько знаков ответа каждой.
+const LAST_WORKS: usize = 7;
+const WORK_ANSWER: usize = 200;
 const TIME_FORMAT: &str = "%d.%m.%Y %H:%M";
 pub const LEGACY_TITLE: &str = "История до сессий";
 /// Название сессии Поли до первого сообщения пользователя.
@@ -103,6 +106,9 @@ pub struct ChatSession {
     /// Последний шаг Claude Code: следующее сообщение этой сессии продолжит его.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude: Option<ClaudeStep>,
+    /// Отпечаток состояния узла, которое Claude Code уже видел: без изменений оно не повторяется.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub seen_state: String,
     #[serde(default)]
     pub archived: bool,
     /// Возвращена из архива вручную: автоматически больше не архивируется.
@@ -185,6 +191,39 @@ impl SidebarState {
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.archived = false;
             session.keep = true;
+        }
+    }
+
+    /// Работы узла без разговоров с человеком: дата, задача, исход и начало ответа.
+    pub fn last_works(&self, target_id: &str, except: Option<&str>) -> Vec<String> {
+        let messages = self.chats.get(target_id).map_or(&[][..], Vec::as_slice);
+        self.chat_sessions(target_id)
+            .iter()
+            .rev()
+            .filter(|session| matches!(session.initiator, SessionInitiator::Node { .. } | SessionInitiator::Production))
+            .filter(|session| except != Some(&session.id))
+            .take(LAST_WORKS)
+            .map(|session| {
+                let outcome = match session.status {
+                    SessionStatus::Running => "идёт",
+                    SessionStatus::AwaitingHuman => "ждёт человека",
+                    SessionStatus::Done => "готово",
+                    SessionStatus::Error => "ошибка",
+                };
+                let answer = messages
+                    .iter()
+                    .rfind(|message| message.role == MessageRole::Agent && message.session_id.as_deref() == Some(&session.id))
+                    .map(|message| message.text.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .unwrap_or_default();
+                let answer: String = answer.chars().take(WORK_ANSWER).collect();
+                format!("{} «{}», {outcome}. {answer}", session.started, session.title)
+            })
+            .collect()
+    }
+
+    pub fn set_seen_state(&mut self, target_id: &str, session_id: &str, state: String) {
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.seen_state = state;
         }
     }
 
@@ -423,6 +462,7 @@ impl SidebarState {
             source: None,
             branch: None,
             claude: None,
+            seen_state: String::new(),
             archived: false,
             keep: false,
             device: String::new(),
@@ -689,6 +729,7 @@ impl SidebarState {
                         source: None,
             branch: None,
             claude: None,
+            seen_state: String::new(),
                         archived: !waiting,
                         keep: false,
                         device: String::new(),

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
 use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
-use super::{persistence, PolygramApp};
+use super::{persistence, shared_map, PolygramApp};
 use run::{Event, Run};
 pub(crate) use connect::render as render_connect;
 pub(crate) use link::{render_confirmation as render_device_link, render_devices, render_internet_backups};
@@ -119,6 +119,9 @@ pub struct Request {
     prompt: String,
     system: String,
     folder: String,
+    /// Сообщение написал человек: только из его слов агент дополняет Описание.
+    #[serde(default)]
+    from_user: bool,
     access: ClaudeAccess,
     /// Даются ли инструменты карты этого Polygram.
     map: bool,
@@ -236,15 +239,15 @@ impl PolygramApp {
         let link = self.sidebar.node_config(&target.id).claude;
         let server = self.claude.links.work_server().is_some();
         let folder = if server { link.server_folder } else { self.folder_here(&target.id)? };
-        let system = self.node_system_instruction(target).unwrap_or_default();
         self.claude.queue.push_back(Request {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
             chat_session: chat_session.to_owned(),
             event_id: event_id.to_owned(),
             prompt,
-            system,
+            system: String::new(),
             folder,
+            from_user,
             access: if from_user { link.access } else { ClaudeAccess::Read },
             map: !server || self.claude.links.map_is_shared(),
             server,
@@ -325,12 +328,18 @@ impl PolygramApp {
         }
         for (request, result, step) in finished {
             let index = self.claude.runs.iter().position(|run| run.request.request_id == request.request_id);
-            let resumed = index.and_then(|index| self.claude.runs.remove(index).resumed.take());
+            let (resumed, seen) = index
+                .map(|index| self.claude.runs.remove(index))
+                .map(|mut run| (run.resumed.take(), std::mem::take(&mut run.seen_state)))
+                .unwrap_or_default();
             let lost = result.as_ref().is_err_and(|error| error.contains(run::LOST));
             if let (true, Some(session)) = (lost, resumed) {
                 self.sidebar.forget_claude_session(&request.target_id, &session);
                 self.claude.queue.push_front(request);
                 continue;
+            }
+            if step.is_some() {
+                self.sidebar.set_seen_state(&request.target_id, &request.chat_session, seen);
             }
             self.finish_claude(&request, result, step);
         }
@@ -352,9 +361,16 @@ impl PolygramApp {
             };
             let (start, words) = self.claude_start(&asked);
             let mut request = asked.clone();
-            if let Some(words) = words {
-                request.prompt = format!("{words}\n\nНовое сообщение:\n{}", request.prompt);
+            let target = SidebarTarget::resolve(&self.canvas.objects, Some(&asked.target_id));
+            let state = self.node_state(&target, Some(&asked.chat_session));
+            let seen = shared_map::hash(&state.as_str().into());
+            let session = self.sidebar.session(&asked.target_id, &asked.chat_session);
+            let known = matches!(start, Start::Continue(_)) && session.is_some_and(|session| session.seen_state == seen);
+            let first: Vec<_> = (!known).then_some(state).into_iter().chain(words).collect();
+            if !first.is_empty() {
+                request.prompt = format!("{}\n\nНОВОЕ СООБЩЕНИЕ:\n{}", first.join("\n\n"), request.prompt);
             }
+            request.system = self.node_rules(&target).unwrap_or_default();
             let resumed = match &start {
                 Start::New => None,
                 Start::Continue(session) => Some(session.clone()),
@@ -376,7 +392,7 @@ impl PolygramApp {
             };
             match started {
                 Ok(mut run) => {
-                    (run.request, run.resumed) = (asked, resumed);
+                    (run.request, run.resumed, run.seen_state) = (asked, resumed, seen);
                     self.claude.runs.push(run);
                 }
                 Err(error) => self.finish_claude(&request, Err(error), None),

@@ -38,6 +38,20 @@ pub struct PendingResult {
     report: ResultReport,
 }
 
+/// Значение показателя вместе с единицей измерения.
+pub(crate) fn with_unit(value: &MetricValue, unit: &str) -> String {
+    if value.is_null() {
+        return "нет значения".to_owned();
+    }
+    // Процент уже содержит свой знак.
+    let text = value.to_string();
+    if text.ends_with(unit) {
+        text
+    } else {
+        format!("{text} {unit}")
+    }
+}
+
 struct ResultMetric {
     id: String,
     title: String,
@@ -49,17 +63,7 @@ struct ResultMetric {
 
 impl ResultMetric {
     fn shown(&self, value: &MetricValue) -> String {
-        if value.is_null() {
-            "нет значения".to_owned()
-        } else {
-            // Процент уже содержит свой знак.
-            let text = value.to_string();
-            if text.ends_with(&self.unit) {
-                text
-            } else {
-                format!("{text} {}", self.unit)
-            }
-        }
+        with_unit(value, &self.unit)
     }
 
     fn adds(&self) -> bool {

@@ -328,6 +328,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         prompt: text("prompt"),
         system,
         folder,
+        from_user: command["from_user"] == true,
         access,
         map: on_map,
         server: false,

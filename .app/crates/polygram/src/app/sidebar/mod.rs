@@ -9,7 +9,7 @@ mod mention;
 pub(crate) mod model;
 mod process;
 pub(crate) mod branch;
-mod result_report;
+pub(crate) mod result_report;
 mod session_panel;
 pub(crate) mod sessions;
 mod settings;

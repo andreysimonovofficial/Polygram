@@ -159,6 +159,7 @@ impl Remote {
             "op": "start", "boot": boot, "run": run, "prompt": request.prompt, "system": request.system,
             "folder": request.folder, "access": request.access, "start": start,
             "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
+            "from_user": request.from_user,
         });
         if self.insist(stopped, &command)?.is_none() {
             return Ok(());

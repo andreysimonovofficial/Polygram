@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(mine[0].details, "завтра\nв 10:00");
         assert_eq!(app.sidebar.open_todo_lines("205"), ["Пересчитать остатки"]);
         let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
-        let instruction = app.node_system_instruction(&target).unwrap();
+        let instruction = app.node_system_instruction(&target, None).unwrap();
         assert!(instruction.contains("Пересчитать остатки"));
 
         execute(

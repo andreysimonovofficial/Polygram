@@ -45,6 +45,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         prompt: "Сделай".to_owned(),
         system: "Контекст".to_owned(),
         folder: app.sidebar.node_config("205").claude.folder,
+        from_user: true,
         access,
         map: true,
         server: false,
@@ -93,11 +94,17 @@ fn stream_gives_activity_answer_and_branch_point() {
 fn command_never_bypasses_permissions_and_keeps_the_agent_in_its_room() {
     let (app, directory) = app_with_claude("claude_arguments", ClaudeAccess::Read);
     for access in ClaudeAccess::ALL {
-        let arguments = arguments(&request(&app, access), &Start::Continue("old".to_owned()));
+        let mut request = request(&app, access);
+        let arguments = arguments(&request, &Start::Continue("old".to_owned()), Path::new("rules.txt"));
+        // Описание узла меняют только слова человека.
+        assert!(!arguments.iter().any(|argument| argument == "--disallowedTools"));
+        request.from_user = false;
+        let routed = super::run::arguments(&request, &Start::New, Path::new("rules.txt"));
+        assert!(routed.windows(2).any(|pair| pair == ["--disallowedTools", "mcp__polygram__set_description"]));
         assert!(!arguments.iter().any(|argument| argument.contains("bypass") || argument.contains("dangerously")));
         assert!(arguments.windows(2).any(|pair| pair == ["--permission-prompts", "none"]));
         assert!(arguments.windows(2).any(|pair| pair == ["--resume", "old"]));
-        let tools = if access == ClaudeAccess::Read { "mcp__polygram__get_workspace,mcp__polygram__send_message" } else { "mcp__polygram" };
+        let tools = if access == ClaudeAccess::Read { "mcp__polygram__get_workspace,mcp__polygram__send_message,mcp__polygram__set_description" } else { "mcp__polygram" };
         assert!(arguments.windows(2).any(|pair| pair == ["--allowedTools", tools]));
         assert!(arguments.iter().any(|argument| argument.contains(r#""POLYGRAM_AGENT_NODE":"205""#)));
     }
@@ -170,7 +177,7 @@ fn a_task_waits_for_the_sleeping_server_or_runs_here_by_choice() {
 
     let request = say(&mut app, "Нарисуй");
     assert!(request.server && !request.map);
-    assert!(!arguments(&request, &Start::New).iter().any(|argument| argument == "mcp__polygram"));
+    assert!(!arguments(&request, &Start::New, Path::new("rules.txt")).iter().any(|argument| argument == "mcp__polygram"));
     // Даже при одинаковом пути сессию другого компьютера не продолжают.
     assert_eq!(app.claude_start(&request).0, Start::New);
     app.tick_claude();
@@ -287,6 +294,13 @@ fn conversation_continues_and_a_task_gets_the_marked_work_as_text() {
         let own = app.sidebar.chats["205"].last().unwrap().event_id.clone();
         app.remember_sample("205", own, Marker::Worker);
     }
+    // Прошлые работы видны строками, разговор человека в них не входит.
+    let works = app.sidebar.last_works("205", None);
+    assert_eq!(works.len(), 3);
+    assert!(works[0].ends_with("«Задача 3», готово. Ответ s4"));
+    let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    assert!(app.node_state(&target, None).contains(&works[0]));
+    assert!(!app.node_rules(&target).unwrap().contains(&works[0]));
     let after = say(&mut app, "Чуть ярче");
     assert_eq!(after.chat_session, first.chat_session);
     assert_eq!(app.claude_start(&after), (Start::Continue("s2".to_owned()), None));
@@ -354,7 +368,7 @@ fn branch_forks_the_chosen_answer_and_quotes_answers_of_other_models() {
     answer(&mut app, &first, "good");
     let good = app.sidebar.chats["205"].last().unwrap().clone();
     let step = good.claude.clone().unwrap();
-    let arguments = arguments(&first, &Start::Branch(step.clone()));
+    let arguments = arguments(&first, &Start::Branch(step.clone()), Path::new("rules.txt"));
     assert!(arguments
         .windows(5)
         .any(|part| part == ["--resume", "good", "--resume-session-at", "good-answer", "--fork-session"]));

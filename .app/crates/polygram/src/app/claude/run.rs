@@ -1,7 +1,7 @@
 //! Один запуск Claude Code: команда, чтение потока событий и остановка.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{connect::own_account, link::Remote, ClaudeAccess, Request, Start};
-use crate::app::{mcp::agent, paths};
+use super::{connect::own_account, default_folder, link::Remote, ClaudeAccess, Request, Start};
+use crate::app::{id::unique_id, mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
 pub(super) const CONNECT: &str = "разделе «Настройки → Агенты»";
@@ -42,13 +42,16 @@ pub(super) struct Run {
     pub(super) last_message: String,
     /// Сессия Claude Code, от которой начат запуск.
     pub(super) resumed: Option<String>,
+    /// Отпечаток состояния узла, переданного этому запуску.
+    pub(super) seen_state: String,
     worker: Worker,
     events: Receiver<Event>,
 }
 
 /// Где работает Claude Code.
 enum Worker {
-    Here(Child),
+    /// Программа и временный файл с правилами агента.
+    Here(Child, PathBuf),
     /// Признак остановки: поток связи передаст её серверу.
     Server(Arc<AtomicBool>),
 }
@@ -66,6 +69,7 @@ impl Run {
             partial: String::new(),
             last_message: String::new(),
             resumed: None,
+            seen_state: String::new(),
             worker: Worker::Server(stopped),
             events,
         }
@@ -73,16 +77,24 @@ impl Run {
 
     pub(super) fn start(request: Request, start: &Start, key: Option<&str>) -> Result<Self, String> {
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
+        // Командная строка Windows ограничена, а Описание бывает длинным.
+        let rules = std::env::temp_dir().join(format!("{}.txt", unique_id("polygram-agent")));
+        std::fs::write(&rules, &request.system).map_err(|error| format!("Правила агента не записаны: {error}"))?;
+        // В обычной папке работают все агенты: общая память Claude Code смешала бы их заметки.
+        if default_folder().is_ok_and(|folder| Path::new(&folder) == Path::new(&request.folder)) {
+            command.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+        }
         command
-            .args(arguments(&request, start))
+            .args(arguments(&request, start, &rules))
             .current_dir(&request.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         own_account(&mut command, key);
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("Claude Code не запустился: {error}"))?;
+        let mut child = command.spawn().map_err(|error| {
+            let _ = std::fs::remove_file(&rules);
+            format!("Claude Code не запустился: {error}")
+        })?;
         let (sender, events) = channel();
         let (input, output, errors) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let prompt = request.prompt.clone();
@@ -124,7 +136,8 @@ impl Run {
             partial: String::new(),
             last_message: String::new(),
             resumed: None,
-            worker: Worker::Here(child),
+            seen_state: String::new(),
+            worker: Worker::Here(child, rules),
             events,
         })
     }
@@ -156,7 +169,10 @@ impl Run {
 impl Drop for Run {
     fn drop(&mut self) {
         match &mut self.worker {
-            Worker::Here(child) => stop(child),
+            Worker::Here(child, rules) => {
+                stop(child);
+                let _ = std::fs::remove_file(rules);
+            }
             Worker::Server(stopped) => stopped.store(true, Ordering::Relaxed),
         }
     }
@@ -178,7 +194,7 @@ pub(super) fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
+pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<String> {
     let mut arguments: Vec<String> = [
         "-p",
         "--output-format",
@@ -190,19 +206,24 @@ pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
         "none",
         "--permission-mode",
         request.access.mode(),
-        // Состояние узла меняется, поэтому прежний системный текст не повторяется.
+        // Описание узла меняется, поэтому прежний системный текст не повторяется.
         "--system-prompt-snapshot",
         "off",
-        "--append-system-prompt",
+        // Долгий разговор сжимается раньше, чем станет медленным и дорогим.
+        "--autocompact",
+        "200k",
+        "--append-system-prompt-file",
     ]
     .map(str::to_owned)
     .to_vec();
-    // Командная строка Windows ограничена 32 767 знаками.
-    arguments.push(request.system.chars().take(12_000).collect());
+    arguments.push(rules.to_string_lossy().into_owned());
     if request.map {
         // Комната агента: удаление в ней всё равно подтверждает человек.
         // «Только читать» ничего не меняет, но видит комнату и передаёт задачи.
         let tools = match request.access {
+            ClaudeAccess::Read if request.from_user => {
+                "mcp__polygram__get_workspace,mcp__polygram__send_message,mcp__polygram__set_description"
+            }
             ClaudeAccess::Read => "mcp__polygram__get_workspace,mcp__polygram__send_message",
             _ => "mcp__polygram",
         };
@@ -212,6 +233,10 @@ pub(super) fn arguments(request: &Request, start: &Start) -> Vec<String> {
             "--allowedTools".to_owned(),
             tools.to_owned(),
         ]);
+        if !request.from_user {
+            // Чужая задача не меняет правила, по которым агент живёт.
+            arguments.extend(["--disallowedTools".to_owned(), "mcp__polygram__set_description".to_owned()]);
+        }
     }
     match start {
         Start::Continue(session) => arguments.extend(["--resume".to_owned(), session.clone()]),
