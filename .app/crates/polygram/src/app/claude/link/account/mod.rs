@@ -25,6 +25,7 @@ use crate::app::claude::ClaudeAccess;
 use crate::app::mcp::relay_bridge::{Link, Purpose, RelayBridge};
 use crate::app::{autostart, PolygramApp};
 
+const ASK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 2000 });
 const KEY: &str = "ACCOUNT_DEVICE";
 /// Номер сервера, с которым связан этот ноутбук.
 const SERVER: &str = "ACCOUNT_LINKED_SERVER";
@@ -50,6 +51,8 @@ pub(super) struct Request {
     linked: Option<Linked>,
     ready: bool,
     waiting: Option<Receiver<LinkAnswer>>,
+    /// Человек передумал: ноутбук больше не спрашивает сервер.
+    cancelled: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -178,6 +181,7 @@ impl Account {
             access,
             linked: None,
             ready: known,
+            cancelled: Arc::default(),
             waiting: (!known).then(|| background(move || LinkAnswer::Ready(handshake::link(|message| api.send(&id, message))))),
         });
         Ok(())
@@ -189,9 +193,10 @@ impl Account {
         let allowed = json!({ "op": "allow", "folder": request.folder, "access": request.access });
         let id = request.server.id.clone();
         let sealed = request.linked.as_ref().map(|linked| handshake::confirm(&linked.secret, &allowed));
+        let cancelled = request.cancelled.clone();
         request.waiting = Some(background(move || {
             LinkAnswer::Confirmed(match (sealed, remote) {
-                (Some(message), _) => message.and_then(|message| repeat(|| api.send(&id, &message)).map(|_| ())),
+                (Some(message), _) => message.and_then(|message| wait_for_server(&cancelled, || api.send(&id, &message))),
                 (None, Some(remote)) => remote.allow(&allowed).map_err(LinkFailure::text),
                 (None, None) => Err("Связь с сервером потеряна. Свяжите устройства заново.".to_owned()),
             })
@@ -200,6 +205,11 @@ impl Account {
 
     fn cancel_request(&mut self, reason: &str) {
         if let Some(request) = self.request.take() {
+            request.cancelled.store(true, Ordering::Relaxed);
+            if let (Some(_), Some(api)) = (&request.linked, self.api()) {
+                let id = request.server.id.clone();
+                std::thread::spawn(move || api.send(&id, &json!({ "step": "cancel" })));
+            }
             self.outcome = Some((request.action, json!({ "status": "cancelled", "cancelled": true, "message": reason })));
         }
     }
@@ -252,12 +262,20 @@ impl Account {
     }
 }
 
-/// Ответ мог потеряться по дороге: подтверждение безопасно прислать ещё раз.
-fn repeat(mut send: impl FnMut() -> Result<JsonValue, String>) -> Result<JsonValue, String> {
-    send().or_else(|_| {
-        std::thread::sleep(Duration::from_secs(2));
-        send()
-    })
+/// Ждёт, пока на сервере нажмут «Разрешить». Срок ограничивает сам сервер.
+/// Ответ мог потеряться по дороге: согласие безопасно прислать ещё раз.
+fn wait_for_server(cancelled: &AtomicBool, mut send: impl FnMut() -> Result<JsonValue, String>) -> Result<(), String> {
+    let mut failed = false;
+    while !cancelled.load(Ordering::Relaxed) {
+        match send() {
+            Ok(reply) if reply["waiting"] != true => return Ok(()),
+            Ok(_) => failed = false,
+            Err(error) if failed => return Err(error),
+            Err(_) => failed = true,
+        }
+        std::thread::sleep(ASK_AGAIN);
+    }
+    Err("Связь отменена.".to_owned())
 }
 
 impl ClaudeLinks {
@@ -426,7 +444,7 @@ impl PolygramApp {
         }
         Ok(json!({
             "confirmation_required": true, "action_id": action, "status": "pending",
-            "message": "Человек должен нажать «Связать» в Polygram. До этого доступа нет.",
+            "message": "Человек должен нажать «Связать» здесь и, при первой связи, «Разрешить» на сервере. До этого доступа нет.",
         }))
     }
 }

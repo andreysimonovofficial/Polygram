@@ -40,6 +40,13 @@ fn wait(links: &mut ClaudeLinks, done: impl Fn(&ClaudeLinks) -> bool) {
     panic!("no answer: {}", links.account.notice);
 }
 
+/// Человек на ноутбуке нажал «Связать», на сервере появился вопрос.
+fn agree_on_laptop(laptop: &mut ClaudeLinks, server: &Mutex<ClaudeLinks>) {
+    wait(laptop, |links| links.account.request.as_ref().is_some_and(|request| request.ready));
+    laptop.confirm_link();
+    wait(laptop, |links| links.account.request.is_none() || server.lock().unwrap().host.asking().is_some());
+}
+
 fn ask(links: &mut ClaudeLinks, folder: &str) -> Result<(), String> {
     let connected = links.connected();
     links.account.ask_link("action".to_owned(), "server", folder, ClaudeAccess::Read, connected)
@@ -60,7 +67,9 @@ fn nothing_is_allowed_until_a_person_confirms_and_both_see_one_number() {
     }
     assert!(!laptop.connected());
 
-    laptop.confirm_link();
+    agree_on_laptop(&mut laptop, &server);
+    assert!(!server.lock().unwrap().host.enabled && !laptop.connected(), "нужен ответ на сервере");
+    server.lock().unwrap().host.decide(true);
     wait(&mut laptop, |links| links.account.request.is_none());
     let server = server.lock().unwrap();
     assert!(server.host.enabled && server.host.newly_linked);
@@ -90,6 +99,20 @@ fn refusal_leaves_no_access() {
     assert_eq!(laptop.account.outcome.take().unwrap().1["status"], "cancelled");
     assert!(!server.lock().unwrap().host.enabled && !laptop.connected());
 
+    // Отказали на сервере.
+    ask(&mut laptop, &std::env::temp_dir().to_string_lossy()).unwrap();
+    agree_on_laptop(&mut laptop, &server);
+    server.lock().unwrap().host.decide(false);
+    wait(&mut laptop, |links| links.account.request.is_none());
+    assert!(laptop.account.notice.contains("Отказать"), "{}", laptop.account.notice);
+    assert!(!server.lock().unwrap().host.enabled && !laptop.connected());
+
+    // Ноутбук передумал после «Связать»: вопрос на сервере исчезает.
+    ask(&mut laptop, &std::env::temp_dir().to_string_lossy()).unwrap();
+    agree_on_laptop(&mut laptop, &server);
+    laptop.account.cancel_request("нет");
+    wait(&mut laptop, |_| server.lock().unwrap().host.asking().is_none());
+
     // Папки нет: подтверждение не открывает ничего.
     ask(&mut laptop, "C:\\нет такой папки").unwrap();
     wait(&mut laptop, |links| links.account.request.as_ref().is_some_and(|request| request.ready));
@@ -108,8 +131,8 @@ fn removed_device_loses_the_claude_code_link() {
     let (mut laptop, server, _) = pair();
     server.lock().unwrap().host.wait_for_first_link();
     ask(&mut laptop, &folder).unwrap();
-    wait(&mut laptop, |links| links.account.request.as_ref().is_some_and(|request| request.ready));
-    laptop.confirm_link();
+    agree_on_laptop(&mut laptop, &server);
+    server.lock().unwrap().host.decide(true);
     wait(&mut laptop, |links| links.account.request.is_none());
 
     let listing = |ids: &[&str]| Listing { devices: ids.iter().map(|id| device(id, false)).collect(), ..Default::default() };

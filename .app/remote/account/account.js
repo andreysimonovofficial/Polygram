@@ -83,6 +83,8 @@ export class Account extends DurableObject {
   remove(id) {
     const known = this.rows().some((row) => row.id === id);
     this.sql.exec("DELETE FROM device WHERE id = ?", id);
+    // Последнее устройство отключено: почту хранить больше незачем.
+    if (!this.rows().length) this.ctx.storage.delete("email");
     for (const socket of this.ctx.getWebSockets(id)) this.close(socket, REMOVED, "removed");
     this.changed();
     return known;

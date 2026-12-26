@@ -35,6 +35,18 @@ pub(super) struct Settings {
 enum Linking {
     Started(Waiting),
     Ready(String, Secret),
+    /// Человек на ноутбуке согласился, ждём человека здесь.
+    Asking(Asking),
+}
+
+/// Просьба, на которую отвечают на самом сервере. Пока она открыта, заменить её нельзя.
+pub(super) struct Asking {
+    device: String,
+    secret: Secret,
+    pub(super) name: String,
+    pub(super) number: String,
+    pub(super) folder: String,
+    pub(super) access: ClaudeAccess,
 }
 
 struct Job {
@@ -52,6 +64,8 @@ pub(super) struct Host {
     pairing_until: Option<Instant>,
     first_link_until: Option<Instant>,
     linking: Option<Linking>,
+    /// Устройство, которому здесь отказали.
+    refused: Option<String>,
     /// Связь только что создана: отметить сервер в аккаунте.
     pub(super) newly_linked: bool,
     reconnect: bool,
@@ -64,6 +78,15 @@ pub(super) struct Host {
     started: HashSet<String>,
     bridge: RelayBridge,
     pub(super) notice: String,
+}
+
+fn read_allowed(allowed: &JsonValue) -> Result<(String, ClaudeAccess), String> {
+    let folder = allowed["folder"].as_str().unwrap_or_default();
+    if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
+        return Err("Такой папки на сервере нет.".to_owned());
+    }
+    let access = serde_json::from_value(allowed["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
+    Ok((folder.to_owned(), access))
 }
 
 impl Host {
@@ -135,7 +158,7 @@ impl Host {
     }
 
     pub(super) fn first_link_left(&self) -> Option<Duration> {
-        self.first_link_until?.checked_duration_since(Instant::now())
+        self.first_link_until?.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
     }
 
     /// Сообщение другого устройства того же аккаунта. Отправителя называет сервис аккаунта.
@@ -154,7 +177,11 @@ impl Host {
             return Err("Время первой связи вышло. Разрешите её на том устройстве ещё раз.".to_owned());
         }
         match step {
+            "hello" if self.asking().is_some() => {
+                Err("На сервере уже открыта просьба о связи. Сначала ответьте на неё.".to_owned())
+            }
             "hello" => {
+                self.refused = None;
                 let (waiting, reply) = Waiting::start(device, message)?;
                 self.linking = Some(Linking::Started(waiting));
                 self.linked = None;
@@ -170,39 +197,80 @@ impl Host {
                 Ok(json!({}))
             }
             "confirm" => {
+                if self.refused.as_deref() == Some(device) {
+                    return Err("На сервере нажали «Отказать». Связь не создана.".to_owned());
+                }
                 let secret = match &self.linking {
                     Some(Linking::Ready(known, secret)) if known == device => secret.clone(),
+                    Some(Linking::Asking(asking)) if asking.device == device => asking.secret.clone(),
                     _ => return Err("Связь не начата. Повторите.".to_owned()),
                 };
                 let allowed = confirmed(&secret, message).ok_or("Согласие не прошло проверку. Связь не создана.")?;
-                self.allow(&allowed)?;
-                store::save(store::HOST, &secret.stored())?;
-                self.settings.linked_device = device.to_owned();
-                self.save_settings();
-                self.secret = Some(secret);
-                self.enabled = true;
-                self.first_link_until = None;
-                self.linking = None;
-                self.newly_linked = true;
-                self.reconnect = true;
+                let (folder, access) = read_allowed(&allowed)?;
+                if self.asking().is_none() {
+                    let number = self.linked.as_ref().map(|(_, number)| number.clone()).unwrap_or_default();
+                    let (device, name) = (device.to_owned(), name.to_owned());
+                    self.linking = Some(Linking::Asking(Asking { device, secret, name, number, folder, access }));
+                }
+                Ok(json!({ "waiting": true }))
+            }
+            "cancel" => {
+                if self.asking().is_some_and(|asking| asking.device == device) {
+                    self.linking = None;
+                    self.linked = None;
+                }
                 Ok(json!({}))
             }
             _ => Err("Сервер не знает эту команду. Обновите на нём Polygram.".to_owned()),
         }
     }
 
+    /// Просьба, на которую ещё можно ответить.
+    pub(super) fn asking(&self) -> Option<&Asking> {
+        self.first_link_left()?;
+        match &self.linking {
+            Some(Linking::Asking(asking)) => Some(asking),
+            _ => None,
+        }
+    }
+
+    /// Ответ человека на самом сервере: только здесь ноутбук получает доступ.
+    pub(super) fn decide(&mut self, agreed: bool) {
+        if self.asking().is_none() {
+            return self.stop_waiting();
+        }
+        let Some(Linking::Asking(asking)) = self.linking.take() else { return };
+        self.linked = None;
+        if !agreed {
+            self.refused = Some(asking.device);
+            return;
+        }
+        if let Err(error) = store::save(store::HOST, &asking.secret.stored()) {
+            self.notice = error;
+            return;
+        }
+        self.grant(asking.folder, asking.access);
+        self.settings.linked_device = asking.device;
+        self.save_settings();
+        self.secret = Some(asking.secret);
+        self.enabled = true;
+        self.first_link_until = None;
+        self.newly_linked = true;
+        self.reconnect = true;
+    }
+
     /// Папка и доступ, которые человек подтвердил на связанном ноутбуке.
     fn allow(&mut self, allowed: &JsonValue) -> Result<(), String> {
-        let folder = allowed["folder"].as_str().unwrap_or_default();
-        if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
-            return Err("Такой папки на сервере нет.".to_owned());
-        }
-        let access = serde_json::from_value(allowed["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
-        self.settings.access = access;
-        if !self.settings.folders.iter().any(|known| known == folder) {
-            self.settings.folders.push(folder.to_owned());
-        }
+        let (folder, access) = read_allowed(allowed)?;
+        self.grant(folder, access);
         Ok(())
+    }
+
+    fn grant(&mut self, folder: String, access: ClaudeAccess) {
+        self.settings.access = access;
+        if !self.settings.folders.contains(&folder) {
+            self.settings.folders.push(folder);
+        }
     }
 
     fn connect(&mut self, ctx: &egui::Context) {
@@ -490,10 +558,30 @@ pub(super) mod tests {
         let forged = confirm(&Secret::linked([1; 32], [2; 32]), &allowed).unwrap();
         assert!(host.link_request("мой", "", &forged).is_err(), "согласие придумал не ноутбук");
         assert!(host.link_request("чужой", "", &consent).is_err());
-        assert!(!host.enabled && host.settings.folders.is_empty());
-        assert!(host.link_request("мой", "", &consent).is_ok());
-        assert!(host.link_request("мой", "", &consent).is_ok(), "повтор после потерянного ответа");
+        assert_eq!(host.link_request("мой", "Ноутбук", &consent).unwrap()["waiting"], true);
+        assert!(!host.enabled && host.settings.folders.is_empty(), "без ответа на сервере доступа нет");
+        let shown = |host: &Host| host.asking().map(|asking| (asking.name.clone(), asking.number.clone()));
+        assert_eq!(shown(&host), Some(("Ноутбук".to_owned(), linked.number.clone())));
+        assert!(start(&mut host, "чужой").is_err(), "открытую просьбу нельзя подменить");
+        assert!(host.link_request("чужой", "", &json!({ "step": "cancel" })).is_ok());
+        assert_eq!(shown(&host).unwrap().1, linked.number);
+
+        host.decide(false);
+        assert!(!host.enabled && host.link_request("мой", "", &consent).is_err(), "на сервере отказали");
+        let linked = start(&mut host, "мой").unwrap();
+        let consent = confirm(&linked.secret, &allowed).unwrap();
+        host.link_request("мой", "Ноутбук", &consent).unwrap();
+        host.first_link_until = Some(Instant::now());
+        host.decide(true);
+        assert!(!host.enabled, "время вышло до ответа");
+
+        host.wait_for_first_link();
+        let linked = start(&mut host, "мой").unwrap();
+        let consent = confirm(&linked.secret, &allowed).unwrap();
+        host.link_request("мой", "Ноутбук", &consent).unwrap();
+        host.decide(true);
         assert!(host.enabled);
+        assert_eq!(host.link_request("мой", "", &consent), Ok(json!({})), "повтор после потерянного ответа");
 
         assert!(start(&mut host, "второй").is_err(), "второе устройство не войдёт");
         let mut wider = |folder: &str, access: &str| {

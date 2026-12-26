@@ -1,7 +1,7 @@
 # Вход через Google, список устройств и доступ агентов: ADR-015.
 # Публикация из этой папки: npm ci, затем npx wrangler deploy.
 # Секрет GOOGLE_CLIENT_SECRET вводит только основатель: npx wrangler secret put GOOGLE_CLIENT_SECRET
-# Номер клиента Google и номер хранилища KV вписываются перед первой публикацией.
+# Номер клиента Google вписывается перед первой публикацией.
 name = "polygram-account"
 main = "index.js"
 compatibility_date = "2026-01-01"
@@ -21,7 +21,7 @@ GOOGLE_CLIENT_ID = ""
 
 [[kv_namespaces]]
 binding = "OAUTH_KV"
-id = ""
+id = "d63333942ead47b5a44e74220789381c"
 
 [[durable_objects.bindings]]
 name = "ACCOUNT"

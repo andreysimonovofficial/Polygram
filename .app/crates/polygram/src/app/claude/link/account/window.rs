@@ -128,61 +128,106 @@ fn render_waiting(ui: &mut Ui, theme: &Theme, host: &mut Host) {
     }
 }
 
+/// Вопрос на самом сервере при первой связи.
+fn render_server_question(ctx: &egui::Context, theme: &Theme, host: &mut Host) {
+    let Some(asking) = host.asking() else { return };
+    let mut choice = None;
+    modal(ctx, theme, "account_server_question", "Разрешить связь?", |ui| {
+        rows(ui, theme, &[
+            ("Просит", &asking.name),
+            ("Папка", &asking.folder),
+            ("Доступ", asking.access.title()),
+            ("Сверка", &asking.number),
+        ]);
+        ui.add_space(8.0);
+        design::muted(ui, theme, "Разрешайте, только если на ноутбуке то же число сверки.");
+        if asking.access != ClaudeAccess::Read {
+            status(ui, theme, false, "Claude Code сможет менять файлы в этой папке.");
+        }
+        choice = buttons(ui, theme, ("Отказать", "Разрешить"), true);
+    });
+    if let Some(agreed) = choice {
+        host.decide(agreed);
+    }
+}
+
+fn modal(ctx: &egui::Context, theme: &Theme, id: &str, title: &str, contents: impl FnOnce(&mut Ui)) {
+    egui::Modal::new(egui::Id::new(id))
+        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
+        .frame(design::window_frame(theme))
+        .show(ctx, |ui| {
+            ui.set_width(460.0);
+            egui::Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
+                design::window_title(ui, theme, title);
+                ui.add_space(12.0);
+                contents(ui);
+            });
+        });
+}
+
+fn rows(ui: &mut Ui, theme: &Theme, rows: &[(&str, &str)]) {
+    egui::Grid::new("account_link_rows").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+        for (name, value) in rows.iter().filter(|(_, value)| !value.is_empty()) {
+            design::muted(ui, theme, *name);
+            ui.add(egui::Label::new(*value).wrap());
+            ui.end_row();
+        }
+    });
+}
+
+/// `Some(true)` — согласие, `Some(false)` — отказ.
+fn buttons(ui: &mut Ui, theme: &Theme, (no, yes): (&str, &str), ready: bool) -> Option<bool> {
+    let mut choice = None;
+    ui.add_space(18.0);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add_enabled_ui(ready, |ui| {
+            if design::primary_button(ui, theme, yes).clicked() {
+                choice = Some(true);
+            }
+        });
+        if design::secondary_button(ui, theme, no).clicked() {
+            choice = Some(false);
+        }
+    });
+    choice
+}
+
 /// Последнее слово человека: настоящие имена, полный путь и доступ, а не слова агента.
 pub(crate) fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
+    render_server_question(ctx, &theme, &mut links.host);
     let me = links.account.listing.as_ref().and_then(|listing| links.account.device(&listing.me)).map(|device| device.name.clone());
     let Some(request) = &links.account.request else { return };
     let mut choice = None;
-    egui::Modal::new(egui::Id::new("account_link_confirmation"))
-        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
-        .frame(design::window_frame(&theme))
-        .show(ctx, |ui| {
-            ui.set_width(460.0);
-            egui::Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
-                design::window_title(ui, &theme, "Связать устройства?");
-                ui.add_space(12.0);
-                let number = match (&request.linked, request.ready) {
-                    (Some(linked), _) => linked.number.as_str(),
-                    (None, true) => "",
-                    (None, false) => "получаю…",
-                };
-                let rows = [
-                    ("Откуда", me.as_deref().unwrap_or("Этот компьютер")),
-                    ("Куда", &request.server.name),
-                    ("Папка", &request.folder),
-                    ("Доступ", request.access.title()),
-                    ("Сверка", number),
-                ];
-                egui::Grid::new("account_link_rows").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-                    for (name, value) in rows.into_iter().filter(|(_, value)| !value.is_empty()) {
-                        design::muted(ui, &theme, name);
-                        ui.add(egui::Label::new(value).wrap());
-                        ui.end_row();
-                    }
-                });
-                ui.add_space(8.0);
-                if request.linked.is_some() {
-                    design::muted(ui, &theme, "На втором устройстве должно быть такое же число сверки.");
-                }
-                if request.access != ClaudeAccess::Read {
-                    status(ui, &theme, false, "Claude Code сможет менять файлы в этой папке.");
-                }
-                ui.add_space(18.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ready = request.ready && request.waiting.is_none();
-                    ui.add_enabled_ui(ready, |ui| {
-                        if design::primary_button(ui, &theme, "Связать").clicked() {
-                            choice = Some(true);
-                        }
-                    });
-                    if design::secondary_button(ui, &theme, "Отмена").clicked() {
-                        choice = Some(false);
-                    }
-                });
-            });
-        });
+    modal(ctx, &theme, "account_link_confirmation", "Связать устройства?", |ui| {
+        let number = match (&request.linked, request.ready) {
+            (Some(linked), _) => linked.number.as_str(),
+            (None, true) => "",
+            (None, false) => "получаю…",
+        };
+        rows(ui, &theme, &[
+            ("Откуда", me.as_deref().unwrap_or("Этот компьютер")),
+            ("Куда", &request.server.name),
+            ("Папка", &request.folder),
+            ("Доступ", request.access.title()),
+            ("Сверка", number),
+        ]);
+        ui.add_space(8.0);
+        let sent = request.ready && request.waiting.is_some();
+        if request.linked.is_some() {
+            let hint = if sent {
+                "Теперь на сервере сверьте число и нажмите «Разрешить»."
+            } else {
+                "После «Связать» нужно один раз нажать «Разрешить» на сервере."
+            };
+            design::muted(ui, &theme, hint);
+        }
+        if request.access != ClaudeAccess::Read {
+            status(ui, &theme, false, "Claude Code сможет менять файлы в этой папке.");
+        }
+        choice = buttons(ui, &theme, ("Отмена", "Связать"), request.ready && !sent);
+    });
     match choice {
         Some(true) => links.confirm_link(),
         Some(false) => links.account.cancel_request("Человек отклонил связь; ничего не изменено"),
