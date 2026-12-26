@@ -179,7 +179,8 @@ fn rows(ui: &mut Ui, theme: &Theme, rows: &[(&str, &str)]) {
 fn buttons(ui: &mut Ui, theme: &Theme, (no, yes): (&str, &str), ready: bool) -> Option<bool> {
     let mut choice = None;
     ui.add_space(18.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    // Высота ряда задана: иначе он занимает всё свободное место и раздувает окно.
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.add_enabled_ui(ready, |ui| {
             if design::primary_button(ui, theme, yes).clicked() {
                 choice = Some(true);
