@@ -3613,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "polygram"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3637,7 +3637,7 @@ dependencies = [
 
 [[package]]
 name = "polygram-canvas"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "egui",
  "egui-lucide",
@@ -3648,7 +3648,7 @@ dependencies = [
 
 [[package]]
 name = "polygram-core"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "chrono",
  "rand 0.8.8",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "polygram-mcp"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "axum",
@@ -3676,7 +3676,7 @@ dependencies = [
 
 [[package]]
 name = "polygram-release"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "base64 0.22.1",
  "ring",
