@@ -75,6 +75,12 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if target.kind == model::SidebarTargetKind::Poly {
         target.description.clone_from(&app.sidebar.poly_description);
     }
+    if let Some(text) = app.voice.take_dictated(&target.id) {
+        composer::insert_dictated(&ctx, &mut app.sidebar, &target.id, &text);
+    }
+    if app.voice.dictating() {
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
     let voice_data = app
         .voice
         .panel_data(&target.id, app.calls_off(&target.id));
@@ -139,6 +145,12 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     }
     if let Some((object_id, description)) = action.description_save {
         save_description(app, object_id, description);
+    }
+    if action.dictate {
+        app.voice.toggle_dictation(&target.id);
+    }
+    if action.close_dictation_notice {
+        app.voice.close_dictation_notice();
     }
     if action.talk {
         app.toggle_call(&target);

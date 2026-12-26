@@ -7,6 +7,7 @@ import uuid
 from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from echo import is_self_echo
 from live_audio import LiveAudio
+from audio import refresh_devices
 from bridge import PolygramBridge
 from status import VoiceStatus, write_voice_event
 
@@ -168,13 +169,9 @@ def poly_instruction(description, user_name=None):
 
 def serve_call():
     """Начинает звонок в заранее загруженном помощнике. Ошибку показывает окно Polygram."""
-    import sounddevice
-
     status = VoiceStatus(mode="gemini")
     try:
-        # Наушники могли подключить, пока помощник ждал звонка.
-        sounddevice._terminate()
-        sounddevice._initialize()
+        refresh_devices()
         asyncio.run(run_gemini_live(PolygramBridge(), status))
         return 0
     except Exception as exc:

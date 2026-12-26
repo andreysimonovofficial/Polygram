@@ -34,6 +34,14 @@ class Resampler:
         return result.tobytes()
 
 
+def refresh_devices():
+    """Наушники могли подключить, пока помощник ждал поручения."""
+    import sounddevice
+
+    sounddevice._terminate()
+    sounddevice._initialize()
+
+
 def open_stream(create, wanted, own_rate, prepare):
     """Включает звук на нужной частоте, а если устройство её не умеет — на его собственной."""
     failure = None

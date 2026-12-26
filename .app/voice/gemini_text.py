@@ -197,7 +197,7 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
 
 
 def serve_text_request(stream):
-    """Загружается заранее и ждёт одно поручение или звонок: загрузка длится дольше самого ответа.
+    """Загружается заранее и ждёт одно поручение, звонок или голосовой ввод: загрузка длится дольше самого ответа.
 
     Поручение приходит одной строкой JSON. Ключи передаются в ней же и не попадают на диск.
     Закрытый поток означает, что Polygram закрыт или помощник больше не нужен.
@@ -219,6 +219,10 @@ def serve_text_request(stream):
         from gemini_live import serve_call
 
         return serve_call()
+    if order.get("dictation"):
+        from dictation import serve_dictation
+
+        return serve_dictation(stream, order["dictation"])
     return run_text_request(order["request"], order["result"])
 
 

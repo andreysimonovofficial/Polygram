@@ -146,6 +146,9 @@ impl VoiceState {
         if let Some(helper) = self.helper.take() {
             helper.stop();
         }
+        if let Some(dictation) = self.dictation.take() {
+            dictation.stop();
+        }
         self.pending_text_requests.clear();
     }
 

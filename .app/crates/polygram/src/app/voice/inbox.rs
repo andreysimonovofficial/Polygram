@@ -89,6 +89,7 @@ impl VoiceState {
             }
         }
 
+        self.tick_dictation();
         self.keep_helper_ready();
         if let Some(request) = self.text_request.as_mut() {
             if let Some(event) = request.poll() {

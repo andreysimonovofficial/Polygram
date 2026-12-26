@@ -13,7 +13,7 @@ use super::{
     state::{ChatAction, NodeEntityKind, SidebarState},
     style, text,
 };
-use crate::app::voice::VoicePanelData;
+use crate::app::voice::{DictationStep, VoicePanelData};
 
 /// Высота с одной строкой кнопок, без строк получателя и вложений.
 const BASE_HEIGHT: f32 = 132.0;
@@ -25,6 +25,9 @@ pub struct ComposerAction {
     pub attach_files: bool,
     pub human_reply: bool,
     pub talk: bool,
+    /// Начать или закончить голосовой ввод.
+    pub dictate: bool,
+    pub close_dictation_notice: bool,
     pub pause: bool,
     pub single_cycle: bool,
     pub description_save: Option<(String, String)>,
@@ -45,7 +48,8 @@ pub fn composer_height(
     let [pause, talk, send] = footer_widths(ui, voice_data, reply);
     let rows = footer_row_count(available, pause, talk, send);
     let extra = usize::from(state.outgoing_target.is_some())
-        + usize::from(!state.pending_attachments.is_empty());
+        + usize::from(!state.pending_attachments.is_empty())
+        + usize::from(!voice_data.dictation_notice.is_empty());
     BASE_HEIGHT + rows.saturating_sub(1) as f32 * 36.0 + extra as f32 * (EXTRA_ROW + 8.0)
 }
 
@@ -93,6 +97,34 @@ fn footer_height_for(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&st
 /// Поле ввода выбранного чата.
 pub fn input_id(target_id: &str) -> Id {
     Id::new(("workspace_composer_input", target_id))
+}
+
+/// «Голос» начинает запись, «Готово» превращает её в текст.
+fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
+    let (label, enabled) = match voice_data.dictation {
+        DictationStep::Starting => ("Включаю…", false),
+        DictationStep::Listening => ("Готово", true),
+        DictationStep::Writing => ("Пишу…", false),
+        _ => ("Голос", !voice_data.dictation_busy),
+    };
+    ui.add_enabled(enabled, egui::Button::new(label).small())
+        .on_hover_text("Сказать сообщение голосом")
+        .on_disabled_hover_text("Микрофон занят")
+        .clicked()
+}
+
+/// Добавляет распознанное к набранному и ставит курсор в конец.
+pub fn insert_dictated(ctx: &Context, state: &mut SidebarState, target_id: &str, text: &str) {
+    if !state.composer.is_empty() && !state.composer.ends_with(char::is_whitespace) {
+        state.composer.push(' ');
+    }
+    state.composer.push_str(text);
+    let id = input_id(target_id);
+    let mut edit = TextEditState::load(ctx, id).unwrap_or_default();
+    let end = CCursor::new(state.composer.chars().count());
+    edit.cursor.set_char_range(Some(CCursorRange::one(end)));
+    edit.store(ctx, id);
+    ctx.memory_mut(|memory| memory.request_focus(id));
 }
 
 /// Строка над полем ввода с одним действием справа.
@@ -253,6 +285,8 @@ pub fn render_composer(
     let input_id = input_id(&target.id);
     let key_moved = handle_mention_keys(ui, state, input_id, recipients);
     let mut attach_files = false;
+    let mut dictate = false;
+    let mut close_dictation_notice = false;
     let wrap = Frame::new()
         .fill(style::BG)
         .inner_margin(Margin {
@@ -289,7 +323,11 @@ pub fn render_composer(
                             ui.ctx().request_repaint();
                         }
                     }
+                    if !voice_data.dictation_notice.is_empty() {
+                        close_dictation_notice = extra_row(ui, &voice_data.dictation_notice, "Закрыть");
+                    }
                     let hint = match outgoing {
+                        _ if voice_data.dictation == DictationStep::Listening => "Говорите…".to_owned(),
                         Some(recipient) if recipient.kind == SidebarTargetKind::Department => {
                             format!("Написать отделу «{}»...", recipient.name)
                         }
@@ -307,6 +345,7 @@ pub fn render_composer(
                                 if target.kind != SidebarTargetKind::Poly {
                                     attach_files = ui.small_button("Файл").clicked();
                                 }
+                                dictate = dictation_button(ui, voice_data);
                                 ui.add_sized(
                                     Vec2::new(ui.available_width(), 44.0),
                                     TextEdit::multiline(&mut state.composer)
@@ -367,6 +406,8 @@ pub fn render_composer(
     let mut action = wrap.inner.1;
     action.send = wrap.inner.0;
     action.attach_files = attach_files;
+    action.dictate = dictate;
+    action.close_dictation_notice = close_dictation_notice;
     action.widget_actions = Vec::new();
     action
 }
@@ -434,14 +475,11 @@ fn render_footer(
     let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
     ComposerAction {
         send: send.clicked(),
-        attach_files: false,
         human_reply: human && talk.clicked(),
         talk: !human && talk.clicked(),
         pause: pause.clicked(),
         single_cycle: pause.secondary_clicked(),
-        description_save: None,
-        widget_actions: Vec::new(),
-        open_session: None,
+        ..ComposerAction::default()
     }
 }
 
@@ -595,6 +633,16 @@ mod tests {
         assert_eq!(send.right(), rect.right());
         assert_eq!(talk.left() - pause.right(), 8.0);
         assert_eq!(send.left() - talk.right(), 8.0);
+    }
+
+    #[test]
+    fn dictated_text_continues_what_is_already_typed() {
+        let context = egui::Context::default();
+        let mut state = SidebarState::default();
+        state.composer = "Проверь".to_owned();
+        insert_dictated(&context, &mut state, "sales", "остатки.");
+        insert_dictated(&context, &mut state, "sales", "И цены.");
+        assert_eq!(state.composer, "Проверь остатки. И цены.");
     }
 
     #[test]

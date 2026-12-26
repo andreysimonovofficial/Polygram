@@ -1,5 +1,7 @@
 //! Проекция состояния Поли для обычного чата и кнопки «Звонок».
 
+use super::DictationStep;
+
 /// Непривязанная к `Child` проекция состояния для безопасной отрисовки панели.
 #[derive(Default)]
 pub(crate) struct VoicePanelData {
@@ -10,6 +12,10 @@ pub(crate) struct VoicePanelData {
     pub in_call: bool,
     /// Чат не принимает звонки: кнопка серая и не нажимается.
     pub calls_off: bool,
+    pub dictation: DictationStep,
+    /// Микрофон занят звонком или записью для другого чата.
+    pub dictation_busy: bool,
+    pub dictation_notice: String,
 }
 
 impl super::VoiceState {
@@ -28,6 +34,13 @@ impl super::VoiceState {
             status_title: self.status_title(),
             in_call: active,
             calls_off,
+            dictation: self.dictation_step(target_id),
+            dictation_busy: self.active()
+                || self.dictating() && self.dictation_step(target_id) == DictationStep::Off,
+            dictation_notice: match &self.dictation_notice {
+                Some((target, notice)) if target == target_id => notice.clone(),
+                _ => String::new(),
+            },
             button_status: if text_active && !active {
                 "Работа".to_owned()
             } else if !active && error {

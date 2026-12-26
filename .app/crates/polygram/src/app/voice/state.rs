@@ -10,6 +10,7 @@ use super::config::{
     NodeModelSource, ResolvedNodeModel, VoiceMode, DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL,
     DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
+use super::dictation::Dictation;
 use super::hotkey::QuickCall;
 use super::key_store;
 use super::models;
@@ -51,6 +52,10 @@ pub struct VoiceState {
     pub(super) helper: Option<text_request::Helper>,
     pub(super) helper_started: Option<Instant>,
     pub(super) quick: QuickCall,
+    pub(super) dictation: Option<Dictation>,
+    /// Распознанный текст и чат, для которого его говорили.
+    pub(super) dictated: Vec<(String, String)>,
+    pub(super) dictation_notice: Option<(String, String)>,
     pub(super) pending_text_requests: VecDeque<text_request::TextRequestSpec>,
     pub(super) pending_events: Vec<VoiceMessageEvent>,
     pub(super) events_path: PathBuf,
@@ -101,6 +106,9 @@ impl Default for VoiceState {
             helper: None,
             helper_started: None,
             quick: QuickCall::default(),
+            dictation: None,
+            dictated: Vec::new(),
+            dictation_notice: None,
             pending_text_requests: VecDeque::new(),
             pending_events: Vec::new(),
             events_path: PathBuf::from("logs/poly-events"),

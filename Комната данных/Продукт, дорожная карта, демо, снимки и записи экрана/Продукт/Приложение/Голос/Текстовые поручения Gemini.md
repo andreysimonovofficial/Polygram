@@ -30,7 +30,7 @@ Declarations преобразуются в OpenAI tools `{type:function,function
 
 # Помощник, загруженный заранее
 
-`serve_text_request(stream)` загружает библиотеки и ждёт одну строку JSON. `environment` дополняет переменные среды. `call: true` начинает звонок через `serve_call` ([[Двунаправленный сеанс Gemini Live.md]]), иначе исполняется поручение из файлов `request` и `result`. Пустой ввод завершает помощника.
+`serve_text_request(stream)` загружает библиотеки и ждёт одну строку JSON. `environment` дополняет переменные среды. `call: true` начинает звонок через `serve_call` ([[Двунаправленный сеанс Gemini Live.md]]), `dictation` — [[Голосовой ввод Python.md]], иначе исполняется поручение из файлов `request` и `result`. Пустой ввод завершает помощника.
 
 # Файловый контур
 

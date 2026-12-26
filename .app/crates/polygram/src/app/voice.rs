@@ -3,6 +3,7 @@
 
 mod app_bridge;
 mod config;
+mod dictation;
 mod hotkey;
 mod inbox;
 pub(crate) mod key_store;
@@ -18,6 +19,7 @@ pub(crate) use config::{
     is_nim_visual_model, MediaConfig, ModelCapability, ModelProvider, NodeModelSource, VoiceMode,
     DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
+pub(crate) use dictation::DictationStep;
 pub(crate) use panel::VoicePanelData;
 pub(crate) use protocol::VoiceMessageEvent;
 pub use protocol::VoiceStatus;

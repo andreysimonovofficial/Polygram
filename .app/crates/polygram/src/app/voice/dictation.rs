@@ -1,0 +1,222 @@
+//! Голосовой ввод: речь становится текстом в поле сообщения. Отправляет его человек.
+
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+
+use super::{
+    config::{ModelProvider, DEFAULT_TEXT_MODEL},
+    text_request::{terminate_child, Helper},
+    VoiceState,
+};
+
+/// Распознавание длинной записи вместе с запасным способом.
+const LIMIT: Duration = Duration::from_secs(150);
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DictationStep {
+    #[default]
+    Off,
+    /// Микрофон ещё не включён: говорить рано.
+    Starting,
+    Listening,
+    Writing,
+    Completed,
+    Error,
+}
+
+#[derive(Deserialize)]
+struct Report {
+    state: DictationStep,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    notice: String,
+}
+
+pub(super) struct Dictation {
+    target_id: String,
+    step: DictationStep,
+    child: Option<Child>,
+    /// Закрытый ввод означает «Готово».
+    input: Option<ChildStdin>,
+    report: PathBuf,
+    finished: Option<Instant>,
+}
+
+impl Dictation {
+    fn poll(&mut self) -> Option<Report> {
+        let exited = self.child.as_mut().is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
+        let report = std::fs::read(&self.report).ok().and_then(|data| serde_json::from_slice::<Report>(&data).ok());
+        if let Some(report) = report {
+            if matches!(report.state, DictationStep::Completed | DictationStep::Error) {
+                return Some(report);
+            }
+            self.step = report.state;
+            if self.step == DictationStep::Writing {
+                self.finished.get_or_insert_with(Instant::now);
+            }
+        }
+        let late = self.finished.is_some_and(|at| at.elapsed() > LIMIT);
+        (exited || late).then(|| Report {
+            state: DictationStep::Error,
+            text: String::new(),
+            notice: "Не удалось распознать речь. Попробуйте ещё раз.".to_owned(),
+        })
+    }
+
+    pub(super) fn stop(mut self) {
+        self.input = None;
+        if let Some(child) = &mut self.child {
+            terminate_child(child);
+        }
+        let _ = std::fs::remove_file(&self.report);
+    }
+}
+
+impl VoiceState {
+    /// Первое нажатие начинает запись, второе заканчивает.
+    pub(crate) fn toggle_dictation(&mut self, target_id: &str) {
+        self.dictation_notice = None;
+        if let Some(dictation) = &mut self.dictation {
+            if dictation.target_id == target_id {
+                dictation.input = None;
+                dictation.finished.get_or_insert_with(Instant::now);
+            }
+            return;
+        }
+        // Микрофон занят разговором.
+        if self.active() {
+            return;
+        }
+        if let Err(error) = self.start_dictation(target_id) {
+            self.dictation_notice = Some((target_id.to_owned(), error));
+        }
+    }
+
+    fn start_dictation(&mut self, target_id: &str) -> Result<(), String> {
+        let report = self.requests_path.join("dictation.json");
+        let _ = std::fs::remove_file(&report);
+        let config = self.text_config();
+        let model = if config.provider == ModelProvider::Gemini { config.model.as_str() } else { DEFAULT_TEXT_MODEL };
+        let order = serde_json::json!({
+            "dictation": report,
+            "environment": { "GEMINI_API_KEY": self.gemini_key.trim(), "POLYGRAM_DICTATION_MODEL": model },
+        });
+        let helper = Helper::ready(self.helper.take(), &self.requests_path)?;
+        let (child, input) = helper.assign_and_hold(&order)?;
+        self.dictation = Some(Dictation {
+            target_id: target_id.to_owned(),
+            step: DictationStep::Starting,
+            child: Some(child),
+            input: Some(input),
+            report,
+            finished: None,
+        });
+        Ok(())
+    }
+
+    pub(super) fn tick_dictation(&mut self) {
+        let Some(report) = self.dictation.as_mut().and_then(Dictation::poll) else { return };
+        let Some(dictation) = self.dictation.take() else { return };
+        let target_id = dictation.target_id.clone();
+        dictation.stop();
+        if !report.notice.is_empty() {
+            self.dictation_notice = Some((target_id.clone(), report.notice));
+        }
+        if !report.text.trim().is_empty() {
+            self.dictated.push((target_id, report.text.trim().to_owned()));
+        }
+    }
+
+    pub(crate) fn dictating(&self) -> bool {
+        self.dictation.is_some()
+    }
+
+    pub(super) fn dictation_step(&self, target_id: &str) -> DictationStep {
+        match &self.dictation {
+            Some(dictation) if dictation.target_id == target_id => match dictation.finished {
+                Some(_) => DictationStep::Writing,
+                None => dictation.step,
+            },
+            _ => DictationStep::Off,
+        }
+    }
+
+    /// Готовый текст ждёт, пока открыт чат, для которого говорили.
+    pub(crate) fn take_dictated(&mut self, target_id: &str) -> Option<String> {
+        let index = self.dictated.iter().position(|(target, _)| target == target_id)?;
+        Some(self.dictated.remove(index).1)
+    }
+
+    pub(crate) fn close_dictation_notice(&mut self) {
+        self.dictation_notice = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(name: &str) -> VoiceState {
+        let folder = std::env::temp_dir().join(format!("polygram-dictation-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let report = folder.join("dictation.json");
+        let _ = std::fs::remove_file(&report);
+        let mut voice = VoiceState::default();
+        voice.requests_path = folder;
+        voice.dictation = Some(Dictation {
+            target_id: "sales".to_owned(),
+            step: DictationStep::Starting,
+            child: None,
+            input: None,
+            report,
+            finished: None,
+        });
+        voice
+    }
+
+    fn report(voice: &VoiceState, text: &str) {
+        std::fs::write(voice.requests_path.join("dictation.json"), text).unwrap();
+    }
+
+    #[test]
+    fn text_waits_for_its_own_chat() {
+        let mut voice = state("text");
+        report(&voice, r#"{"state":"completed","text":" Проверь остатки. ","notice":""}"#);
+        voice.tick_dictation();
+        assert!(!voice.dictating());
+        assert_eq!(voice.take_dictated("other"), None);
+        assert_eq!(voice.take_dictated("sales").as_deref(), Some("Проверь остатки."));
+        assert_eq!(voice.take_dictated("sales"), None);
+        assert!(!voice.requests_path.join("dictation.json").exists(), "сказанное не остаётся на диске");
+    }
+
+    #[test]
+    fn failure_is_shown_in_the_same_chat() {
+        let mut voice = state("error");
+        report(&voice, r#"{"state":"error","notice":"Микрофон недоступен"}"#);
+        voice.tick_dictation();
+        assert_eq!(voice.panel_data("sales", false).dictation_notice, "Микрофон недоступен");
+        assert_eq!(voice.panel_data("other", false).dictation_notice, "");
+
+        // Помощник закрылся молча: запись не должна висеть вечно.
+        let mut voice = state("exit");
+        voice.tick_dictation();
+        assert!(!voice.dictating());
+        assert!(voice.panel_data("sales", false).dictation_notice.contains("Попробуйте ещё раз"));
+    }
+
+    #[test]
+    fn second_press_finishes_and_other_chats_do_not_interfere() {
+        let mut voice = state("press");
+        voice.toggle_dictation("other");
+        assert_eq!(voice.dictation_step("sales"), DictationStep::Starting);
+        voice.toggle_dictation("sales");
+        assert_eq!(voice.dictation_step("sales"), DictationStep::Writing);
+        assert_eq!(voice.dictation_step("other"), DictationStep::Off);
+    }
+}

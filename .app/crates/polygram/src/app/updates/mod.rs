@@ -293,6 +293,7 @@ impl PolygramApp {
         self.updates.last_activity.elapsed() < QUIET_INTERVAL
             || !self.production.active_process_ids().is_empty()
             || self.voice.active()
+            || self.voice.dictating()
             || self.voice.text_request_active()
             || self.claude.working()
             || (self.settings_window.is_open() && self.updates.last_activity.elapsed() < SETTINGS_INTERVAL)

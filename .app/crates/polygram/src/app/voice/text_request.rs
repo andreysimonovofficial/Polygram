@@ -6,7 +6,7 @@
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -137,13 +137,18 @@ impl Helper {
     }
 
     /// Передаёт поручение одной строкой: ключи не попадают ни на диск, ни в командную строку.
-    pub(super) fn assign(mut self, order: &serde_json::Value) -> Result<Child, String> {
+    pub(super) fn assign(self, order: &serde_json::Value) -> Result<Child, String> {
+        self.assign_and_hold(order).map(|(child, _)| child)
+    }
+
+    /// Поручение длится, пока открыт возвращённый ввод.
+    pub(super) fn assign_and_hold(mut self, order: &serde_json::Value) -> Result<(Child, ChildStdin), String> {
         let written = match self.child.stdin.take() {
-            Some(mut input) => writeln!(input, "{order}"),
+            Some(mut input) => writeln!(input, "{order}").map(|()| input),
             None => Err(std::io::ErrorKind::BrokenPipe.into()),
         };
         match written {
-            Ok(()) => Ok(self.child),
+            Ok(input) => Ok((self.child, input)),
             Err(error) => {
                 self.stop();
                 Err(format!("Не удалось передать поручение Поли: {error}"))
@@ -341,7 +346,7 @@ impl TextRequest {
     }
 }
 
-fn terminate_child(child: &mut Child) {
+pub(super) fn terminate_child(child: &mut Child) {
     if child.try_wait().ok().flatten().is_some() {
         return;
     }
