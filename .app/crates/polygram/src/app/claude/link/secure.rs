@@ -51,6 +51,11 @@ impl Secret {
         Ok(Self { code: random()?, device: None })
     }
 
+    /// Секрет, полученный двумя компьютерами без кода.
+    pub(super) fn linked(code: Bytes, device: Bytes) -> Self {
+        Self { code, device: Some(device) }
+    }
+
     pub(super) fn with_device(&self, device: Bytes) -> Self {
         Self { code: self.code, device: Some(device) }
     }

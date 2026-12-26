@@ -4,6 +4,7 @@
 //! Решение описано в `docs/DECISIONS/ADR-014-claude-code-on-server.md`.
 
 mod client;
+mod handshake;
 mod host;
 mod secure;
 mod store;
