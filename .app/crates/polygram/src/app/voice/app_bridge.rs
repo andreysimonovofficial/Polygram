@@ -399,6 +399,11 @@ impl PolygramApp {
             } else {
                 String::new()
             },
+            user_name: if target.kind == SidebarTargetKind::Poly {
+                self.sidebar.user_name.clone()
+            } else {
+                String::new()
+            },
             trigger_event_id: incoming.event_id.clone(),
             hop,
         };
@@ -546,6 +551,7 @@ impl PolygramApp {
         let call = CallSpec {
             target_id: target.id.clone(),
             poly_description: self.sidebar.poly_description.clone(),
+            user_name: self.sidebar.user_name.clone(),
             node_instruction: self.node_system_instruction(target),
         };
         self.voice.start(&call);

@@ -280,6 +280,11 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("ОПИСАНИЕ ПОЛИ:\nГовори о кристаллах", calls[0]["system_instruction"])
             self.assertEqual(calls[1], {})
 
+            request.write_text(json.dumps({"request_id": "poly", "text": "Ответь", "user_name": "Андрей"}), encoding="utf-8")
+            with patch("gemini_text.PolygramBridge", return_value=object()):
+                run_text_request(request, result, runner=runner)
+            self.assertIn("ИМЯ ПОЛЬЗОВАТЕЛЯ: Андрей\nИногда", calls[2]["system_instruction"])
+
     def test_litellm_request_preserves_provider_and_target(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

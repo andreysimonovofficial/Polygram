@@ -169,6 +169,7 @@ fn queued_node_request_starts_after_previous_and_keeps_target() {
             config: app.voice.text_config(),
             system_instruction: Some("Второй узел".to_owned()),
             poly_description: String::new(),
+            user_name: String::new(),
             trigger_event_id: None,
             hop: 0,
         })
@@ -634,6 +635,7 @@ fn poly_description_reaches_only_poly_requests_and_refreshes_in_the_queue() {
         directory.join("busy.result.json"),
     ));
     app.sidebar.poly_description = "Контекст Поли".to_owned();
+    app.sidebar.user_name = "Андрей".to_owned();
     for target in [AGENT_ROOT_ID, "205"] {
         app.sidebar.composer = "Запрос".to_owned();
         let target = SidebarTarget::resolve(&app.engine.geometry().objects, Some(target));
@@ -647,6 +649,8 @@ fn poly_description_reaches_only_poly_requests_and_refreshes_in_the_queue() {
             .collect()
     };
     assert_eq!(descriptions(&app), ["Контекст Поли", ""]);
+    let names: Vec<_> = app.voice.pending_text_requests.iter().map(|spec| spec.user_name.as_str()).collect();
+    assert_eq!(names, ["Андрей", ""]);
     app.sidebar.poly_description = "Новый контекст".to_owned();
     app.refresh_queued_text_requests();
     assert_eq!(descriptions(&app), ["Новый контекст", ""]);

@@ -143,20 +143,27 @@ CALL_RULES = """
 """
 
 
+NAME_RULES = """Иногда обращайся к пользователю по имени: в приветствии, когда сообщаешь важное или
+спрашиваешь. Только иногда, не в каждом ответе и не в двух ответах подряд.
+"""
+
+
 def call_instruction():
     """Собеседник звонка: Поли либо Отдел или Процесс со своим контекстом."""
     node = (os.environ.get("POLYGRAM_NODE_INSTRUCTION") or "").strip()
     if node:
         return f"{node}\n{CALL_RULES}"
-    return poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION"))
+    return poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION"), os.environ.get("POLYGRAM_USER_NAME"))
 
 
-def poly_instruction(description):
-    """Дополняет промпт Поли её описанием; без описания промпт не меняется."""
-    description = (description or "").strip()
-    if not description:
-        return SYSTEM_INSTRUCTION
-    return f"{SYSTEM_INSTRUCTION.rstrip()}\n\nОПИСАНИЕ ПОЛИ:\n{description}\n"
+def poly_instruction(description, user_name=None):
+    """Дополняет промпт Поли её описанием и именем пользователя; без них промпт не меняется."""
+    instruction = SYSTEM_INSTRUCTION
+    if name := " ".join((user_name or "").split()):
+        instruction = f"{instruction.rstrip()}\n\nИМЯ ПОЛЬЗОВАТЕЛЯ: {name}\n{NAME_RULES}"
+    if description := (description or "").strip():
+        instruction = f"{instruction.rstrip()}\n\nОПИСАНИЕ ПОЛИ:\n{description}\n"
+    return instruction
 
 
 async def run_gemini_live(bridge, status, speech_enabled=True):

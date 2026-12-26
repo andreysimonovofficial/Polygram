@@ -35,6 +35,7 @@ pub(crate) struct VoiceMessageEvent {
 pub(super) struct CallSpec {
     pub(super) target_id: String,
     pub(super) poly_description: String,
+    pub(super) user_name: String,
     /// Контекст Отдела или Процесса; у Поли собственный промпт.
     pub(super) node_instruction: Option<String>,
 }

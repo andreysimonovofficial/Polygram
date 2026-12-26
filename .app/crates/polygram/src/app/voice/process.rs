@@ -81,6 +81,7 @@ impl VoiceState {
                 .env("GEMINI_API_KEY", &self.gemini_key)
                 .env("POLYGRAM_GEMINI_LIVE_MODEL", self.live_model())
                 .env("POLYGRAM_POLY_DESCRIPTION", &call.poly_description)
+                .env("POLYGRAM_USER_NAME", &call.user_name)
                 .env("POLYGRAM_CALL_TARGET", &call.target_id);
             if let Some(instruction) = &call.node_instruction {
                 let instruction: String = instruction.chars().take(INSTRUCTION_LIMIT).collect();
