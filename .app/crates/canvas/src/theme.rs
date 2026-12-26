@@ -123,7 +123,7 @@ impl Theme {
     /// Создаёт тёмную тему по умолчанию.
     pub fn dark() -> Self {
         Self {
-            bg: Color32::from_rgb(0x1E, 0x1E, 0x1E),
+            bg: Color32::from_rgb(6, 6, 6),
             grid_color: Color32::from_rgb(49, 49, 58),
             cell_size: 16.0,
             dot_radius_world: 0.04,

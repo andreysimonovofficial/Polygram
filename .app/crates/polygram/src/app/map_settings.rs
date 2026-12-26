@@ -12,7 +12,7 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
             app.canvas.set_background(Some(color));
         }
         design::label(ui, &theme, "Цвет фона");
-        if app.canvas.background().is_some() && design::secondary_button(ui, &theme, "Вернуть прежний").clicked() {
+        if app.canvas.background().is_some() && design::secondary_button(ui, &theme, "Вернуть обычный").clicked() {
             app.canvas.set_background(None);
         }
     });
@@ -31,9 +31,9 @@ mod tests {
     use crate::app::test_support::{run_ui, test_app, viewport_input};
 
     #[test]
-    fn map_background_is_unchanged_by_default_and_the_choice_survives_restart() {
+    fn map_background_is_almost_black_by_default_and_the_choice_survives_restart() {
         let (mut app, directory) = test_app("map_background");
-        let theme = polygram_canvas::Theme::dark().bg;
+        let theme = egui::Color32::from_rgb(6, 6, 6);
         assert_eq!((app.canvas.theme.bg, app.canvas.background()), (theme, None));
         app.canvas.set_background(Some([10, 12, 14]));
         persistence::save_now(&mut app);
@@ -44,7 +44,7 @@ mod tests {
         assert_eq!(app.canvas.theme.bg, theme);
         persistence::restore(&mut app, saved).expect("restore workspace");
         assert_eq!(app.canvas.background(), Some([10, 12, 14]));
-        // Карта прежней версии открывается с прежним фоном.
+        // Карта прежней версии открывается с обычным фоном.
         json["view"].as_object_mut().expect("view").remove("map_background");
         let before = serde_json::from_value(json).expect("previous workspace");
         persistence::restore(&mut app, before).expect("restore previous workspace");
