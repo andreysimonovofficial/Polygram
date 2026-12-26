@@ -115,6 +115,11 @@ impl Helper {
         Ok(Self { child, started: Instant::now() })
     }
 
+    /// Готовый помощник мог завершиться, пока ждал.
+    pub(crate) fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     pub(crate) fn idle(&self) -> bool {
         self.started.elapsed() > IDLE
     }
@@ -123,8 +128,16 @@ impl Helper {
         terminate_child(&mut self.child);
     }
 
+    /// Уже загруженный помощник, иначе новый.
+    pub(super) fn ready(helper: Option<Self>, directory: &Path) -> Result<Self, String> {
+        match helper.and_then(|mut helper| helper.alive().then_some(helper)) {
+            Some(helper) => Ok(helper),
+            None => Self::start(directory),
+        }
+    }
+
     /// Передаёт поручение одной строкой: ключи не попадают ни на диск, ни в командную строку.
-    fn assign(mut self, order: &serde_json::Value) -> Result<Child, String> {
+    pub(super) fn assign(mut self, order: &serde_json::Value) -> Result<Child, String> {
         let written = match self.child.stdin.take() {
             Some(mut input) => writeln!(input, "{order}"),
             None => Err(std::io::ErrorKind::BrokenPipe.into()),
@@ -172,12 +185,7 @@ impl TextRequest {
         if config.provider == ModelProvider::LiteLlm && config.base_url.trim().is_empty() {
             return Err("Укажите адрес LiteLLM в настройках Поли.".to_owned());
         }
-        // Готовый помощник мог завершиться, пока ждал.
-        let ready = helper.and_then(|mut helper| matches!(helper.child.try_wait(), Ok(None)).then_some(helper));
-        let helper = match ready {
-            Some(helper) => helper,
-            None => Helper::start(&directory)?,
-        };
+        let helper = Helper::ready(helper, &directory)?;
         let request_path = directory.join(format!("{request_id}.request.json"));
         let result_path = directory.join(format!("{request_id}.result.json"));
         let payload = TextRequestPayload {

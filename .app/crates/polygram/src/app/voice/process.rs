@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::app::paths;
 
@@ -11,6 +12,7 @@ use super::VoiceMessageEvent;
 
 /// Windows ограничивает одну переменную среды 32 767 знаками.
 const INSTRUCTION_LIMIT: usize = 30_000;
+const RESTART: Duration = Duration::from_secs(5);
 
 impl VoiceState {
     pub(super) fn start(&mut self, call: &CallSpec) {
@@ -37,7 +39,9 @@ impl VoiceState {
                 }
             }
             VoiceMode::GeminiLive => {
-                if self.gemini_key.trim().is_empty() {
+                if !self.gemini_key.trim().is_empty() {
+                    return self.start_live(call);
+                } else {
                     self.fail(
                         "Введите ключ Gemini в настройках Поли и нажмите «Сохранить ключ». Локальный режим работает без ключа."
                             .to_owned(),
@@ -76,34 +80,60 @@ impl VoiceState {
             .env("POLYGRAM_VOICE_STATUS", "logs/voice-status.json")
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr));
-        if self.mode == VoiceMode::GeminiLive {
-            command
-                .env("GEMINI_API_KEY", &self.gemini_key)
-                .env("POLYGRAM_GEMINI_LIVE_MODEL", self.live_model())
-                .env("POLYGRAM_POLY_DESCRIPTION", &call.poly_description)
-                .env("POLYGRAM_USER_NAME", &call.user_name)
-                .env("POLYGRAM_CALL_TARGET", &call.target_id);
-            if let Some(instruction) = &call.node_instruction {
-                let instruction: String = instruction.chars().take(INSTRUCTION_LIMIT).collect();
-                command.env("POLYGRAM_NODE_INSTRUCTION", instruction);
-            }
-        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
         match command.spawn() {
-            Ok(child) => {
-                self.child = Some(child);
-                self.status = VoiceStatus {
-                    mode: self.mode.argument().to_owned(),
-                    state: "starting".to_owned(),
-                    ..VoiceStatus::default()
-                };
-                self.last_read = None;
-            }
+            Ok(child) => self.started(child),
             Err(error) => self.fail(format!("Не удалось запустить Поли: {error}")),
+        }
+    }
+
+    fn started(&mut self, child: Child) {
+        self.child = Some(child);
+        self.status = VoiceStatus {
+            mode: self.mode.argument().to_owned(),
+            state: "starting".to_owned(),
+            ..VoiceStatus::default()
+        };
+        self.last_read = None;
+    }
+
+    /// Звонок начинает уже загруженный помощник: микрофон слушает почти сразу после нажатия.
+    fn start_live(&mut self, call: &CallSpec) {
+        let _ = std::fs::remove_file("logs/voice-status.json");
+        let text = |text: &str| text.chars().take(INSTRUCTION_LIMIT).collect::<String>();
+        let order = serde_json::json!({
+            "call": true,
+            "environment": {
+                "GEMINI_API_KEY": self.gemini_key,
+                "POLYGRAM_VOICE_STATUS": "logs/voice-status.json",
+                "POLYGRAM_GEMINI_LIVE_MODEL": self.live_model(),
+                "POLYGRAM_POLY_DESCRIPTION": text(&call.poly_description),
+                "POLYGRAM_USER_NAME": text(&call.user_name),
+                "POLYGRAM_CALL_TARGET": call.target_id,
+                "POLYGRAM_NODE_INSTRUCTION": text(call.node_instruction.as_deref().unwrap_or_default()),
+            },
+        });
+        let child = Helper::ready(self.helper.take(), &self.requests_path).and_then(|helper| helper.assign(&order));
+        match child {
+            Ok(child) => self.started(child),
+            Err(error) => self.fail(error),
+        }
+    }
+
+    /// Пока работает клавиша быстрого звонка, помощник загружен всегда. Иначе он ждёт недолго.
+    pub(super) fn keep_helper_ready(&mut self) {
+        let always = self.quick.ready() && !self.gemini_key.trim().is_empty();
+        if let Some(helper) = self.helper.take_if(|helper| !helper.alive() || !always && helper.idle()) {
+            helper.stop();
+        }
+        // Помощник, который не загружается, не запускается снова и снова.
+        if always && self.helper.is_none() && self.helper_started.is_none_or(|at| at.elapsed() > RESTART) {
+            self.helper_started = Some(Instant::now());
+            self.prepare_text_helper();
         }
     }
 

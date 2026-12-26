@@ -95,6 +95,7 @@ impl PolygramApp {
     pub(crate) fn close_settings(&mut self) {
         self.settings_window.section = None;
         self.claude.forget_typed_secrets();
+        self.voice.stop_choosing_hotkey();
     }
 }
 

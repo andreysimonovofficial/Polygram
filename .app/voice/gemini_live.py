@@ -7,8 +7,8 @@ import uuid
 from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from echo import is_self_echo
 from live_audio import LiveAudio
-from ringback import Ringback
-from status import write_voice_event
+from bridge import PolygramBridge
+from status import VoiceStatus, write_voice_event
 
 
 MODEL = "gemini-4-live"
@@ -166,6 +166,23 @@ def poly_instruction(description, user_name=None):
     return instruction
 
 
+def serve_call():
+    """Начинает звонок в заранее загруженном помощнике. Ошибку показывает окно Polygram."""
+    import sounddevice
+
+    status = VoiceStatus(mode="gemini")
+    try:
+        # Наушники могли подключить, пока помощник ждал звонка.
+        sounddevice._terminate()
+        sounddevice._initialize()
+        asyncio.run(run_gemini_live(PolygramBridge(), status))
+        return 0
+    except Exception as exc:
+        status.fail(safe_error(exc))
+        print(f"Ошибка звонка: {safe_error(exc)}", flush=True)
+        return 1
+
+
 async def run_gemini_live(bridge, status, speech_enabled=True):
     """Запускает устойчивый Live-сеанс и восстанавливает его при обрывах.
 
@@ -178,20 +195,24 @@ async def run_gemini_live(bridge, status, speech_enabled=True):
             "и перезапустите Polygram. Локальный режим работает без ключа."
         )
 
-    ringback = Ringback()
-    if speech_enabled:
-        ringback.start()
+    # Микрофон включается раньше соединения и работает до конца звонка: сказанное ждёт отправки.
+    audio = LiveAudio(status, speech_enabled=speech_enabled)
     try:
-        await _keep_connected(bridge, status, speech_enabled, ringback)
+        try:
+            audio.start()
+        except Exception as exc:
+            raise RuntimeError(f"Микрофон или звук недоступны: {exc}") from exc
+        status.update(state="listening", error="")
+        await _keep_connected(bridge, status, audio)
     finally:
-        ringback.stop()
+        audio.close()
 
 
-async def _keep_connected(bridge, status, speech_enabled, ringback):
+async def _keep_connected(bridge, status, audio):
     from google import genai
 
     client = genai.Client(http_options={"api_version": "v1beta"})
-    live = GeminiLiveSession(bridge, status, speech_enabled=speech_enabled, ringback=ringback)
+    live = GeminiLiveSession(bridge, status, audio)
     delay = 1.0
     attempts = 0
     while True:
@@ -217,10 +238,9 @@ async def _keep_connected(bridge, status, speech_enabled, ringback):
 class GeminiLiveSession:
     """Управляет одним подключением, его звуком, транскриптами и инструментами."""
 
-    def __init__(self, bridge, status, speech_enabled=True, ringback=None):
+    def __init__(self, bridge, status, audio=None):
         self.status = status
-        self.speech_enabled = speech_enabled
-        self.ringback = ringback
+        self.audio = audio
         self.greeted = False
         self.tools = GeminiToolExecutor(
             bridge, status, source_node_id=os.environ.get("POLYGRAM_CALL_TARGET")
@@ -240,20 +260,16 @@ class GeminiLiveSession:
     async def run_once(self, client):
         """Передаёт звук в обе стороны до закрытия текущего WebSocket."""
         config = self.connection_config()
-        audio = LiveAudio(self.status, speech_enabled=self.speech_enabled)
+        audio = self.audio
         self.tools.speech_finished = audio.wait_until_played
         send_task = None
         receive_task = None
         try:
             model = os.environ.get("POLYGRAM_GEMINI_LIVE_MODEL", MODEL)
             async with client.aio.live.connect(model=model, config=config) as session:
-                # Гудки смолкают до включения микрофона, чтобы не попасть в разговор.
-                if self.ringback is not None:
-                    self.ringback.stop()
-                audio.start()
                 self.status.update(state="listening", error="")
                 print("Gemini Live подключён. Поли слушает.", flush=True)
-                await self.greet(session)
+                await self.greet(session, audio)
                 send_task = asyncio.create_task(self._send_audio(session, audio))
                 receive_task = asyncio.create_task(self._receive(session, audio))
                 done, pending = await asyncio.wait(
@@ -274,13 +290,14 @@ class GeminiLiveSession:
                     return_exceptions=True,
                 )
             self.stop_tour_continuation()
-            audio.close()
+            # Ответ оборвался вместе со связью, микрофон продолжает слушать.
+            audio.clear_playback()
+            audio.end_turn()
 
-    async def greet(self, session):
-        """Здоровается один раз за звонок: после обрыва связи разговор продолжается."""
-        if self.greeted:
-            return
-        await session.send_realtime_input(text=GREETING)
+    async def greet(self, session, audio):
+        """Здоровается один раз за звонок и только если человек ещё не начал говорить сам."""
+        if not self.greeted and not audio.heard_speech():
+            await session.send_realtime_input(text=GREETING)
         self.greeted = True
 
     def connection_config(self):

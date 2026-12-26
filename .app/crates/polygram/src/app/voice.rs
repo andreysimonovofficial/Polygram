@@ -3,6 +3,7 @@
 
 mod app_bridge;
 mod config;
+mod hotkey;
 mod inbox;
 pub(crate) mod key_store;
 mod models;

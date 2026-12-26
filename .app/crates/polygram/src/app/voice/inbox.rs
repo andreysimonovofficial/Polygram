@@ -89,9 +89,7 @@ impl VoiceState {
             }
         }
 
-        if let Some(helper) = self.helper.take_if(|helper| helper.idle()) {
-            helper.stop();
-        }
+        self.keep_helper_ready();
         if let Some(request) = self.text_request.as_mut() {
             if let Some(event) = request.poll() {
                 self.text_request = None;

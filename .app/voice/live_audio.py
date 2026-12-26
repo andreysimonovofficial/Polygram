@@ -4,8 +4,9 @@ import asyncio
 import queue
 import threading
 import time
+from functools import partial
 
-from audio import pcm16_level
+from audio import Resampler, open_stream, pcm16_level, short_tone
 from echo import BARGE_IN, SUPPRESS, WAIT, EchoGate
 
 
@@ -15,12 +16,21 @@ ECHO_GRACE = 0.8
 ECHO_TAIL = 0.4
 # Сколько не играть остаток прерванного ответа, если сервер не подтвердил прерывание.
 DISCARD_LIMIT = 3.0
+# Частоты, которые понимает модель.
+INPUT_RATE = 16000
+OUTPUT_RATE = 24000
+# Полминуты речи по 50 мс: столько ждёт отправки, пока соединения ещё нет.
+INPUT_LIMIT = 600
+# Громкость и длительность, с которых звук до соединения считается речью, а не шумом.
+SPEECH_LEVEL = 0.08
+SPEECH_CHUNKS = 5
 
 
 class LiveAudio:
     """Связывает PortAudio с asyncio и поддерживает мгновенное прерывание ответа.
 
-    Вход: моно PCM16, 16 кГц. Выход: моно PCM16, 24 кГц. Входная очередь
+    Для модели вход — моно PCM16, 16 кГц, выход — моно PCM16, 24 кГц. Если устройство
+    работает на другой частоте, звук пересчитывается. Входная очередь
     ограничена. Выходная нет: модель присылает ответ быстрее, чем он звучит, и любое
     ограничение вырезает куски речи.
     """
@@ -38,36 +48,45 @@ class LiveAudio:
         self.barging = False
         self.barge_buffer = []
         self.loop = asyncio.get_running_loop()
-        self.input_chunks = asyncio.Queue(maxsize=100)
+        self.input_chunks = asyncio.Queue(maxsize=INPUT_LIMIT)
         self.playback_chunks = queue.Queue()
         self.playback_remainder = b""
         self.playback_lock = threading.Lock()
+        self.from_microphone = Resampler(INPUT_RATE, INPUT_RATE)
+        self.to_speaker = Resampler(OUTPUT_RATE, OUTPUT_RATE)
+        self.loud_chunks = 0
         self.active = True
         self.input_stream = None
         self.output_stream = None
 
     def start(self):
-        """Открывает микрофон и, если включена речь, поток воспроизведения."""
+        """Сразу открывает микрофон, затем поток воспроизведения с коротким сигналом «говорите»."""
         import sounddevice
 
-        self.echo_gate.start()
-        self.input_stream = sounddevice.RawInputStream(
-            samplerate=16000,
-            blocksize=800,
-            dtype="int16",
-            channels=1,
-            callback=self._input_callback,
+        own_rate = sounddevice.query_devices(kind="input")["default_samplerate"]
+        self.input_stream = open_stream(
+            partial(sounddevice.RawInputStream, callback=self._input_callback),
+            INPUT_RATE,
+            own_rate,
+            self._listen_at,
         )
-        self.input_stream.start()
+        # Модель эха загружается секунды; до первого ответа Поли она не нужна.
+        threading.Thread(target=self.echo_gate.start, daemon=True).start()
         if self.speech_enabled:
-            self.output_stream = sounddevice.RawOutputStream(
-                samplerate=24000,
-                blocksize=1200,
-                dtype="int16",
-                channels=1,
-                callback=self._output_callback,
+            own_rate = sounddevice.query_devices(kind="output")["default_samplerate"]
+            self.output_stream = open_stream(
+                partial(sounddevice.RawOutputStream, callback=self._output_callback),
+                OUTPUT_RATE,
+                own_rate,
+                self._speak_at,
             )
-            self.output_stream.start()
+            self.playback_chunks.put(short_tone(self.to_speaker.target))
+
+    def _listen_at(self, rate):
+        self.from_microphone = Resampler(rate, INPUT_RATE)
+
+    def _speak_at(self, rate):
+        self.to_speaker = Resampler(OUTPUT_RATE, rate)
 
     def close(self):
         """Останавливает оба аудиопотока и отбрасывает ещё не сыгранный ответ."""
@@ -82,6 +101,10 @@ class LiveAudio:
         self.input_stream = None
         self.output_stream = None
         self.clear_playback()
+
+    def heard_speech(self):
+        """Человек уже говорит: здороваться первой Поли не нужно."""
+        return self.loud_chunks >= SPEECH_CHUNKS
 
     async def read_input(self):
         """Ожидает следующий фрагмент микрофона без блокировки event loop."""
@@ -98,7 +121,7 @@ class LiveAudio:
             self.barge_buffer.clear()
         self.playback_active = True
         self.barging = False
-        self.playback_chunks.put(bytes(data))
+        self.playback_chunks.put(self.to_speaker.convert(bytes(data)))
 
     def end_turn(self):
         """Ответ закончен или прерван сервером: следующий звук относится к новому."""
@@ -140,8 +163,10 @@ class LiveAudio:
     def _input_callback(self, indata, frames, time_info, stream_status):
         if not self.active:
             return
-        data = bytes(indata)
-        self.status.set_level(pcm16_level(data))
+        data = self.from_microphone.convert(bytes(indata))
+        level = pcm16_level(data)
+        self.loud_chunks += level >= SPEECH_LEVEL
+        self.status.set_level(level)
         try:
             self.loop.call_soon_threadsafe(self._route_input, data)
         except RuntimeError:

@@ -4,6 +4,63 @@ import math
 from array import array
 
 
+class Resampler:
+    """Переводит поток моно PCM16 с одной частоты на другую, без щелчков между фрагментами."""
+
+    def __init__(self, source, target):
+        self.source = source
+        self.target = target
+        self.previous = 0
+        # Место следующего отсчёта между прошлым и новым, в долях 1/target.
+        self.position = 0
+
+    def convert(self, data):
+        if self.source == self.target:
+            return data
+        samples = array("h")
+        samples.frombytes(data)
+        if self.source > self.target:
+            # Соседние отсчёты сглаживаются, чтобы понижение частоты не добавило свиста.
+            samples = [(left + right) // 2 for left, right in zip(samples, [*samples[1:], samples[-1]])]
+        result = array("h")
+        previous, position = self.previous, self.position
+        for sample in samples:
+            while position < self.target:
+                result.append(previous + (sample - previous) * position // self.target)
+                position += self.source
+            position -= self.target
+            previous = sample
+        self.previous, self.position = previous, position
+        return result.tobytes()
+
+
+def open_stream(create, wanted, own_rate, prepare):
+    """Включает звук на нужной частоте, а если устройство её не умеет — на его собственной."""
+    failure = None
+    for rate in dict.fromkeys((wanted, int(own_rate), 48000, 44100)):
+        stream = None
+        try:
+            stream = create(samplerate=rate, blocksize=rate // 20, dtype="int16", channels=1)
+            # Первый звук может прийти сразу после запуска.
+            prepare(rate)
+            stream.start()
+            return stream
+        except Exception as exc:
+            failure = failure or exc
+            if stream is not None:
+                stream.close()
+    raise failure
+
+
+def short_tone(rate=24000, seconds=0.09, frequency=880, volume=0.08):
+    """Тихий сигнал «микрофон включён»: моно PCM16 с плавными краями, чтобы не щёлкал."""
+    count = int(rate * seconds)
+    return array("h", (
+        int(32767 * volume * math.sin(math.pi * index / count) * math.sin(2 * math.pi * frequency * index / rate))
+        for index in range(count)
+    )).tobytes()
+
+
 def pcm16_level(data):
     """Возвращает громкость 0..1 и корректно разбирает байты CFFI."""
     samples = array("h")

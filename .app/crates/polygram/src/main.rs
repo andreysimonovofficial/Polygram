@@ -47,6 +47,7 @@ fn main() -> eframe::Result {
         if let Err(error) = app.enable_mcp(&cc.egui_ctx) {
             eprintln!("Не удалось запустить локальный MCP-канал: {error}");
         }
+        app.start_quick_call(&cc.egui_ctx);
         Box::new(app)
     })
 }

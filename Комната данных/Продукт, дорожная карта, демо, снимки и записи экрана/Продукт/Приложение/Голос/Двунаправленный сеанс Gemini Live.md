@@ -23,21 +23,21 @@
 
 `call_instruction()` выбирает собеседника звонка: при заданной `POLYGRAM_NODE_INSTRUCTION` отвечает Отдел или Процесс со своим контекстом и общими правилами звонка `CALL_RULES`, иначе — Поли.
 
-`run_gemini_live(bridge,status,speech_enabled)` требует GEMINI_API_KEY или GOOGLE_API_KEY и включает [[Гудки вызова.md]]; при любом исходе звонка они смолкают. `_keep_connected` создаёт SDK client и `GeminiLiveSession` и восстанавливает связь. После ошибки `safe_error` очищает секреты, `is_fatal_error` прекращает reconnect. Нефатальные ошибки меняют state на reconnecting, ждут 1,2,4,8,15 секунд с ограничением 15; после пяти подряд попыток выбрасывается ошибка. Успешный сеанс сбрасывает attempts/delay. CancelledError пробрасывается.
+`run_gemini_live(bridge,status,speech_enabled)` требует GEMINI_API_KEY или GOOGLE_API_KEY и сразу, до соединения, включает [[Аудио в реальном времени.md]]: один микрофон работает весь звонок. Сказанное до соединения или во время обрыва связи ждёт отправки. `serve_call` начинает такой звонок в заранее загруженном помощнике и заново читает список звуковых устройств. `_keep_connected` создаёт SDK client и `GeminiLiveSession` и восстанавливает связь. После ошибки `safe_error` очищает секреты, `is_fatal_error` прекращает reconnect. Нефатальные ошибки меняют state на reconnecting, ждут 1,2,4,8,15 секунд с ограничением 15; после пяти подряд попыток выбрасывается ошибка. Успешный сеанс сбрасывает attempts/delay. CancelledError пробрасывается.
 
 # GeminiLiveSession
 
-Поля: status, speech_enabled, tools `GeminiToolExecutor` с `source_node_id` из `POLYGRAM_CALL_TARGET`, задача продолжения экскурсии `tour_task`, `resumption_handle`, `input_text`, `output_text`, `input_open`, `output_open`, случайный `session_id`, `turn_sequence`, `turn_emitted`, `creation_completed`, `tool_failed`.
+Поля: status, audio, tools `GeminiToolExecutor` с `source_node_id` из `POLYGRAM_CALL_TARGET`, задача продолжения экскурсии `tour_task`, `resumption_handle`, `input_text`, `output_text`, `input_open`, `output_open`, случайный `session_id`, `turn_sequence`, `turn_emitted`, `creation_completed`, `tool_failed`.
 
 `connection_config()` включает AUDIO response, системную инструкцию `call_instruction()` (описание Поли берётся из переменной `POLYGRAM_POLY_DESCRIPTION`), ru-RU speech, транскрипты ввода с Polygram/Полиграм/Поли и вывода, sliding window, session resumption handle при наличии, automatic activity detection с низкой чувствительностью к началу речи, prefix 200 мс/silence 600 мс и declarations инструментов.
 
-`run_once(client)` выбирает model, открывает WebSocket, останавливает гудки, запускает [[Аудио в реальном времени.md]], переводит state в listening, просит собеседника поздороваться и создаёт задачи `_send_audio` и `_receive`. `asyncio.wait(FIRST_COMPLETED)` отменяет оставшуюся задачу, собирает исключения и вызывает `result()` завершённой. `finally` отменяет незавершённые задачи, собирает обе и закрывает audio.
+`run_once(client)` выбирает model, открывает WebSocket, переводит state в listening, просит собеседника поздороваться и создаёт задачи `_send_audio` и `_receive`. `asyncio.wait(FIRST_COMPLETED)` отменяет оставшуюся задачу, собирает исключения и вызывает `result()` завершённой. `finally` отменяет незавершённые задачи, собирает обе и убирает недоигранный ответ; микрофон продолжает слушать.
 
 `_send_audio` бесконечно читает входной chunk и отправляет Blob `audio/pcm;rate=16000`. `_receive` перебирает ответы session и делегирует `handle_response`.
 
 # Приветствие
 
-`greet(session)` отправляет модели `GREETING`: начать разговор одной короткой фразой от своего имени и не вызывать инструменты. Слова приветствия выбирает сам собеседник — Поли, Отдел или Процесс. Приветствие звучит один раз за звонок: после обрыва связи разговор продолжается без него.
+`greet(session, audio)` отправляет модели `GREETING`: начать разговор одной короткой фразой от своего имени и не вызывать инструменты. Слова приветствия выбирает сам собеседник — Поли, Отдел или Процесс. Приветствие звучит один раз за звонок: после обрыва связи разговор продолжается без него. Если человек заговорил раньше соединения, приветствия нет: собеседник сразу отвечает ему.
 
 # Продолжение экскурсии
 
@@ -64,7 +64,6 @@
 Теги: #API #Gemini #Python #Аудио #Голос #Иконка #Код #Модуль #Ошибка #Событие
 
 [[Аудио в реальном времени.md]]
-[[Гудки вызова.md]]
 [[Защита от самопрослушивания.md]]
 [[Инструменты Gemini.md]]
 [[События и статусы Python-голоса.md]]

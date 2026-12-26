@@ -25,7 +25,7 @@ def main():
         help="Автономная Поли или облачный Gemini Live",
     )
     parser.add_argument("--text", help="Выполнить одну команду текстом без микрофона")
-    parser.add_argument("--wait-request", action="store_true", help="Ждать одно текстовое поручение Polygram")
+    parser.add_argument("--wait-request", action="store_true", help="Ждать одно поручение или звонок Polygram")
     parser.add_argument("--no-speech", action="store_true", help="Не произносить ответы")
     parser.add_argument("--devices", action="store_true", help="Показать звуковые устройства")
     parser.add_argument("--once", action="store_true", help="Завершиться после одной голосовой команды")

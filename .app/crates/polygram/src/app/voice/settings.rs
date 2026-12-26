@@ -4,10 +4,35 @@ use egui::{RichText, Ui};
 use polygram_canvas::Theme;
 
 use super::{
-    key_store, models::GeminiModel, ModelCapability, ModelProvider, VoiceMode, VoiceState,
+    hotkey::Hotkey, key_store, models::GeminiModel, ModelCapability, ModelProvider, VoiceMode, VoiceState,
     DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
 use crate::app::design;
+
+fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
+    let quick = &mut state.quick;
+    design::section_title(ui, theme, "Клавиша быстрого звонка");
+    ui.horizontal(|ui| {
+        let title = if quick.choosing { "Нажмите клавиши…".to_owned() } else { quick.hotkey.title() };
+        if design::secondary_button(ui, theme, &title).clicked() {
+            quick.choose(!quick.choosing);
+        }
+        if quick.hotkey != Hotkey::Off && design::secondary_button(ui, theme, "Выключить").clicked() {
+            quick.turn_off();
+        }
+    });
+    ui.add_space(6.0);
+    let hint = if quick.choosing {
+        "Дважды нажмите Ctrl, Alt, Shift или Win, либо сочетание, например Ctrl + Alt + P. Esc — отмена."
+    } else {
+        "Начинает разговор с Поли из любой программы. Повторное нажатие завершает звонок."
+    };
+    design::muted(ui, theme, hint);
+    if !quick.notice.is_empty() {
+        design::muted(ui, theme, &quick.notice);
+    }
+    ui.add_space(24.0);
+}
 
 pub(crate) fn render_settings(
     ui: &mut Ui,
@@ -24,6 +49,7 @@ pub(crate) fn render_settings(
     let mut delete_litellm_key = false;
     let mut refresh_models = false;
 
+    render_hotkey(ui, state, theme);
     design::section_title(ui, theme, "Режим голосового разговора");
     ui.add_enabled_ui(!state.active(), |ui| {
         egui::ComboBox::from_id_salt("voice_mode_selector")

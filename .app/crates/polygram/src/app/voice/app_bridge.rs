@@ -72,6 +72,9 @@ fn session_last<'a>(
 impl PolygramApp {
     /// Принимает финальные сообщения и удаляет JSON только после durable-сохранения.
     pub(crate) fn tick_voice(&mut self) {
+        if self.voice.quick.pressed() {
+            self.quick_call();
+        }
         self.end_call_with_deleted_node();
         let events = self.voice.tick();
         if !events.is_empty() {
@@ -531,6 +534,20 @@ impl PolygramApp {
                     open_label: "Открыть".to_owned(),
                 }
             });
+        }
+    }
+
+    /// Включает клавишу быстрого звонка.
+    pub fn start_quick_call(&mut self, ctx: &egui::Context) {
+        self.voice.quick.start(ctx);
+    }
+
+    /// Клавиша звонит Поли, а во время любого звонка кладёт трубку.
+    fn quick_call(&mut self) {
+        if self.voice.active() {
+            self.voice.stop();
+        } else {
+            self.toggle_call(&SidebarTarget::poly());
         }
     }
 

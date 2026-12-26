@@ -10,6 +10,7 @@ use super::config::{
     NodeModelSource, ResolvedNodeModel, VoiceMode, DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL,
     DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
+use super::hotkey::QuickCall;
 use super::key_store;
 use super::models;
 use super::protocol::{VoiceMessageEvent, VoiceStatus};
@@ -48,6 +49,8 @@ pub struct VoiceState {
     pub(super) text_request: Option<text_request::TextRequest>,
     /// Помощник, загруженный заранее для следующего поручения.
     pub(super) helper: Option<text_request::Helper>,
+    pub(super) helper_started: Option<Instant>,
+    pub(super) quick: QuickCall,
     pub(super) pending_text_requests: VecDeque<text_request::TextRequestSpec>,
     pub(super) pending_events: Vec<VoiceMessageEvent>,
     pub(super) events_path: PathBuf,
@@ -96,6 +99,8 @@ impl Default for VoiceState {
             key_notice: String::new(),
             text_request: None,
             helper: None,
+            helper_started: None,
+            quick: QuickCall::default(),
             pending_text_requests: VecDeque::new(),
             pending_events: Vec::new(),
             events_path: PathBuf::from("logs/poly-events"),
@@ -106,6 +111,13 @@ impl Default for VoiceState {
 }
 
 impl VoiceState {
+    /// Закрытое окно настроек клавишу больше не выбирает.
+    pub(crate) fn stop_choosing_hotkey(&mut self) {
+        if self.quick.choosing {
+            self.quick.choose(false);
+        }
+    }
+
     pub(crate) fn mark_notes_changed(&mut self) {
         self.notes_revision = self.notes_revision.saturating_add(1);
     }

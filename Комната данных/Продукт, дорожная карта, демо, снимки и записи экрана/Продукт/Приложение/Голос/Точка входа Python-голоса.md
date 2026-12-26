@@ -6,11 +6,11 @@ CLI объединяет локальную Поли и Gemini Live в одно�
 
 # Аргументы и режимы
 
-`--mode local|gemini` (local по умолчанию), `--text`, `--request-file`, `--result-file`, `--no-speech`, `--devices`, `--once`.
+`--mode local|gemini` (local по умолчанию), `--text`, `--wait-request`, `--no-speech`, `--devices`, `--once`.
 
 `--devices` печатает `sounddevice.query_devices()` и завершает работу до создания моста. Иначе создаётся [[События и статусы Python-голоса.md]] `VoiceStatus`; без `--text` состояние starting.
 
-`--request-file` разрешён только Gemini: вызывается [[Текстовые поручения Gemini.md]] `run_text_request`; result по умолчанию `<request>.result.json`, код возврата становится SystemExit.
+`--wait-request` загружает библиотеки заранее и ждёт одно поручение или звонок: вызывается [[Текстовые поручения Gemini.md]] `serve_text_request`, код возврата становится SystemExit.
 
 Далее создаётся [[Локальный MCP-мост Python.md]]:
 - Gemini + text → `run_gemini_text` через asyncio и печать ответа;

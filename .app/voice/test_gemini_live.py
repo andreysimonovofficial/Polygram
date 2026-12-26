@@ -219,7 +219,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.01)
                 self.assertEqual(len(self.session.texts), expected, text)
 
-    async def test_call_rings_until_connected_and_greets_only_once(self):
+    async def test_microphone_listens_before_connection_and_survives_a_reconnect(self):
         steps = []
         session = self.session
 
@@ -232,6 +232,8 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
                 return False
 
         class CallAudio(FakeAudio):
+            speaking = False
+
             def __init__(self, *_, **__):
                 super().__init__()
 
@@ -239,7 +241,13 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
                 steps.append("microphone")
 
             def close(self):
-                pass
+                steps.append("closed")
+
+            async def wait_until_played(self):
+                return True
+
+            def heard_speech(self):
+                return self.speaking
 
         async def finished(*_):
             return None
@@ -247,36 +255,42 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         client = SimpleNamespace(
             aio=SimpleNamespace(live=SimpleNamespace(connect=lambda **_: Connection()))
         )
-        ringback = SimpleNamespace(stop=lambda: steps.append("silence"))
-        live = GeminiLiveSession(FakeBridge(), self.status, ringback=ringback)
-        live._send_audio = finished
-        live._receive = finished
-        with patch.object(gemini_live, "LiveAudio", CallAudio):
-            await live.run_once(client)
-            self.assertEqual(steps, ["connected", "silence", "microphone"])
-            await live.run_once(client)
-        self.assertEqual(session.texts, [GREETING])
 
-    async def test_ringing_stops_when_the_call_fails(self):
-        steps = []
-        ringback = SimpleNamespace(
-            start=lambda: steps.append("ring"), stop=lambda: steps.append("silence")
-        )
-
-        async def failed(*_):
-            raise RuntimeError("нет связи")
+        async def two_connections(bridge, status, audio):
+            live = GeminiLiveSession(bridge, status, audio)
+            live._send_audio = finished
+            live._receive = finished
+            await live.run_once(client)
+            await live.run_once(client)
 
         with (
             patch.dict(os.environ, {"GEMINI_API_KEY": "key"}),
-            patch.object(gemini_live, "Ringback", lambda: ringback),
-            patch.object(gemini_live, "_keep_connected", failed),
+            patch.object(gemini_live, "LiveAudio", CallAudio),
+            patch.object(gemini_live, "_keep_connected", two_connections),
         ):
-            with self.assertRaises(RuntimeError):
+            await gemini_live.run_gemini_live(FakeBridge(), self.status)
+            self.assertEqual(steps, ["microphone", "connected", "connected", "closed"])
+            self.assertEqual(session.texts, [GREETING])
+            # Человек заговорил раньше соединения: Поли отвечает ему, а не здоровается поверх.
+            session.texts.clear()
+            CallAudio.speaking = True
+            await gemini_live.run_gemini_live(FakeBridge(), self.status)
+        self.assertEqual(session.texts, [])
+
+    async def test_missing_microphone_is_explained(self):
+        class Silent(FakeAudio):
+            def __init__(self, *_, **__):
+                super().__init__()
+
+            def start(self):
+                raise OSError("нет устройства")
+
+            def close(self):
+                pass
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "key"}), patch.object(gemini_live, "LiveAudio", Silent):
+            with self.assertRaisesRegex(RuntimeError, "Микрофон"):
                 await gemini_live.run_gemini_live(FakeBridge(), self.status)
-            self.assertEqual(steps, ["ring", "silence"])
-            with self.assertRaises(RuntimeError):
-                await gemini_live.run_gemini_live(FakeBridge(), self.status, speech_enabled=False)
-        self.assertEqual(steps, ["ring", "silence", "silence"])
 
     def test_tour_is_a_separate_opt_in_live_interaction(self):
         config = self.live.connection_config()

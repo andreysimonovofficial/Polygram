@@ -1,9 +1,53 @@
 """Проверки ограниченных очередей и прерывания PCM-воспроизведения."""
 
 import asyncio
+import math
 import unittest
+from array import array
 
-from live_audio import LiveAudio
+from audio import Resampler, open_stream
+from live_audio import INPUT_LIMIT, LiveAudio
+
+
+class DeviceRateTests(unittest.TestCase):
+    def test_sound_keeps_length_volume_and_pitch(self):
+        for source, target in ((44100, 16000), (48000, 16000), (24000, 44100), (24000, 48000)):
+            tone = array("h", (int(10000 * math.sin(2 * math.pi * 440 * i / source)) for i in range(source)))
+            resampler = Resampler(source, target)
+            block = source // 20
+            result = array("h")
+            for start in range(0, source, block):
+                result.frombytes(resampler.convert(tone[start:start + block].tobytes()))
+            self.assertAlmostEqual(len(result), target, delta=2)
+            rms = math.sqrt(sum(sample * sample for sample in result) / len(result))
+            self.assertAlmostEqual(rms, 7071, delta=100)
+            rises = sum(1 for left, right in zip(result, result[1:]) if left < 0 <= right)
+            self.assertAlmostEqual(rises, 440, delta=2)
+            # На стыках фрагментов нет скачков.
+            steepest = 10000 * 2 * math.pi * 440 / target
+            self.assertLess(max(abs(right - left) for left, right in zip(result, result[1:])), steepest * 1.2)
+
+    def test_device_without_the_wanted_rate_uses_its_own(self):
+        tried, prepared = [], []
+
+        class Stream:
+            def __init__(self, samplerate, **_):
+                tried.append(samplerate)
+                if samplerate != 44100:
+                    raise OSError("частота не поддерживается")
+
+            def start(self):
+                self.started = True
+
+        self.assertTrue(open_stream(Stream, 16000, 44100.0, prepared.append).started)
+        self.assertEqual((tried, prepared), ([16000, 44100], [44100]))
+
+    def test_missing_device_reports_the_first_reason(self):
+        def create(samplerate, **_):
+            raise OSError(str(samplerate))
+
+        with self.assertRaisesRegex(OSError, "16000"):
+            open_stream(create, 16000, 44100.0, lambda rate: None)
 
 
 class FakeStatus:
@@ -19,12 +63,25 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         self.audio.close()
 
     async def test_input_queue_drops_oldest_audio_instead_of_growing(self):
-        for _ in range(100):
+        for _ in range(INPUT_LIMIT):
             self.audio._enqueue_input(b"old")
         self.audio._enqueue_input(b"new")
-        self.assertEqual(self.audio.input_chunks.qsize(), 100)
-        chunks = [await self.audio.read_input() for _ in range(100)]
+        self.assertEqual(self.audio.input_chunks.qsize(), INPUT_LIMIT)
+        chunks = [await self.audio.read_input() for _ in range(INPUT_LIMIT)]
         self.assertEqual(chunks[-1], b"new")
+
+    async def test_words_said_before_connection_wait_in_order(self):
+        quiet, loud = bytes(1600), b"\x00\x20" * 800
+        for chunk in (quiet, loud, loud, loud, loud, loud):
+            self.audio._input_callback(chunk, 800, None, None)
+        await asyncio.sleep(0)
+        self.assertTrue(self.audio.heard_speech())
+        self.assertEqual([await self.audio.read_input() for _ in range(6)], [quiet] + [loud] * 5)
+
+    async def test_noise_is_not_speech(self):
+        for _ in range(100):
+            self.audio._input_callback(b"\x40\x00" * 800, 800, None, None)
+        self.assertFalse(self.audio.heard_speech())
 
     async def test_interruption_clears_all_unplayed_model_audio(self):
         self.audio.play(b"1234")

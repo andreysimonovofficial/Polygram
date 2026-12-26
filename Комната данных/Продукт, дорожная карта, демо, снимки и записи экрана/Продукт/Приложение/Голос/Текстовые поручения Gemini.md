@@ -28,6 +28,10 @@ Declarations преобразуются в OpenAI tools `{type:function,function
 
 До 16 POST выполняются в `asyncio.to_thread` с timeout 145. Ошибка сети очищается `safe_error`. Первый message добавляется в историю. Tool calls разбирают arguments как #JSON (ошибка → `{}`), выполняются и добавляются role=tool с call ID. Финальный content сохраняется speaking, а после удачного создания должен заменяться на «Готово.» — как у Gemini. В текущем коде признаки `creation_completed` и `tool_failed` в `run_litellm_text` не получают начального значения, оно ошибочно задано в `run_gemini_text`; поэтому обращение к ним завершится ошибкой Python. Пустой content и превышение шагов отклоняются.
 
+# Помощник, загруженный заранее
+
+`serve_text_request(stream)` загружает библиотеки и ждёт одну строку JSON. `environment` дополняет переменные среды. `call: true` начинает звонок через `serve_call` ([[Двунаправленный сеанс Gemini Live.md]]), иначе исполняется поручение из файлов `request` и `result`. Пустой ввод завершает помощника.
+
 # Файловый контур
 
 `run_text_request(request_path,result_path,runner=run_gemini_text)` гарантирует один terminal #JSON:

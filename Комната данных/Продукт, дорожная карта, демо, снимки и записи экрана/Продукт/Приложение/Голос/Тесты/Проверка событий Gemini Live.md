@@ -16,8 +16,8 @@ FakeStatus хранит updates/state/heard/response; FakeAudio — played/clear
 8. `test_poly_description_extends_live_prompt_only_when_set`: пробелы вместо описания инструкцию не меняют, непустой текст добавляется в конец.
 9. `test_tour_goes_on_after_a_story_and_waits_after_a_question`: после рассказа экскурсия продолжается сама, после вопроса ждёт ответа, а обычный ответ её не запускает.
 10. `test_call_to_a_node_speaks_for_that_node`: звонок Процессу использует его инструкцию, правила звонка и его id как отправителя.
-11. `test_call_rings_until_connected_and_greets_only_once`: гудки смолкают после подключения и до включения микрофона; при повторном подключении приветствия нет.
-12. `test_ringing_stops_when_the_call_fails`: после неудачного звонка гудки смолкают, а без речи не включаются.
+11. `test_microphone_listens_before_connection_and_survives_a_reconnect`: микрофон включается раньше соединения и один на весь звонок; приветствие звучит один раз, а если человек уже говорит — не звучит.
+12. `test_missing_microphone_is_explained`: недоступный микрофон даёт понятную ошибку.
 
 Теги: #API #Gemini #Python #Аудио #Голос #Код #Тест #Экскурсия
 
