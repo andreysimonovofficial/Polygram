@@ -32,7 +32,7 @@ function Start-Gateway {
     # Токен виден только процессу шлюза: туннель запускается без него.
     $env:POLYGRAM_REMOTE_TOKEN = (Get-Content (Join-Path $Root 'token-polygram.txt') -Raw).Trim()
     $env:POLYGRAM_REMOTE_BIND = '127.0.0.1:47655'
-    $env:POLYGRAM_REMOTE_PUBLIC_HOST = 'mcp.polygram.id'
+    $env:POLYGRAM_REMOTE_PUBLIC_HOST = 'remote.polygram.id'
     $env:POLYGRAM_MCP_CONNECTION = $Connection
     try {
         Start-Process $Gateway '--remote-gateway' -WindowStyle Hidden -PassThru `

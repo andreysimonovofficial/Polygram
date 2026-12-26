@@ -9,7 +9,7 @@
 # Решение
 
 1. Наружу ведёт один именованный туннель Cloudflare; входящие порты не открываются.
-2. `mcp.polygram.id/mcp` ведёт в локальный шлюз Polygram, `obsidian.polygram.id/mcp` — в плагин MCP Connector. Остальные пути получают 404.
+2. `remote.polygram.id/mcp` ведёт в локальный шлюз Polygram, `obsidian.polygram.id/mcp` — в плагин MCP Connector. Остальные пути получают 404.
 3. У каждого адреса свой токен в заголовке `Authorization`; без него ответ 401.
 4. Облачному токену Obsidian разрешены чтение и правка хранилища, но запрещены команды Obsidian, шаблоны и внешние запросы.
 5. Токены, настройки туннеля и журналы лежат в `%USERPROFILE%\.polygram-remote`, вне хранилища и git.

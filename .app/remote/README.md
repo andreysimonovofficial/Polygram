@@ -13,7 +13,7 @@
 
 | Имя | Адрес | Файл с токеном |
 | --- | --- | --- |
-| Polygram | `https://mcp.polygram.id/mcp` | `%USERPROFILE%\.polygram-remote\token-polygram.txt` |
+| Polygram | `https://remote.polygram.id/mcp` | `%USERPROFILE%\.polygram-remote\token-polygram.txt` |
 | Obsidian | `https://obsidian.polygram.id/mcp` | `%USERPROFILE%\.polygram-remote\token-obsidian.txt` |
 
 В заголовке запроса `Authorization` указывается `Bearer`, пробел и содержимое файла.
