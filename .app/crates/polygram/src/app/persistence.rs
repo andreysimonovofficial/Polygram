@@ -142,6 +142,9 @@ pub struct ViewSnapshot {
     /// «выключено» у всех, кто не открывал окно экспериментов.
     #[serde(default)]
     pub old_lines: bool,
+    /// Выбранный цвет фона карты; `None` — цвет темы.
+    #[serde(default)]
+    pub map_background: Option<[u8; 3]>,
     #[serde(flatten)]
     legacy_metrics_screen: LegacyMetricsScreen,
 }
@@ -169,6 +172,7 @@ impl Default for ViewSnapshot {
             native_window: NativeWindowSnapshot::default(),
             log_panel_open: false,
             old_lines: false,
+            map_background: None,
             legacy_metrics_screen: LegacyMetricsScreen::default(),
         }
     }
@@ -225,6 +229,7 @@ impl WorkspaceSnapshot {
                 native_window: app.window,
                 log_panel_open: app.log_panel_open,
                 old_lines: app.canvas.old_lines(),
+                map_background: app.canvas.background(),
                 legacy_metrics_screen: LegacyMetricsScreen::default(),
             },
         }
@@ -287,6 +292,7 @@ impl WorkspaceSnapshot {
         app.voice.set_litellm_base_url(view.litellm_base_url);
         app.window = view.native_window.sanitized();
         app.canvas.set_old_lines(view.old_lines);
+        app.canvas.set_background(view.map_background);
         app.selected_objects = view
             .selected_objects
             .into_iter()

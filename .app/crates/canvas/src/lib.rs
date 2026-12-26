@@ -100,6 +100,17 @@ impl Canvas {
         self.edge_layer.old_paths()
     }
 
+    /// Цвет фона карты под сеткой точек; `None` возвращает цвет темы.
+    pub fn set_background(&mut self, color: Option<[u8; 3]>) {
+        self.theme.bg = color.map_or(Theme::dark().bg, |[r, g, b]| egui::Color32::from_rgb(r, g, b));
+    }
+
+    /// Выбранный цвет фона, если он отличается от цвета темы.
+    pub fn background(&self) -> Option<[u8; 3]> {
+        let color = self.theme.bg;
+        (color != Theme::dark().bg).then(|| [color.r(), color.g(), color.b()])
+    }
+
     /// Returns the size of one cell in pixels, accounting for zoom.
     pub fn cell_px(&self) -> f32 {
         self.cell_size * self.camera.zoom
