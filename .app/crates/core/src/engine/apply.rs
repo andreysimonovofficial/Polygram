@@ -8,6 +8,15 @@ use crate::{
 use super::Engine;
 
 impl Engine {
+    /// Пересчитывает Запросы, время которых наступило. `true` — статусы изменились.
+    pub fn tick_time(&mut self) -> bool {
+        let changed = self.vals.mark_due(&self.hier, crate::types::local_clock(chrono::Utc::now()));
+        if changed {
+            finish(self);
+        }
+        changed
+    }
+
     pub fn apply(&mut self, _scope: Scope, cmd: Command) -> Result<crate::command::Applied> {
         let journal_command = cmd.is_durable().then(|| cmd.clone());
         let result = crate::commands::exec(self, cmd);

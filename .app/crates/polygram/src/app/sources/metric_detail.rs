@@ -251,6 +251,7 @@ fn kind_label(kind: MetricKind) -> &'static str {
         MetricKind::Text => "Текст",
         MetricKind::Date => "Дата",
         MetricKind::Deadline => "Срок",
+        MetricKind::Repeat => "Повтор",
         _ => "Другой",
     }
 }

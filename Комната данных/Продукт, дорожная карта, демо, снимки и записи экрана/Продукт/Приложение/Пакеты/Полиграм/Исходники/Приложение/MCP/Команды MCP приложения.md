@@ -6,13 +6,13 @@
 
 # Диспетчер
 
-- `get_workspace` → [[Санитизированное состояние MCP.md]]; `get_execution_status` → production.
+- `get_workspace` → [[Санитизированное состояние MCP.md]]; `get_execution_status` → [[Работа по Запросу.md]].
 - `fix_task` записывает задачу в To-Do пользователя, Поли, Отдела или Процесса.
 - `mark_result` отмечает последний ответ Процесса результатом и записывает значения показателей; правила — в [[Отметить как результат.md]].
 - `send_message` требует text. С `source_id` сообщение проходит маршрут [[Агенты узлов.md]] `route_node_message` с `hop` и `widgets`; ответ содержит фактические `reply_queued` и `reply_error`. Без `source_id` работает прежний вариант: сообщение в чат Поли или существующего объекта с дедупликацией event_id.
 - `configure_node` и `configure_node_models` настраивают сущность и модели узлов.
 - `request_secret`, `authorize_source`, `get_google_oauth_status` обслуживают защищённые подключения.
-- `apply_template`, `control_execution`, `configure_model`, `set_enterprise_folder` делегируются профильным контурам.
+- `control_execution`, `create_image`, `configure_model` делегируются профильным контурам.
 - list/get_source используют sanitized source_json.
 - create/rename/move/set_icon/focus/delete объектов → [[Команды объектов MCP.md]]; set_description → [[Описания объектов MCP.md]].
 - add/update/delete/connect/disconnect метрик → [[Команды показателей MCP.md]].
@@ -23,7 +23,7 @@
 
 `configure_node` меняет у Отдела или Процесса исполнителя (`me` — пользователь, `agent` — агент, `human` — другой человек), собственную модель и признак `accepts_calls` (принимает ли узел звонки) и возвращает действующую модель, провайдера и её источник: `node`, `node_type` или `application`. `configure_node_models` задаёт модели по умолчанию для Отделов и Процессов и число сообщений контекста от 1 до 200.
 
-`control_execution` отдельно обрабатывает select_folder; остальные start/pause_toggle/single_cycle/retry сохраняют и возвращают accepted/control_applied=true, production_completed=false и фактический status. Сообщение прямо не подтверждает генерацию.
+`control_execution` принимает start/pause/resume (прежние retry, single_cycle и pause_toggle тоже понимает) и возвращает сообщение и состояние Процессов.
 
 # Фиксация задачи
 

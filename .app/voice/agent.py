@@ -52,7 +52,6 @@ class VoiceAgent:
     def __init__(self, bridge):
         self.bridge = bridge
         self.last_tour_step = None
-        self.last_enterprise_id = None
 
     def execute(self, utterance):
         """Выполняет одно поручение, не требуя облачной модели или платного API."""
@@ -106,30 +105,22 @@ class VoiceAgent:
                 return AgentReply(f"Не удалось зафиксировать задачу. {exc}")
         if "экскурс" in folded:
             return self._start_tour(text)
-        if "кристалл" in folded and any(verb in folded for verb in ("создай", "создать", "добавь")):
-            result = self.bridge.call("apply_template", {"template_id": "crystal_production"})
-            self.last_enterprise_id = result["enterprise_id"]
-            return AgentReply("Готово.", True, result)
-        if any(marker in folded for marker in ("статус", "как дела", "что с производством", "проверь выполнение", "проверь результат")):
+        if any(marker in folded for marker in ("статус", "как дела", "проверь выполнение", "проверь результат")):
             target_id = self._execution_target(folded)
             params = {"object_id": target_id} if target_id else {}
             result = self.bridge.call("get_execution_status", params)
             return AgentReply(self._execution_status_text(result), False, result)
         execution_action = None
-        if "выбери папку" in folded or "выберите папку" in folded:
-            execution_action = "select_folder"
-        elif "один цикл" in folded or "один шаг" in folded:
-            execution_action = "single_cycle"
-        elif "повтор" in folded and any(word in folded for word in ("шаг", "упаков", "добыч", "склад")):
-            execution_action = "retry"
-        elif "запуст" in folded:
+        if "повтор" in folded or "запуст" in folded:
             execution_action = "start"
-        elif "пауз" in folded or "продолж" in folded or "останов" in folded:
-            execution_action = "pause_toggle"
+        elif "продолж" in folded:
+            execution_action = "resume"
+        elif "пауз" in folded or "останов" in folded:
+            execution_action = "pause"
         if execution_action is not None:
             target_id = self._execution_target(folded)
             if target_id is None:
-                return AgentReply("Назовите Предприятие или Процесс, которым нужно управлять.")
+                return AgentReply("Назовите Отдел или Процесс, которым нужно управлять.")
             result = self.bridge.call("control_execution", {"object_id": target_id, "action": execution_action})
             return AgentReply(result.get("message", "Действие выполнено."), True, result)
         if folded in ("подробнее", "расскажи подробнее", "уточни", "уточни подробнее"):
@@ -268,39 +259,41 @@ class VoiceAgent:
     @staticmethod
     def _execution_status_text(result):
         processes = result.get("processes", [])
-        errors = [process for process in processes if process.get("state") == "error"]
-        if errors:
-            process = errors[0]
-            return f"Ошибка в Процессе {process.get('name') or process.get('process_id')}: {process.get('last_error') or 'неизвестная ошибка'}. Успешный результат не подтверждён."
-        stored = result.get("stored_results", [])
-        if result.get("has_confirmed_result") and stored:
-            return f"Подтверждён сохранённый файл: {stored[-1].get('path')}"
-        states = ", ".join(
-            f"{process.get('name') or process.get('process_id')}: {process.get('state')}"
-            for process in processes
-        )
-        return f"Подтверждённого файла пока нет. {states or 'Исполняемые Процессы не найдены.'}"
-
+        if not processes:
+            return "Процессов пока нет."
+        states = {
+            "running": "работает", "waiting_for_person": "ждёт вашего ответа", "paused": "на паузе",
+            "ready": "Запрос готов", "waiting_for_request": "ждёт Запрос",
+        }
+        lines = []
+        for process in processes:
+            name = process.get("name") or process.get("process_id")
+            last = process.get("last_run") or {}
+            line = f"{name}: {states.get(process.get('state'), 'состояние неизвестно')}"
+            if last.get("status") == "error":
+                line += f", последняя работа не получилась: {last.get('answer') or 'причина неизвестна'}"
+            elif last.get("status") == "done":
+                line += ", последняя работа закончена"
+            lines.append(line)
+        return "; ".join(lines) + "."
 
     def _execution_target(self, folded):
         objects = self._objects()
         candidates = [obj for obj in objects if obj["name"].strip().casefold() in folded]
         if not candidates:
-            aliases = {
-                "добыч": "Добыча кристаллов",
-                "упаков": "Упаковка кристаллов",
-                "склад": "Складирование кристаллов",
-                "производство кристаллов": "Производство кристаллов",
-            }
-            for marker, name in aliases.items():
-                if marker in folded:
-                    candidates = [obj for obj in objects if obj["name"] == name]
-                    if candidates:
-                        break
+            # «поставь Упаковку на паузу»: окончание названия меняется, начало остаётся.
+            words = folded.split()
+            candidates = [
+                obj for obj in objects
+                if all(
+                    any(word.startswith(part[: max(4, len(part) - 2)]) for word in words)
+                    for part in obj["name"].casefold().split()
+                )
+            ]
         if candidates:
             candidates.sort(key=lambda obj: len(obj["name"]), reverse=True)
             return candidates[0]["id"]
-        return self.last_enterprise_id
+        return None
 
     def _objects(self):
         return self.bridge.call("get_workspace").get("objects", [])

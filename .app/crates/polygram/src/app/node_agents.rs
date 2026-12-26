@@ -160,7 +160,9 @@ impl PolygramApp {
             .or_else(|| self.sidebar.running_request_session(source_id));
         let asked_by = source_session
             .as_deref()
-            .and_then(|id| self.sidebar.session(source_id, id)?.source.as_ref())
+            .and_then(|id| self.sidebar.session(source_id, id))
+            .filter(|session| matches!(session.initiator, SessionInitiator::Node { .. }))
+            .and_then(|session| session.source.as_ref())
             .is_some_and(|link| link.target_id == target_id);
         if asked_by {
             return Err("Эту задачу дал сам получатель: ответь обычным текстом, Polygram вернёт ответ ему, когда работа закончится.".to_owned());
@@ -837,7 +839,7 @@ mod tests {
         });
         assert_eq!(waiting(&app), [false, true]);
         // На паузе Процесс серый, а не ожидающий.
-        app.production.pause_for_tests("206");
+        app.runs.pause_for_tests("206");
         assert_eq!(waiting(&app), [false, false]);
 
         drop(app);

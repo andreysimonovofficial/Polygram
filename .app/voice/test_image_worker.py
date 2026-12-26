@@ -9,11 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from crystal_worker import atomic_json, redact, run
+from image_worker import atomic_json, redact, run
 
 
-class CrystalWorkerTests(unittest.TestCase):
-    def test_packaging_passes_exact_input_image_to_gemini(self):
+class ImageWorkerTests(unittest.TestCase):
+    def test_editing_passes_exact_input_image_to_gemini(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source.png"
@@ -30,8 +30,8 @@ class CrystalWorkerTests(unittest.TestCase):
 
             client = SimpleNamespace(models=Models())
             task = {
-                "schema_version": 1, "operation": "package", "provider": "gemini",
-                "model": "gemini-2.5-flash-image", "prompt": "Preserve crystal",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash-image", "prompt": "Add a frame",
                 "input_path": str(source), "output_path": str(output),
             }
             with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False):
@@ -44,7 +44,7 @@ class CrystalWorkerTests(unittest.TestCase):
 
     def test_litellm_generation_uses_configured_endpoint(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "crystal.png"
+            output = Path(directory) / "image.png"
             encoded = base64.b64encode(b"image-bytes").decode("ascii")
             calls = []
 
@@ -63,9 +63,9 @@ class CrystalWorkerTests(unittest.TestCase):
                 return Response()
 
             task = {
-                "schema_version": 1, "operation": "mine", "provider": "litellm",
+                "provider": "litellm",
                 "model": "local/image", "base_url": "http://127.0.0.1:4000/v1",
-                "prompt": "Crystal", "output_path": str(output),
+                "prompt": "Cat", "output_path": str(output),
             }
             with patch("urllib.request.urlopen", fake_open):
                 run(task)
@@ -74,7 +74,7 @@ class CrystalWorkerTests(unittest.TestCase):
 
     def test_nim_flux_uses_live_schema_and_success(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "crystal.download"
+            output = Path(directory) / "image.download"
             calls = []
 
             class Response:
@@ -95,9 +95,9 @@ class CrystalWorkerTests(unittest.TestCase):
                 return Response()
 
             task = {
-                "schema_version": 1, "operation": "mine", "provider": "litellm",
+                "provider": "litellm",
                 "model": "black-forest-labs/flux.2-klein-4b", "base_url": "http://127.0.0.1:4000",
-                "prompt": "Polished gemstone", "output_path": str(output),
+                "prompt": "A cat", "output_path": str(output),
             }
             with patch.dict(os.environ, {"NVIDIA_API_KEY": "nim-test-key"}, clear=False):
                 with patch("urllib.request.urlopen", fake_open):
@@ -110,7 +110,7 @@ class CrystalWorkerTests(unittest.TestCase):
 
     def test_nim_content_filtered_is_not_success(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "crystal.download"
+            output = Path(directory) / "image.download"
 
             class Response:
                 def __enter__(self):
@@ -123,9 +123,9 @@ class CrystalWorkerTests(unittest.TestCase):
                     return json.dumps({"artifacts": [{"finishReason": "CONTENT_FILTERED", "base64": ""}]}).encode("utf-8")
 
             task = {
-                "schema_version": 1, "operation": "mine", "provider": "litellm",
+                "provider": "litellm",
                 "model": "black-forest-labs/flux.2-klein-4b", "base_url": "http://127.0.0.1:4000",
-                "prompt": "Gemstone", "output_path": str(output),
+                "prompt": "Cat", "output_path": str(output),
             }
             with patch.dict(os.environ, {"NVIDIA_API_KEY": "nim-test-key"}, clear=False):
                 with patch("urllib.request.urlopen", lambda *args, **kwargs: Response()):
@@ -142,14 +142,15 @@ class CrystalWorkerTests(unittest.TestCase):
                 self.assertNotIn("never-show", redact("failed with never-show"))
                 self.assertNotIn("nim-secret", redact("failed with nim-secret"))
 
-    def test_packaging_without_input_fails_before_provider(self):
+    def test_missing_input_fails_before_provider(self):
         with tempfile.TemporaryDirectory() as directory:
             task = {
-                "schema_version": 1, "operation": "package", "provider": "gemini",
-                "model": "image", "prompt": "Package",
+                "provider": "gemini",
+                "model": "image", "prompt": "Frame",
+                "input_path": str(Path(directory) / "missing.png"),
                 "output_path": str(Path(directory) / "boxed.png"),
             }
-            with self.assertRaisesRegex(RuntimeError, "Исходный PNG"):
+            with self.assertRaisesRegex(RuntimeError, "Исходное изображение"):
                 run(task)
 
 

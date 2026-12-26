@@ -4,6 +4,7 @@ use serde_json::{Value as JsonValue, json};
 
 use super::{descriptions, metrics, objects, room::Room, state};
 use crate::app::PolygramApp;
+use crate::app::runs::RunControl;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
@@ -92,17 +93,11 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
             persistence::save_now_result(app)?;
             Ok(json!({ "target_id": target_id, "event_id": event_id, "saved": true }))
         }
-        "apply_template" => app.apply_template(required_str(&params, "template_id")?),
+        "create_image" => app.create_image(&params),
         "control_execution" => control_execution(app, &params),
         "configure_model" => configure_model(app, &params),
         "configure_node" => configure_node(app, &params),
         "configure_node_models" => configure_node_models(app, &params),
-        "set_enterprise_folder" => {
-            let enterprise_id = required_str(&params, "enterprise_id")?;
-            let path = std::path::PathBuf::from(required_str(&params, "path")?);
-            app.set_enterprise_folder(enterprise_id, path)?;
-            Ok(json!({ "saved": true, "enterprise_id": enterprise_id }))
-        }
         "list_sources" => Ok(json!({
             "sources": app.sources.registry().sources().iter().map(|source| state::source_json(app, source)).collect::<Vec<_>>()
         })),
@@ -282,33 +277,21 @@ fn configure_node_models(app: &mut PolygramApp, params: &JsonValue) -> Result<Js
 }
 
 fn control_execution(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    use crate::app::production::ProductionControl;
-
     let object_id = required_str(params, "object_id")?;
     let action = required_str(params, "action")?;
-    if action == "select_folder" {
-        app.choose_enterprise_folder(object_id)?;
-        return Ok(json!({ "object_id": object_id, "action": action, "completed": true }));
-    }
     let control = match action {
-        "start" => ProductionControl::Start,
-        "pause_toggle" => ProductionControl::PauseToggle,
-        "single_cycle" => ProductionControl::SingleCycle,
-        "retry" => ProductionControl::Retry,
+        "start" | "retry" | "single_cycle" => RunControl::Start,
+        "pause" => RunControl::Pause,
+        "resume" => RunControl::Resume,
+        "pause_toggle" => RunControl::PauseToggle,
         _ => return Err(format!("Неизвестное действие выполнения: {action}")),
     };
-    let message = app.control_production(object_id, control)?;
-    persistence::save_now_result(app)?;
-    let status = app.execution_status(Some(object_id));
+    let message = app.control_run(object_id, control)?;
     Ok(json!({
         "object_id": object_id,
         "action": action,
-        "accepted": true,
-        "control_applied": true,
-        "production_completed": false,
-        "has_confirmed_result": status["has_confirmed_result"].clone(),
-        "message": format!("{message}. Это не подтверждение успешной генерации или сохранения. Проверьте get_execution_status."),
-        "status": status,
+        "message": message,
+        "status": app.execution_status(Some(object_id)),
     }))
 }
 

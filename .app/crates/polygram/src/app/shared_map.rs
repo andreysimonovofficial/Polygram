@@ -29,8 +29,8 @@ const SOURCE: &str = "source/";
 /// Разделы одного Отдела или Процесса: при смене его номера переезжают вместе с ним.
 const OF_NODE: [&str; 4] = [CHAT, SESSIONS, NODE, TODO];
 
-/// У каждого компьютера свои: папки, идущие запуски и время последнего запроса.
-const OWN_PRODUCTION: [&str; 3] = ["output_roots", "active_runs", "next_run"];
+/// У каждого компьютера свои: какой Запрос он уже видел и время последнего запроса.
+const OWN_PRODUCTION: [&str; 1] = ["seen"];
 const OWN_SOURCE: [&str; 2] = ["last_attempt", "last_error"];
 
 fn this_computer() -> String {
@@ -111,7 +111,7 @@ fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
         json!({ "poly_description": sidebar.poly_description, "user_name": sidebar.user_name.trim(),
             "internet_backups": sidebar.internet_backups }),
     );
-    let mut production = value(&app.production.snapshot());
+    let mut production = value(&app.runs.snapshot());
     if let Some(fields) = production.as_object_mut() {
         fields.retain(|name, _| !OWN_PRODUCTION.contains(&name.as_str()));
     }
@@ -204,13 +204,13 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
         }));
     }
     if name == PRODUCTION {
-        let mut own = value(&app.production.snapshot());
+        let mut own = value(&app.runs.snapshot());
         if let (Some(own), Some(fields)) = (own.as_object_mut(), section.as_object()) {
             own.retain(|name, _| OWN_PRODUCTION.contains(&name.as_str()));
             own.extend(fields.iter().filter(|(name, _)| !OWN_PRODUCTION.contains(&name.as_str())).map(|(name, value)| (name.clone(), value.clone())));
         }
         let snapshot = read(name, own)?;
-        return Ok(Box::new(move |app| app.production.adopt(snapshot)));
+        return Ok(Box::new(move |app| app.runs.adopt(snapshot)));
     }
     let of = |prefix: &str| name.strip_prefix(prefix).map(str::to_owned);
     if let Some(id) = of(CHAT) {

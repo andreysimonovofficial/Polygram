@@ -50,6 +50,8 @@ pub struct ActionState {
     pending_secret: Option<PendingSecret>,
     completed: HashMap<String, JsonValue>,
     completion_order: VecDeque<String>,
+    /// Действия, которые Polygram ещё выполняет сам: окна подтверждения у них нет.
+    working: HashSet<String>,
 }
 
 impl ActionState {
@@ -131,10 +133,18 @@ impl ActionState {
         }
     }
 
-    fn complete(&mut self, id: String, mut result: JsonValue) {
+    /// Начато долгое действие: агент узнаёт исход по его номеру.
+    pub fn begin(&mut self, prefix: &str) -> String {
+        let id = unique_id(prefix);
+        self.working.insert(id.clone());
+        id
+    }
+
+    pub fn complete(&mut self, id: String, mut result: JsonValue) {
         if let Some(object) = result.as_object_mut() {
             object.insert("action_id".to_owned(), json!(id.clone()));
         }
+        self.working.remove(&id);
         self.completion_order.push_back(id.clone());
         self.completed.insert(id, result);
         while self.completion_order.len() > 32 {
@@ -146,6 +156,9 @@ impl ActionState {
 
     /// Прочитать ожидание или фактический исход для локального посредника.
     pub fn result(&self, action_id: &str) -> Result<JsonValue, String> {
+        if self.working.contains(action_id) {
+            return Ok(json!({ "action_id": action_id, "status": "pending" }));
+        }
         if self
             .pending
             .as_ref()

@@ -13,9 +13,8 @@
 # 36 инструментов
 
 - `fix_task(title,text,append?,object_id?,done?,goal?,result?,constraints?)` — запись задачи в To-Do словами пользователя: без object_id — в его собственный, с object_id — в To-Do Поли, Отдела или Процесса; `done=true` отмечает выполнение.
-- `apply_template(template_id=crystal_production)` — создать шаблон без автозапуска.
-- `control_execution(object_id,action)` — start/pause_toggle/single_cycle/retry/select_folder.
-- `set_enterprise_folder(enterprise_id,path)` — явно переданная папка.
+- `create_image(prompt,input_path,name)` — создать или изменить изображение; инструмент ждёт готовый файл.
+- `control_execution(object_id,action)` — start/pause/resume.
 - `configure_model(capability,provider,model,base_url?)` — text/image/video/voice, gemini/litellm только по указанию.
 - `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (me — пользователь, agent — агент, human — другой человек), собственную модель и приём звонков; пустая модель возвращает наследование.
 - `configure_node_models(department_model?,process_model?,context_messages?)` — модели по умолчанию для Отделов и Процессов и число сообщений контекста (1–200).

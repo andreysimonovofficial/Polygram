@@ -11,7 +11,7 @@ use serde_json::{json, Value as JsonValue};
 use super::{
     model::{AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{SessionStatus, ANSWER},
-    state::{ChatWidget, MessageRole},
+    state::{ChatWidget, MessageRole, SidebarMessage},
     style,
 };
 use crate::app::conversation::Marker;
@@ -248,6 +248,18 @@ impl PolygramApp {
                     session.is_none_or(|session| session.status != SessionStatus::Error)
                 })
         })
+    }
+
+    /// Чем закончил Процесс: последний отмеченный ответ, а без отметки — просто последний.
+    pub(crate) fn last_result(&self, process_id: &str) -> Option<&SidebarMessage> {
+        let messages = self.sidebar.chats.get(process_id)?;
+        let marked = messages.iter().rfind(|message| {
+            message.source_id.is_none()
+                && message.widgets.iter().any(|widget| {
+                    matches!(widget, ChatWidget::Status { text } if text.starts_with("Отмечено результатом") || text.starts_with("Результат · "))
+                })
+        });
+        marked.or_else(|| messages.get(self.last_answer(process_id, None)?))
     }
 
     /// Ответы, которые исполнитель отметил во время работы, пришли в чат.

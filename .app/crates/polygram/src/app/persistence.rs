@@ -7,7 +7,7 @@ use polygram_core::{Command, Direction, Engine, Scope};
 use serde::{Deserialize, Serialize};
 
 use super::backups::{BackupKind, BackupStore};
-use super::production::ProductionSnapshot;
+use super::runs::RunsSnapshot;
 use super::sidebar::SidebarSnapshot;
 use super::sources::{SourcesSnapshot, SourcesState};
 use super::voice::{ModelCapability, ModelProvider, VoiceMode};
@@ -180,7 +180,7 @@ pub struct WorkspaceSnapshot {
     pub camera: CameraSnapshot,
     pub view: ViewSnapshot,
     #[serde(default)]
-    pub production: ProductionSnapshot,
+    pub production: RunsSnapshot,
     /// Задачи агентам, которые ждут сервер.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<super::claude::Request>,
@@ -197,7 +197,7 @@ impl WorkspaceSnapshot {
                 zoom: app.canvas.camera.zoom,
                 cell_size: app.canvas.cell_size,
             },
-            production: app.production.snapshot(),
+            production: app.runs.snapshot(),
             waiting: app.claude.unfinished(),
             view: ViewSnapshot {
                 selected_objects: app.selected_objects.clone(),
@@ -244,7 +244,7 @@ impl WorkspaceSnapshot {
             eprintln!("Миграция рабочего пространства: {warning}");
         }
         app.engine = engine;
-        app.production.restore(self.production);
+        let result_folders = app.runs.restore(self.production);
         app.sources = SourcesState::from_snapshot(self.sources);
         let zoom = if self.camera.zoom.is_finite() {
             self.camera.zoom.clamp(0.1, 10.0)
@@ -333,10 +333,16 @@ impl WorkspaceSnapshot {
             })?;
         }
         let sessions_migrated = app.sidebar.restore(view.sidebar);
-        let active_production = app.production.active_process_ids();
+        for (id, folder) in result_folders {
+            let mut config = app.sidebar.node_config(&id);
+            if config.claude.folder.is_empty() && std::path::Path::new(&folder).is_dir() {
+                config.claude.folder = folder;
+                app.sidebar.set_node_config(&id, config);
+            }
+        }
         let waiting: Vec<String> = self.waiting.iter().map(|request| request.chat_session.clone()).collect();
         app.claude.restore_unfinished(self.waiting);
-        let sessions_interrupted = app.sidebar.interrupt_running_sessions(&active_production, &waiting);
+        let sessions_interrupted = app.sidebar.interrupt_running_sessions(&waiting);
         app.log_panel_open = view.log_panel_open;
         app.log_panel_was_open = view.log_panel_open;
         app.prev_camera_zoom = app.canvas.camera.zoom;
@@ -627,7 +633,7 @@ mod tests {
                 ..CameraSnapshot::default()
             },
             view: ViewSnapshot::default(),
-            production: ProductionSnapshot::default(),
+            production: RunsSnapshot::default(),
             waiting: Vec::new(),
         }
     }

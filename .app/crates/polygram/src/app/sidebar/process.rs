@@ -15,7 +15,11 @@ use super::{
     state::{ChatAction, ChatActionKind, NodeEntityKind, SidebarState},
     style, text, todo,
 };
-use crate::app::{node_agents::SupervisorChild, voice};
+use crate::app::{
+    node_agents::SupervisorChild,
+    runs::{RunLine, RunState},
+    voice,
+};
 
 /// Возвращает действия composer для диспетчеризации реального агента.
 pub fn show(
@@ -30,6 +34,7 @@ pub fn show(
     partial_answer: Option<&str>,
     waits_for_server: bool,
     paused: bool,
+    run_line: Option<&RunLine>,
 ) -> composer::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
         || target_text_active
@@ -60,6 +65,7 @@ pub fn show(
             action.description_save = render_description(ui, state, target);
             action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
             render_waiting(ui, supervisor_children);
+            let run_action = run_line.and_then(|line| render_run_line(ui, line, &target.id));
             let autopilot_off = render_autopilot(ui, state, &target.id);
             let shown = state
                 .shown_session(&target.id)
@@ -79,7 +85,6 @@ pub fn show(
                     || shown
                         .as_ref()
                         .is_some_and(|(_, status)| *status == SessionStatus::Running));
-            // Производственный шаг идёт без запроса к модели, но это та же работа сессии.
             let working = agent_active
                 || !paused
                     && shown
@@ -168,7 +173,7 @@ pub fn show(
                             });
                     });
             });
-            action.widget_actions.extend(autopilot_off);
+            action.widget_actions.extend(autopilot_off.into_iter().chain(run_action));
             let composer_action =
                 composer::render_composer(ui, state, target, recipients, voice_data);
             action.send = composer_action.send;
@@ -176,7 +181,6 @@ pub fn show(
             action.human_reply = composer_action.human_reply;
             action.talk = composer_action.talk;
             action.pause = composer_action.pause;
-            action.single_cycle = composer_action.single_cycle;
         });
     let width = egui::containers::panel::PanelState::load(ui.ctx(), panel_id)
         .map(|panel| panel.outer_rect.width())
@@ -237,6 +241,31 @@ fn render_autopilot(ui: &mut Ui, state: &SidebarState, target_id: &str) -> Optio
         label: "Выключить".to_owned(),
         kind: ChatActionKind::AutopilotOff { target_id: target_id.to_owned() },
     })
+}
+
+/// Когда Процесс начнёт сам и кнопки для этого.
+fn render_run_line(ui: &mut Ui, line: &RunLine, target_id: &str) -> Option<ChatAction> {
+    let start = |label: &str| (label.to_owned(), ChatActionKind::RetryProcess { process_id: target_id.to_owned() });
+    let pause = |label: &str| (label.to_owned(), ChatActionKind::TogglePause { target_id: target_id.to_owned() });
+    let buttons = match line.state {
+        RunState::Waiting => vec![start("Запустить"), pause("Пауза")],
+        RunState::Paused => vec![pause("Продолжить"), start("Запустить один раз")],
+        RunState::PausedAbove => vec![start("Запустить один раз")],
+        RunState::Failed => vec![start("Повторить"), pause("Пауза")],
+        RunState::Working => Vec::new(),
+    };
+    let mut pressed = None;
+    Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&line.text).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
+            for (label, kind) in buttons {
+                if ui.small_button(&label).clicked() {
+                    pressed = Some(ChatAction { id: format!("run:{target_id}:{label}"), label, kind });
+                }
+            }
+        });
+    });
+    pressed
 }
 
 fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
@@ -551,7 +580,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, None, false, false);
+                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, None, false, false, None);
                     });
                 });
             });

@@ -28,7 +28,7 @@ pub use settings::render as render_settings;
 pub(crate) use settings::render_poly_settings;
 pub use state::{SidebarSnapshot, SidebarState};
 
-use crate::app::{persistence, production::ProductionControl, PolygramApp};
+use crate::app::{persistence, runs::RunControl, PolygramApp};
 
 /// Нарисовать панели до CentralPanel, сохранив холст рабочим центром справа.
 pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
@@ -100,6 +100,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
     let paused = app.is_object_paused(&target.id);
+    let run_line = app.run_line(&target.id);
     let action = process::show(
         ui,
         &mut app.sidebar,
@@ -112,6 +113,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         partial_answer,
         waits_for_server,
         paused,
+        run_line.as_ref(),
     );
     let writes_to_model = !app.sidebar.composer.trim().is_empty()
         && !app.sidebar.chat_entity(&target).is_person()
@@ -126,14 +128,8 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.execute_chat_action(widget_action);
     }
     if action.pause {
-        if let Err(error) = app.control_production(&target.id, ProductionControl::PauseToggle) {
-            app.append_agent_chat(&target.id, error, "production-control-error", Vec::new());
-        }
-    }
-    if action.single_cycle {
-        if let Err(error) = app.control_production(&target.id, ProductionControl::SingleCycle) {
-            app.append_agent_chat(&target.id, error, "production-control-error", Vec::new());
-        }
+        let (Ok(text) | Err(text)) = app.control_run(&target.id, RunControl::PauseToggle);
+        app.append_agent_chat(&target.id, text, "pause", Vec::new());
     }
     if action.attach_files {
         app.pick_sidebar_attachments();
@@ -270,7 +266,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .map(|object| object.id.as_str())
         .collect();
 
-    if app.production.retain_live(&live_objects) {
+    if app.runs.retain_live(&live_objects) {
         persistence::save_now(app);
     }
     app.sidebar

@@ -92,6 +92,14 @@ impl Room {
                 params["target_id"] = json!(self.node);
                 Ok(())
             }
+            "create_image" => {
+                let outside = app.sidebar.session(&self.node, &self.session).is_some_and(|session| session.outside);
+                if outside {
+                    return Err("Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned());
+                }
+                params["object_id"] = json!(self.node);
+                Ok(())
+            }
             // Без получателя задача попадает человеку.
             "fix_task" if text(params, "object_id").is_none_or(|id| id == USER_ROOT_ID) => Ok(()),
             "get_execution_status" if text(params, "object_id").is_none() => {
@@ -146,6 +154,12 @@ impl Room {
     /// Убирает из ответа всё, что вне комнаты.
     pub(super) fn trim(&self, app: &PolygramApp, method: &str, result: &mut JsonValue) {
         self.hide_bindings(result);
+        for status in [&["processes"][..], &["status", "processes"]] {
+            let list = status.iter().try_fold(&mut *result, |value, name| value.get_mut(name));
+            if let Some(list) = list.and_then(JsonValue::as_array_mut) {
+                list.retain(|process| process["process_id"].as_str().is_some_and(|id| self.has(id)));
+            }
+        }
         if method != "get_workspace" {
             return;
         }

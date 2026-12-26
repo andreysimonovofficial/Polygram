@@ -1,7 +1,7 @@
 //! Команды агента над показателями, их значениями и вычислительными связями.
 
 use chrono::DateTime;
-use polygram_core::{types::local_clock, Command, Direction, MetricKind, MetricValue, NodeKind, Scope};
+use polygram_core::{types::local_clock, Command, Direction, MetricKind, MetricValue, NodeKind, Repeat, Scope};
 use serde_json::{json, Value as JsonValue};
 
 use super::commands::{optional_str, required_str};
@@ -30,6 +30,8 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
         None | Some("number" | "money" | "time" | "formula" | "timestamp") => MetricKind::Number,
         Some("date") => MetricKind::Date,
         Some("deadline") => MetricKind::Deadline,
+        Some("repeat") if direction == Direction::Request => MetricKind::Repeat,
+        Some("repeat") => return Err("Повтор бывает только в Запросе: по нему Процесс начинает работу сам".to_owned()),
         Some("percentage") => MetricKind::Percentage,
         Some("binary") => MetricKind::Binary,
         Some("duration") => MetricKind::Duration,
@@ -344,6 +346,13 @@ fn parse_metric_value(
         MetricKind::Number => Ok(MetricValue::Number(number()?)),
         MetricKind::Percentage => Ok(MetricValue::Percentage(number()?)),
         MetricKind::Duration => Ok(MetricValue::Duration(number()?.round() as i64)),
+        MetricKind::Repeat => value
+            .as_str()
+            .and_then(|text| Repeat::parse(text, local_clock(chrono::Utc::now())))
+            .map(MetricValue::Repeat)
+            .ok_or_else(|| {
+                format!("{key}: напишите повтор словами, например «каждый день в 09:00», «пн, ср в 10:30», «15-го числа в 12:00» или «каждые 3 ч»")
+            }),
         MetricKind::Binary => value
             .as_bool()
             .map(MetricValue::Binary)

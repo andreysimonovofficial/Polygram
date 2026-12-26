@@ -291,7 +291,7 @@ impl PolygramApp {
     fn is_working(&self) -> bool {
         let dialogs = &self.dialogs;
         self.updates.last_activity.elapsed() < QUIET_INTERVAL
-            || !self.production.active_process_ids().is_empty()
+            || self.runs.creates_images()
             || self.voice.active()
             || self.voice.dictating()
             || self.voice.text_request_active()

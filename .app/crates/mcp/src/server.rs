@@ -69,7 +69,8 @@ pub struct AddMetricArgs {
     pub name: String,
     /// Контейнер: request или result.
     pub direction: String,
-    /// Тип значения; по умолчанию number.
+    /// number, percentage, text, binary, date, deadline, duration или repeat; по умолчанию number.
+    /// repeat — регулярный запуск, только в Запросе; само правило задаёт update_metric в required.
     pub kind: Option<String>,
     /// Единица измерения, например «просмотров».
     pub unit: Option<String>,
@@ -129,28 +130,26 @@ pub struct ConnectMetricsArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct ApplyTemplateArgs {
-    /// Идентификатор переносимого шаблона, например crystal_production.
-    pub template_id: String,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ControlExecutionArgs {
     pub object_id: String,
-    /// start, pause_toggle, single_cycle, retry или select_folder.
+    /// start — начать сейчас, pause — не начинать самому, resume — продолжить.
     pub action: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct GetExecutionStatusArgs {
-    /// ID Предприятия, Отдела или Процесса; пусто — все производства.
+    /// ID Отдела или Процесса; пусто — все Процессы.
     pub object_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct EnterpriseFolderArgs {
-    pub enterprise_id: String,
-    pub path: String,
+pub struct CreateImageArgs {
+    /// Что должно быть на изображении или что в нём изменить.
+    pub prompt: String,
+    /// Готовое изображение из твоей папки, если его нужно изменить.
+    pub input_path: Option<String>,
+    /// Короткое имя файла.
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -290,6 +289,7 @@ pub struct UpdateMetricArgs {
     pub name: Option<String>,
     pub unit: Option<String>,
     pub value: Option<JsonValue>,
+    /// Дата — RFC3339; повтор — словами: «каждый день в 09:00», «пн, ср в 10:30», «каждые 3 ч».
     pub required: Option<JsonValue>,
     pub fact: Option<JsonValue>,
     pub max: Option<JsonValue>,
@@ -345,7 +345,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Проверить фактический статус выполнения и файлы. Успех только при has_confirmed_result=true; запуск не является результатом."
+        description = "Проверить работу Процессов: что идёт, чего ждёт Запрос, чем закончился последний запуск. Запуск не является результатом: работа закончена, только если у last_run status=done."
     )]
     fn get_execution_status(
         &self,
@@ -358,20 +358,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Применить шаблон Поли. Для производства кристаллов используйте crystal_production; запуск требует отдельного подтверждения."
-    )]
-    fn apply_template(
-        &self,
-        Parameters(args): Parameters<ApplyTemplateArgs>,
-    ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call(
-            "apply_template",
-            serde_json::to_value(args).unwrap_or_default(),
-        ))
-    }
-
-    #[tool(
-        description = "Управление выполнением: start после подтверждения, pause_toggle, single_cycle на паузе, retry с новым расходником или select_folder."
+        description = "Начать работу Процесса сейчас, поставить на паузу или продолжить. Без этого Процесс начинает сам, как только все показатели его Запроса удовлетворены; для работы по времени добавь в Запрос показатель kind=repeat."
     )]
     fn control_execution(
         &self,
@@ -397,16 +384,13 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Установить явно переданную пользователем локальную папку результатов Предприятия."
+        description = "Создать изображение по описанию или изменить готовое из твоей папки. Отвечает сразу с action_id; когда get_action_result вернёт status=completed, файл лежит по path. Путь к файлу назови в ответе в обратных кавычках: чат покажет изображение."
     )]
-    fn set_enterprise_folder(
+    fn create_image(
         &self,
-        Parameters(args): Parameters<EnterpriseFolderArgs>,
+        Parameters(args): Parameters<CreateImageArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call(
-            "set_enterprise_folder",
-            serde_json::to_value(args).unwrap_or_default(),
-        ))
+        tool_result(self.call("create_image", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(

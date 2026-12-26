@@ -1,7 +1,7 @@
 //! Хранилище Фактов, Планов и статусов записей контейнеров.
 
 use crate::{hierarchy::Hierarchy, types::*};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Values {
@@ -223,6 +223,12 @@ impl Values {
         let i = e.idx();
         let kind = self.metric_kind(h, e);
 
+        // Время наступает само, источник ему не нужен.
+        if let Some(status) = time_status(&self.required[i], local_clock(Utc::now())).filter(|_| h.in_entries(e).next().is_none()) {
+            self.set_status(e, status, changes);
+            return;
+        }
+
         if is_numeric(kind) {
             // Процент передачи намеренно не применяется: связь всегда полная.
             let fact: f64 = h
@@ -294,6 +300,17 @@ impl Values {
         self.set_status(e, status, changes);
     }
 
+    /// Запросы, у которых с прошлого раза наступило время.
+    pub fn mark_due(&mut self, h: &Hierarchy, now: DateTime<Utc>) -> bool {
+        let due: Vec<EntryIx> = h
+            .live_object_metrics()
+            .filter(|e| h.object_metric(*e).direction == Direction::Request && h.in_entries(*e).next().is_none())
+            .filter(|e| time_status(&self.required[e.idx()], now).is_some_and(|status| status != self.status[e.idx()]))
+            .collect();
+        due.iter().for_each(|e| self.mark_in(*e));
+        !due.is_empty()
+    }
+
     pub fn snapshot(&self, rev: u64) -> DynamicState {
         DynamicState {
             rev,
@@ -304,6 +321,17 @@ impl Values {
             status: self.status.clone(),
         }
     }
+}
+
+/// Дата и повтор удовлетворены с наступлением времени, срок — пока не прошёл.
+fn time_status(required: &MetricValue, now: DateTime<Utc>) -> Option<StatusCode> {
+    let satisfied = match required {
+        MetricValue::Date(moment) => *moment <= now,
+        MetricValue::Repeat(repeat) => repeat.next <= now,
+        MetricValue::Deadline(moment) => *moment >= now,
+        _ => return None,
+    };
+    Some(if satisfied { StatusCode::Ok } else { StatusCode::Expected })
 }
 
 fn is_numeric(kind: MetricKind) -> bool {

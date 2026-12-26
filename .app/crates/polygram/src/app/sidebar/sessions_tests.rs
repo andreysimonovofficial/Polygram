@@ -1,5 +1,4 @@
 use crate::app::sidebar::state::NodeEntityKind;
-use std::collections::BTreeSet;
 
 use super::*;
 use crate::app::sidebar::state::{NodeAgentConfig, SidebarSnapshot};
@@ -204,19 +203,6 @@ fn notices_share_a_service_session_and_never_enter_finished_cycles() {
 }
 
 #[test]
-fn production_session_links_to_the_producer_cycle() {
-    let mut state = SidebarState::default();
-    state.begin_production_session("mine", "run-000001", None);
-    let mined = state.running_production_session("mine").unwrap();
-    state.finish_session("mine", &mined, SessionStatus::Done);
-    state.begin_production_session("pack", "run-000001", Some("mine"));
-    let packed = state.running_production_session("pack").unwrap();
-    let session = state.session("pack", &packed).unwrap();
-    assert_eq!(session.initiator, SessionInitiator::Production);
-    assert_eq!(session.source.as_ref().unwrap().session_id, mined);
-}
-
-#[test]
 fn sessions_archive_and_view_survive_restart_and_running_becomes_error() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "Первый");
@@ -225,19 +211,15 @@ fn sessions_archive_and_view_survive_restart_and_running_becomes_error() {
     answer(&mut state, "205", &second, SessionStatus::Done);
     let hanging = ask_anew(&mut state, "205", "Прерванный");
     state.view_session("205", &first);
-    state.begin_production_session("alive", "run-1", None);
-    state.begin_production_session("dead", "run-2", None);
 
     let mut restored = roundtrip(&state);
-    assert!(restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()]), &[]));
+    assert!(restored.interrupt_running_sessions(&[]));
     assert!(restored.session("205", &first).unwrap().archived);
     assert_eq!(restored.shown_session("205").unwrap().id, first);
     let interrupted = restored.session("205", &hanging).unwrap();
     assert_eq!(interrupted.status, SessionStatus::Error);
     assert!(interrupted.finished.is_some());
-    assert!(restored.running_production_session("alive").is_some());
-    assert!(restored.running_production_session("dead").is_none());
-    assert!(!restored.interrupt_running_sessions(&BTreeSet::from(["alive".to_owned()]), &[]));
+    assert!(!restored.interrupt_running_sessions(&[]));
 }
 
 #[test]

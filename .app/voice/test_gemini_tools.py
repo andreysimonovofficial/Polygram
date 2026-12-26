@@ -227,7 +227,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("oauth_scope", by_name["add_source"]["parameters"]["properties"])
         self.assertIn("events:report", by_name["add_source"]["description"])
         self.assertIn("set_description", by_name)
-        self.assertIn("apply_template", by_name)
+        self.assertIn("create_image", by_name)
         self.assertIn("control_execution", by_name)
         self.assertNotIn("throughput", by_name["connect_metrics"]["parameters"]["properties"])
         self.assertEqual(

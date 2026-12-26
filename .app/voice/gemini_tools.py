@@ -64,22 +64,16 @@ _DECLARATIONS = [
         ["title", "text"],
     ),
     _tool(
-        "apply_template",
-        "Применить готовый шаблон Поли и атомарно создать структуру. Для производства кристаллов используй crystal_production; после создания предложи экскурсию или запуск, но не запускай без подтверждения пользователя.",
-        {"template_id": {"type": "STRING", "enum": ["crystal_production"]}},
-        ["template_id"],
-    ),
-    _tool(
         "control_execution",
-        "Управление реальным выполнением выбранного Предприятия/Отдела/Процесса: start только после подтверждения, pause_toggle — пауза/продолжение, single_cycle — один цикл на паузе, retry — повтор с новым расходником, select_folder — открыть системный выбор папки.",
-        {**_OBJECT_ID, "action": {"type": "STRING", "enum": ["start", "pause_toggle", "single_cycle", "retry", "select_folder"]}},
+        "Начать работу Процесса сейчас (start), поставить на паузу (pause) или продолжить (resume). Сам Процесс начинает, как только все показатели его Запроса удовлетворены; для работы по времени добавь в Запрос показатель kind=repeat.",
+        {**_OBJECT_ID, "action": {"type": "STRING", "enum": ["start", "pause", "resume"]}},
         ["object_id", "action"],
     ),
     _tool(
-        "set_enterprise_folder",
-        "Установить локальную папку результатов Предприятия, если пользователь явно передал путь. Не придумывать путь; при отсутствии пути вызвать control_execution select_folder.",
-        {"enterprise_id": {"type": "STRING"}, "path": {"type": "STRING"}},
-        ["enterprise_id", "path"],
+        "create_image",
+        "Создать изображение по описанию или изменить готовое (input_path) из папки агента. Возвращает путь к готовому файлу.",
+        {"prompt": {"type": "STRING"}, "input_path": {"type": "STRING"}, "name": {"type": "STRING", "description": "Короткое имя файла."}},
+        ["prompt"],
     ),
     _tool(
         "configure_model",
@@ -113,7 +107,7 @@ _DECLARATIONS = [
     _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),
     _tool(
         "get_execution_status",
-        "Проверить фактическое выполнение: scheduled/running/ready/paused/error, last_error, файлы и has_confirmed_result. Перед любым утверждением об успехе вызови этот инструмент.",
+        "Проверить работу Процессов: что идёт, чего ждёт Запрос и чем закончился последний запуск. Перед любым утверждением об успехе вызови этот инструмент.",
         {"object_id": {"type": "STRING"}},
     ),
     _tool(
@@ -194,7 +188,7 @@ _DECLARATIONS = [
             **_OBJECT_ID,
             "name": {"type": "STRING", "description": "Именно отображаемое название, например Просмотры."},
             "direction": {"type": "STRING", "enum": ["request", "result"], "description": "По умолчанию result."},
-            "kind": {"type": "STRING", "enum": ["number", "percentage", "text", "binary", "date", "duration", "deadline"], "description": "Деньги, штуки и часы — это number с единицей в unit."},
+            "kind": {"type": "STRING", "enum": ["number", "percentage", "text", "binary", "date", "duration", "deadline", "repeat"], "description": "repeat — регулярный запуск, только в Запросе; правило задаёт update_metric в required словами: «каждый день в 09:00», «пн, ср в 10:30», «каждые 3 ч». Деньги, штуки и часы — это number с единицей в unit."},
             "unit": {"type": "STRING", "description": "Единица измерения: $, €, ₴, шт, кг, ч или своя."},
             "description": {"type": "STRING", "description": "Кратко объясняет, что измеряет показатель и какую роль играет в Запросе или Результате."},
         },
@@ -352,7 +346,7 @@ class GeminiToolExecutor:
                 result = await asyncio.to_thread(self._tour_details)
             else:
                 result = await asyncio.to_thread(self.bridge.call, name, params)
-            if isinstance(result, dict) and result.get("confirmation_required"):
+            if isinstance(result, dict) and (result.get("confirmation_required") or result.get("wait")):
                 return await self._wait_for_confirmation(result)
             return {"result": result}
         except Exception as exc:
@@ -418,7 +412,7 @@ class GeminiToolExecutor:
                 "Нужно ваше подтверждение в окне Polygram. Действие пока не выполнено.",
             ),
         )
-        deadline = time.monotonic() + 120.0
+        deadline = time.monotonic() + (300.0 if request.get("wait") else 120.0)
         while time.monotonic() < deadline:
             await asyncio.sleep(0.25)
             result = await asyncio.to_thread(
@@ -430,6 +424,6 @@ class GeminiToolExecutor:
             "result": {
                 "status": "pending",
                 "action_id": action_id,
-                "message": "Подтверждение всё ещё ожидается. Не сообщай об удалении как о выполненном.",
+                "message": "Действие ещё не закончено. Не сообщай о нём как о выполненном.",
             }
         }

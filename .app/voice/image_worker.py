@@ -1,4 +1,4 @@
-"""Изолированная генерация изображения для шаблонов Polygram.
+"""Создание и изменение изображений для агентов Polygram.
 
 Задание читается из request.json, terminal result атомарно появляется в result.json.
 Секреты берутся только из environment и вырезаются из любых ошибок.
@@ -7,13 +7,12 @@
 import argparse
 import base64
 import json
+import mimetypes
 import os
 import uuid
 from pathlib import Path
 from urllib import error, request
 
-
-MINE_PROMPT = "A polished gemstone with clearly visible facets on a plain dark gray background, soft studio lighting, centered product photograph, no text."
 
 
 def atomic_json(path, payload):
@@ -40,6 +39,10 @@ def write_image(path, data):
     os.replace(temporary, path)
 
 
+def image_type(path):
+    return mimetypes.guess_type(path.name)[0] or "image/png"
+
+
 def gemini_image(task, input_path):
     from google import genai
     from google.genai import types
@@ -50,10 +53,9 @@ def gemini_image(task, input_path):
     )
     prompt = task["prompt"]
     if input_path is not None:
-        prompt += "\nPreserve the exact same crystal from the supplied image. Place that same crystal inside an elegant open presentation box, entire crystal visible, no text or watermark."
         contents = [types.Content(role="user", parts=[
             types.Part(text=prompt),
-            types.Part.from_bytes(data=input_path.read_bytes(), mime_type="image/png"),
+            types.Part.from_bytes(data=input_path.read_bytes(), mime_type=image_type(input_path)),
         ])]
     else:
         contents = prompt
@@ -101,7 +103,7 @@ def decode_openai_response(response):
 def nim_flux_image(task, input_path):
     """Бесплатный hosted NIM FLUX: generation, без Preview editing."""
     if input_path is not None:
-        raise RuntimeError("NIM Free Preview не редактирует произвольный PNG; Упаковка выполняется локально рамкой.")
+        raise RuntimeError("Выбранная модель умеет только создавать изображения, но не изменять готовые.")
     model = task["model"]
     if model not in ("black-forest-labs/flux.2-klein-4b", "black-forest-labs/flux-3-image-klein"):
         raise RuntimeError(f"Для NIM visual endpoint не настроен адаптер модели {model}.")
@@ -168,13 +170,13 @@ def litellm_image(task, input_path):
             ])
 
         field("model", task["model"])
-        field("prompt", task["prompt"] + "\nPreserve the exact same crystal and place it inside an elegant open presentation box.")
+        field("prompt", task["prompt"])
         field("response_format", "b64_json")
         field("size", "1024x1024")
         chunks.extend([
             f"--{boundary}\r\n".encode(),
-            b'Content-Disposition: form-data; name="image"; filename="crystal.png"\r\n',
-            b"Content-Type: image/png\r\n\r\n", input_path.read_bytes(), b"\r\n",
+            f'Content-Disposition: form-data; name="image"; filename="image{input_path.suffix}"\r\n'.encode(),
+            f"Content-Type: {image_type(input_path)}\r\n\r\n".encode(), input_path.read_bytes(), b"\r\n",
             f"--{boundary}--\r\n".encode(),
         ])
         http_request = request.Request(
@@ -190,17 +192,12 @@ def litellm_image(task, input_path):
 
 
 def run(task):
-    if task.get("schema_version") != 1:
-        raise RuntimeError("Неподдерживаемая версия задания.")
-    operation = task.get("operation")
-    if operation not in ("mine", "package"):
-        raise RuntimeError("Неподдерживаемая операция генерации.")
     if not str(task.get("model", "")).strip():
         raise RuntimeError("Модель изображений не выбрана.")
     output_path = Path(task["output_path"])
     input_path = Path(task["input_path"]) if task.get("input_path") else None
-    if operation == "package" and (input_path is None or not input_path.is_file()):
-        raise RuntimeError("Исходный PNG кристалла не найден.")
+    if input_path is not None and not input_path.is_file():
+        raise RuntimeError("Исходное изображение не найдено.")
     provider = task.get("provider")
     if provider == "gemini":
         data = gemini_image(task, input_path)

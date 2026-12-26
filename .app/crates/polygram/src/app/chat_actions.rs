@@ -1,10 +1,9 @@
-//! Постоянные сообщения, действия и навигация производственного чата.
+//! Действия кнопок в чате.
 
-use super::{control::ProductionControl, open_path::open_path};
+use super::{open_path::open_path, runs::RunControl};
 use crate::app::{
     persistence,
     sidebar::branch::BranchDraft,
-    sidebar::sessions::SessionStatus,
     sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole},
     PolygramApp,
 };
@@ -12,19 +11,16 @@ use crate::app::{
 impl PolygramApp {
     pub(crate) fn execute_chat_action(&mut self, action: ChatAction) {
         let result = match action.kind {
-            ChatActionKind::StartEnterprise { enterprise_id } => self
-                .control_production(&enterprise_id, ProductionControl::Start)
-                .map(|_| ()),
-            ChatActionKind::TourEnterprise { enterprise_id } => {
-                self.start_production_tour(&enterprise_id);
+            ChatActionKind::StartEnterprise { enterprise_id: id } | ChatActionKind::RetryProcess { process_id: id } => {
+                self.control_run(&id, RunControl::Start).map(|_| ())
+            }
+            ChatActionKind::TogglePause { target_id } => self.control_run(&target_id, RunControl::PauseToggle).map(|_| ()),
+            // Кнопки прежнего шаблона остались в старой переписке.
+            ChatActionKind::TourEnterprise { .. } => Err("экскурсию проводит Поли, попросите её об этом".to_owned()),
+            ChatActionKind::ChooseFolder { enterprise_id } => {
+                self.sidebar.open_settings(enterprise_id);
                 Ok(())
             }
-            ChatActionKind::ChooseFolder { enterprise_id } => {
-                self.choose_enterprise_folder(&enterprise_id)
-            }
-            ChatActionKind::RetryProcess { process_id } => self
-                .control_production(&process_id, ProductionControl::Retry)
-                .map(|_| ()),
             ChatActionKind::SaveSecret {
                 target_id,
                 provider,
@@ -107,76 +103,11 @@ impl PolygramApp {
             self.append_agent_chat(
                 "agent-poly",
                 format!("Действие не выполнено: {error}"),
-                "production-action-error",
+                "action-error",
                 Vec::new(),
             );
         }
         persistence::save_now(self);
-    }
-
-    pub(super) fn focus_and_select(&mut self, object_id: &str) {
-        self.selected_objects = vec![object_id.to_owned()];
-        self.sidebar.select_target(object_id.to_owned());
-        self.focus_object(object_id.to_owned());
-    }
-
-    pub(super) fn append_production_notice(
-        &mut self,
-        enterprise_id: &str,
-        text: &str,
-        missing: Vec<String>,
-        choose_folder: bool,
-    ) {
-        let mut actions = Vec::new();
-        if choose_folder {
-            actions.push(ChatAction {
-                id: format!("choose-folder:{enterprise_id}"),
-                label: "Выбрать папку".to_owned(),
-                kind: ChatActionKind::ChooseFolder {
-                    enterprise_id: enterprise_id.to_owned(),
-                },
-            });
-        }
-        self.append_agent_chat(
-            enterprise_id,
-            format!("{text}\nТребуется: {}", missing.join(", ")),
-            "production-requirements",
-            vec![ChatWidget::Actions { actions }],
-        );
-    }
-
-    /// Сообщение текущего производственного цикла Процесса.
-    pub(super) fn append_cycle_chat(
-        &mut self,
-        process_id: &str,
-        text: String,
-        event_prefix: &str,
-        widgets: Vec<ChatWidget>,
-    ) {
-        let Some(session_id) = self.sidebar.running_production_session(process_id) else {
-            self.append_agent_chat(process_id, text, event_prefix, widgets);
-            return;
-        };
-        let event_id = crate::app::id::unique_id(&format!("{event_prefix}-{process_id}"));
-        self.sidebar
-            .append_to_session(process_id, &session_id, text, event_id, widgets);
-        self.reveal_chat();
-    }
-
-    /// Последнее сообщение цикла: закрывает сессию и запускает автоархивацию.
-    pub(super) fn finish_cycle_chat(
-        &mut self,
-        process_id: &str,
-        text: String,
-        event_prefix: &str,
-        widgets: Vec<ChatWidget>,
-        status: SessionStatus,
-    ) {
-        let session_id = self.sidebar.running_production_session(process_id);
-        self.append_cycle_chat(process_id, text, event_prefix, widgets);
-        if let Some(session_id) = session_id {
-            self.sidebar.finish_session(process_id, &session_id, status);
-        }
     }
 
     fn reveal_chat(&mut self) {
@@ -204,25 +135,4 @@ impl PolygramApp {
         );
         self.reveal_chat();
     }
-}
-
-pub(crate) fn production_start_actions(enterprise_id: &str) -> Vec<ChatWidget> {
-    vec![ChatWidget::Actions {
-        actions: vec![
-            ChatAction {
-                id: format!("tour:{enterprise_id}"),
-                label: "Провести экскурсию".to_owned(),
-                kind: ChatActionKind::TourEnterprise {
-                    enterprise_id: enterprise_id.to_owned(),
-                },
-            },
-            ChatAction {
-                id: format!("start:{enterprise_id}"),
-                label: "Запустить".to_owned(),
-                kind: ChatActionKind::StartEnterprise {
-                    enterprise_id: enterprise_id.to_owned(),
-                },
-            },
-        ],
-    }]
 }

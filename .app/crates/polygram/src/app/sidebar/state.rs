@@ -12,7 +12,7 @@ use crate::app::claude::{ClaudeLink, ClaudeStep};
 use super::{
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
-    sessions::{now_label, ChatSession, SessionInitiator, SessionStatus, NEW_TITLE},
+    sessions::{now_label, ChatSession, SessionInitiator, SessionLink, SessionStatus, NEW_TITLE},
     todo::TodoItem,
 };
 
@@ -96,6 +96,9 @@ pub struct NodeAgentConfig {
     pub sample: Option<WorkSample>,
 }
 
+/// Отправитель задания, которое Polygram составил из Запроса.
+const REQUEST_SOURCE: &str = "request";
+
 /// Ответ, отмеченный результатом: новая работа получает его вместе с поправками человека.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct WorkSample {
@@ -125,6 +128,9 @@ pub enum ChatActionKind {
     },
     RetryProcess {
         process_id: String,
+    },
+    TogglePause {
+        target_id: String,
     },
     OpenPath {
         path: String,
@@ -639,6 +645,26 @@ impl SidebarState {
         message.hop = hop;
         self.push_message(target_id, message);
         true
+    }
+
+    /// Процесс начинает работу: задание составил сам Polygram, поэтому отправителя-узла нет.
+    pub fn append_start(
+        &mut self,
+        target_id: &str,
+        text: String,
+        event_id: String,
+        widgets: Vec<ChatWidget>,
+        source: Option<SessionLink>,
+    ) {
+        let session_id = self.begin_session(target_id, SessionInitiator::Production, "Старт по Запросу", &[]);
+        if let Some(source) = source {
+            self.link_session(target_id, &session_id, source);
+        }
+        let mut message = SidebarMessage::new(MessageRole::User, text, &session_id);
+        message.event_id = Some(event_id);
+        message.widgets = widgets;
+        message.source_id = Some(REQUEST_SOURCE.to_owned());
+        self.push_message(target_id, message);
     }
 
     /// Превращает финальный голосовой turn в обычные сообщения user/agent.

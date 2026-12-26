@@ -29,7 +29,6 @@ pub struct ComposerAction {
     pub dictate: bool,
     pub close_dictation_notice: bool,
     pub pause: bool,
-    pub single_cycle: bool,
     pub description_save: Option<(String, String)>,
     pub widget_actions: Vec<ChatAction>,
     /// Переход в исходную сессию другого чата.
@@ -450,7 +449,6 @@ fn render_footer(
                 match id {
                     "pause" => {
                         action.pause |= response.clicked();
-                        action.single_cycle |= response.secondary_clicked();
                     }
                     "talk" => {
                         if human {
@@ -470,7 +468,7 @@ fn render_footer(
         footer_button_rects(rect, pause_width, talk_width, send_width);
 
     let pause = secondary_button(ui, pause_rect, "pause", "Пауза", "pause")
-        .on_hover_text("Пауза или продолжение. ПКМ на паузе — один цикл");
+        .on_hover_text("Пауза или продолжение");
     let talk = talk_button(ui, talk_rect, &talk_label, human, voice_data);
     let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
     ComposerAction {
@@ -478,7 +476,6 @@ fn render_footer(
         human_reply: human && talk.clicked(),
         talk: !human && talk.clicked(),
         pause: pause.clicked(),
-        single_cycle: pause.secondary_clicked(),
         ..ComposerAction::default()
     }
 }

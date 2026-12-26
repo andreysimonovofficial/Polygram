@@ -16,6 +16,8 @@ impl PolygramApp {
         self.tick_internet_backups(ctx);
         self.tick_sources();
         self.tick_claude();
+        self.tick_results();
+        self.tick_runs(ctx);
         self.advance_updates(ctx, true);
         persistence::autosave(self);
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
@@ -47,7 +49,7 @@ impl eframe::App for PolygramApp {
             self.tick_hidden(ui.ctx());
             self.tick_voice();
             self.tick_results();
-            self.tick_production();
+            self.tick_runs(ui.ctx());
             self.render_background(ui);
             return;
         }
@@ -64,7 +66,7 @@ impl eframe::App for PolygramApp {
         self.tick_internet_backups(ui.ctx());
         self.tick_claude();
         self.tick_results();
-        self.tick_production();
+        self.tick_runs(ui.ctx());
         self.tick_updates(ui.ctx());
         updates::window::render_notification(self, ui.ctx());
         let published = self.published();

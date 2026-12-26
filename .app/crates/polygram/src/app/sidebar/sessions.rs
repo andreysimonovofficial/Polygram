@@ -6,7 +6,6 @@
 //! на свою сессию. Поэтому память агента о прошлых циклах не меняется.
 //! Решение описано в `docs/DECISIONS/ADR-007-chat-sessions.md`.
 
-use std::collections::BTreeSet;
 
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -52,6 +51,7 @@ pub enum SessionInitiator {
     Node {
         name: String,
     },
+    /// Процесс начал сам или по кнопке «Запустить»; прежде так назывались шаги кристаллов.
     Production,
     /// Служебные уведомления вне цикла.
     System,
@@ -65,7 +65,7 @@ impl SessionInitiator {
             Self::User => "Вы".to_owned(),
             Self::Voice => "Вы, голосом".to_owned(),
             Self::Node { name } => format!("Узел «{name}»"),
-            Self::Production => "Производство".to_owned(),
+            Self::Production => "Готовый Запрос".to_owned(),
             Self::System => "Система".to_owned(),
             Self::Legacy => "Прежняя переписка".to_owned(),
         }
@@ -421,13 +421,12 @@ impl SidebarState {
     }
 
     /// Разговор, который продолжит сообщение или звонок человека: открытый на экране. Уведомления
-    /// разговором не считаются, а производственный шаг завершает себя сам.
+    /// разговором не считаются.
     pub fn conversation_session(&self, target_id: &str) -> Option<String> {
         let shown = self.shown_session(target_id)?;
         let session = match shown.initiator {
-            SessionInitiator::Production => return None,
             SessionInitiator::System => self.chat_sessions(target_id).iter().rev().find(|session| {
-                !matches!(session.initiator, SessionInitiator::System | SessionInitiator::Production)
+                session.initiator != SessionInitiator::System
             })?,
             _ => shown,
         };
@@ -547,44 +546,17 @@ impl SidebarState {
         id
     }
 
-    /// Начинает производственный цикл; у Процесса одновременно идёт только один.
-    pub fn begin_production_session(
-        &mut self,
-        target_id: &str,
-        run_id: &str,
-        producer: Option<&str>,
-    ) {
-        let id = self.begin_session(
-            target_id,
-            SessionInitiator::Production,
-            &format!("Цикл {run_id}"),
-            &[],
-        );
-        let source = producer.and_then(|producer| {
-            let session = self.chat_sessions(producer).iter().rev().find(|session| {
-                session.initiator == SessionInitiator::Production
-                    && session.cycle_id.as_deref() == Some(run_id)
-            })?;
-            Some(SessionLink {
-                target_id: producer.to_owned(),
-                session_id: session.id.clone(),
-            })
-        });
-        if let Some(session) = self.session_mut(target_id, &id) {
-            session.cycle_id = Some(run_id.to_owned());
-            session.source = source;
-        }
+    /// Последняя работа, которую Процесс начал сам или по кнопке.
+    pub fn last_start(&self, target_id: &str) -> Option<&ChatSession> {
+        self.chat_sessions(target_id).iter().rev().find(|session| session.initiator == SessionInitiator::Production)
     }
 
-    pub fn running_production_session(&self, target_id: &str) -> Option<String> {
+    /// Состояние начатой Процессом работы, пока она не закончена.
+    pub fn running_start(&self, target_id: &str) -> Option<SessionStatus> {
         self.chat_sessions(target_id)
             .iter()
-            .rev()
-            .find(|session| {
-                session.initiator == SessionInitiator::Production
-                    && session.status == SessionStatus::Running
-            })
-            .map(|session| session.id.clone())
+            .find(|session| session.initiator == SessionInitiator::Production && session.status.is_open())
+            .map(|session| session.status)
     }
 
     /// Идущий запрос узла к модели: очередь общая, поэтому работает самый ранний.
@@ -593,7 +565,6 @@ impl SidebarState {
             .iter()
             .find(|session| {
                 session.status == SessionStatus::Running
-                    && session.initiator != SessionInitiator::Production
                     && session.cycle_id.is_some()
             })
             .map(|session| session.id.clone())
@@ -832,9 +803,8 @@ impl SidebarState {
         }
     }
 
-    /// После перезапуска запросы к моделям не продолжаются. Производственные шаги
-    /// из `active_production` закрывает планировщик: их результат мог успеть записаться.
-    pub fn interrupt_running_sessions(&mut self, active_production: &BTreeSet<String>, waiting: &[String]) -> bool {
+    /// После перезапуска запросы к моделям не продолжаются, кроме тех, что ждут в `waiting`.
+    pub fn interrupt_running_sessions(&mut self, waiting: &[String]) -> bool {
         let interrupted: Vec<(String, String)> = self
             .sessions
             .iter()
@@ -845,8 +815,6 @@ impl SidebarState {
                         session.status == SessionStatus::Running
                             && session.device.is_empty()
                             && !waiting.contains(&session.id)
-                            && !(session.initiator == SessionInitiator::Production
-                                && active_production.contains(target_id))
                     })
                     .map(|session| (target_id.clone(), session.id.clone()))
             })

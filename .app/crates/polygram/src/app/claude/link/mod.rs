@@ -267,6 +267,11 @@ impl super::ClaudeState {
         self.links.ready()
     }
 
+    /// Процессы, у которых готов Запрос, запускает один компьютер: сервер общей карты, а без него — этот.
+    pub(crate) fn starts_processes(&self) -> bool {
+        self.is_server() || !self.links.map_is_shared() || self.links.server().is_none()
+    }
+
     /// Этот компьютер работает сервером для других устройств аккаунта.
     pub(crate) fn is_server(&self) -> bool {
         self.links.host.settings.server

@@ -137,7 +137,7 @@ fn folders_runs_and_sessions_stay_with_their_computer() {
     let sessions = two.sidebar.sessions.get_mut("001").unwrap();
     sessions[0].status = crate::app::sidebar::sessions::SessionStatus::Running;
     assert_eq!(sessions[0].device, "НОУТБУК");
-    assert!(!two.sidebar.interrupt_running_sessions(&BTreeSet::new(), &[]));
+    assert!(!two.sidebar.interrupt_running_sessions(&[]));
     finish((one, two), directories);
 }
 

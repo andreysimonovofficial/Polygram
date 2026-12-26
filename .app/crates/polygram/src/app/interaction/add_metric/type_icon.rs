@@ -2,7 +2,7 @@
 
 use chrono::{NaiveDate, NaiveDateTime};
 use egui_lucide::Lucide;
-use polygram_core::{types::local_clock, MetricKind, MetricValue};
+use polygram_core::{types::local_clock, MetricKind, MetricValue, Repeat};
 
 /// Иконка Lucide для данного типа показателя.
 pub fn metric_kind_icon(kind: MetricKind) -> Lucide {
@@ -10,6 +10,7 @@ pub fn metric_kind_icon(kind: MetricKind) -> Lucide {
         MetricKind::Number => Lucide::Hash,
         MetricKind::Date => Lucide::Calendar,
         MetricKind::Deadline => Lucide::CalendarClock,
+        MetricKind::Repeat => Lucide::Repeat,
         MetricKind::Percentage => Lucide::Percent,
         MetricKind::Binary => Lucide::ToggleRight,
         MetricKind::Duration => Lucide::Clock,
@@ -23,7 +24,8 @@ pub fn metric_kind_next(kind: MetricKind) -> MetricKind {
     match kind {
         MetricKind::Number => MetricKind::Date,
         MetricKind::Date => MetricKind::Deadline,
-        MetricKind::Deadline => MetricKind::Percentage,
+        MetricKind::Deadline => MetricKind::Repeat,
+        MetricKind::Repeat => MetricKind::Percentage,
         MetricKind::Percentage => MetricKind::Binary,
         MetricKind::Binary => MetricKind::Duration,
         MetricKind::Duration => MetricKind::Text,
@@ -70,6 +72,9 @@ pub fn parse_metric_value(s: &str, kind: MetricKind) -> MetricValue {
             "false" | "0" | "нет" | "no" => MetricValue::Binary(false),
             _ => MetricValue::Null,
         },
+        MetricKind::Repeat => {
+            Repeat::parse(trimmed, local_clock(chrono::Utc::now())).map_or(MetricValue::Null, MetricValue::Repeat)
+        }
         MetricKind::Text => MetricValue::Text(trimmed.to_owned()),
         _ => MetricValue::Null,
     }

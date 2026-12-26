@@ -293,7 +293,7 @@ impl PolygramApp {
         let link = self.sidebar.node_config(&target.id).claude;
         let outside = !from_user && self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.outside);
         let server = self.claude.links.work_server().is_some();
-        let folder = if server { link.server_folder } else { self.folder_here(&target.id)? };
+        let folder = if server { self.node_folder(&target.id, true) } else { self.folder_here(&target.id)? };
         let request = Request {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
@@ -321,8 +321,25 @@ impl PolygramApp {
         Ok(())
     }
 
-    fn folder_here(&self, target_id: &str) -> Result<String, String> {
-        match self.sidebar.node_config(target_id).claude.folder {
+    /// Своя папка узла, а без неё — папка ближайшего Отдела выше. Доступ так не передаётся.
+    fn node_folder(&self, target_id: &str, server: bool) -> String {
+        let objects = &self.canvas.objects;
+        let parent = |id: &String| objects.iter().find(|object| object.id == *id)?.parent.clone();
+        std::iter::successors(Some(target_id.to_owned()), parent)
+            .take(objects.len() + 1)
+            .map(|id| {
+                let link = self.sidebar.node_config(&id).claude;
+                if server { link.server_folder } else { link.folder }
+            })
+            .find(|folder| !folder.is_empty())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn folder_here(&self, target_id: &str) -> Result<String, String> {
+        let own = self.node_folder(target_id, false);
+        // Работу, начатую на самом сервере, ждёт та же папка, что и присланную с ноутбука.
+        let folder = if own.is_empty() && self.claude.is_server() { self.node_folder(target_id, true) } else { own };
+        match folder {
             folder if folder.is_empty() => default_folder(),
             folder if Path::new(&folder).is_dir() => Ok(folder),
             folder => Err(format!("Папки «{folder}» нет. Измените её в настройках этого чата.")),

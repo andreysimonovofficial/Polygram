@@ -12,7 +12,7 @@ pub(crate) fn test_app(name: &str) -> (PolygramApp, std::path::PathBuf) {
     persistence::set_path_for_tests(&mut app, directory.join("workspace.json"));
     app.engine = Engine::new();
     app.sources = sources::SourcesState::new();
-    app.production = crate::app::production::ProductionState::default();
+    app.runs = Default::default();
     app.sync_canvas_from_engine();
     (app, directory)
 }

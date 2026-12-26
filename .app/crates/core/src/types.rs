@@ -49,6 +49,8 @@ pub enum MetricKind {
     Number,
     Date,
     Deadline,
+    /// Регулярный запуск: удовлетворён, когда наступило время.
+    Repeat,
     Percentage,
     Binary,
     Duration,
@@ -66,6 +68,7 @@ pub enum MetricValue {
     /// Дата и срок хранят местное время как есть: «18:30» остаётся «18:30» на любом компьютере.
     Date(DateTime<Utc>),
     Deadline(DateTime<Utc>),
+    Repeat(crate::repeat::Repeat),
     Duration(i64),
     Percentage(f64),
     Binary(bool),
@@ -104,6 +107,7 @@ impl std::fmt::Display for MetricValue {
             }
             MetricValue::Date(dt) => write!(f, "{}", dt.format("%d.%m.%Y %H:%M")),
             MetricValue::Deadline(dt) => write!(f, "{}", dt.format("%d.%m.%Y %H:%M")),
+            MetricValue::Repeat(repeat) => write!(f, "{repeat}"),
             MetricValue::Duration(ms) => {
                 let secs = *ms / 1000;
                 let h = secs / 3600;

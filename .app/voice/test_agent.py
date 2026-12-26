@@ -31,19 +31,10 @@ class FakeBridge:
             return {"object_id": params["object_id"], "name": params["name"], **params}
         if method == "focus_object":
             return {"focused": True, **params}
-        if method == "apply_template":
-            enterprise = {"id": "900", "name": "Производство кристаллов", "kind": "department", "parent_id": None}
-            processes = [
-                {"id": "901", "name": "Добыча кристаллов", "kind": "process", "parent_id": "900"},
-                {"id": "902", "name": "Упаковка кристаллов", "kind": "process", "parent_id": "900"},
-                {"id": "903", "name": "Складирование кристаллов", "kind": "process", "parent_id": "900"},
-            ]
-            self.objects.extend([enterprise, *processes])
-            return {"enterprise_id": "900", "processes": {"mining": "901", "packaging": "902", "storage": "903"}, "paused": True}
         if method == "get_execution_status":
             return {
-                "processes": [{"process_id": params.get("object_id"), "state": "error", "last_error": "429 RESOURCE_EXHAUSTED"}],
-                "stored_results": [], "has_confirmed_result": False,
+                "processes": [{"process_id": params.get("object_id"), "name": "Упаковка", "state": "ready",
+                               "last_run": {"status": "error", "answer": "429 RESOURCE_EXHAUSTED"}}],
             }
         if method == "control_execution":
             return {"message": f"{params['action']}:{params['object_id']}", **params}
@@ -120,11 +111,6 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertEqual(creates[1]["icon"], "megaphone")
         self.assertIn("parent_id", creates[1])
 
-    def test_template_creation_reply_is_short(self):
-        reply = self.agent.execute("Поли, создай производство кристаллов")
-        self.assertTrue(reply.changed)
-        self.assertEqual(reply.text, "Готово.")
-
     def test_status_question_on_empty_map_is_answered(self):
         bridge = FakeBridge()
         reply = VoiceAgent(bridge).execute("Поли, какой статус")
@@ -176,21 +162,16 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertEqual(self.bridge.objects[0]["kind"], "process")
         self.assertEqual(self.bridge.objects[0]["name"], "проверка голоса")
 
-    def test_crystal_template_and_voice_execution_controls(self):
-        reply = self.agent.execute("Поли, создай производство кристаллов")
-        self.assertTrue(reply.changed)
-        self.assertFalse(any(method == "control_execution" and params.get("action") == "start" for method, params in self.bridge.calls))
-        started = self.agent.execute("запусти производство")
-        self.assertIn("start:900", started.text)
-        paused = self.agent.execute("поставь Упаковку на паузу")
-        self.assertIn("pause_toggle:902", paused.text)
-        single = self.agent.execute("выполни один цикл Упаковки")
-        self.assertIn("single_cycle:902", single.text)
-        retried = self.agent.execute("повтори шаг Упаковки")
-        self.assertIn("retry:902", retried.text)
+    def test_voice_controls_the_named_process(self):
+        self.bridge.objects.append({"id": "902", "name": "Упаковка", "kind": "process", "parent_id": None})
+        for words, action in (
+            ("запусти Упаковку", "start"), ("поставь Упаковку на паузу", "pause"),
+            ("продолжи Упаковку", "resume"), ("повтори шаг Упаковки", "start"),
+        ):
+            self.assertIn(f"{action}:902", self.agent.execute(words).text)
         status = self.agent.execute("как дела с Упаковкой")
         self.assertIn("429 RESOURCE_EXHAUSTED", status.text)
-        self.assertIn("не подтверждён", status.text)
+        self.assertIn("не получилась", status.text)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ mod autostart;
 mod background;
 mod backups;
 mod backups_window;
+mod chat_actions;
 mod claude;
 mod conversation;
 mod departments;
@@ -32,11 +33,12 @@ mod log_panel;
 mod map_settings;
 mod mcp;
 mod native_window;
+mod open_path;
 mod navigation;
 mod node_agents;
 mod paths;
 mod persistence;
-mod production;
+mod runs;
 mod screen_bounds;
 mod search;
 mod selection;
@@ -148,7 +150,7 @@ pub struct PolygramApp {
     /// Следующее сообщение узлу пришло от внешнего помощника, а не от агента Polygram.
     outside_message: bool,
     sidebar: sidebar::SidebarState,
-    production: production::ProductionState,
+    runs: runs::RunsState,
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
     settings_window: settings_window::SettingsWindow,
@@ -216,7 +218,7 @@ impl PolygramApp {
             claude: claude::ClaudeState::default(),
             outside_message: false,
             sidebar: sidebar::SidebarState::default(),
-            production: production::ProductionState::default(),
+            runs: runs::RunsState::default(),
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),
             settings_window: settings_window::SettingsWindow::default(),
@@ -383,10 +385,8 @@ impl Default for PolygramApp {
 
 impl Drop for PolygramApp {
     fn drop(&mut self) {
-        // Активные работы сначала попадают в снимок; их вход уже списан.
-        // После перезапуска результат будет принят либо шаг явно помечен ошибкой.
         persistence::save_now(self);
-        self.production.stop_workers();
+        self.runs.stop_images();
         self.stop_voice();
     }
 }

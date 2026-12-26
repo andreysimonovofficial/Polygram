@@ -39,7 +39,7 @@
 - задачи fix_task — запись в To-Do пользователя, Поли, Отдела или Процесса;
 - результат mark_result — отметить ответ Процесса результатом со значениями показателей;
 - request_secret — просьба к человеку ввести ключ в защищённое поле Polygram; агент получает только ссылку;
-- производство apply_template, control_execution, set_enterprise_folder, configure_model;
+- работа control_execution, get_execution_status, create_image, configure_model;
 - объекты create_object, rename_object, move_object, set_object_icon, set_description, focus_object, delete_objects;
 - метрики add_metric, update_metric, delete_metric, connect_metrics, disconnect_metrics;
 - подключения API (в описаниях для агента слово «источник» заменено на «подключение API», имена инструментов прежние) add_source, update_source, refresh_source, bind_source_metric, delete_source.
