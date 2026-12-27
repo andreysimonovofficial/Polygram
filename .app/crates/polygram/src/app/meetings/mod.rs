@@ -6,6 +6,7 @@
 
 pub(crate) mod call;
 mod talk;
+mod approve;
 pub(crate) mod voices;
 
 use std::collections::BTreeMap;
@@ -52,6 +53,12 @@ pub struct Line {
     pub to: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<ChatWidget>,
+    /// Задачи, которые предлагает итог.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<approve::Task>,
+    /// Кто утвердил итог; пусто — это ещё предложение.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub approved: String,
 }
 
 /// Место участника: его сессия и последняя услышанная реплика.
@@ -153,6 +160,7 @@ impl Meeting {
             kind,
             to: String::new(),
             widgets,
+            ..Line::default()
         });
         id
     }
@@ -462,6 +470,7 @@ impl PolygramApp {
             part,
             choice,
             left: MAX_REPLIES - replies.min(MAX_REPLIES),
+            workers: self.workers(&meeting.people()),
             call: self.in_meeting_call(id),
             introduce: part == Part::Speak && self.introduces(id, &node),
         });
@@ -505,6 +514,7 @@ impl PolygramApp {
             .filter_map(|id| Some(Person { name: self.person_name(id)?, id: id.clone(), human: !self.is_agent(id) }))
             .collect();
         let text = talk::without_name(&text, &name);
+        let (workers, user) = (self.workers(&meeting.people()), self.user_shown());
         let Some(meeting) = self.sidebar.meetings.get_mut(id) else { return false };
         let Some(round) = &mut meeting.round else { return false };
         round.turn = None;
@@ -531,9 +541,18 @@ impl PolygramApp {
                 Lead::Word(said, _) | Lead::Summary(said) => (LineKind::Summary, said),
             },
         };
-        if !text.is_empty() {
+        let (text, tasks) = if kind == LineKind::Summary { approve::split(&text, &workers, &user) } else { (text, Vec::new()) };
+        if !text.is_empty() || !tasks.is_empty() {
             let line = meeting.push(&turn.node, &name, kind, text.clone(), widgets);
+            if let Some(last) = meeting.messages.last_mut() {
+                last.tasks = tasks;
+            }
             self.speak_line(id, &turn.node, &line, &text);
+            if kind == LineKind::Summary {
+                if let Some(who) = self.approves_alone(&turn.node) {
+                    let _ = self.approve_summary(id, &line, &who);
+                }
+            }
         }
         if let Some(person) = waits {
             // Напомнили человеку: обсуждение продолжится с его ответом.

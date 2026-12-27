@@ -327,3 +327,37 @@ fn a_report_of_an_older_helper_is_readable() {
     let report: Report = serde_json::from_str(r#"{"state":"error","notice":"Микрофон недоступен"}"#).unwrap();
     assert_eq!((report.state.as_str(), report.notice.as_str()), ("error", "Микрофон недоступен"));
 }
+
+#[test]
+fn an_approved_summary_gives_tasks_to_their_owners() {
+    let (mut app, directory) = company("meeting_approve");
+    let id = meet(&mut app, &["2", "3"], AGENT_ROOT_ID);
+    app.say_in_meeting(&id, "Что делаем?", None);
+    let words = "ИТОГ\nПредлагаем рекламу. Утверждаете?\nЗАДАЧА: #2 | Запустить рекламу | 2027-01-15\nЗАДАЧА: #99 | Дать бюджет | ";
+    let summary = |part| if part == Part::Lead { words } else { "Мнение." };
+    reply_with(&mut app, &id, summary);
+    reply_with(&mut app, &id, summary);
+    let (_, _, asked) = reply_with(&mut app, &id, summary);
+    assert!(asked.contains("#2 «Маркетинг»") && asked.contains("ЗАДАЧА:"), "{asked}");
+    let line = app.sidebar.meetings[&id].proposal().unwrap().clone();
+    assert_eq!(line.text, "Предлагаем рекламу. Утверждаете?");
+    assert!(app.sidebar.todos.is_empty(), "до утверждения это только предложение");
+    app.approve_summary(&id, &line.id, "Анна").unwrap();
+    app.approve_summary(&id, &line.id, "Анна").unwrap();
+    let task = &app.sidebar.todos["2"];
+    assert_eq!((task.len(), task[0].title.as_str(), task[0].due.unwrap().to_string().as_str()), (1, "Запустить рекламу", "2027-01-15 00:00:00"));
+    assert_eq!(app.sidebar.todos[USER_ROOT_ID][0].title, "Дать бюджет");
+    assert!(app.sidebar.meetings[&id].proposal().is_none());
+
+    // На автопилоте Поли итог не ждёт человека.
+    app.set_autopilot(AGENT_ROOT_ID, true);
+    app.say_in_meeting(&id, "А ещё?", None);
+    let words = "ИТОГ\nНужен склад.\nЗАДАЧА: #3 | Найти склад | ";
+    for _ in 0..3 {
+        reply_with(&mut app, &id, |part| if part == Part::Lead { words } else { "Мнение." });
+    }
+    assert_eq!(app.sidebar.todos["3"][0].title, "Найти склад");
+    assert_eq!(app.sidebar.meetings[&id].messages.last().unwrap().approved, "Поли на автопилоте");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

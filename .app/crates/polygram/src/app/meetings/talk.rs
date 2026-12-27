@@ -1,6 +1,6 @@
 //! Слова, которыми Polygram ведёт Совещание: что слышит участник и как понят ответ ведущего.
 
-use super::{Line, LineKind, Part};
+use super::{approve, Line, LineKind, Part};
 
 /// Столько знаков прежнего разговора получает участник, который его не слышал.
 const TALK_LIMIT: usize = 30_000;
@@ -32,6 +32,8 @@ pub(super) struct Turn<'a> {
     /// Кому ведущий может дать слово.
     pub choice: Vec<&'a Person>,
     pub left: usize,
+    /// Кому итог может дать задачу.
+    pub workers: Vec<(String, String)>,
     pub call: bool,
     /// Первая реплика в звонке: участник представляется.
     pub introduce: bool,
@@ -97,12 +99,12 @@ pub(super) fn prompt(turn: &Turn) -> String {
                  Последней строкой напиши ровно «{WORD} #номер».\n\
                  2. Всё сказано или спор пошёл по кругу: подведи итог. {}\n\
                  Осталось ответов: {}. Слово можно дать:\n{}",
-                summary_rules(),
+                summary_rules(turn),
                 turn.left,
                 choice.join("\n")
             ));
         }
-        Part::Sum => text.push_str(&format!("Обсуждение закончено, подведи итог. {}", summary_rules())),
+        Part::Sum => text.push_str(&format!("Обсуждение закончено, подведи итог. {}", summary_rules(turn))),
     }
     if turn.call {
         text.push_str(
@@ -120,12 +122,13 @@ pub(super) fn prompt(turn: &Turn) -> String {
     text
 }
 
-fn summary_rules() -> String {
-    format!(
+fn summary_rules(turn: &Turn) -> String {
+    let words = format!(
         "Первой строкой напиши ровно «{SUMMARY}», дальше коротко: что предлагаем, на каких данных это стоит, кто с чем не согласен, \
          каких данных нет и чьего ответа ждём. Это предложение, а не решение: не пиши «решили», «утвердили», «договорились», пока человек \
          сам не утвердил это в разговоре. Закончи вопросом, утверждает ли он предложение. Не приписывай участникам того, чего они не говорили."
-    )
+    );
+    words + &approve::rules(&turn.workers)
 }
 
 fn transcript(lines: &[&Line], turn: &Turn) -> String {
@@ -136,7 +139,11 @@ fn transcript(lines: &[&Line], turn: &Turn) -> String {
         let text = match line.kind {
             LineKind::Waiting => format!("{}: (ждём ответа человека)", line.name),
             LineKind::Failed => continue,
-            LineKind::Summary => format!("{}, итог: {}", line.name, line.text),
+            LineKind::Summary => {
+                let state = if line.approved.is_empty() { "предложение, ещё не утверждено".to_owned() } else { format!("утвердил {}", line.approved) };
+                let tasks: String = line.tasks.iter().map(|task| format!("\nЗадача для «{}»: {}. {}", task.name, task.title, task.due)).collect();
+                format!("{}, итог ({state}): {}{tasks}", line.name, line.text)
+            }
             LineKind::Speech => match person(&line.to) {
                 Some(to) => format!("{} (вопрос только к «{}»): {}", line.name, to.name, line.text),
                 None if person(&line.author).is_some_and(|person| person.human) => {
@@ -162,7 +169,7 @@ pub(super) fn visible(text: &str) -> String {
     let service = |line: &str| {
         let line = line.trim().trim_matches(['*', '#', '`', '«', '»', ':', ' ']).to_uppercase();
         // Последнее слово ещё пишется: «СЛО» — это начало команды.
-        !line.is_empty() && (WORD.starts_with(&line) || SUMMARY.starts_with(&line) || line.starts_with(WORD))
+        !line.is_empty() && (WORD.starts_with(&line) || SUMMARY.starts_with(&line) || line.starts_with(WORD) || "ЗАДАЧА:".starts_with(&line) || approve::is_task_line(&line))
     };
     let shown: Vec<&str> = text.trim().lines().filter(|line| !service(line)).map(|line| line.split(WORD).next().unwrap_or("")).collect();
     shown.join("\n").trim().to_owned()

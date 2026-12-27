@@ -71,6 +71,8 @@ struct Pressed {
     /// Узел из древа, который надо добавить в состав.
     invite: Option<String>,
     link: Option<(markdown::Link, String)>,
+    /// Итог, который человек утверждает.
+    approve: Option<String>,
 }
 
 impl View {
@@ -237,6 +239,12 @@ fn apply(app: &mut PolygramApp, ui: &Ui, id: &str, pressed: Pressed) {
         match app.sidebar.reply_for.take() {
             Some(person) => app.answer_for_person(id, &person, &text),
             None => app.say_in_meeting(id, &text, to.as_deref()),
+        }
+    }
+    if let Some(line) = pressed.approve {
+        let who = app.user_shown();
+        if let Err(error) = app.approve_summary(id, &line, &who) {
+            app.meetings.call_error = Some((id.to_owned(), error));
         }
     }
     for action in pressed.widgets {
@@ -479,6 +487,30 @@ fn said(
     });
 }
 
+/// Задачи итога и кнопка, после которой они появляются у исполнителей.
+fn render_decision(ui: &mut Ui, view: &View, line: &Line, pressed: &mut Pressed) {
+    ui.add_space(6.0);
+    for task in &line.tasks {
+        let due = if task.due.is_empty() { "без срока".to_owned() } else { format!("до {}", shown_date(&task.due)) };
+        ui.add(egui::Label::new(RichText::new(&task.title).font(style::regular(13.0)).color(style::TEXT)).wrap());
+        ui.label(RichText::new(format!("{} · {due}", task.name)).font(style::regular(11.0)).color(style::TEXT_MUTED));
+        ui.add_space(6.0);
+    }
+    if !line.approved.is_empty() {
+        let text = if line.tasks.is_empty() { format!("Утверждено: {}", line.approved) } else { format!("Утверждено: {}. Задачи у исполнителей", line.approved) };
+        ui.label(RichText::new(text).font(style::regular(11.0)).color(style::TEXT_MUTED));
+    } else if view.meeting.proposal().is_some_and(|last| last.id == line.id) {
+        let label = if line.tasks.is_empty() { "Утвердить" } else { "Утвердить и раздать задачи" };
+        if main_button(ui, label, true) {
+            pressed.approve = Some(line.id.clone());
+        }
+    }
+}
+
+fn shown_date(due: &str) -> String {
+    chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d").map_or_else(|_| due.to_owned(), |date| date.format("%d.%m.%Y").to_string())
+}
+
 fn render_line(ui: &mut Ui, state: &mut SidebarState, view: &View, index: usize, line: &Line, pressed: &mut Pressed) {
     let user = line.author == USER_ROOT_ID;
     let top = ui.cursor().top();
@@ -488,7 +520,10 @@ fn render_line(ui: &mut Ui, state: &mut SidebarState, view: &View, index: usize,
             let title = if to.is_empty() { line.name.clone() } else { format!("Только для: {to}") };
             said(ui, state, &title, &line.author, &line.text, &line.widgets, false, pressed);
         }
-        LineKind::Summary => said(ui, state, &format!("{}, итог", line.name), &line.author, &line.text, &line.widgets, true, pressed),
+        LineKind::Summary => {
+            said(ui, state, &format!("{}, итог", line.name), &line.author, &line.text, &line.widgets, true, pressed);
+            render_decision(ui, view, line, pressed);
+        }
         LineKind::Failed => {
             let text = if line.text.is_empty() { "Не ответил" } else { &line.text };
             said(ui, state, &line.name, &line.author, text, &[], false, pressed);
