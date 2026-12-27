@@ -31,6 +31,8 @@ fn meet(app: &mut PolygramApp, members: &[&str], chair: &str) -> String {
     app.sidebar.meeting_draft = Some(Draft {
         id: None,
         topic: " Бюджет  на январь ".to_owned(),
+        description: "Распределить деньги.".to_owned(),
+        search: String::new(),
         members: members.iter().map(|id| (*id).to_owned()).collect(),
         chair: chair.to_owned(),
     });
@@ -141,7 +143,58 @@ fn a_person_answers_later_and_the_talk_goes_on() {
     assert!(!app.sidebar.meetings[&id].waits_for("4"));
     let (node, part, asked) = reply(&mut app, &id, "ИТОГ\nДоговор готов.");
     assert_eq!((node.as_str(), part), (AGENT_ROOT_ID, Part::Lead));
-    assert!(asked.contains("Юрист: Договор готов"));
+    assert!(asked.contains("Юрист (сотрудник, комментарий): Договор готов"));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_chair_waits_for_a_person_whose_word_is_needed() {
+    let (mut app, directory) = company("meeting_wait");
+    // Узел с ролью «Я» тоже отвечает сам.
+    app.sidebar.set_node_config("4", NodeAgentConfig { entity: NodeEntityKind::Me, ..Default::default() });
+    let id = meet(&mut app, &["2", "3", "4"], AGENT_ROOT_ID);
+    app.say_in_meeting(&id, "Можно подписывать?", None);
+    assert!(app.sidebar.meetings[&id].waits_for("4"));
+    reply(&mut app, &id, "Данных нет.");
+    reply(&mut app, &id, "Возражаю.");
+    let (_, _, asked) = reply(&mut app, &id, "Юрист, без Вас не решить.\nСЛОВО: #4");
+    assert!(asked.contains("Ещё не ответили люди: «Юрист»") && asked.contains("- «Юрист» #4 (человек)"));
+    assert!(app.sidebar.meetings[&id].round.is_none() && app.sidebar.meetings[&id].waits_for("4"));
+    app.answer_for_person(&id, "4", "Можно");
+    assert_eq!(reply(&mut app, &id, "ИТОГ\nПредлагаем подписать.").1, Part::Lead);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn numbers_come_from_the_map_and_one_question_shows_its_addressee() {
+    let (mut app, directory) = company("meeting_facts");
+    let id = meet(&mut app, &["2", "3"], AGENT_ROOT_ID);
+    app.say_in_meeting(&id, "Сколько заявок?", None);
+    let (_, _, asked) = reply(&mut app, &id, "Данных нет.");
+    assert!(asked.contains("ДАННЫЕ КАРТЫ") && asked.contains("«Продажи» #3") && asked.contains("показателей нет, данных нет"));
+    assert!(asked.contains("О чём: Распределить деньги."));
+    app.say_in_meeting(&id, "О чём мы говорили?", Some("2"));
+    assert_eq!(app.sidebar.meetings[&id].messages.last().unwrap().to, "2");
+    let (node, _, asked) = reply(&mut app, &id, "О заявках.");
+    assert_eq!(node, "2");
+    assert!(asked.contains("Сколько заявок?") && asked.contains("Маркетинг: Данных нет."), "весь разговор: {asked}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_chair_changes_until_someone_speaks_and_a_node_joins() {
+    let (mut app, directory) = company("meeting_chair");
+    let id = meet(&mut app, &["2"], AGENT_ROOT_ID);
+    app.invite(&id, "3");
+    assert_eq!(app.sidebar.meetings[&id].members, ["2", "3"]);
+    app.set_chair(&id, "3".to_owned());
+    assert_eq!(app.sidebar.meetings[&id].chair, "3");
+    app.say_in_meeting(&id, "Вопрос", None);
+    reply(&mut app, &id, "Раз");
+    app.set_chair(&id, String::new());
+    assert_eq!(app.sidebar.meetings[&id].chair, "3", "разговор уже идёт");
+    assert_eq!(talk::visible("Спор о цене.\nСЛОВО: #3"), "Спор о цене.");
+    assert_eq!((talk::visible("ИТОГ\nПредлагаем"), talk::visible("ИТО")), ("Предлагаем".to_owned(), String::new()));
     let _ = std::fs::remove_dir_all(directory);
 }
 

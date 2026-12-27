@@ -370,6 +370,64 @@ impl PolygramApp {
         Some(prompt)
     }
 
+    /// План и факт каждого показателя Процесса.
+    fn metric_lines(&self, process: &ObjectGeom) -> String {
+        let hierarchy = self.engine.hierarchy();
+        let mut lines = String::new();
+        for entry in process.requests.iter().chain(&process.results) {
+            let entry_ix = EntryIx(entry.ix);
+            let metadata = hierarchy.object_metric(entry_ix);
+            let values = self.engine.values();
+            let status = values.status[entry_ix.idx()];
+            let unit = &hierarchy.metric_def(metadata.metric_def).unit;
+            lines.push_str(&format!(
+                "- {} «{}» (#{}): есть {}, нужно {}. {}\n",
+                match metadata.direction {
+                    Direction::Request => "Запрос",
+                    Direction::Result => "Результат",
+                },
+                if entry.title.is_empty() {
+                    &entry.name
+                } else {
+                    &entry.title
+                },
+                metadata.ext_id,
+                with_unit(&values.value[entry_ix.idx()], unit),
+                with_unit(&values.required[entry_ix.idx()], unit),
+                status.label_ru(metadata.direction),
+            ));
+        }
+        lines
+    }
+
+    /// Данные карты об этих узлах и Процессах внутри них: на Совещании цифры берут только отсюда.
+    pub(crate) fn map_facts(&self, ids: &[String]) -> String {
+        const MOST: usize = 40;
+        let objects = self.engine.geometry().objects;
+        let inside = |object: &ObjectGeom| {
+            let mut at = Some(object);
+            for _ in 0..objects.len() {
+                let Some(node) = at else { return false };
+                if ids.contains(&node.id) {
+                    return true;
+                }
+                at = node.parent.as_ref().and_then(|parent| objects.iter().find(|object| object.id == *parent));
+            }
+            false
+        };
+        let found: Vec<&ObjectGeom> = objects.iter().filter(|object| object.kind == NodeKind::Process && inside(object)).collect();
+        let mut facts = String::new();
+        for process in found.iter().take(MOST) {
+            facts.push_str(&format!("«{}» #{}: {}\n", process.name, process.id, self.object_status(process, &objects)));
+            let lines = self.metric_lines(process);
+            facts.push_str(if lines.is_empty() { "- показателей нет, данных нет\n" } else { &lines });
+        }
+        if found.len() > MOST {
+            facts.push_str(&format!("Показаны {MOST} Процессов из {}, остальные читай через get_workspace.\n", found.len()));
+        }
+        facts
+    }
+
     /// Меняющаяся часть контекста: дети, показатели, дела, связи и последние работы.
     pub(crate) fn node_state(&self, target: &SidebarTarget, session_id: Option<&str>) -> String {
         let objects = self.engine.geometry().objects;
@@ -407,29 +465,7 @@ impl PolygramApp {
         if target.kind == SidebarTargetKind::Process {
             prompt.push_str("\nПОКАЗАТЕЛИ ЗАПРОСА И РЕЗУЛЬТАТА:\n");
             if let Some(process) = objects.iter().find(|object| object.id == target.id) {
-                for entry in process.requests.iter().chain(&process.results) {
-                    let entry_ix = EntryIx(entry.ix);
-                    let metadata = hierarchy.object_metric(entry_ix);
-                    let values = self.engine.values();
-                    let status = values.status[entry_ix.idx()];
-                    let unit = &hierarchy.metric_def(metadata.metric_def).unit;
-                    prompt.push_str(&format!(
-                        "- {} «{}» (#{}): есть {}, нужно {}. {}\n",
-                        match metadata.direction {
-                            Direction::Request => "Запрос",
-                            Direction::Result => "Результат",
-                        },
-                        if entry.title.is_empty() {
-                            &entry.name
-                        } else {
-                            &entry.title
-                        },
-                        metadata.ext_id,
-                        with_unit(&values.value[entry_ix.idx()], unit),
-                        with_unit(&values.required[entry_ix.idx()], unit),
-                        status.label_ru(metadata.direction),
-                    ));
-                }
+                prompt.push_str(&self.metric_lines(process));
             }
         }
 

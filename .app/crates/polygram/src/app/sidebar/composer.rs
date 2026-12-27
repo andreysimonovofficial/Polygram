@@ -98,22 +98,47 @@ pub fn input_id(target_id: &str) -> Id {
     Id::new(("workspace_composer_input", target_id))
 }
 
-/// «Голос» начинает запись, «Готово» превращает её в текст.
+/// «Диктовать» начинает запись, «Готово» превращает её в текст.
 pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
     let (label, enabled) = match voice_data.dictation {
         DictationStep::Starting => ("Включаю…", false),
         DictationStep::Listening => ("Готово", true),
         DictationStep::Writing => ("Пишу…", false),
-        _ => ("Голос", !voice_data.dictation_busy),
+        _ => ("Диктовать", !voice_data.dictation_busy),
     };
     ui.add_enabled(enabled, egui::Button::new(label).small())
-        .on_hover_text("Сказать сообщение голосом")
+        .on_hover_text("Сказать сообщение голосом: слова появятся в поле, отправишь сам")
         .on_disabled_hover_text("Микрофон занят")
         .clicked()
 }
 
-/// Добавляет распознанное к набранному и ставит курсор в конец.
+/// Показывает слова диктовки прямо в поле, пока человек говорит. Каждый раз заменяет прежние.
+pub fn show_dictated(ctx: &Context, state: &mut SidebarState, target_id: &str, words: &str) {
+    if words.is_empty() || state.dictating.as_ref().is_some_and(|(target, shown)| target == target_id && shown == words) {
+        return;
+    }
+    forget_dictated(state, target_id);
+    insert_text(ctx, state, target_id, words);
+    state.dictating = Some((target_id.to_owned(), words.to_owned()));
+}
+
+/// Убирает предварительные слова. Если человек их уже поправил, они остаются.
+pub fn forget_dictated(state: &mut SidebarState, target_id: &str) {
+    if let Some((_, shown)) = state.dictating.take_if(|(target, _)| target == target_id) {
+        if let Some(own) = state.composer.strip_suffix(&shown) {
+            state.composer = own.to_owned();
+        }
+    }
+}
+
+/// Заменяет предварительные слова распознанным текстом.
 pub fn insert_dictated(ctx: &Context, state: &mut SidebarState, target_id: &str, text: &str) {
+    forget_dictated(state, target_id);
+    insert_text(ctx, state, target_id, text);
+}
+
+/// Добавляет текст к набранному и ставит курсор в конец.
+pub fn insert_text(ctx: &Context, state: &mut SidebarState, target_id: &str, text: &str) {
     if !state.composer.is_empty() && !state.composer.ends_with(char::is_whitespace) {
         state.composer.push(' ');
     }

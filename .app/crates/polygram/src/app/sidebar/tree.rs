@@ -65,6 +65,11 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
+                            // Совещания стоят над древом: они не входят в иерархию.
+                            if let Some(id) = render_meetings(ui, state) {
+                                action = Some(TreeAction { object_id: id, kind: SidebarNodeKind::Meeting });
+                            }
+                            ui.add_space(10.0);
                             let tree = build_tree(objects, &state.user_name);
                             let rows = flatten_visible(&tree, &state.query, &state.expanded);
                             for row in rows {
@@ -84,9 +89,6 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                                         action = Some(selected);
                                     }
                                 }
-                            }
-                            if let Some(id) = render_meetings(ui, state) {
-                                action = Some(TreeAction { object_id: id, kind: SidebarNodeKind::Meeting });
                             }
                         });
                 });
@@ -230,9 +232,8 @@ fn check(state: &mut SidebarState, node: &SidebarNode) {
     }
 }
 
-/// Группа «Совещания» внизу древа, новые сверху. Возвращает выбранное.
+/// Группа «Совещания» над древом, новые сверху. Возвращает выбранное.
 fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
-    ui.add_space(12.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
     let title = rect.with_min_x(rect.left() + 8.0);
     text::paint_single_line(ui, title, "Совещания", style::medium(12.0), style::TEXT_MUTED);
@@ -295,7 +296,16 @@ fn render_row(
 ) -> Option<RowAction> {
     let width = ui.available_width();
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, style::ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(Vec2::new(width, style::ROW_HEIGHT), Sense::click_and_drag());
+    // В открытое Совещание Отдел или Процесс можно перетащить.
+    let in_meeting = state.meeting_draft.is_none() && state.selected_tree.as_ref().is_some_and(|id| state.meetings.contains_key(id));
+    if in_meeting && invited(row.node) && response.dragged() {
+        response.dnd_set_drag_payload(super::state::Dragged { id: row.node.id.clone(), name: row.node.name.clone() });
+        if let Some(at) = ui.ctx().pointer_interact_pos() {
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dragged_node")));
+            painter.text(at + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, &row.node.name, style::medium(13.0), style::TEXT);
+        }
+    }
     let selected = state.meeting_draft.is_none() && state.selected_tree.as_deref() == Some(row.node.id.as_str());
     let hovered = response.hovered();
     if hovered {

@@ -40,6 +40,8 @@ struct Report {
 pub(super) struct Dictation {
     target_id: String,
     step: DictationStep,
+    /// Слова, услышанные до этой секунды.
+    words: String,
     child: Option<Child>,
     /// Закрытый ввод означает «Готово».
     input: Option<ChildStdin>,
@@ -56,6 +58,9 @@ impl Dictation {
                 return Some(report);
             }
             self.step = report.state;
+            if !report.text.trim().is_empty() {
+                self.words = report.text.trim().to_owned();
+            }
             if self.step == DictationStep::Writing {
                 self.finished.get_or_insert_with(Instant::now);
             }
@@ -111,6 +116,7 @@ impl VoiceState {
         self.dictation = Some(Dictation {
             target_id: target_id.to_owned(),
             step: DictationStep::Starting,
+            words: String::new(),
             child: Some(child),
             input: Some(input),
             report,
@@ -173,6 +179,11 @@ impl VoiceState {
         }
     }
 
+    /// Уже услышанные слова идущей диктовки для этого чата.
+    pub(crate) fn dictated_so_far(&self, target_id: &str) -> &str {
+        self.dictation.as_ref().filter(|dictation| dictation.target_id == target_id).map_or("", |dictation| &dictation.words)
+    }
+
     /// Готовый текст ждёт, пока открыт чат, для которого говорили.
     pub(crate) fn take_dictated(&mut self, target_id: &str) -> Option<String> {
         let index = self.dictated.iter().position(|(target, _)| target == target_id)?;
@@ -198,6 +209,7 @@ mod tests {
         voice.dictation = Some(Dictation {
             target_id: "sales".to_owned(),
             step: DictationStep::Starting,
+            words: String::new(),
             child: None,
             input: None,
             report,
@@ -220,6 +232,15 @@ mod tests {
         assert_eq!(voice.take_dictated("sales").as_deref(), Some("Проверь остатки."));
         assert_eq!(voice.take_dictated("sales"), None);
         assert!(!voice.requests_path.join("dictation.json").exists(), "сказанное не остаётся на диске");
+    }
+
+    #[test]
+    fn words_are_seen_while_the_person_speaks() {
+        let mut voice = state("words");
+        report(&voice, r#"{"state":"listening","text":"проверь остатки"}"#);
+        // Помощник жив: записи без процесса закончились бы ошибкой.
+        voice.dictation.as_mut().unwrap().poll();
+        assert_eq!((voice.dictated_so_far("sales"), voice.dictated_so_far("other")), ("проверь остатки", ""));
     }
 
     #[test]

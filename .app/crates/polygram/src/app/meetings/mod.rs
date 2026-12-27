@@ -47,6 +47,9 @@ pub struct Line {
     pub text: String,
     pub time: String,
     pub kind: LineKind,
+    /// Участник, которого человек спросил одного; пусто — сказано всем.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub to: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<ChatWidget>,
 }
@@ -93,6 +96,9 @@ pub struct Round {
 pub struct Meeting {
     pub id: String,
     pub topic: String,
+    /// Что обсудить и что должно получиться.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
     pub members: Vec<String>,
     /// Кто ведёт порядок; пусто — никто.
     pub chair: String,
@@ -110,8 +116,11 @@ pub struct Draft {
     /// `None` — новое Совещание.
     pub id: Option<String>,
     pub topic: String,
+    pub description: String,
     pub members: Vec<String>,
     pub chair: String,
+    /// Поиск по списку участников.
+    pub search: String,
 }
 
 #[derive(Default)]
@@ -142,9 +151,15 @@ impl Meeting {
             text,
             time: now_label(),
             kind,
+            to: String::new(),
             widgets,
         });
         id
+    }
+
+    /// Участники ещё ничего не сказали: ведущего можно сменить.
+    pub fn is_fresh(&self) -> bool {
+        self.messages.iter().all(|line| line.author == USER_ROOT_ID || line.kind == LineKind::Waiting)
     }
 
     /// Человек ещё не ответил на последний вопрос.
@@ -160,8 +175,10 @@ impl SidebarState {
             Some(meeting) => Draft {
                 id: Some(meeting.id.clone()),
                 topic: meeting.topic.clone(),
+                description: meeting.description.clone(),
                 members: meeting.members.clone(),
                 chair: meeting.chair.clone(),
+                search: String::new(),
             },
             None => Draft { chair: AGENT_ROOT_ID.to_owned(), ..Draft::default() },
         });
@@ -228,6 +245,7 @@ impl PolygramApp {
         } else if meeting.topic.is_empty() {
             meeting.topic = "Совещание".to_owned();
         }
+        meeting.description = draft.description.trim().to_owned();
         meeting.members = draft.members;
         meeting.chair = draft.chair;
         let people = meeting.people();
@@ -253,6 +271,9 @@ impl PolygramApp {
         let name = self.person_name(USER_ROOT_ID).unwrap_or_default();
         if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
             meeting.push(USER_ROOT_ID, &name, LineKind::Speech, text.to_owned(), Vec::new());
+            if let (Some(line), Some(to)) = (meeting.messages.last_mut(), to) {
+                line.to = to.to_owned();
+            }
         }
         self.start_round(id, to);
         persistence::save_now(self);
@@ -264,10 +285,10 @@ impl PolygramApp {
             Some(to) => node == to,
             None => meeting.members.contains(node),
         }).collect();
-        // «Я» уже здесь: ждать отдельного ответа нужно только от других людей.
+        // За любого человека, даже за узел с ролью «Я», отвечает человек: агент его слов не придумывает.
         let people: Vec<(String, String)> = asked
             .iter()
-            .filter(|node| self.sidebar.node_entity(node) == NodeEntityKind::Human && !self.is_agent(node))
+            .filter(|node| !self.is_agent(node))
             .filter_map(|node| Some((node.clone(), self.person_name(node)?)))
             .collect();
         let left: Vec<String> = asked.into_iter().filter(|node| self.is_agent(node)).collect();
@@ -280,6 +301,28 @@ impl PolygramApp {
         }
         meeting.device.clear();
         meeting.round = (!left.is_empty()).then(|| Round { left, solo, ..Round::default() });
+    }
+
+    /// Ведущего меняют, пока участники не начали говорить.
+    pub(crate) fn set_chair(&mut self, id: &str, chair: String) {
+        let Some(meeting) = self.sidebar.meetings.get_mut(id).filter(|meeting| meeting.is_fresh()) else { return };
+        let alone = meeting.messages.last().is_some_and(|line| !line.to.is_empty());
+        if let Some(round) = &mut meeting.round {
+            round.solo = alone || chair.is_empty();
+        }
+        meeting.chair = chair;
+        persistence::save_now(self);
+    }
+
+    /// Узел перетащили в разговор: он становится участником.
+    pub(crate) fn invite(&mut self, id: &str, node: &str) {
+        self.sidebar.pick_meeting(Some(id));
+        if let Some(draft) = &mut self.sidebar.meeting_draft {
+            if !draft.members.iter().any(|member| member == node) {
+                draft.members.push(node.to_owned());
+            }
+        }
+        self.save_draft();
     }
 
     /// Ответ другого человека вписывает пользователь. Участники на него откликаются.
@@ -388,14 +431,30 @@ impl PolygramApp {
             return true;
         };
         let people: Vec<Person> = meeting.people().iter().filter_map(person).collect();
-        let choice: Vec<&Person> = people.iter().filter(|other| !other.human && other.id != node && meeting.members.contains(&other.id)).collect();
+        let choice: Vec<&Person> = people.iter().filter(|other| other.id != node && meeting.members.contains(&other.id)).collect();
         let seat = meeting.seats.get(&node).cloned().unwrap_or_default();
         let known = self.sidebar.session(&node, &seat.session).is_some();
         let from = meeting.messages.iter().position(|line| known && line.id == seat.heard).map_or(0, |index| index + 1);
-        // Свои слова участник помнит сам.
-        let new = meeting.messages[from..].iter().filter(|line| !known || line.author != node).collect();
+        // Свои слова участник помнит сам. На личный вопрос он отвечает, видя весь разговор.
+        let alone = meeting.messages.last().is_some_and(|line| line.to == node);
+        let new = if alone {
+            meeting.messages.iter().collect()
+        } else {
+            meeting.messages[from..].iter().filter(|line| !known || line.author != node).collect()
+        };
+        let user = self.person_name(USER_ROOT_ID).unwrap_or_default();
+        let waiting = people.iter().filter(|person| person.human && meeting.waits_for(&person.id)).collect();
+        // Узлы, которые упомянули в разговоре, нужны вместе с их цифрами.
+        let mut shown = meeting.people();
+        let said = meeting.messages.iter().rev().take(20).map(|line| line.text.as_str()).collect::<Vec<_>>().join(" ");
+        let named = said.split('#').skip(1).map(|rest| rest.chars().take_while(|sign| sign.is_alphanumeric()).collect::<String>());
+        shown.extend(named.filter(|id| !id.is_empty()));
         let text = talk::prompt(&talk::Turn {
             topic: &meeting.topic,
+            description: &meeting.description,
+            user: &user,
+            facts: self.map_facts(&shown),
+            waiting,
             me: &me,
             people: &people,
             chair: &self.person_name(&meeting.chair).unwrap_or_default(),
@@ -439,11 +498,11 @@ impl PolygramApp {
             .rfind(|message| message.role == MessageRole::Agent && message.session_id.as_deref() == Some(&seat.session));
         let (text, widgets) = answer.map(|answer| (answer.text.clone(), transferable_widgets(answer.widgets.clone()))).unwrap_or_default();
         let name = self.person_name(&turn.node).unwrap_or_default();
-        let choice: Vec<Person> = self
-            .agents_of(meeting)
-            .into_iter()
-            .filter(|other| *other != turn.node)
-            .filter_map(|id| Some(Person { name: self.person_name(&id)?, id, human: false }))
+        let choice: Vec<Person> = meeting
+            .members
+            .iter()
+            .filter(|other| **other != turn.node)
+            .filter_map(|id| Some(Person { name: self.person_name(id)?, id: id.clone(), human: !self.is_agent(id) }))
             .collect();
         let text = talk::without_name(&text, &name);
         let Some(meeting) = self.sidebar.meetings.get_mut(id) else { return false };
@@ -457,11 +516,16 @@ impl PolygramApp {
             }
             return true;
         }
+        let mut waits = None;
         let (kind, text) = match turn.part {
             Part::Speak => (LineKind::Speech, text),
             Part::Lead | Part::Sum => match talk::lead(&text, &choice.iter().collect::<Vec<_>>()) {
                 Lead::Word(said, node) if turn.part == Part::Lead => {
-                    round.left = vec![node];
+                    if choice.iter().any(|person| person.human && person.id == node) {
+                        waits = Some(node);
+                    } else {
+                        round.left = vec![node];
+                    }
                     (LineKind::Speech, said)
                 }
                 Lead::Word(said, _) | Lead::Summary(said) => (LineKind::Summary, said),
@@ -470,6 +534,15 @@ impl PolygramApp {
         if !text.is_empty() {
             let line = meeting.push(&turn.node, &name, kind, text.clone(), widgets);
             self.speak_line(id, &turn.node, &line, &text);
+        }
+        if let Some(person) = waits {
+            // Напомнили человеку: обсуждение продолжится с его ответом.
+            let name = self.person_name(&person).unwrap_or_default();
+            if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
+                meeting.push(&person, &name, LineKind::Waiting, String::new(), Vec::new());
+            }
+            self.end_round(id);
+            return true;
         }
         if kind == LineKind::Summary {
             self.end_round(id);
@@ -496,11 +569,9 @@ impl PolygramApp {
         let Some((turn, seats)) = self.sidebar.meetings.get(id).and_then(turn) else { return (None, None) };
         let session = seats.get(&turn.node).map(|seat| seat.session.as_str()).unwrap_or_default();
         let activity = self.claude.activity(&turn.node, session);
-        // Черновик ведущего содержит служебные строки.
-        let partial = (turn.part == Part::Speak)
-            .then(|| self.claude.partial_answer(&turn.node, session).or_else(|| self.voice.partial_answer(&turn.node)))
-            .flatten()
-            .map(str::to_owned);
+        let partial = self.claude.partial_answer(&turn.node, session).or_else(|| self.voice.partial_answer(&turn.node));
+        let partial = partial.map(|text| if turn.part == Part::Speak { text.to_owned() } else { talk::visible(text) });
+        let partial = partial.filter(|text| !text.is_empty());
         (activity, partial)
     }
 

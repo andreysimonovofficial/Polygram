@@ -181,6 +181,13 @@ pub enum ChatActionKind {
     },
 }
 
+/// Отдел или Процесс, который тянут из древа в разговор Совещания.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Dragged {
+    pub id: String,
+    pub name: String,
+}
+
 /// На что распространяется «Разрешить».
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -417,6 +424,9 @@ pub struct SidebarState {
     pub meeting_draft: Option<Draft>,
     /// Другой человек, чей ответ сейчас вписывают в Совещание.
     pub reply_for: Option<String>,
+    pub dropped_node: Option<Dragged>,
+    /// Слова диктовки, которые сейчас стоят в конце поля.
+    pub dictating: Option<(String, String)>,
     pub tab: Tab,
     /// Названия узлов для общего списка задач; обновляются, пока он открыт.
     pub node_names: BTreeMap<String, String>,
@@ -483,6 +493,8 @@ impl Default for SidebarState {
             meetings: BTreeMap::new(),
             meeting_draft: None,
             reply_for: None,
+            dropped_node: None,
+            dictating: None,
             tab: Tab::default(),
             node_names: BTreeMap::new(),
             todo_owner: USER_ROOT_ID.to_owned(),
@@ -522,6 +534,7 @@ impl SidebarState {
         self.pending_attachments.clear();
         self.outgoing_target = None;
         self.reply_for = None;
+        self.dropped_node = None;
         self.mention_index = 0;
         self.mention_closed = None;
         self.forward_message = None;
@@ -1040,6 +1053,7 @@ impl SidebarState {
         self.meetings = snapshot.meetings;
         self.meeting_draft = None;
         self.reply_for = None;
+        self.dropped_node = None;
         self.todo_owner = USER_ROOT_ID.to_owned();
         self.todo_input.clear();
         self.todo_query.clear();

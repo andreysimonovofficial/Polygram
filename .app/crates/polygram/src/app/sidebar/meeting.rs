@@ -5,11 +5,13 @@ use egui::{
     StrokeKind, TextEdit, Ui, Vec2,
 };
 
+use egui_lucide::Lucide;
+
 use super::{
     chat, composer, markdown,
     model::{SidebarTarget, AGENT_ROOT_ID, USER_ROOT_ID},
     process::{column, header_button, panel, COLUMN},
-    state::{ChatAction, ChatWidget, SidebarState},
+    state::{ChatAction, ChatWidget, Dragged, SidebarState},
     style, text,
 };
 use crate::app::{
@@ -65,6 +67,9 @@ struct Pressed {
     close_notice: bool,
     close_error: bool,
     widgets: Vec<ChatAction>,
+    chair: Option<String>,
+    /// Узел из древа, который надо добавить в состав.
+    invite: Option<String>,
     link: Option<(markdown::Link, String)>,
 }
 
@@ -139,6 +144,7 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
     if let Some(text) = app.voice.take_dictated(&id) {
         composer::insert_dictated(ui.ctx(), &mut app.sidebar, &id, &text);
     }
+    composer::show_dictated(ui.ctx(), &mut app.sidebar, &id, app.voice.dictated_so_far(&id));
     let busy = meeting.round.is_some() || app.in_meeting_call(&id) || app.voice.dictating();
     if busy {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(if app.in_meeting_call(&id) { 50 } else { 100 }));
@@ -194,6 +200,12 @@ fn view(app: &PolygramApp, meeting: Meeting) -> View {
 }
 
 fn apply(app: &mut PolygramApp, ui: &Ui, id: &str, pressed: Pressed) {
+    if let Some(chair) = pressed.chair {
+        app.set_chair(id, chair);
+    }
+    if let Some(node) = pressed.invite {
+        app.invite(id, &node);
+    }
     if pressed.members {
         app.sidebar.pick_meeting(Some(id));
     }
@@ -241,6 +253,14 @@ fn plain_button(ui: &mut Ui, label: &str) -> bool {
     ui.add(button.min_size(Vec2::new(0.0, 28.0))).clicked()
 }
 
+/// Кнопка с иконкой: её назначение видно без чтения.
+fn icon_button(ui: &mut Ui, icon: Lucide, label: &str) -> bool {
+    let text = RichText::new(label).font(style::medium(12.0)).color(style::TEXT);
+    let image = icon.color(style::TEXT).size(14.0).image();
+    let button = Button::image_and_text(image, text).fill(style::PAUSE_BG).stroke(Stroke::new(1.0, style::BORDER_FOCUS)).corner_radius(4.0);
+    ui.add(button.min_size(Vec2::new(0.0, 28.0))).clicked()
+}
+
 fn main_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let text = RichText::new(label).font(style::semibold(12.0)).color(DARK);
     ui.add_enabled(enabled, Button::new(text).fill(Color32::WHITE).corner_radius(4.0).min_size(Vec2::new(0.0, 28.0))).clicked()
@@ -254,6 +274,7 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
     let top = Frame::new().inner_margin(Margin { left: 16, top: 14, right: 16, bottom: 12 }).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
         let buttons = view.call.is_none();
+        let members = format!("Участники: {}", view.meeting.members.len());
         let wide = ui.available_width() > WIDE;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
         let tree = if state.tree_hidden { ("panel-left-open", "Показать боковую панель") } else { ("panel-left-close", "Скрыть") };
@@ -266,10 +287,10 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
             state.pinned = true;
         }
         if buttons && wide {
-            let area = Rect::from_min_max(egui::pos2(right - 220.0, rect.top()), egui::pos2(right - 8.0, rect.bottom()));
+            let area = Rect::from_min_max(egui::pos2(right - 290.0, rect.top()), egui::pos2(right - 8.0, rect.bottom()));
             let mut row = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
-            pressed.ring = plain_button(&mut row, "Звонок");
-            pressed.members = plain_button(&mut row, "Участники");
+            pressed.ring = icon_button(&mut row, Lucide::Phone, "Звонок");
+            pressed.members = icon_button(&mut row, Lucide::UserPlus, &members);
             right = row.min_rect().left();
         }
         let icon = Rect::from_center_size(egui::pos2(rect.left() + tree_width + 16.0, rect.center().y), Vec2::splat(16.0));
@@ -281,8 +302,8 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
         }
         if !wide {
             ui.horizontal(|ui| {
-                pressed.members = plain_button(ui, "Участники");
-                pressed.ring = plain_button(ui, "Звонок");
+                pressed.members = icon_button(ui, Lucide::UserPlus, &members);
+                pressed.ring = icon_button(ui, Lucide::Phone, "Звонок");
             });
         }
         let (speaker, next) = (view.speaker(), view.next());
@@ -296,6 +317,8 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
                     "следующий"
                 } else if view.meeting.chair == person.id {
                     "ведёт"
+                } else if view.meeting.waits_for(&person.id) {
+                    "ждём ответа"
                 } else if !person.agent {
                     "человек"
                 } else {
@@ -304,6 +327,15 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
                 chip(ui, &person.name, role, speaker == id);
             }
         });
+        if view.meeting.is_fresh() && view.meeting.members.len() > 1 {
+            ui.horizontal(|ui| {
+                note(ui, "Порядок ведёт");
+                let names: Vec<_> = view.people.iter().map(|person| (person.id.clone(), person.name.clone(), person.agent)).collect();
+                let mut chair = view.meeting.chair.clone();
+                chair_choice(ui, &mut chair, &names, 220.0);
+                pressed.chair = Some(chair).filter(|chair| *chair != view.meeting.chair);
+            });
+        }
     });
     style::bottom_border(ui, top.response.rect);
 }
@@ -333,8 +365,10 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
         state.outgoing_target.is_some(),
         view.call_error.is_some(),
         !view.voice.dictation_notice.is_empty(),
+        state.dropped_node.is_some(),
     ];
     let extra = extra.into_iter().filter(|shown| *shown).count() as f32 * 28.0;
+    let top = ui.cursor().top();
     let below = 136.0 + extra + if state_line.is_some() { 45.0 } else { 0.0 };
     let height = (ui.available_height() - below).max(0.0);
     ui.allocate_ui(Vec2::new(ui.available_width(), height), |ui| {
@@ -342,6 +376,10 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
             column(ui, COLUMN, |ui| {
                 Frame::new().inner_margin(Margin { left: 16, top: 12, right: 16, bottom: 8 }).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    if !view.meeting.description.is_empty() {
+                        note(ui, &view.meeting.description);
+                        ui.add_space(10.0);
+                    }
                     if view.meeting.messages.is_empty() {
                         note(ui, "Напиши вопрос, участники обсудят его здесь.");
                     }
@@ -357,6 +395,7 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
             });
         });
     });
+    take_dragged(ui, state, top, view);
     if let Some(line) = state_line {
         let bar = Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
             column(ui, COLUMN, |ui| {
@@ -372,6 +411,30 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
         ui.painter().hline(bar.response.rect.x_range(), bar.response.rect.top(), Stroke::new(1.0, style::SECTION_BORDER));
     }
     column(ui, COLUMN, |ui| render_composer(ui, state, view, pressed));
+}
+
+/// Отдел или Процесс перетащили из древа в разговор: дальше человек выбирает, что с ним сделать.
+fn take_dragged(ui: &mut Ui, state: &mut SidebarState, top: f32, view: &View) {
+    let area = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.max_rect().bottom());
+    let over = egui::DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx()) && ui.rect_contains_pointer(area);
+    if !over {
+        return;
+    }
+    ui.painter().rect_stroke(area.shrink(3.0), CornerRadius::same(6), Stroke::new(1.0, style::TEXT_SECONDARY), StrokeKind::Inside);
+    if ui.input(|input| input.pointer.any_released()) {
+        if let Some(node) = egui::DragAndDrop::take_payload::<Dragged>(ui.ctx()) {
+            // Участника добавлять незачем, его только упоминают.
+            if view.meeting.members.contains(&node.id) {
+                mention(ui, state, &view.meeting.id, &node);
+            } else {
+                state.dropped_node = Some((*node).clone());
+            }
+        }
+    }
+}
+
+fn mention(ui: &Ui, state: &mut SidebarState, meeting: &str, node: &Dragged) {
+    composer::insert_text(ui.ctx(), state, meeting, &format!("«{}» #{} ", node.name, node.id));
 }
 
 /// Реплика участника: имя, текст, вложения и кнопки.
@@ -399,7 +462,7 @@ fn said(
                 if summary {
                     ui.set_width(ui.available_width());
                 }
-                if !user {
+                if !user || title.starts_with("Только для") {
                     ui.label(RichText::new(title).font(style::medium(11.0)).color(style::TEXT_MUTED));
                     ui.add_space(2.0);
                 }
@@ -420,7 +483,11 @@ fn render_line(ui: &mut Ui, state: &mut SidebarState, view: &View, index: usize,
     let user = line.author == USER_ROOT_ID;
     let top = ui.cursor().top();
     ui.push_id(&line.id, |ui| match line.kind {
-        LineKind::Speech => said(ui, state, &line.name, &line.author, &line.text, &line.widgets, false, pressed),
+        LineKind::Speech => {
+            let to = view.name(&line.to);
+            let title = if to.is_empty() { line.name.clone() } else { format!("Только для: {to}") };
+            said(ui, state, &title, &line.author, &line.text, &line.widgets, false, pressed);
+        }
         LineKind::Summary => said(ui, state, &format!("{}, итог", line.name), &line.author, &line.text, &line.widgets, true, pressed),
         LineKind::Failed => {
             let text = if line.text.is_empty() { "Не ответил" } else { &line.text };
@@ -474,6 +541,22 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
                 if composer::extra_row(ui, &format!("Кому: {}", view.name(&to)), "Отмена") {
                     state.outgoing_target = None;
                 }
+            }
+            if let Some(node) = state.dropped_node.clone() {
+                ui.horizontal(|ui| {
+                    if ui.small_button("Добавить в участники").clicked() {
+                        pressed.invite = Some(node.id.clone());
+                        state.dropped_node = None;
+                    }
+                    if ui.small_button("Упомянуть").clicked() {
+                        state.dropped_node = None;
+                        mention(ui, state, &view.meeting.id, &node);
+                    }
+                    if ui.small_button("Отмена").clicked() {
+                        state.dropped_node = None;
+                    }
+                    ui.add(Label::new(RichText::new(&node.name).font(style::regular(12.0)).color(style::TEXT_MUTED)).truncate());
+                });
             }
             if let Some(error) = &view.call_error {
                 pressed.close_error = composer::extra_row(ui, error, "Закрыть");
@@ -590,6 +673,7 @@ fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
     let refusal = app.draft_refusal(&draft);
     let names: Vec<(String, String, bool)> =
         draft.members.iter().filter_map(|id| Some((id.clone(), app.person_name(id)?, app.is_agent(id)))).collect();
+    let nodes: Vec<SidebarTarget> = app.canvas.objects.iter().filter_map(SidebarTarget::from_object).collect();
     let mut answer = None;
     panel(ui, &mut app.sidebar, |ui, _| {
         column(ui, COLUMN, |ui| {
@@ -602,13 +686,16 @@ fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
                 let topic = TextEdit::singleline(&mut draft.topic).hint_text("Например: бюджет на январь");
                 ui.add(topic.desired_width(f32::INFINITY));
                 ui.add_space(6.0);
-                note(ui, "Участники: отметь их в древе");
-                let list = names.iter().map(|(_, name, _)| name.as_str()).collect::<Vec<_>>().join(", ");
-                let (list, color) = if list.is_empty() { ("Пока никого", style::TEXT_DIM) } else { (list.as_str(), style::TEXT) };
-                ui.add(Label::new(RichText::new(list).font(style::regular(13.0)).color(color)).wrap());
+                note(ui, "Описание");
+                let about = TextEdit::multiline(&mut draft.description).hint_text("Что обсудить и что должно получиться");
+                ui.add(about.desired_rows(3).desired_width(f32::INFINITY));
+                ui.add_space(6.0);
+                note(ui, &format!("Участники: {}. Отметь их здесь или в древе.", names.len()));
+                choose_members(ui, &mut draft, &nodes);
                 ui.add_space(6.0);
                 note(ui, "Порядок ведёт");
-                chair_choice(ui, &mut draft, &names);
+                let width = ui.available_width();
+                chair_choice(ui, &mut draft.chair, &names, width);
                 note(ui, "Ведущий даёт слово по очереди, останавливает спор, когда он пошёл по кругу, и подводит итог.");
                 if let Some(refusal) = &refusal {
                     ui.label(RichText::new(refusal).font(style::regular(12.5)).color(style::TEXT));
@@ -634,18 +721,40 @@ fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
     }
 }
 
-fn chair_choice(ui: &mut Ui, draft: &mut Draft, names: &[(String, String, bool)]) {
+/// Список Отделов и Процессов с поиском: отмеченные всегда сверху.
+fn choose_members(ui: &mut Ui, draft: &mut Draft, nodes: &[SidebarTarget]) {
+    ui.add(TextEdit::singleline(&mut draft.search).hint_text("Найти по названию или номеру").desired_width(f32::INFINITY));
+    let query = draft.search.trim().trim_start_matches('#').to_lowercase();
+    let fits = |node: &&SidebarTarget| node.name.to_lowercase().contains(&query) || node.id.starts_with(&query);
+    let (mut shown, rest): (Vec<_>, Vec<_>) = nodes.iter().partition(|node| draft.members.contains(&node.id));
+    shown.extend(rest.into_iter().filter(fits));
+    ScrollArea::vertical().id_salt("meeting_members").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for node in shown {
+            let mut on = draft.members.contains(&node.id);
+            let label = RichText::new(format!("{}  #{}", node.name, node.id)).font(style::regular(13.0));
+            if ui.checkbox(&mut on, label).changed() {
+                draft.members.retain(|id| *id != node.id);
+                if on {
+                    draft.members.push(node.id.clone());
+                }
+            }
+        }
+    });
+}
+
+fn chair_choice(ui: &mut Ui, chair: &mut String, names: &[(String, String, bool)], width: f32) {
     const NOBODY: &str = "Никто, по одному ответу";
-    let agents = names.iter().filter(|(_, _, agent)| *agent).map(|(id, name, _)| (id.as_str(), name.as_str()));
+    let agents = names.iter().filter(|(id, _, agent)| *agent && id != AGENT_ROOT_ID).map(|(id, name, _)| (id.as_str(), name.as_str()));
     let choice: Vec<(&str, &str)> = [(AGENT_ROOT_ID, "Поли")].into_iter().chain(agents).chain([("", NOBODY)]).collect();
     // Ведущего убрали из участников.
-    if !choice.iter().any(|(id, _)| *id == draft.chair) {
-        draft.chair = AGENT_ROOT_ID.to_owned();
+    if !choice.iter().any(|(id, _)| *id == chair.as_str()) {
+        *chair = AGENT_ROOT_ID.to_owned();
     }
-    let shown = choice.iter().find(|(id, _)| *id == draft.chair).map_or(NOBODY, |(_, name)| name);
-    ComboBox::from_id_salt("meeting_chair").width(ui.available_width()).selected_text(shown).show_ui(ui, |ui| {
+    let shown = choice.iter().find(|(id, _)| *id == chair.as_str()).map_or(NOBODY, |(_, name)| name);
+    ComboBox::from_id_salt("meeting_chair").width(width).selected_text(shown).show_ui(ui, |ui| {
         for (id, name) in &choice {
-            ui.selectable_value(&mut draft.chair, (*id).to_owned(), *name);
+            ui.selectable_value(chair, (*id).to_owned(), *name);
         }
     });
 }

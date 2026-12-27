@@ -72,6 +72,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if let Some(text) = app.voice.take_dictated(&target.id) {
         composer::insert_dictated(&ctx, &mut app.sidebar, &target.id, &text);
     }
+    composer::show_dictated(&ctx, &mut app.sidebar, &target.id, app.voice.dictated_so_far(&target.id));
     if app.voice.dictating() {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
