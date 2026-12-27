@@ -1,6 +1,7 @@
 //! MCP-сервер Polygram для клиентов, запускающих сервер через стандартные потоки.
 
 mod ask_first;
+mod reading;
 mod bridge;
 mod relay;
 mod remote;

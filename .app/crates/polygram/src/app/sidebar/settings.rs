@@ -7,7 +7,6 @@ use polygram_core::runtime::Published;
 use super::{
     model::{SidebarTarget, SidebarTargetKind, USER_ROOT_ID},
     state::NodeEntityKind,
-    style,
 };
 use crate::app::{claude, design, meetings, persistence, settings_window::Section, voice, PolygramApp};
 
@@ -150,6 +149,8 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
         app.sidebar.set_node_config(&target.id, config.clone());
     }
 
+    ui.add_space(10.0);
+    design::muted(ui, &theme, abilities(&config));
     if config.claude.enabled {
         return changed;
     }
@@ -175,22 +176,31 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
         &theme,
         &format!("{inheritance}: {}", resolved.config.model),
     );
-    design::muted(
-        ui,
-        &theme,
-        match config.entity {
-            NodeEntityKind::Me => {
-                "Пользователь отвечает вручную; автоматический вызов модели отключён."
+    changed
+}
+
+/// Что умеет выбранный исполнитель. Человек читает это до того, как поручить дело.
+fn abilities(config: &super::state::NodeAgentConfig) -> &'static str {
+    match config.entity {
+        NodeEntityKind::Me => "Отвечаете и отмечаете результат Вы сами. Агент здесь не работает.",
+        NodeEntityKind::Human => "Отвечает другой человек, его ответ вписываете Вы. Агент здесь не работает.",
+        NodeEntityKind::Agent if !config.claude.enabled => {
+            "Агент для разговора: отвечает, читает карту, ставит задачи другим узлам и меняет показатели. \
+             Файлов, интернета, почты и команд у него нет. Для дела включите «Отвечает Claude Code»."
+        }
+        NodeEntityKind::Agent if config.claude.autopilot => {
+            "Агент для дела: читает и правит файлы, ищет в интернете и выполняет команды и отправляет наружу без вопросов."
+        }
+        NodeEntityKind::Agent => match config.claude.access {
+            claude::ClaudeAccess::Read => {
+                "Агент для дела: читает файлы в своей папке и отмеченные подключения. Создать файл или выполнить команду не может."
             }
-            NodeEntityKind::Agent => {
-                "Агент автоматически отвечает с учётом описания, детей, связей и истории."
-            }
-            NodeEntityKind::Human => {
-                "Человек отвечает вручную; автоматический вызов модели отключён."
+            claude::ClaudeAccess::Edit => "Агент для дела: читает и правит файлы в своей папке. Каждая команда ждёт «Разрешить».",
+            claude::ClaudeAccess::Auto => {
+                "Агент для дела: правит файлы, ищет в интернете и выполняет команды. Отправка наружу ждёт «Разрешить»."
             }
         },
-    );
-    changed
+    }
 }
 
 #[cfg(test)]

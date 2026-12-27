@@ -4,6 +4,7 @@
 
 mod approval;
 mod connect;
+mod connections;
 mod link;
 mod run;
 mod settings;
@@ -85,6 +86,9 @@ pub struct ClaudeLink {
     /// Шаги, которые человек разрешил этому узлу навсегда.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub allowed: Vec<String>,
+    /// Подключения Claude, которые выбрали для этого узла. Остальных агент не видит.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<String>,
     /// Отмеченный шаг из карт до 0.1.14. При открытии карты он становится образцом.
     #[serde(skip_serializing)]
     pub success: Option<ClaudeStep>,
@@ -146,6 +150,8 @@ pub struct Request {
     autopilot: bool,
     #[serde(default)]
     allowed: Vec<String>,
+    #[serde(default)]
+    connections: Vec<String>,
     /// Файлы, которые агент записал во время этой работы.
     #[serde(default)]
     written: Vec<String>,
@@ -209,6 +215,7 @@ pub struct ClaudeState {
     runs: Vec<Run>,
     queue: VecDeque<Request>,
     connect: connect::Connect,
+    connections: connections::Connections,
     links: link::ClaudeLinks,
     /// Узел, для которого человек включает автопилот.
     ask_autopilot: Option<String>,
@@ -319,6 +326,7 @@ impl PolygramApp {
             access: if outside { ClaudeAccess::Read } else { link.access },
             autopilot: link.autopilot && !outside,
             allowed: if outside { Vec::new() } else { link.allowed },
+            connections: if outside { Vec::new() } else { link.connections },
             written: Vec::new(),
             meeting: self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.of_meeting()),
             map: !server || self.claude.links.map_is_shared(),

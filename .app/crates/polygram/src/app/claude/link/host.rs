@@ -11,6 +11,7 @@ use super::client::Newcomer;
 use super::secure::{give_key, random_id, Envelope, Secret, Side};
 use super::store;
 use crate::app::claude::approval::Decision;
+use crate::app::claude::connections::{ask_here, Connections};
 use crate::app::claude::run::{in_use, Event, Run};
 use crate::app::claude::{default_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
 
@@ -48,6 +49,7 @@ struct Job {
 
 #[derive(Default)]
 pub(super) struct Host {
+    connections: Connections,
     pub(super) settings: Settings,
     secrets: HashMap<String, Secret>,
     /// Новые компьютеры аккаунта, которых владелец ещё не узнал.
@@ -275,6 +277,19 @@ impl Host {
         if text("op") == "info" {
             return Ok(json!({ "boot": self.boot, "waiting": self.waiting }));
         }
+        if text("op") == "connections" {
+            let reply = match self.connections.known() {
+                Some(Ok(list)) => json!({ "list": list }),
+                Some(Err(error)) => json!({ "failed": error }),
+                None => {
+                    self.connections.refresh(ask_here);
+                    return Ok(json!({}));
+                }
+            };
+            // Следующий вопрос получит свежий список.
+            self.connections = Connections::default();
+            return Ok(reply);
+        }
         let id = text("run");
         // Спросить об ответе и остановить можно и после перезапуска: нового это не начинает.
         let harmless = matches!(text("op").as_str(), "poll" | "stop");
@@ -372,6 +387,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         access,
         autopilot: command["autopilot"] == true,
         allowed: serde_json::from_value(command["allowed"].clone()).unwrap_or_default(),
+        connections: serde_json::from_value(command["connections"].clone()).unwrap_or_default(),
         written: Vec::new(),
         meeting: false,
         decision,

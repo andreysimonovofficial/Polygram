@@ -2,7 +2,7 @@
 
 use egui::Ui;
 
-use super::{approval::render_access, ClaudeAccess, ClaudeLink};
+use super::{approval::render_access, connections, ClaudeLink};
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::{design, settings_window::Section, PolygramApp};
 
@@ -20,11 +20,8 @@ pub(crate) fn render(
     }
     if !before.enabled {
         // Человек отвечает сам, поэтому Claude Code работает только за Агента.
+        // Новый агент везде начинает с «Только читать»: больше прав даёт человек.
         config.entity = NodeEntityKind::Agent;
-        // На сервере агент работает с файлами, браузером и командами, личный компьютер по умолчанию только читает.
-        if app.claude.links.work_server().is_some() {
-            config.claude.access = ClaudeAccess::Auto;
-        }
     }
     ui.add_space(8.0);
     let link = &mut config.claude;
@@ -32,6 +29,8 @@ pub(crate) fn render(
 
     ui.add_space(10.0);
     render_access(ui, app, target_id, link);
+    ui.add_space(10.0);
+    connections::render(ui, app, link);
 
     config.claude != before
 }

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{approval::Step, connect::own_account, default_folder, link::Remote, ClaudeAccess, Request, Start};
+use super::{approval::Step, connect::own_account, connections, default_folder, link::Remote, ClaudeAccess, Request, Start};
 use crate::app::{id::unique_id, mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
@@ -126,7 +126,7 @@ impl Run {
             _ => None,
         };
         let bridge = agent::bridge_path();
-        if !request.autopilot && !cfg!(test) && !bridge.is_file() {
+        if !cfg!(test) && !bridge.is_file() {
             return Err("Не хватает файла Polygram, который останавливает важные шаги. Переустановите Polygram.".to_owned());
         }
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
@@ -135,6 +135,10 @@ impl Run {
         }
         if !request.allowed.is_empty() {
             command.env("POLYGRAM_ALLOWED", json!(request.allowed).to_string());
+        }
+        if !request.connections.is_empty() {
+            let chosen: Vec<String> = request.connections.iter().map(|name| connections::key(name)).collect();
+            command.env("POLYGRAM_CONNECTIONS", json!(chosen).to_string());
         }
         // Командная строка Windows ограничена, а Описание бывает длинным.
         let rules = std::env::temp_dir().join(format!("{}.txt", unique_id("polygram-agent")));
@@ -322,14 +326,17 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     .map(str::to_owned)
     .to_vec();
     arguments.push(rules.to_string_lossy().into_owned());
-    if !request.autopilot {
-        let mut check = vec!["--ask-first".to_owned(), request.access.code().to_owned()];
-        if let Some(decision) = &request.decision {
-            check.extend([decision.step.clone(), if decision.allow { "allow" } else { "deny" }.to_owned()]);
-        }
-        let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
-        let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|mcp__.*", "hooks": [hook] }] });
-        arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks }).to_string()]);
+    let access = if request.autopilot { "autopilot" } else { request.access.code() };
+    let mut check = vec!["--ask-first".to_owned(), access.to_owned()];
+    if let Some(decision) = &request.decision {
+        check.extend([decision.step.clone(), if decision.allow { "allow" } else { "deny" }.to_owned()]);
+    }
+    let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
+    let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|Read|Grep|NotebookRead|WebFetch|WebSearch|Agent|Task|mcp__.*", "hooks": [hook] }] });
+    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks }).to_string()]);
+    if request.connections.is_empty() {
+        // Личные подключения человека агенту не достаются. Выбранные проверяет та же проверка шага.
+        arguments.push("--strict-mcp-config".to_owned());
     }
     if request.map {
         // Комната агента: удаление в ней всё равно подтверждает человек.

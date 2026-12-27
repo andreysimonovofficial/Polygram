@@ -142,6 +142,12 @@ pub(crate) fn render_settings(
             }
         };
         design::muted(ui, theme, origin);
+        design::muted(
+            ui,
+            theme,
+            "Бесплатный ключ: Google использует запросы для улучшения своих продуктов, их могут читать люди. \
+             Для данных клиентов нужен платный ключ или Claude Code.",
+        );
         if !state.key_notice.is_empty() {
             design::muted(ui, theme, &state.key_notice);
         }

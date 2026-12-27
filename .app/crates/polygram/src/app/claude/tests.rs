@@ -54,6 +54,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         again: false,
         autopilot: false,
         allowed: Vec::new(),
+        connections: Vec::new(),
         written: Vec::new(),
         meeting: false,
         decision: None,
@@ -329,16 +330,20 @@ fn similar_steps_are_allowed_by_a_rule_and_everything_by_the_autopilot_window() 
 }
 
 #[test]
-fn autopilot_never_asks_and_belongs_to_one_node() {
+fn autopilot_skips_questions_and_belongs_to_one_node() {
     let (mut app, directory) = app_with_claude("claude_autopilot", ClaudeAccess::Read);
     app.set_autopilot("205", true);
     let request = say(&mut app, "Сделай");
     let line = arguments(&request, &Start::New, Path::new("rules.txt")).join(" ");
-    assert!(line.contains("bypassPermissions") && !line.contains("--ask-first"));
+    assert!(line.contains("bypassPermissions") && line.contains(r#""--ask-first","autopilot""#), "чужие подключения закрыты и на автопилоте");
+    assert!(line.contains("--strict-mcp-config"), "без выбора подключений нет");
+    let mut chosen = request;
+    chosen.connections = vec!["claude.ai Buffer".to_owned()];
+    assert!(!arguments(&chosen, &Start::New, Path::new("rules.txt")).join(" ").contains("--strict-mcp-config"));
     assert!(!app.sidebar.node_config("1").claude.autopilot);
     app.set_autopilot("205", false);
     let request = say(&mut app, "Ещё");
-    assert!(arguments(&request, &Start::New, Path::new("rules.txt")).join(" ").contains("--ask-first"));
+    assert!(arguments(&request, &Start::New, Path::new("rules.txt")).join(" ").contains(r#""--ask-first","read""#));
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

@@ -384,7 +384,6 @@ fn poly_settings_open_in_the_common_window() {
         "Текст",
         "Изображения",
         "Видео",
-        "Голос",
     ] {
         assert!(text.contains(expected), "missing {expected}: text={text}");
     }
@@ -431,12 +430,12 @@ fn poly_settings_open_in_the_common_window() {
                 modifiers: egui::Modifiers::default(),
             },
         ];
-        text = frame_text(&mut app, &context, scroll);
+        text.push_str(&frame_text(&mut app, &context, scroll));
         if text.contains("Ключ Gemini") {
             break;
         }
     }
-    assert!(text.contains("Ключ Gemini"), "text={text}");
+    assert!(text.contains("Голос") && text.contains("Ключ Gemini"), "text={text}");
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
 }
