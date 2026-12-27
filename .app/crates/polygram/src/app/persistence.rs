@@ -412,17 +412,21 @@ fn configured_workspace_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(WORKSPACE_FILE))
 }
 
-/// Делает копию при запуске и загружает основной файл, а при его повреждении —
-/// предыдущую исправную копию или последнюю исправную версионную копию.
-pub fn load() -> Option<WorkspaceSnapshot> {
+/// Делает копию при запуске и загружает карту. Повреждённую карту сам не подменяет:
+/// копию выбирает человек на экране «Карта не открылась».
+pub fn load() -> Result<Option<WorkspaceSnapshot>, String> {
     let path = configured_workspace_path();
     let mut backups = BackupStore::for_workspace(&path);
     if let Err(error) = backups.capture(&path, BackupKind::Startup) {
         eprintln!("Резервная копия при запуске не создана: {error}");
     }
-    let snapshot = load_with_fallback(&path, &backups)?;
+    if !path.exists() {
+        // Сбой между двумя переименованиями при сохранении оставляет только предыдущую копию.
+        return if backup_path(&path).exists() { Err("файла карты нет на месте".to_owned()) } else { Ok(None) };
+    }
+    let snapshot = read_snapshot(&path)?;
     backup_before_migration(&path, &mut backups, &snapshot);
-    Some(snapshot)
+    Ok(Some(snapshot))
 }
 
 /// Прежняя переписка раскладывается по сессиям только после отдельной копии карты.
@@ -441,40 +445,22 @@ fn without_waiting(mut snapshot: WorkspaceSnapshot) -> WorkspaceSnapshot {
     snapshot
 }
 
-fn load_with_fallback(path: &Path, backups: &BackupStore) -> Option<WorkspaceSnapshot> {
-    let path = path.to_path_buf();
-    match read_snapshot(&path) {
-        Ok(snapshot) => Some(snapshot),
-        Err(primary_error) => {
-            if !path.exists() {
-                return None;
-            }
-            let backup = backup_path(&path);
-            match read_snapshot(&backup).map(without_waiting) {
-                Ok(snapshot) => {
-                    eprintln!(
-                        "Основное рабочее пространство повреждено ({primary_error}); восстановлена резервная копия"
-                    );
-                    Some(snapshot)
-                }
-                Err(backup_error) => {
-                    for entry in backups.list() {
-                        if let Ok(snapshot) = read_snapshot(&entry.path).map(without_waiting) {
-                            eprintln!(
-                                "Основное рабочее пространство повреждено ({primary_error}; {backup_error}); восстановлена версионная копия {}",
-                                entry.path.display()
-                            );
-                            return Some(snapshot);
-                        }
-                    }
-                    eprintln!(
-                        "Рабочее пространство не восстановлено: {primary_error}; резервная копия: {backup_error}"
-                    );
-                    None
-                }
-            }
-        }
-    }
+pub(crate) fn freeze(app: &mut PolygramApp) {
+    app.persistence.frozen = true;
+}
+
+pub(crate) fn unfreeze(app: &mut PolygramApp) {
+    app.persistence.frozen = false;
+}
+
+/// Версия карты перед последним сохранением.
+pub(crate) fn previous_copy(app: &PolygramApp) -> PathBuf {
+    backup_path(&app.persistence.path)
+}
+
+/// Сколько Процессов в файле карты; `None` — он не открывается.
+pub(crate) fn processes_in(path: &Path) -> Option<usize> {
+    super::lost_map::processes(read_snapshot(path).ok()?.commands)
 }
 
 pub(crate) fn read_snapshot(path: &Path) -> Result<WorkspaceSnapshot, String> {
@@ -577,6 +563,10 @@ fn write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
         return Err(error.to_string());
     }
     Ok(())
+}
+
+pub(crate) fn map_file(app: &PolygramApp) -> PathBuf {
+    app.persistence.path.clone()
 }
 
 /// Файл рядом с картой.

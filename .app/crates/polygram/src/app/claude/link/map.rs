@@ -18,7 +18,7 @@ use crate::app::shared_map::{self, difference, hash, manifest, merge, update, Do
 use crate::app::{persistence, PolygramApp};
 
 /// Меняется вместе с составом общей карты: разные версии Polygram её друг другу не портят.
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 const FILE: &str = "polygram.shared.json";
 /// Сервер сам говорит об изменениях, редкая проверка нужна на случай потерянного сообщения.
 const CHECK: Duration = Duration::from_secs(60);
@@ -196,6 +196,13 @@ fn send(remote: &Remote, common: &Common, changes: &Doc) -> Result<Option<String
     send_parts(remote, &data)?;
     let answer = remote.map(json!({ "op": "map_put", "version": VERSION, "map": common.map, "expected": expected }))?;
     Ok(answer["map"].as_str().map(str::to_owned))
+}
+
+impl crate::app::claude::ClaudeState {
+    /// Карта общая с другими компьютерами аккаунта.
+    pub(crate) fn shares_map(&self) -> bool {
+        !self.links.map.shared_id().is_empty() || !self.links.map.saved.hosted.is_empty()
+    }
 }
 
 impl PolygramApp {

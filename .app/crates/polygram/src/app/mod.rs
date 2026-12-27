@@ -32,6 +32,7 @@ mod id;
 mod interaction;
 mod log;
 mod log_panel;
+mod lost_map;
 mod map_settings;
 mod mcp;
 mod meetings;
@@ -158,6 +159,8 @@ pub struct PolygramApp {
     pub(crate) meetings: meetings::Meetings,
     runs: runs::RunsState,
     history: history::History,
+    /// Карта не прочиталась, и человек ещё не выбрал копию.
+    lost_map: Option<lost_map::LostMap>,
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
     settings_window: settings_window::SettingsWindow,
@@ -229,15 +232,16 @@ impl PolygramApp {
             meetings: meetings::Meetings::default(),
             runs: runs::RunsState::default(),
             history: history::History::default(),
+            lost_map: None,
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),
             settings_window: settings_window::SettingsWindow::default(),
         };
         app.sync_canvas_from_engine();
-        if let Some(snapshot) = saved_workspace {
-            if let Err(error) = persistence::restore(&mut app, snapshot) {
-                eprintln!("Не удалось восстановить рабочее пространство: {error}");
-            }
+        let restored = saved_workspace.and_then(|snapshot| snapshot.map_or(Ok(()), |snapshot| persistence::restore(&mut app, snapshot)));
+        if let Err(error) = restored {
+            eprintln!("Карта не открылась: {error}");
+            app.lose_map(error);
         }
         persistence::mark_clean(&mut app);
         app

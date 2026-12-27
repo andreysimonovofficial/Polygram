@@ -9,6 +9,9 @@ pub(crate) fn test_app(name: &str) -> (PolygramApp, std::path::PathBuf) {
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("create native window test directory");
     let mut app = PolygramApp::new();
+    // Общий для всех тестов файл карты могла в этот миг переписывать соседняя проверка.
+    app.lost_map = None;
+    persistence::unfreeze(&mut app);
     persistence::set_path_for_tests(&mut app, directory.join("workspace.json"));
     app.engine = Engine::new();
     app.sources = sources::SourcesState::new();

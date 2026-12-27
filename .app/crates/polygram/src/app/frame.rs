@@ -9,6 +9,10 @@ impl PolygramApp {
     /// Без окна продолжают работать агенты: команды карты, связь с сервером и Claude Code.
     /// Обновление тоже идёт, иначе свёрнутый Polygram на сервере отстал бы.
     fn tick_hidden(&mut self, ctx: &egui::Context) {
+        if self.lost_map.is_some() {
+            // Без карты агентам и сервисам работать не с чем.
+            return;
+        }
         self.tick_mcp();
         self.agent_access.tick(ctx);
         self.claude.tick_link(ctx);
@@ -48,6 +52,10 @@ impl eframe::App for PolygramApp {
             register_inter_fonts(ui.ctx());
             self.canvas.theme.apply_egui_style(ui.ctx());
             self.inter_fonts_installed = true;
+        }
+
+        if self.render_lost_map(ui) {
+            return;
         }
 
         if self.in_background() {

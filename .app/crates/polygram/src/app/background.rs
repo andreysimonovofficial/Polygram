@@ -35,7 +35,7 @@ impl PolygramApp {
 
     /// Сервер аккаунта открывается сразу в фоне.
     pub(crate) fn start_in_background(&mut self) {
-        if self.claude.is_server() {
+        if self.claude.is_server() && self.lost_map.is_none() {
             self.background = Background::Entering;
             self.startup_fullscreen_pending = false;
             self.startup_minimize_pending = false;
@@ -53,7 +53,7 @@ impl PolygramApp {
     pub(super) fn update_background(&mut self, ctx: &egui::Context, drawn: bool) -> bool {
         let closing = ctx.input(|input| input.viewport().close_requested())
             && !ctx.data(|data| data.get_temp::<bool>(closing_id()).unwrap_or_default());
-        if closing && !self.in_background() && self.claude.is_server() {
+        if closing && !self.in_background() && self.claude.is_server() && self.lost_map.is_none() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.background = Background::Entering;
         }
