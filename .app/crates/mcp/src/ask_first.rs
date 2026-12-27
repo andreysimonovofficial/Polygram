@@ -57,6 +57,9 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
     let tool = step["tool_name"].as_str().unwrap_or_default();
     // Имя подключения стоит между «mcp__» и названием действия.
     let service = tool.strip_prefix("mcp__").and_then(|name| name.rsplit_once("__")).map(|(service, _)| service);
+    if service.is_some_and(|service| service != "polygram" && service.to_lowercase().contains("polygram")) {
+        return Some(("deny", "Это подключение ведёт к другой карте. Работай только со своей: инструменты mcp__polygram.".to_owned()));
+    }
     if service.is_some_and(|service| service != "polygram" && !context.connections.iter().any(|chosen| chosen == service)) {
         return Some(("deny", "Это подключение для узла не выбрано. Его выбирает человек в настройках узла.".to_owned()));
     }
@@ -203,6 +206,9 @@ mod tests {
     fn only_chosen_connections_work_and_reading_removes_permanent_consent() {
         for access in ["read", "auto", "autopilot"] {
             assert_eq!(asked(access, "mcp__claude_ai_Gmail__search_threads", ""), Some("deny"));
+            let step = json!({ "tool_name": "mcp__claude_ai_Polygram_MCP__get_workspace" });
+            let context = Context { connections: vec!["claude_ai_Polygram_MCP".to_owned()], ..chosen() };
+            assert_eq!(decide(&[access.to_owned()], &step, &context).map(|(answer, _)| answer), Some("deny"), "чужая карта");
         }
         assert_eq!(asked("autopilot", "Bash", "git push"), None);
         let decide = |tool: &str, command: &str, access: &str| {

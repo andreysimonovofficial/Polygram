@@ -36,6 +36,16 @@ FIRST_SOUND = 5.0
 NEXT_SOUND = 4.0
 
 
+# Вздох, «а» или «эм» рядом с микрофоном — не реплика. «Да», «угу» и «ага» остаются ответом.
+NOISES = re.compile(r"(?:[аоуыэеиях]+|э+м+|а+м+|м+|х+м+|а+х+|о+х+|э+х+|ну+|кхе|кхм)", re.IGNORECASE)
+
+
+def is_said(text):
+    """В распознанном есть хотя бы одно настоящее слово."""
+    words = re.findall(r"\w+", text)
+    return any(not NOISES.fullmatch(word) or word.lower() == "я" for word in words)
+
+
 async def in_time(sounds, first=None, following=None):
     """Звук, который не начался или оборвался, не держит весь звонок."""
     sounds = aiter(sounds)
@@ -281,7 +291,7 @@ class MeetingCall:
     async def _recognize(self, phrase):
         try:
             text, _ = await asyncio.to_thread(self.recognizer, phrase)
-            if text.strip():
+            if is_said(text):
                 self.report["heard"].append(text.strip())
         except Exception as exc:
             from gemini_live import safe_error

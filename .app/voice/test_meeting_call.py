@@ -8,7 +8,7 @@ from array import array
 from pathlib import Path
 from unittest.mock import patch
 
-from meeting_call import MeetingCall, Phrases, Speaker
+from meeting_call import MeetingCall, is_said, Phrases, Speaker
 
 QUIET = array("h", [0] * 800).tobytes()
 LOUD = array("h", [9000, -9000] * 400).tobytes()
@@ -142,6 +142,17 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.call.report["done"] == ["1", "2"])
         self.assertIn("в чате", self.call.report["notice"])
         self.assertFalse(self.work.done())
+
+    async def test_a_stray_sound_is_not_a_message(self):
+        self.call.recognizer = lambda phrase: ("А.", "")
+        for chunk in [LOUD] * 6 + [QUIET] * Phrases.PAUSE:
+            self.audio.input.put_nowait(chunk)
+        await self.until(lambda: self.audio.input.empty() and self.call.free.is_set())
+        self.assertEqual(self.call.report["heard"], [])
+        for text in ("А...", "Эм, ну", "Хм", "мм", ""):
+            self.assertFalse(is_said(text), text)
+        for text in ("Да", "Угу", "Ага.", "Нет", "А почему?", "5", "Я"):
+            self.assertTrue(is_said(text), text)
 
     async def test_hush_and_mute(self):
         self.audio.playback_active = True

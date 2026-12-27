@@ -144,8 +144,8 @@ impl Run {
         if !request.allowed.is_empty() {
             command.env("POLYGRAM_ALLOWED", json!(request.allowed).to_string());
         }
-        if !request.connections.is_empty() {
-            let chosen: Vec<String> = request.connections.iter().map(|name| connections::key(name)).collect();
+        let chosen = connections::given(&request.connections);
+        if !chosen.is_empty() {
             command.env("POLYGRAM_CONNECTIONS", json!(chosen).to_string());
         }
         // Командная строка Windows ограничена, а Описание бывает длинным.
@@ -349,7 +349,7 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     if let Some(budget) = request.budget {
         arguments.extend(["--max-budget-usd".to_owned(), argument(budget)]);
     }
-    if request.connections.is_empty() {
+    if connections::given(&request.connections).is_empty() {
         // Личные подключения человека агенту не достаются. Выбранные проверяет та же проверка шага.
         arguments.push("--strict-mcp-config".to_owned());
     }

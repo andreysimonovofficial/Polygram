@@ -69,13 +69,23 @@ pub(super) fn ask_here() -> Listed {
     Ok(parse(&String::from_utf8_lossy(&output.stdout)))
 }
 
+/// Подключение ведёт к карте Polygram. Свою карту агент получает и так, а такое подключение открыло бы чужую.
+fn leads_to_a_map(text: &str) -> bool {
+    text.to_lowercase().contains("polygram")
+}
+
+/// Подключения, которые агент действительно получит.
+pub(super) fn given(chosen: &[String]) -> Vec<String> {
+    chosen.iter().filter(|name| !leads_to_a_map(name)).map(|name| key(name)).collect()
+}
+
 /// Строка списка: «имя: адрес - состояние».
 fn parse(text: &str) -> Vec<Connection> {
     text.lines()
         .filter_map(|line| {
             let (name, rest) = line.split_once(": ")?;
             let known = [" - ✔", " - ✘", " - !", " - ⏸", " - ✓", " - ✗", " - ⚠"].iter().any(|mark| rest.contains(mark));
-            known.then(|| Connection { name: name.trim().to_owned(), ready: rest.contains(" - ✔") || rest.contains(" - ✓") })
+            (known && !leads_to_a_map(line)).then(|| Connection { name: name.trim().to_owned(), ready: rest.contains(" - ✔") || rest.contains(" - ✓") })
         })
         .collect()
 }
@@ -154,7 +164,8 @@ mod tests {
                     claude.ai Polygram MCP (2): https://a/mcp - ✘ Failed to connect — HTTP 502: Error\n";
         let list = parse(text);
         let ready: Vec<_> = list.iter().map(|connection| (connection.name.as_str(), connection.ready)).collect();
-        assert_eq!(ready, [("claude.ai Buffer", true), ("claude.ai Figma", false), ("claude.ai Polygram MCP (2)", false)]);
+        assert_eq!(ready, [("claude.ai Buffer", true), ("claude.ai Figma", false)], "чужую карту выбрать нельзя");
+        assert_eq!(given(&["claude.ai Polygram MCP".to_owned(), "claude.ai Buffer".to_owned()]), ["claude_ai_Buffer"]);
         assert_eq!((key("claude.ai Buffer"), title("claude.ai Buffer")), ("claude_ai_Buffer".to_owned(), "Buffer"));
     }
 }

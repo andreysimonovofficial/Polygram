@@ -147,6 +147,8 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
         composer::insert_dictated(ui.ctx(), &mut app.sidebar, &id, &text);
     }
     composer::show_dictated(ui.ctx(), &mut app.sidebar, &id, app.voice.dictated_so_far(&id));
+    // Помощник загружается секунды: первое нажатие «Диктовать» должно сразу включить микрофон.
+    app.voice.prepare_text_helper();
     let busy = meeting.round.is_some() || app.in_meeting_call(&id) || app.voice.dictating();
     if busy {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(if app.in_meeting_call(&id) { 50 } else { 100 }));

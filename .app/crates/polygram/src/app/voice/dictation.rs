@@ -157,12 +157,19 @@ impl VoiceState {
         let Some(report) = self.dictation.as_mut().and_then(Dictation::poll) else { return };
         let Some(dictation) = self.dictation.take() else { return };
         let target_id = dictation.target_id.clone();
+        // Слова уже были на экране: неудачное уточнение их не стирает.
+        let text = if report.text.trim().is_empty() { dictation.words.clone() } else { report.text.trim().to_owned() };
         dictation.stop();
-        if !report.notice.is_empty() {
-            self.dictation_notice = Some((target_id.clone(), report.notice));
+        let notice = if text.is_empty() && report.notice.is_empty() {
+            "Речи не слышно. Нажмите «Диктовать», дождитесь кнопки «Готово» и говорите.".to_owned()
+        } else {
+            report.notice
+        };
+        if !notice.is_empty() {
+            self.dictation_notice = Some((target_id.clone(), notice));
         }
-        if !report.text.trim().is_empty() {
-            self.dictated.push((target_id, report.text.trim().to_owned()));
+        if !text.is_empty() {
+            self.dictated.push((target_id, text));
         }
         if let Some(next) = self.next_dictation.take() {
             self.toggle_dictation(&next);
@@ -261,6 +268,21 @@ mod tests {
         voice.tick_dictation();
         assert!(!voice.dictating());
         assert!(voice.panel_data("sales", false).dictation_notice.contains("Попробуйте ещё раз"));
+    }
+
+    #[test]
+    fn no_press_ends_in_silence() {
+        let mut voice = state("silence");
+        report(&voice, r#"{"state":"completed","text":""}"#);
+        voice.tick_dictation();
+        assert!(voice.panel_data("sales", false).dictation_notice.contains("Речи не слышно"));
+
+        let mut voice = state("shown");
+        report(&voice, r#"{"state":"listening","text":"проверь остатки"}"#);
+        voice.tick_dictation();
+        report(&voice, r#"{"state":"completed","text":""}"#);
+        voice.tick_dictation();
+        assert_eq!(voice.take_dictated("sales").as_deref(), Some("проверь остатки"));
     }
 
     #[test]

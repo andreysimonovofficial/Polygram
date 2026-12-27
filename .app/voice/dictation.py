@@ -138,7 +138,9 @@ def recognize(recording, cloud=None, local=None):
     """Сказанное не пропадает: без Gemini речь распознаёт этот компьютер, и человек об этом знает."""
     if os.environ.get("GEMINI_API_KEY"):
         try:
-            return (cloud or recognize_with_gemini)(recording), ""
+            if text := (cloud or recognize_with_gemini)(recording):
+                return text, ""
+            return (local or recognize_here)(recording), ""
         except Exception as exc:
             from gemini_live import safe_error
 
