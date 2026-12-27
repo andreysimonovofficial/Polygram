@@ -99,7 +99,7 @@ impl View {
         }
         let waits = self.activity.as_deref().filter(|activity| activity.contains("ждёт"));
         if let Some(waits) = waits {
-            return Some(format!("{name}: {}", waits.trim_start_matches("Claude Code: ")));
+            return Some(format!("{name}: {}", waits.trim_start_matches("Агент ")));
         }
         Some(match turn.part {
             Part::Sum => format!("{name} подводит итог"),

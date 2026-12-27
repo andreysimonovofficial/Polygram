@@ -2,6 +2,20 @@ use super::super::ContextSubmenu;
 use super::state::MenuActions;
 use crate::app::PolygramApp;
 
+const BACKGROUND: &str = "Фоновый режим";
+
+/// В фоне работает только сервер аккаунта, на других компьютерах пункта нет.
+fn session_items(server: bool) -> Vec<(&'static str, egui_lucide::Lucide)> {
+    let mut items = vec![
+        ("Завершить", egui_lucide::Lucide::LogOut),
+        ("Перезапустить", egui_lucide::Lucide::RotateCcw),
+    ];
+    if server {
+        items.push((BACKGROUND, egui_lucide::Lucide::Minimize2));
+    }
+    items
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_command_submenu(
     app: &mut PolygramApp,
@@ -23,13 +37,7 @@ pub(super) fn render_command_submenu(
             ],
         )
     } else {
-        (
-            "context_submenu_session",
-            vec![
-                ("Завершить", egui_lucide::Lucide::LogOut),
-                ("Перезапустить", egui_lucide::Lucide::RotateCcw),
-            ],
-        )
+        ("context_submenu_session", session_items(app.claude.is_server()))
     };
 
     egui::Window::new(submenu_id)
@@ -118,6 +126,8 @@ pub(super) fn render_command_submenu(
                         actions.exit_application = true;
                     } else if *item == "Перезапустить" {
                         actions.restart_application = true;
+                    } else if *item == BACKGROUND {
+                        app.enter_background();
                     }
                 }
                 if is_hovered {
@@ -137,5 +147,16 @@ pub(super) fn render_command_submenu(
         app.context_submenu = ContextSubmenu::View;
     } else if hovering_session {
         app.context_submenu = ContextSubmenu::Session;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_server_goes_to_the_background() {
+        let has = |server| session_items(server).iter().any(|(item, _)| *item == BACKGROUND);
+        assert!(has(true) && !has(false));
     }
 }

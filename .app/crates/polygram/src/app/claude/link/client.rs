@@ -162,7 +162,7 @@ impl Remote {
                 "op": "start", "boot": info["boot"], "run": run, "prompt": request.prompt, "system": request.system,
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
-                "autopilot": request.autopilot, "decision": request.decision,
+                "autopilot": request.autopilot, "allowed": request.allowed, "decision": request.decision,
                 "from_user": request.from_user, "session": request.chat_session,
             });
             if self.insist(stopped, &command, None)?.is_none() {

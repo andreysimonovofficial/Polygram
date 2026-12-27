@@ -3,7 +3,7 @@ use serde_json::json;
 use crate::app::conversation::Marker;
 use super::run::{arguments, parse, Event};
 use super::*;
-use crate::app::sidebar::state::{MessageRole, NodeAgentConfig, NodeEntityKind};
+use crate::app::sidebar::state::{Grant, MessageRole, NodeAgentConfig, NodeEntityKind};
 use crate::app::test_support::test_app;
 use polygram_core::{Command, NodeKind};
 
@@ -53,6 +53,8 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         started: false,
         again: false,
         autopilot: false,
+        allowed: Vec::new(),
+        written: Vec::new(),
         meeting: false,
         decision: None,
     }
@@ -281,8 +283,8 @@ fn an_important_step_waits_for_the_person_and_continues_from_the_same_place() {
     // Кнопка переживает перезапуск, а второе нажатие ничего не разрешает.
     let saved = serde_json::to_value(&app.sidebar.sessions).unwrap();
     app.sidebar.sessions = serde_json::from_value(saved).unwrap();
-    app.answer_step("205", &session, "toolu_1", true).unwrap();
-    assert!(app.answer_step("205", &session, "toolu_1", true).is_err());
+    app.answer_step("205", &session, "toolu_1", true, Grant::Once).unwrap();
+    assert!(app.answer_step("205", &session, "toolu_1", true, Grant::Once).is_err());
     assert_eq!(app.next_request(true), Some(0));
     let allowed = app.claude.queue[0].clone();
     let (start, _) = app.claude_start(&allowed);
@@ -297,6 +299,31 @@ fn an_important_step_waits_for_the_person_and_continues_from_the_same_place() {
     let decision = app.claude.queue[0].decision.clone().unwrap();
     assert!(!decision.allow && decision.words == "Сначала тесты");
     assert!(app.sidebar.session("205", &session).unwrap().approval.is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn similar_steps_are_allowed_by_a_rule_and_everything_by_the_autopilot_window() {
+    let (mut app, directory) = app_with_claude("claude_similar", ClaudeAccess::Auto);
+    let line = json!({ "type": "result", "subtype": "success", "stop_reason": "tool_deferred", "result": "", "session_id": "s1",
+        "deferred_tool_use": { "id": "toolu_1", "name": "Bash", "input": { "command": "git push" } } });
+    let Some(Event::Finished { asked: Some(step), .. }) = parse(&line.to_string()).pop() else { panic!("step is asked") };
+    let request = say(&mut app, "Отправь");
+    let session = request.chat_session.clone();
+    app.claude.queue.clear();
+    app.ask_person(&request, &step);
+    app.answer_step("205", &session, "toolu_1", true, Grant::Similar).unwrap();
+    assert_eq!(app.claude.queue[0].allowed, ["command git push"]);
+    app.claude.queue.clear();
+    assert_eq!(say(&mut app, "Ещё").allowed, ["command git push"], "правило действует и дальше");
+
+    // «Всё» сначала спрашивает в окне: до подтверждения ничего не разрешено.
+    app.claude.queue.clear();
+    app.ask_person(&request, &step);
+    app.answer_step("205", &session, "toolu_1", true, Grant::All).unwrap();
+    assert!(app.claude.queue.is_empty() && !app.sidebar.node_config("205").claude.autopilot);
+    assert!(app.claude.ask_autopilot.is_some() && app.sidebar.session("205", &session).unwrap().approval.is_some());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -589,13 +616,13 @@ fn an_important_step_in_a_meeting_waits_there_and_stopping_refuses_it() {
     let (node, text, widgets) = app.meeting_question(&id).expect("question is shown");
     assert!(node == "205" && text.contains("git push") && widgets.len() == 1);
     assert!(app.sidebar.meeting_waits(&app.sidebar.meetings[&id]));
-    app.answer_step("205", &session, "toolu_1", true).unwrap();
+    app.answer_step("205", &session, "toolu_1", true, Grant::Once).unwrap();
     assert!(app.meeting_question(&id).is_none());
     assert!(app.claude.queue[0].decision.as_ref().unwrap().allow);
 
     assert_eq!(ask(&mut app), session, "участник продолжает свою сессию");
     app.stop_round(&id);
-    assert!(app.claude.queue.is_empty() && app.answer_step("205", &session, "toolu_1", true).is_err());
+    assert!(app.claude.queue.is_empty() && app.answer_step("205", &session, "toolu_1", true, Grant::Once).is_err());
     assert!(!app.sidebar.session("205", &session).unwrap().status.is_open());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();

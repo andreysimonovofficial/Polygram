@@ -7,8 +7,12 @@ use std::io::Read;
 
 use serde_json::{json, Value as JsonValue};
 
+use crate::similar;
+
 /// Слова человека, который не разрешил шаг.
 const ANSWER: &str = "POLYGRAM_ANSWER";
+/// Правила «разрешать подобное», список JSON.
+const ALLOWED: &str = "POLYGRAM_ALLOWED";
 
 /// `arguments`: доступ и, если человек уже ответил, номер шага и ответ `allow` или `deny`.
 pub fn run(arguments: &[String]) -> anyhow::Result<()> {
@@ -17,7 +21,8 @@ pub fn run(arguments: &[String]) -> anyhow::Result<()> {
     // Непонятный шаг тоже спрашивает человека.
     let step = serde_json::from_str(&text).unwrap_or_default();
     let words = std::env::var(ANSWER).unwrap_or_default();
-    if let Some((decision, reason)) = decide(arguments, &step, &words) {
+    let rules: Vec<String> = std::env::var(ALLOWED).ok().and_then(|rules| serde_json::from_str(&rules).ok()).unwrap_or_default();
+    if let Some((decision, reason)) = decide(arguments, &step, &words, &rules) {
         let answer = json!({
             "hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason,
         });
@@ -26,7 +31,7 @@ pub fn run(arguments: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn decide(arguments: &[String], step: &JsonValue, words: &str) -> Option<(&'static str, String)> {
+fn decide(arguments: &[String], step: &JsonValue, words: &str, rules: &[String]) -> Option<(&'static str, String)> {
     let argument = |index: usize| arguments.get(index).map_or("", String::as_str);
     let id = step["tool_use_id"].as_str().unwrap_or_default();
     if !id.is_empty() && argument(1) == id {
@@ -41,6 +46,12 @@ fn decide(arguments: &[String], step: &JsonValue, words: &str) -> Option<(&'stat
     if tool.starts_with("mcp__polygram__") {
         return None;
     }
+    let command = step["tool_input"]["command"].as_str().unwrap_or_default();
+    if argument(0) != "read" && similar::allowed(rules, tool, command, harmless)
+        || tool.starts_with("mcp__") && similar::allowed(rules, tool, "", harmless)
+    {
+        return Some(("allow", "Человек разрешил такие шаги.".to_owned()));
+    }
     let important = if let Some(name) = tool.strip_prefix("mcp__") {
         let action = name.rsplit("__").next().unwrap_or(name);
         if reads(action) {
@@ -48,7 +59,6 @@ fn decide(arguments: &[String], step: &JsonValue, words: &str) -> Option<(&'stat
         }
         true
     } else {
-        let command = step["tool_input"]["command"].as_str().unwrap_or_default();
         match argument(0) {
             // «Только читать» команды и так отклоняет.
             "read" => false,
@@ -148,7 +158,7 @@ mod tests {
 
     fn asked(access: &str, tool: &str, command: &str) -> Option<&'static str> {
         let step = json!({ "tool_use_id": "t1", "tool_name": tool, "tool_input": { "command": command } });
-        decide(&[access.to_owned()], &step, "").map(|(decision, _)| decision)
+        decide(&[access.to_owned()], &step, "", &[]).map(|(decision, _)| decision)
     }
 
     #[test]
@@ -180,12 +190,14 @@ mod tests {
     fn the_answer_covers_only_its_own_step() {
         let step = |id: &str| json!({ "tool_use_id": id, "tool_name": "Bash", "tool_input": { "command": "git push" } });
         let arguments = |answer: &str| ["auto", "t1", answer].map(str::to_owned);
-        assert_eq!(decide(&arguments("allow"), &step("t1"), "").unwrap().0, "allow");
-        assert_eq!(decide(&arguments("allow"), &step("t2"), "").unwrap().0, "defer");
-        let (decision, reason) = decide(&arguments("deny"), &step("t1"), "Сначала тесты").unwrap();
+        assert_eq!(decide(&arguments("allow"), &step("t1"), "", &[]).unwrap().0, "allow");
+        assert_eq!(decide(&arguments("allow"), &step("t2"), "", &["command git pull".to_owned()]).unwrap().0, "defer");
+        let (decision, reason) = decide(&arguments("deny"), &step("t1"), "Сначала тесты", &[]).unwrap();
         assert!(decision == "deny" && reason.contains("Сначала тесты"));
+        let rules = ["command git push".to_owned()];
+        assert_eq!(decide(&arguments("allow"), &step("t2"), "", &rules).unwrap().0, "allow");
         let mut helper = step("t2");
         helper["agent_id"] = json!("a1");
-        assert_eq!(decide(&arguments("allow"), &helper, "").unwrap().0, "deny");
+        assert_eq!(decide(&arguments("allow"), &helper, "", &[]).unwrap().0, "deny");
     }
 }

@@ -53,7 +53,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                 ui,
                 target.settings_title(),
                 &subtitle,
-                Some(style::icon(target.icon_name)),
+                Some(target.icon),
             ) {
                 close = true;
             }

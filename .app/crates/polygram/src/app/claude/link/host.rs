@@ -371,6 +371,8 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         from_user: command["from_user"] == true,
         access,
         autopilot: command["autopilot"] == true,
+        allowed: serde_json::from_value(command["allowed"].clone()).unwrap_or_default(),
+        written: Vec::new(),
         meeting: false,
         decision,
         map: on_map,

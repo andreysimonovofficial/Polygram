@@ -6,8 +6,12 @@ use serde_json::Value as JsonValue;
 
 use super::{ClaudeAccess, Request};
 use crate::app::sidebar::sessions::SessionStatus;
-use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget};
+use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, Grant};
 use crate::app::{design, persistence, PolygramApp};
+
+/// Правила «разрешать подобное» общие с проверкой шага.
+#[path = "../../../../mcp/src/similar.rs"]
+mod similar;
 
 const MAX_SHOWN: usize = 3_000;
 
@@ -23,6 +27,9 @@ pub struct Step {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Approval {
     step: String,
+    /// Правило для подобных шагов; пусто — разрешить можно только этот.
+    #[serde(default)]
+    rule: String,
     pub(super) request: Request,
 }
 
@@ -39,6 +46,10 @@ pub struct Decision {
 impl Step {
     pub(super) fn from_json(value: &JsonValue) -> Option<Self> {
         serde_json::from_value::<Self>(value.clone()).ok().filter(|step| !step.id.is_empty())
+    }
+
+    fn rule(&self) -> Option<String> {
+        similar::rule(&self.name, self.input["command"].as_str().unwrap_or_default())
     }
 
     /// Что произойдёт после «Разрешить», словами человека и точным содержанием.
@@ -84,18 +95,30 @@ impl PolygramApp {
     /// Работа остановилась и освободила место. Продолжит её только ответ человека.
     pub(super) fn ask_person(&mut self, request: &Request, step: &Step) {
         let (target_id, session_id) = (&request.target_id, &request.chat_session);
-        let button = |label: &str, allow| ChatAction {
-            id: format!("approval:{}:{allow}", step.id),
+        let button = |label: &str, allow, grant: Grant| ChatAction {
+            id: format!("approval:{}:{allow}:{grant:?}", step.id),
             label: label.to_owned(),
             kind: ChatActionKind::AnswerStep {
                 target_id: target_id.clone(),
                 session_id: session_id.clone(),
                 step: step.id.clone(),
                 allow,
+                grant,
             },
         };
-        let widgets = vec![ChatWidget::Actions { actions: vec![button("Разрешить", true), button("Отклонить", false)] }];
-        let approval = Approval { step: step.id.clone(), request: Request { decision: None, again: false, started: false, ..request.clone() } };
+        // Работе, начатой снаружи, постоянных разрешений не дают.
+        let outside = self.sidebar.session(target_id, session_id).is_some_and(|session| session.outside);
+        let rule = step.rule().filter(|_| !outside).unwrap_or_default();
+        let mut actions = vec![button("Разрешить", true, Grant::Once)];
+        if !rule.is_empty() {
+            actions.push(button(&format!("Разрешать подобное: {}", similar::title(&rule)), true, Grant::Similar));
+        }
+        if !outside {
+            actions.push(button("Разрешать всё", true, Grant::All));
+        }
+        actions.push(button("Отклонить", false, Grant::Once));
+        let widgets = vec![ChatWidget::Actions { actions }];
+        let approval = Approval { step: step.id.clone(), rule, request: Request { decision: None, again: false, started: false, ..request.clone() } };
         self.sidebar.set_approval(target_id, session_id, Some(approval));
         self.sidebar.close_cycle(target_id, session_id, &request.request_id);
         self.sidebar.complete_session(
@@ -110,10 +133,27 @@ impl PolygramApp {
     }
 
     /// Кнопка под вопросом. Старая кнопка второй раз ничего не разрешает.
-    pub(crate) fn answer_step(&mut self, target_id: &str, session_id: &str, step: &str, allow: bool) -> Result<(), String> {
+    pub(crate) fn answer_step(&mut self, target_id: &str, session_id: &str, step: &str, allow: bool, grant: Grant) -> Result<(), String> {
         let asked = self.sidebar.session(target_id, session_id).and_then(|session| session.approval.as_deref());
-        if asked.is_none_or(|approval| approval.step != step) {
+        let Some(asked) = asked.filter(|approval| approval.step == step) else {
             return Err("На этот вопрос уже ответили.".to_owned());
+        };
+        match grant {
+            Grant::Similar if allow && !asked.rule.is_empty() => {
+                let rule = asked.rule.clone();
+                let mut config = self.sidebar.node_config(target_id);
+                if !config.claude.allowed.contains(&rule) {
+                    config.claude.allowed.push(rule);
+                    self.sidebar.set_node_config(target_id, config);
+                }
+            }
+            // «Всё» — это автопилот: его включает отдельное окно, и шаг ждёт ответа в нём.
+            Grant::All if allow && !self.sidebar.node_config(target_id).claude.autopilot => {
+                self.claude.ask_autopilot = Some(target_id.to_owned());
+                self.claude.autopilot_step = Some((session_id.to_owned(), step.to_owned()));
+                return Ok(());
+            }
+            _ => {}
         }
         let decision = Decision { step: step.to_owned(), allow, words: String::new() };
         if let Some(request) = self.decide(target_id, session_id, decision) {
@@ -128,7 +168,10 @@ impl PolygramApp {
         let approval = self.sidebar.set_approval(target_id, session_id, None)?;
         let answer = if decision.allow { "Разрешено" } else { "Отклонено" };
         self.sidebar.answer_widgets(target_id, &step_event(&approval.step), answer);
-        Some(Request { decision: Some(decision), ..approval.request })
+        let link = self.sidebar.node_config(target_id).claude;
+        let outside = self.sidebar.session(target_id, session_id).is_some_and(|session| session.outside);
+        let allowed = if outside { Vec::new() } else { link.allowed };
+        Some(Request { decision: Some(decision), allowed, autopilot: link.autopilot && !outside, ..approval.request })
     }
 
     /// Работу остановили: её вопрос снимается с отказом.
@@ -152,8 +195,9 @@ pub(super) fn step_event(step: &str) -> String {
 pub(crate) const ASKED: &str = "approval:";
 
 /// Что разрешено агенту и автопилот. Включить его может только человек в этом окне.
-pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, access: &mut ClaudeAccess, autopilot: &mut bool) {
+pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, link: &mut super::ClaudeLink) {
     let theme = app.canvas.theme;
+    let super::ClaudeLink { access, autopilot, allowed, .. } = link;
     design::muted(ui, &theme, "Что разрешено");
     ui.add_enabled_ui(!*autopilot, |ui| {
         for level in ClaudeAccess::ALL {
@@ -161,12 +205,24 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
         }
     });
     design::muted(ui, &theme, "Публикации, отправка наружу и другие важные шаги ждут кнопки «Разрешить» в чате.");
+    if !allowed.is_empty() {
+        ui.add_space(10.0);
+        design::muted(ui, &theme, "Разрешено без вопросов");
+        allowed.retain(|rule| {
+            ui.horizontal(|ui| {
+                ui.label(similar::title(rule));
+                !ui.small_button("Спрашивать снова").clicked()
+            })
+            .inner
+        });
+    }
     ui.add_space(10.0);
     design::muted(ui, &theme, "Автопилот");
     let mut on = *autopilot;
     if ui.checkbox(&mut on, "Полный доступ без вопросов").changed() {
         if on {
             app.claude.ask_autopilot = Some(target_id.to_owned());
+            app.claude.autopilot_step = None;
         } else {
             *autopilot = false;
         }
@@ -212,8 +268,13 @@ pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
     }
     if let Some(on) = answer {
         app.claude.ask_autopilot = None;
+        let step = app.claude.autopilot_step.take();
         if on {
             app.set_autopilot(&target_id, true);
+            if let Some((session, step)) = step {
+                // На вопрос могли ответить, пока окно было открыто.
+                let _ = app.answer_step(&target_id, &session, &step, true, Grant::Once);
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ use egui_lucide::Lucide;
 use super::{
     composer, markdown,
     model::{SidebarTarget, SidebarTargetKind},
-    state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage, SidebarState},
+    state::{ChatAction, ChatActionKind, ChatWidget, Grant, MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
 
@@ -22,6 +22,7 @@ pub fn render_messages(
     target_id: &str,
     recipients: &[SidebarTarget],
     is_process: bool,
+    has_result: bool,
 ) -> Vec<ChatAction> {
     let mut actions = Vec::new();
     let shown = state
@@ -44,6 +45,7 @@ pub fn render_messages(
             target_id,
             recipients,
             is_process,
+            has_result,
             message,
             *message_index,
             &mut actions,
@@ -116,6 +118,7 @@ fn render_message(
     target_id: &str,
     recipients: &[SidebarTarget],
     is_process: bool,
+    has_result: bool,
     message: &SidebarMessage,
     message_index: usize,
     actions: &mut Vec<ChatAction>,
@@ -176,6 +179,7 @@ fn render_message(
                 target_id,
                 recipients,
                 is_process,
+                has_result,
                 message,
                 message_index,
                 meta,
@@ -193,6 +197,7 @@ fn render_meta(
     target_id: &str,
     recipients: &[SidebarTarget],
     is_process: bool,
+    has_result: bool,
     message: &SidebarMessage,
     message_index: usize,
     rect: Rect,
@@ -225,7 +230,7 @@ fn render_meta(
                 .on_hover_text(&message.time);
             }
             (1, _) => {
-                if ui.small_button("Передать").clicked() {
+                if meta_icon(&mut ui, Lucide::Forward, "Передать").clicked() {
                     actions.push(ChatAction {
                         id: format!("forward:{target_id}:{message_index}"),
                         label: "Передать".to_owned(),
@@ -236,7 +241,7 @@ fn render_meta(
                     });
                 }
             }
-            (2, _) if is_process => {
+            (2, _) if is_process && has_result => {
                 let label = "Отметить как результат";
                 if meta_icon(&mut ui, Lucide::Check, label).clicked() {
                     actions.push(ChatAction {
@@ -258,12 +263,8 @@ fn render_meta(
                 let Some(event_id) = branch_from else {
                     continue;
                 };
-                // В чате Процесса рядом стоит «Результат», полная надпись не помещается.
-                let label = if is_process { "Повторить" } else { "Повторить в новой ветке" };
-                let button = ui
-                    .small_button(label)
-                    .on_hover_text("Повторить в новой ветке");
-                if button.clicked() {
+                let label = "Повторить в новой ветке";
+                if meta_icon(&mut ui, Lucide::RotateCcw, label).clicked() {
                     actions.push(ChatAction {
                         id: format!("branch:{target_id}:{event_id}"),
                         label: label.to_owned(),
@@ -275,15 +276,12 @@ fn render_meta(
                 }
             }
             (4, Some(sender)) => {
-                let label = if branch_from.is_some() {
-                    // Рядом с веткой полная надпись не помещается.
-                    "Написать"
-                } else if sender.kind == SidebarTargetKind::Department {
+                let label = if sender.kind == SidebarTargetKind::Department {
                     "Написать отделу"
                 } else {
                     "Написать процессу"
                 };
-                if ui.small_button(label).clicked() {
+                if meta_icon(&mut ui, Lucide::Reply, label).clicked() {
                     state.outgoing_target = Some(sender.id.clone());
                     let input = composer::input_id(target_id);
                     ui.memory_mut(|memory| memory.request_focus(input));
@@ -460,9 +458,24 @@ fn render_widget_content(
             ui.add_space(7.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                for action in widget_actions {
+                // Разрешения шире одного шага спрятаны в список у «Разрешить».
+                let wider = |action: &&ChatAction| {
+                    matches!(&action.kind, ChatActionKind::AnswerStep { allow: true, grant, .. } if *grant != Grant::Once)
+                };
+                let more: Vec<_> = widget_actions.iter().filter(wider).collect();
+                for action in widget_actions.iter().filter(|action| !wider(action)) {
                     if chat_action_button(ui, &action.label).clicked() {
                         actions.push(action.clone());
+                    }
+                    if !more.is_empty() && matches!(action.kind, ChatActionKind::AnswerStep { allow: true, .. }) {
+                        ui.menu_button("Ещё ▾", |ui| {
+                            for action in &more {
+                                if ui.button(&action.label).clicked() {
+                                    actions.push((*action).clone());
+                                    ui.close();
+                                }
+                            }
+                        });
                     }
                 }
             });
@@ -497,10 +510,40 @@ fn render_file(
         text::paint_single_line(ui, rect, title, style::medium(12.0), style::TEXT);
         response.on_hover_text(path);
     });
+    let preview = text_preview(ui, path);
+    if !preview.is_empty() {
+        ui.add(Label::new(RichText::new(preview).font(style::regular(11.5)).color(style::TEXT_MUTED)).wrap());
+    }
     ui.painter().line_segment(
         [row.response.rect.left_top(), row.response.rect.right_top()],
         Stroke::new(1.0, style::CHIP_BORDER),
     );
+}
+
+/// Начало текстового файла. Читается один раз, пока файл не изменился.
+fn text_preview(ui: &Ui, path: &str) -> String {
+    const SHOWN: usize = 160;
+    let file = std::path::Path::new(path);
+    let text = file.extension().is_some_and(|kind| ["txt", "md", "csv"].iter().any(|text| kind.eq_ignore_ascii_case(text)));
+    let changed = text.then(|| std::fs::metadata(file).and_then(|data| data.modified()).ok()).flatten();
+    let Some(changed) = changed else {
+        return String::new();
+    };
+    let id = egui::Id::new(("file_preview", path, changed));
+    if let Some(known) = ui.data(|data| data.get_temp::<String>(id)) {
+        return known;
+    }
+    let mut start = Vec::new();
+    if let Ok(file) = std::fs::File::open(file) {
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, 2048), &mut start);
+    }
+    let words = String::from_utf8_lossy(&start).split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut preview: String = words.trim_start_matches('\u{feff}').chars().take(SHOWN).collect();
+    if words.chars().count() > SHOWN {
+        preview.push('…');
+    }
+    ui.data_mut(|data| data.insert_temp(id, preview.clone()));
+    preview
 }
 
 fn chat_action_button(ui: &mut Ui, label: &str) -> egui::Response {
@@ -626,7 +669,7 @@ mod tests {
                             &mut state,
                             "agent-poly",
                             &[],
-                            false,
+                            false, false,
                             &message,
                             0,
                             &mut actions,
@@ -709,7 +752,7 @@ mod tests {
                             &mut state,
                             "agent-poly",
                             &[],
-                            false,
+                            false, false,
                             &message,
                             0,
                             &mut actions,
@@ -746,7 +789,7 @@ mod tests {
             let mut output = context.run_ui(input, |context| {
                 egui::CentralPanel::default().show(context, |ui| {
                     bubble = render_message(
-                        ui, &mut state, "205", &[], true, &message, 0, &mut actions,
+                        ui, &mut state, "205", &[], true, true, &message, 0, &mut actions,
                     );
                 });
             });

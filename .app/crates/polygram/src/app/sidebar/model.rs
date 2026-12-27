@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use egui_lucide::Lucide;
+use polygram_canvas::default_icon_for;
 use polygram_core::{NodeKind, ObjectGeom};
 
 pub const AGENT_ROOT_ID: &str = "agent-poly";
@@ -39,7 +41,9 @@ pub struct SidebarTarget {
     pub name: String,
     pub description: String,
     pub kind: SidebarTargetKind,
-    pub icon_name: &'static str,
+    pub icon: Lucide,
+    /// У Процесса указано, что должно получиться.
+    pub has_result: bool,
 }
 
 impl SidebarTarget {
@@ -49,7 +53,8 @@ impl SidebarTarget {
             name: "Поли".to_owned(),
             description: String::new(),
             kind: SidebarTargetKind::Poly,
-            icon_name: "bot",
+            icon: Lucide::Bot,
+            has_result: false,
         }
     }
 
@@ -60,7 +65,8 @@ impl SidebarTarget {
             name: user_display_name(name).to_owned(),
             description: String::new(),
             kind: SidebarTargetKind::User,
-            icon_name: "user",
+            icon: Lucide::User,
+            has_result: false,
         }
     }
 
@@ -76,12 +82,9 @@ impl SidebarTarget {
 
     /// Отдел или Процесс карты; у остальных объектов чата нет.
     pub fn from_object(object: &ObjectGeom) -> Option<Self> {
-        let (kind, icon_name) = match object.kind {
-            NodeKind::Process => (SidebarTargetKind::Process, "book-up"),
-            NodeKind::Department if object.parent.is_none() => {
-                (SidebarTargetKind::Department, "building")
-            }
-            NodeKind::Department => (SidebarTargetKind::Department, "network"),
+        let kind = match object.kind {
+            NodeKind::Process => SidebarTargetKind::Process,
+            NodeKind::Department => SidebarTargetKind::Department,
             _ => return None,
         };
         Some(Self {
@@ -89,7 +92,8 @@ impl SidebarTarget {
             name: object.name.clone(),
             description: object.description.clone(),
             kind,
-            icon_name,
+            icon: default_icon_for(object.kind, &object.icon),
+            has_result: !object.results.is_empty(),
         })
     }
 
@@ -132,20 +136,9 @@ pub struct SidebarNode {
     pub name: String,
     pub code: String,
     pub kind: SidebarNodeKind,
+    /// Та же иконка, что на карте.
+    pub icon: Lucide,
     pub children: Vec<SidebarNode>,
-}
-
-impl SidebarNode {
-    pub fn icon_name(&self) -> &'static str {
-        match self.kind {
-            SidebarNodeKind::User => "user",
-            SidebarNodeKind::Agent => "bot",
-            SidebarNodeKind::Enterprise => "building",
-            SidebarNodeKind::Department => "network",
-            SidebarNodeKind::Process => "book-up",
-            SidebarNodeKind::Meeting => "users",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -182,6 +175,7 @@ pub fn build_tree(objects: &[ObjectGeom], user_name: &str) -> Vec<SidebarNode> {
         name: "Поли".to_owned(),
         code: String::new(),
         kind: SidebarNodeKind::Agent,
+        icon: Lucide::Bot,
         children,
     };
     vec![SidebarNode {
@@ -189,6 +183,7 @@ pub fn build_tree(objects: &[ObjectGeom], user_name: &str) -> Vec<SidebarNode> {
         name: user_display_name(user_name).to_owned(),
         code: String::new(),
         kind: SidebarNodeKind::User,
+        icon: Lucide::User,
         children: vec![poly],
     }]
 }
@@ -221,6 +216,7 @@ fn build_node(
         name: object.name.clone(),
         code,
         kind,
+        icon: default_icon_for(object.kind, &object.icon),
         children,
     }
 }

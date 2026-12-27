@@ -68,8 +68,8 @@ impl PolygramApp {
                 self.run_waiting_here(Some(&target_id));
                 Ok(())
             }
-            ChatActionKind::AnswerStep { target_id, session_id, step, allow } => {
-                self.answer_step(&target_id, &session_id, &step, allow)
+            ChatActionKind::AnswerStep { target_id, session_id, step, allow, grant } => {
+                self.answer_step(&target_id, &session_id, &step, allow, grant)
             }
             ChatActionKind::AutopilotOff { target_id } => {
                 self.set_autopilot(&target_id, false);

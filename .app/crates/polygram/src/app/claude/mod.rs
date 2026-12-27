@@ -27,7 +27,7 @@ pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
 const MAX_RUNS: usize = 3;
-const MAX_FILES: usize = 6;
+const MAX_FILES: usize = 60;
 
 /// Что Claude Code разрешено делать по сообщению пользователя.
 /// Порядок важен: каждый следующий доступ шире предыдущего.
@@ -82,6 +82,9 @@ pub struct ClaudeLink {
     /// Полный доступ без вопросов. Включает его только человек, на детей он не переходит.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub autopilot: bool,
+    /// Шаги, которые человек разрешил этому узлу навсегда.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<String>,
     /// Отмеченный шаг из карт до 0.1.14. При открытии карты он становится образцом.
     #[serde(skip_serializing)]
     pub success: Option<ClaudeStep>,
@@ -141,6 +144,11 @@ pub struct Request {
     access: ClaudeAccess,
     #[serde(default)]
     autopilot: bool,
+    #[serde(default)]
+    allowed: Vec<String>,
+    /// Файлы, которые агент записал во время этой работы.
+    #[serde(default)]
+    written: Vec<String>,
     /// Реплика Совещания: её тоже ждёт человек.
     #[serde(default)]
     meeting: bool,
@@ -204,6 +212,8 @@ pub struct ClaudeState {
     links: link::ClaudeLinks,
     /// Узел, для которого человек включает автопилот.
     ask_autopilot: Option<String>,
+    /// Сессия и шаг, который будет разрешён вместе с автопилотом.
+    autopilot_step: Option<(String, String)>,
 }
 
 impl ClaudeState {
@@ -258,11 +268,11 @@ impl ClaudeState {
         if self.waits_for_server(target_id, chat_session) {
             return Some(self.links.why_waiting().to_owned());
         }
-        let running = self.run_of(target_id, chat_session).map(|run| format!("Claude Code: {}…", run.activity));
+        let running = self.run_of(target_id, chat_session).map(|run| format!("Агент {}…", run.activity));
         running.or_else(|| {
             let request = self.queue.iter().find(|request| request.in_session(target_id, chat_session))?;
             let text = if request.started { "ждёт связи с сервером, работа там продолжается…" } else { "ждёт очереди…" };
-            Some(format!("Claude Code: {text}"))
+            Some(format!("Агент {text}"))
         })
     }
 }
@@ -308,6 +318,8 @@ impl PolygramApp {
             from_user,
             access: if outside { ClaudeAccess::Read } else { link.access },
             autopilot: link.autopilot && !outside,
+            allowed: if outside { Vec::new() } else { link.allowed },
+            written: Vec::new(),
             meeting: self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.of_meeting()),
             map: !server || self.claude.links.map_is_shared(),
             server,
@@ -651,7 +663,7 @@ impl PolygramApp {
             // Файлы остались на сервере, одинаковый путь здесь может вести к чужому файлу.
             Vec::new()
         } else {
-            file_widgets(&text, Path::new(&request.folder))
+            file_widgets(&text, &request.written, Path::new(&request.folder))
         };
         let event_id = format!("{}:claude", request.request_id);
         self.sidebar
@@ -683,15 +695,16 @@ impl PolygramApp {
     }
 }
 
-/// Файлы, названные в ответе в обратных кавычках, показываются прямо в чате.
-fn file_widgets(text: &str, folder: &Path) -> Vec<ChatWidget> {
+/// Файлы, названные в ответе в обратных кавычках или записанные за эту работу, показываются прямо в чате.
+fn file_widgets(text: &str, written: &[String], folder: &Path) -> Vec<ChatWidget> {
     let mut found: Vec<std::path::PathBuf> = Vec::new();
-    for name in text.split('`').skip(1).step_by(2).map(str::trim) {
+    for name in text.split('`').skip(1).step_by(2).map(str::trim).chain(written.iter().map(String::as_str)) {
         // Пустые и многострочные вставки — не пути; сетевые пути не открываем.
         if name.is_empty() || name.contains('\n') || name.starts_with("\\\\") || name.starts_with("//") {
             continue;
         }
-        let path = folder.join(name);
+        // Один и тот же файл называют и с прямыми, и с обратными косыми чертами.
+        let path: std::path::PathBuf = folder.join(name).components().collect();
         if found.len() < MAX_FILES && path.is_file() && !found.contains(&path) {
             found.push(path);
         }

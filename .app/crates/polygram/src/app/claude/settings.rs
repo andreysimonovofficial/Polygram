@@ -31,7 +31,7 @@ pub(crate) fn render(
     render_place(ui, app, link);
 
     ui.add_space(10.0);
-    render_access(ui, app, target_id, &mut link.access, &mut link.autopilot);
+    render_access(ui, app, target_id, link);
 
     config.claude != before
 }

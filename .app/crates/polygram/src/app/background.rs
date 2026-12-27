@@ -42,6 +42,13 @@ impl PolygramApp {
         }
     }
 
+    /// Пункт меню «Фоновый режим».
+    pub(crate) fn enter_background(&mut self) {
+        if self.claude.is_server() && !self.in_background() {
+            self.background = Background::Entering;
+        }
+    }
+
     /// Уменьшает окно и решает, что значит крестик. Возвращает `true`, пока карта скрыта.
     pub(super) fn update_background(&mut self, ctx: &egui::Context, drawn: bool) -> bool {
         let closing = ctx.input(|input| input.viewport().close_requested())

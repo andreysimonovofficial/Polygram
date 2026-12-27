@@ -119,6 +119,7 @@ pub fn show(
                                         &target.id,
                                         recipients,
                                         target.kind == SidebarTargetKind::Process,
+                                        target.has_result,
                                     );
                                 if working {
                                     if let Some(evidence) = &current_evidence {
@@ -325,7 +326,7 @@ fn render_run_line(ui: &mut Ui, line: &RunLine, target_id: &str) -> Option<ChatA
         RunState::Paused => vec![pause("Продолжить"), start("Запустить один раз")],
         RunState::PausedAbove => vec![start("Запустить один раз")],
         RunState::Failed => vec![start("Повторить"), pause("Пауза")],
-        RunState::Working => Vec::new(),
+        RunState::Working | RunState::NoResult => Vec::new(),
     };
     let mut pressed = None;
     Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
@@ -389,13 +390,13 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                 state.tree_hidden = !state.tree_hidden;
             }
             let rect = rect.with_min_x(rect.left() + tree_width.0 + 8.0);
-            style::paint_icon(
+            crate::app::icons::paint_lucide_image(
                 ui,
                 Rect::from_center_size(
                     egui::pos2(rect.left() + 8.0, rect.center().y),
                     Vec2::splat(16.0),
                 ),
-                target.icon_name,
+                target.icon,
                 style::TEXT_SECONDARY,
             );
             let full_rect = settings_rect.translate(egui::vec2(-30.0, 0.0));
@@ -513,9 +514,7 @@ fn render_description(
                 } else {
                     "pencil"
                 },
-                if state.editing_description {
-                    style::GREEN
-                } else if edit.hovered() {
+                if state.editing_description || edit.hovered() {
                     style::TEXT
                 } else {
                     style::TEXT_DIM

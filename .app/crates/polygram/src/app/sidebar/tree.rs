@@ -357,7 +357,7 @@ fn render_row(
         Some(_) => {
             ui.painter().rect_stroke(icon_rect, CornerRadius::same(3), Stroke::new(1.0, style::TEXT_DIM), StrokeKind::Inside);
         }
-        None => style::paint_icon(ui, icon_rect, row.node.icon_name(), style::TEXT_SECONDARY),
+        None => crate::app::icons::paint_lucide_image(ui, icon_rect, row.node.icon, style::TEXT_SECONDARY),
     }
     x += 14.0 + 6.0;
 
@@ -431,6 +431,7 @@ mod tests {
             name: "Поли".to_owned(),
             code: String::new(),
             kind: SidebarNodeKind::Agent,
+            icon: egui_lucide::Lucide::Bot,
             children: Vec::new(),
         }
     }

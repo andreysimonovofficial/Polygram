@@ -158,6 +158,8 @@ pub enum ChatActionKind {
         session_id: String,
         step: String,
         allow: bool,
+        #[serde(default)]
+        grant: Grant,
     },
     AutopilotOff {
         target_id: String,
@@ -177,6 +179,16 @@ pub enum ChatActionKind {
         process_id: String,
         message_index: usize,
     },
+}
+
+/// На что распространяется «Разрешить».
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grant {
+    #[default]
+    Once,
+    Similar,
+    All,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -37,7 +37,10 @@ impl Mention {
         let query = self.query.to_lowercase();
         targets
             .iter()
-            .filter(|target| target.name.to_lowercase().contains(&query))
+            .filter(|target| {
+                let id = query.trim_start_matches('#');
+                target.name.to_lowercase().contains(&query) || !id.is_empty() && target.id.starts_with(id)
+            })
             .cloned()
             .collect()
     }
@@ -173,13 +176,13 @@ fn menu_row(
     } else {
         style::TEXT_SECONDARY
     };
-    style::paint_icon(
+    crate::app::icons::paint_lucide_image(
         ui,
         Rect::from_center_size(
             egui::pos2(rect.left() + 17.0, rect.center().y),
             Vec2::splat(14.0),
         ),
-        target.icon_name,
+        target.icon,
         color,
     );
     // Номер нужен, только чтобы различить узлы с одинаковым именем.
@@ -211,7 +214,8 @@ mod tests {
             name: name.to_owned(),
             description: String::new(),
             kind: SidebarTargetKind::Process,
-            icon_name: "book-up",
+            icon: egui_lucide::Lucide::FileCheck,
+            has_result: true,
         }
     }
 
@@ -243,6 +247,7 @@ mod tests {
         };
         assert_eq!(ids("@"), ["1", "2"]);
         assert_eq!(ids("@ТОВ"), ["1"]);
+        assert_eq!((ids("@2"), ids("@#2")), (vec!["2".to_owned()], vec!["2".to_owned()]), "по номеру");
         assert!(ids("@нет такого").is_empty());
     }
 

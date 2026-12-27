@@ -897,10 +897,15 @@ fn message_actions_appear_on_hover_and_answer_the_sender() {
 
     let bubble = text_center(&output, "Готово 42").expect("сообщение");
     screen.frame(&mut app, vec![egui::Event::PointerMoved(bubble)]);
-    let output = screen.frame(&mut app, Vec::new());
-    assert!(rendered_text(&output).contains("Передать"));
-    let answer = text_center(&output, "Написать процессу").expect("ответ отправителю");
-    screen.click(&mut app, answer);
+    // Действия — иконки под сообщением, название видно при наведении.
+    for step in 0..60 {
+        let at = egui::pos2(bubble.x + 300.0 - step as f32 * 10.0, bubble.y + 24.0);
+        screen.frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+        screen.click(&mut app, at);
+        if app.sidebar.outgoing_target.is_some() {
+            break;
+        }
+    }
     assert_eq!(app.sidebar.outgoing_target.as_deref(), Some("205"));
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove hover directory");

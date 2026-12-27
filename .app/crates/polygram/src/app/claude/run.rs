@@ -62,6 +62,8 @@ pub(super) enum Event {
     /// Номер сессии известен с первого события: после обрыва работа продолжится в ней.
     Session(String),
     Activity(String),
+    /// Агент записал файл.
+    Wrote(String),
     /// Написанная часть ответа. Новый абзац работы заменяет прежний: итогом станет последний.
     Text { fresh: bool, text: String },
     /// Очередной ответ модели: от него можно начать ветку.
@@ -130,6 +132,9 @@ impl Run {
         let mut command = paths::hidden_command(&program()?.to_string_lossy());
         if let Some(decision) = &request.decision {
             command.env("POLYGRAM_ANSWER", decision.words.chars().take(MAX_WORDS).collect::<String>());
+        }
+        if !request.allowed.is_empty() {
+            command.env("POLYGRAM_ALLOWED", json!(request.allowed).to_string());
         }
         // Командная строка Windows ограничена, а Описание бывает длинным.
         let rules = std::env::temp_dir().join(format!("{}.txt", unique_id("polygram-agent")));
@@ -213,6 +218,11 @@ impl Run {
         };
         match &event {
             Event::Activity(activity) => self.activity.clone_from(activity),
+            Event::Wrote(path) => {
+                if !self.request.written.contains(path) {
+                    self.request.written.push(path.clone());
+                }
+            }
             Event::Session(session) => {
                 self.session.clone_from(session);
                 if self.lock.is_none() && matches!(self.worker, Worker::Here(..)) {
@@ -398,6 +408,9 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
                 if block["type"] == "tool_use" {
                     let name = block["name"].as_str().unwrap_or_default();
                     events.push(Event::Activity(activity(name).to_owned()));
+                    if let Some(path) = block["input"]["file_path"].as_str().filter(|_| name == "Write") {
+                        events.push(Event::Wrote(path.to_owned()));
+                    }
                 }
             }
             events

@@ -5,6 +5,7 @@ mod bridge;
 mod relay;
 mod remote;
 mod server;
+mod similar;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
