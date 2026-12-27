@@ -159,3 +159,21 @@ fn fields_changed_on_both_sides_are_joined_and_the_sender_wins() {
     let merged = merge_value(&base, &mine, &theirs);
     assert_eq!(merged, json!({ "a": 2, "b": 3, "list": [{ "id": "1", "x": 2 }, { "id": "3" }], "value": { "Number": 2 } }));
 }
+
+#[test]
+fn both_computers_see_who_changed_what() {
+    let (mut one, mut two, base, directories) = pair("shared_history");
+    one.history.skip_to(one.engine.command_journal().len());
+    one.apply_cmd(rename("001", "Рубка леса"));
+    one.record("Агент «Рубка»", "");
+    let changes = difference(&base, &capture_on(&one, "НОУТБУК"));
+    let before = two.history.entries().len();
+    apply_on(&mut two, changes, "СЕРВЕР").unwrap();
+    two.record_user();
+    assert_eq!(two.history.entries().len(), before + 1, "чужая правка не записана второй раз от имени человека");
+    let last = two.history.entries().last().unwrap().clone();
+    assert_eq!((last.who.as_str(), last.what.as_str()), ("Агент «Рубка»", "Название: «Рубка» → «Рубка леса»"));
+    two.return_change(&last.id).unwrap();
+    assert_eq!(names(&two), ["Рубка"]);
+    finish((one, two), directories);
+}

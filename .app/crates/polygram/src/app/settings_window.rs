@@ -6,7 +6,7 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuil
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
-use super::{autostart, backups_window, claude, design, map_settings, mcp, sidebar, updates, PolygramApp};
+use super::{autostart, backups_window, claude, design, history, map_settings, mcp, sidebar, updates, PolygramApp};
 
 const SIZE: Vec2 = Vec2::new(820.0, 580.0);
 const SCREEN_MARGIN: f32 = 24.0;
@@ -20,13 +20,14 @@ pub(crate) enum Section {
     Poly,
     Sources,
     Map,
+    History,
     Backups,
     Program,
 }
 
 impl Section {
-    const ALL: [Self; 7] =
-        [Self::Devices, Self::Agents, Self::Poly, Self::Sources, Self::Map, Self::Backups, Self::Program];
+    const ALL: [Self; 8] =
+        [Self::Devices, Self::Agents, Self::Poly, Self::Sources, Self::Map, Self::History, Self::Backups, Self::Program];
 
     fn title(self) -> &'static str {
         match self {
@@ -35,6 +36,7 @@ impl Section {
             Self::Poly => "Поли",
             Self::Sources => "Источники данных",
             Self::Map => "Карта",
+            Self::History => "История",
             Self::Backups => "Резервные копии",
             Self::Program => "Программа",
         }
@@ -47,6 +49,7 @@ impl Section {
             Self::Poly => Lucide::AudioLines,
             Self::Sources => Lucide::Database,
             Self::Map => Lucide::Palette,
+            Self::History => Lucide::ClockArrowLeft,
             Self::Backups => Lucide::ArchiveRestore,
             Self::Program => Lucide::Info,
         }
@@ -88,6 +91,7 @@ impl PolygramApp {
             Section::Program => {
                 self.settings_window.autostart = autostart::available().then(autostart::enabled);
             }
+            Section::History => self.history.message.clear(),
             Section::Poly | Section::Sources | Section::Map => {}
         }
     }
@@ -200,6 +204,7 @@ fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
         Section::Poly => sidebar::render_poly_settings(ui, app),
         Section::Sources => render_sources(app, ui),
         Section::Map => map_settings::render(app, ui),
+        Section::History => history::window::render(app, ui),
         Section::Backups => backups_window::render(app, ui),
         Section::Program => render_program(app, ui),
     }

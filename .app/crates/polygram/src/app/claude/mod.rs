@@ -44,7 +44,7 @@ pub enum ClaudeAccess {
 impl ClaudeAccess {
     const ALL: [Self; 3] = [Self::Read, Self::Edit, Self::Auto];
 
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Read => "Только читать",
             Self::Edit => "Читать и править файлы в папке",

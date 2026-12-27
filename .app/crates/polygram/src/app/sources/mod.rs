@@ -620,6 +620,7 @@ impl SourcesState {
                                 !binding.object.is_empty() && !binding.entry.is_empty()
                             })
                             .map(|binding| BoundValueUpdate {
+                                source: source_id.to_owned(),
                                 object: binding.object.clone(),
                                 entry: binding.entry.clone(),
                                 value: metric.value.clone(),

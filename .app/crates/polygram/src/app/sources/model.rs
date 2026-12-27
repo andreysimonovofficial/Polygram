@@ -100,6 +100,8 @@ pub struct MetricBinding {
 /// Обновление привязанного показателя после синхронизации.
 #[derive(Clone, Debug)]
 pub struct BoundValueUpdate {
+    /// Номер источника, который прислал значение.
+    pub source: String,
     pub object: String,
     pub entry: String,
     pub value: MetricValue,
@@ -284,6 +286,7 @@ impl SourceConfig {
                         if self.enabled && !self.deleted {
                             updates.extend(metric.bindings.iter().map(|binding| {
                                 BoundValueUpdate {
+                                    source: self.id.clone(),
                                     object: binding.object.clone(),
                                     entry: binding.entry.clone(),
                                     value: metric.value.clone(),

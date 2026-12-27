@@ -7,6 +7,7 @@ use polygram_core::{Command, Direction, Engine, Scope};
 use serde::{Deserialize, Serialize};
 
 use super::backups::{BackupKind, BackupStore};
+use super::history::HistorySnapshot;
 use super::runs::RunsSnapshot;
 use super::sidebar::SidebarSnapshot;
 use super::sources::{SourcesSnapshot, SourcesState};
@@ -181,6 +182,8 @@ pub struct WorkspaceSnapshot {
     pub view: ViewSnapshot,
     #[serde(default)]
     pub production: RunsSnapshot,
+    #[serde(default)]
+    pub history: HistorySnapshot,
     /// Задачи агентам, которые ждут сервер.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<super::claude::Request>,
@@ -198,6 +201,7 @@ impl WorkspaceSnapshot {
                 cell_size: app.canvas.cell_size,
             },
             production: app.runs.snapshot(),
+            history: app.history.snapshot(),
             waiting: app.claude.unfinished(),
             view: ViewSnapshot {
                 selected_objects: app.selected_objects.clone(),
@@ -244,6 +248,7 @@ impl WorkspaceSnapshot {
             eprintln!("Миграция рабочего пространства: {warning}");
         }
         app.engine = engine;
+        app.history.restore(self.history, app.engine.command_journal().len());
         let result_folders = app.runs.restore(self.production);
         app.sources = SourcesState::from_snapshot(self.sources);
         let zoom = if self.camera.zoom.is_finite() {
@@ -359,6 +364,7 @@ pub struct PersistenceState {
     path: PathBuf,
     last_check: Instant,
     last_engine_rev: u64,
+    last_history: u64,
     last_sources_rev: u64,
     last_camera: CameraSnapshot,
     last_view: ViewSnapshot,
@@ -392,6 +398,7 @@ impl PersistenceState {
             path,
             last_check: Instant::now(),
             last_engine_rev: 0,
+            last_history: 0,
             last_sources_rev: 0,
             last_camera: CameraSnapshot::default(),
             last_view: ViewSnapshot::default(),
@@ -507,6 +514,7 @@ pub fn autosave(app: &mut PolygramApp) {
     app.persistence.last_check = Instant::now();
     let snapshot = WorkspaceSnapshot::capture(app);
     let unchanged = app.persistence.last_engine_rev == app.engine.rev()
+        && app.persistence.last_history == app.history.revision
         && app.persistence.last_sources_rev == app.sources.registry().revision()
         && app.persistence.last_camera == snapshot.camera
         && app.persistence.last_view == snapshot.view;
@@ -538,6 +546,7 @@ pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
     app.persistence.backups.before_save(&path, data.len());
     write_bytes(&path, &data)?;
     app.persistence.last_engine_rev = app.engine.rev();
+    app.persistence.last_history = app.history.revision;
     app.persistence.last_sources_rev = app.sources.registry().revision();
     app.persistence.last_camera = snapshot.camera;
     app.persistence.last_view = snapshot.view;
@@ -568,6 +577,11 @@ fn write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
         return Err(error.to_string());
     }
     Ok(())
+}
+
+/// Файл рядом с картой.
+pub(crate) fn beside(app: &PolygramApp, name: &str) -> PathBuf {
+    app.persistence.path.with_file_name(name)
 }
 
 fn backup_path(path: &Path) -> PathBuf {
@@ -640,6 +654,7 @@ mod tests {
             },
             view: ViewSnapshot::default(),
             production: RunsSnapshot::default(),
+            history: HistorySnapshot::default(),
             waiting: Vec::new(),
         }
     }

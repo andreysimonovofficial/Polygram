@@ -30,6 +30,9 @@ pub struct Approval {
     /// Правило для подобных шагов; пусто — разрешить можно только этот.
     #[serde(default)]
     rule: String,
+    /// Что это за шаг, словами для истории.
+    #[serde(default)]
+    what: String,
     pub(super) request: Request,
 }
 
@@ -52,11 +55,11 @@ impl Step {
         similar::rule(&self.name, self.input["command"].as_str().unwrap_or_default())
     }
 
-    /// Что произойдёт после «Разрешить», словами человека и точным содержанием.
-    fn text(&self) -> String {
+    /// Что это за шаг и его точное содержание.
+    fn explain(&self) -> (String, String) {
         let field = |name: &str| self.input[name].as_str().unwrap_or_default().trim().to_owned();
         let command = field("command");
-        let (title, details) = if !command.is_empty() {
+        if !command.is_empty() {
             let title = match command.to_lowercase() {
                 folded if folded.contains("git") && folded.contains("push") => "Отправить изменения в общий репозиторий.",
                 folded if folded.contains("release") => "Выпустить версию.",
@@ -80,7 +83,12 @@ impl Step {
                 format!("Выполнить действие{place}: {}.", action.replace('_', " "))
             };
             (title, serde_json::to_string_pretty(&self.input).unwrap_or_default())
-        };
+        }
+    }
+
+    /// Что произойдёт после «Разрешить», словами человека и точным содержанием.
+    fn text(&self) -> String {
+        let (title, details) = self.explain();
         let mut shown: String = details.chars().take(MAX_SHOWN).collect();
         if shown.len() < details.len() {
             shown.push_str("\n… показано не всё");
@@ -118,7 +126,7 @@ impl PolygramApp {
         }
         actions.push(button("Отклонить", false, Grant::Once));
         let widgets = vec![ChatWidget::Actions { actions }];
-        let approval = Approval { step: step.id.clone(), rule, request: Request { decision: None, again: false, started: false, ..request.clone() } };
+        let approval = Approval { step: step.id.clone(), rule, what: step.explain().0, request: Request { decision: None, again: false, started: false, ..request.clone() } };
         self.sidebar.set_approval(target_id, session_id, Some(approval));
         self.sidebar.close_cycle(target_id, session_id, &request.request_id);
         self.sidebar.complete_session(
@@ -156,7 +164,10 @@ impl PolygramApp {
             _ => {}
         }
         let decision = Decision { step: step.to_owned(), allow, words: String::new() };
+        let what = self.sidebar.session(target_id, session_id).and_then(|session| session.approval.as_ref()).map(|asked| asked.what.clone()).unwrap_or_default();
         if let Some(request) = self.decide(target_id, session_id, decision) {
+            let answer = if allow { "Разрешён шаг" } else { "Отклонён шаг" };
+            self.note_user(format!("{answer}: {what}"), target_id);
             self.sidebar.resume_session(target_id, session_id, &request.request_id);
             self.claude.queue.push_front(request);
         }
@@ -284,6 +295,7 @@ impl PolygramApp {
         let mut config = self.sidebar.node_config(target_id);
         config.claude.autopilot = on;
         self.sidebar.set_node_config(target_id, config);
+        self.note_user(format!("Автопилот {}", if on { "включён" } else { "выключен" }), target_id);
         persistence::save_now(self);
     }
 }

@@ -28,6 +28,9 @@ const TODO: &str = "todo/";
 const NOTE: &str = "note/";
 const MEETING: &str = "meeting/";
 const SOURCE: &str = "source/";
+/// История одного дня одного компьютера: `history/2027-01-01/КОМПЬЮТЕР`.
+const HISTORY: &str = "history/";
+const ORIGINS: &str = "origins";
 /// Разделы одного Отдела или Процесса: при смене его номера переезжают вместе с ним.
 const OF_NODE: [&str; 4] = [CHAT, SESSIONS, NODE, TODO];
 
@@ -156,6 +159,12 @@ pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
         }
         doc.insert(format!("{MEETING}{id}"), section);
     }
+    doc.insert(ORIGINS.to_owned(), value(app.history.origins()));
+    let mut days: BTreeMap<String, Vec<&super::history::Entry>> = BTreeMap::new();
+    for entry in app.history.entries() {
+        days.entry(format!("{HISTORY}{}/{}", entry.day(), entry.device)).or_default().push(entry);
+    }
+    doc.extend(days.into_iter().map(|(name, entries)| (name, value(&entries))));
     for source in app.sources.registry().sources() {
         let mut section = value(source);
         if let Some(fields) = section.as_object_mut() {
@@ -205,7 +214,15 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
         let commands: Vec<Command> = if gone { Vec::new() } else { read(name, section)? };
         let (engine, _) = Engine::from_command_journal_migrating(commands)
             .map_err(|(index, error)| format!("команда карты №{}: {error}", index + 1))?;
-        return Ok(Box::new(move |app| app.engine = engine));
+        return Ok(Box::new(move |app| {
+            app.record_user();
+            app.history.skip_to(engine.command_journal().len());
+            app.engine = engine;
+        }));
+    }
+    if name == ORIGINS {
+        let origins = if gone { BTreeMap::new() } else { read(name, section)? };
+        return Ok(Box::new(move |app| app.history.adopt_origins(origins)));
     }
     if name == PROFILE {
         let text = |field: &str| section[field].as_str().unwrap_or_default().to_owned();
@@ -249,6 +266,14 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
                 config
             });
             set(&mut app.sidebar.node_configs, id, config);
+        }));
+    }
+    if let Some((day, of_computer)) = of(HISTORY).as_deref().and_then(|name| name.split_once('/')) {
+        let entries = if gone { Vec::new() } else { read(name, section)? };
+        let (day, of_computer) = (day.to_owned(), of_computer.to_owned());
+        return Ok(Box::new(move |app| {
+            let file = app.history_file();
+            app.history.adopt(&day, &of_computer, entries, &file);
         }));
     }
     if let Some(id) = of(TODO) {

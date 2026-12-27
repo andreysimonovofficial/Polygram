@@ -24,6 +24,7 @@ mod design;
 mod dialogs;
 mod drag;
 mod frame;
+mod history;
 mod hit_test;
 mod icons;
 mod id;
@@ -155,6 +156,7 @@ pub struct PolygramApp {
     sidebar: sidebar::SidebarState,
     pub(crate) meetings: meetings::Meetings,
     runs: runs::RunsState,
+    history: history::History,
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
     settings_window: settings_window::SettingsWindow,
@@ -225,6 +227,7 @@ impl PolygramApp {
             sidebar: sidebar::SidebarState::default(),
             meetings: meetings::Meetings::default(),
             runs: runs::RunsState::default(),
+            history: history::History::default(),
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),
             settings_window: settings_window::SettingsWindow::default(),
@@ -243,6 +246,17 @@ impl PolygramApp {
     fn tick_sources(&mut self) {
         // Открытые источники опрашивает сервер, а источники с ключом — компьютер, где ключ введён.
         let updates = self.sources.tick(self.claude.server_refreshes_sources());
+        let mut services: std::collections::BTreeMap<String, Vec<_>> = std::collections::BTreeMap::new();
+        for update in updates {
+            services.entry(update.source.clone()).or_default().push(update);
+        }
+        for (id, updates) in services {
+            let name = self.sources.registry().get(&id).map(sources::window::source_name).unwrap_or_default();
+            self.apply_updates(&name, updates);
+        }
+    }
+
+    fn apply_updates(&mut self, service: &str, updates: Vec<sources::model::BoundValueUpdate>) {
         let mut commands = Vec::new();
         for update in updates {
             let result = self.engine.find_entry_in_direction(
@@ -297,7 +311,9 @@ impl PolygramApp {
             });
         }
         if !commands.is_empty() {
+            self.record_user();
             self.apply_batch(commands);
+            self.record_service(service);
         }
     }
 

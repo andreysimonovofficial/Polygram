@@ -176,7 +176,10 @@ impl PolygramApp {
             .collect();
         let (text, widgets, source) = self.start_words(process_id, ready);
         if !next.is_empty() {
+            self.record_user();
             let applied = self.engine.apply_batch(Scope::Root, next);
+            // Следующий срок повтора — ход времени, а не чья-то правка.
+            self.history.skip_to(self.engine.command_journal().len());
             self.sync_canvas_from_engine();
             applied.map_err(|(_, error)| error.to_string())?;
         }

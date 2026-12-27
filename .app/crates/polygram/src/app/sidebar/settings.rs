@@ -146,6 +146,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     let changed =
         entity_changed || model_response.changed() || calls_changed || voice_changed || claude_changed;
     if changed {
+        app.note_config(&target.id, &config);
         app.sidebar.set_node_config(&target.id, config.clone());
     }
 

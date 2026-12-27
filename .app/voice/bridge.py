@@ -21,7 +21,9 @@ class PolygramBridge:
 
     def call(self, method, params=None):
         """Выполняет команду и возвращает её результат либо понятную ошибку."""
-        payload = json.dumps({"method": method, "params": params or {}}, ensure_ascii=False).encode("utf-8")
+        # Без другой подписи команду дала Поли: по подписи история знает автора.
+        params = {"agent_node": "agent-poly", **(params or {})}
+        payload = json.dumps({"method": method, "params": params}, ensure_ascii=False).encode("utf-8")
         http_request = request.Request(
             self.url,
             data=payload,

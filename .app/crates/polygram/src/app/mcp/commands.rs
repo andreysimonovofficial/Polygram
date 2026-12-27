@@ -18,13 +18,26 @@ pub fn execute(
     method: &str,
     mut params: JsonValue,
 ) -> Result<JsonValue, String> {
-    let Some(room) = Room::of(app, &mut params)? else {
-        return run(app, method, params);
-    };
-    room.check(app, method, &mut params)?;
-    let mut result = run(app, method, params)?;
-    room.trim(app, method, &mut result);
+    let who = author(app, &params);
+    let room = Room::of(app, &mut params)?;
+    if let Some(room) = &room {
+        room.check(app, method, &mut params)?;
+    }
+    app.record_user();
+    let result = run(app, method, params);
+    // Команда могла изменить карту и до своей ошибки.
+    app.record(&who, "");
+    let mut result = result?;
+    if let Some(room) = room {
+        room.trim(app, method, &mut result);
+    }
     Ok(result)
+}
+
+/// Кто дал команду. Подпись агента ставит приложение, модель её не меняет.
+fn author(app: &PolygramApp, params: &JsonValue) -> String {
+    let node = params.get("agent_node").and_then(JsonValue::as_str);
+    node.map_or_else(|| "Внешний помощник".to_owned(), |id| app.author(id))
 }
 
 fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonValue, String> {
