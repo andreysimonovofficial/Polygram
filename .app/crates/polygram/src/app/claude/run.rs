@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Value as JsonValue};
 
 use super::{approval::Step, connect::own_account, connections, default_folder, link::Remote, ClaudeAccess, Request, Start};
+use crate::app::spending::{argument, from_dollars, REACHED};
 use crate::app::{id::unique_id, mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
@@ -57,6 +58,9 @@ pub(super) fn in_use(start: &Start) -> bool {
     }
 }
 
+/// Папки у узлов свои, но готовый файл соседа агент прочитать может.
+const SHARED_RESULTS: &str = "Read(~/Polygram/Проекты/**)";
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
     /// Номер сессии известен с первого события: после обрыва работа продолжится в ней.
@@ -68,6 +72,8 @@ pub(super) enum Event {
     Text { fresh: bool, text: String },
     /// Очередной ответ модели: от него можно начать ветку.
     Message(String),
+    /// Стоимость этого запуска в миллионных долях доллара.
+    Spent(u64),
     Finished {
         result: Result<String, String>,
         session: String,
@@ -81,6 +87,7 @@ pub(super) struct Run {
     pub(super) activity: String,
     pub(super) partial: String,
     pub(super) last_message: String,
+    pub(super) spent: u64,
     /// Сессия Claude Code, от которой начат запуск.
     pub(super) resumed: Option<String>,
     /// Отпечаток состояния узла, переданного этому запуску.
@@ -111,6 +118,7 @@ impl Run {
             activity: "думает".to_owned(),
             partial: String::new(),
             last_message: String::new(),
+            spent: 0,
             resumed: None,
             seen_state: String::new(),
             session: String::new(),
@@ -201,6 +209,7 @@ impl Run {
             activity: "думает".to_owned(),
             partial: String::new(),
             last_message: String::new(),
+            spent: 0,
             resumed: None,
             seen_state: String::new(),
             session: String::new(),
@@ -240,6 +249,8 @@ impl Run {
                 self.partial.push_str(text);
             }
             Event::Message(id) => self.last_message.clone_from(id),
+            // Итогов бывает два подряд, и каждый называет всю сумму.
+            Event::Spent(amount) => self.spent = *amount,
             Event::Finished { .. } => {}
         }
         Some(event)
@@ -255,6 +266,7 @@ impl Run {
             activity: String::new(),
             partial: String::new(),
             last_message: String::new(),
+            spent: 0,
             resumed: None,
             seen_state: request_id.clone(),
             session: request_id,
@@ -333,7 +345,10 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     }
     let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
     let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|Read|Grep|NotebookRead|WebFetch|WebSearch|Agent|Task|mcp__.*", "hooks": [hook] }] });
-    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks }).to_string()]);
+    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": [SHARED_RESULTS] } }).to_string()]);
+    if let Some(budget) = request.budget {
+        arguments.extend(["--max-budget-usd".to_owned(), argument(budget)]);
+    }
     if request.connections.is_empty() {
         // Личные подключения человека агенту не достаются. Выбранные проверяет та же проверка шага.
         arguments.push("--strict-mcp-config".to_owned());
@@ -447,17 +462,23 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
                     .filter_map(JsonValue::as_str)
                     .collect::<Vec<_>>()
                     .join("\n");
-                Err(explain(if answer.is_empty() { &errors } else { &answer }))
+                if event["subtype"] == "error_max_budget_usd" {
+                    Err(REACHED.to_owned())
+                } else {
+                    Err(explain(if answer.is_empty() { &errors } else { &answer }))
+                }
             } else if answer.trim().is_empty() {
                 Ok("Готово.".to_owned())
             } else {
                 Ok(answer)
             };
-            vec![Event::Finished {
+            let spent = event["total_cost_usd"].as_f64().map(|cost| Event::Spent(from_dollars(cost)));
+            let finished = Event::Finished {
                 result,
                 session: text("session_id"),
                 asked: Step::from_json(&event["deferred_tool_use"]),
-            }]
+            };
+            spent.into_iter().chain([finished]).collect()
         }
         _ => Vec::new(),
     }

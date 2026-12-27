@@ -13,7 +13,7 @@ use super::store;
 use crate::app::claude::approval::Decision;
 use crate::app::claude::connections::{ask_here, Connections};
 use crate::app::claude::run::{in_use, Event, Run};
-use crate::app::claude::{default_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
+use crate::app::claude::{own_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
 
 const SETTINGS: &str = "claude-server.json";
 /// Готовые ответы, которые ещё не забрали. Они переживают перезапуск сервера.
@@ -257,7 +257,7 @@ impl Host {
                         Err(text) => (text, true),
                     };
                     job.finished = Some(json!({
-                        "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked,
+                        "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked, "spent": run.spent,
                     }));
                     break;
                 }
@@ -356,7 +356,7 @@ impl Host {
 fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, String> {
     let text = |name: &str| command[name].as_str().unwrap_or_default().to_owned();
     let folder = match text("folder") {
-        folder if folder.is_empty() => default_folder()?,
+        folder if folder.is_empty() => own_folder(&text("own_folder"))?,
         folder if Path::new(&folder).is_absolute() && Path::new(&folder).is_dir() => folder,
         folder => return Err(format!("Папки «{folder}» на сервере нет. Измените её в настройках чата.")),
     };
@@ -391,6 +391,8 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         written: Vec::new(),
         meeting: false,
         decision,
+        budget: command["budget"].as_u64(),
+        own_folder: String::new(),
         map: on_map,
         server: false,
         hop: command["hop"].as_u64().and_then(|hop| u8::try_from(hop).ok()).unwrap_or_default(),

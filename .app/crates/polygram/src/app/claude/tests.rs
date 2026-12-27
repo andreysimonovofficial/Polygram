@@ -58,6 +58,8 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         written: Vec::new(),
         meeting: false,
         decision: None,
+        budget: None,
+        own_folder: String::new(),
     }
 }
 
@@ -407,7 +409,7 @@ fn a_chat_without_a_folder_works_in_the_usual_one() {
     config.claude.folder.clear();
     app.sidebar.set_node_config("205", config.clone());
     let request = say(&mut app, "Сделай");
-    assert!(std::path::Path::new(&request.folder).is_dir() && request.folder.ends_with("Проекты"));
+    assert!(std::path::Path::new(&request.folder).is_dir() && request.folder.contains("Проекты") && request.folder.ends_with("#205"));
     config.claude.folder = "C:\\нет такой".to_owned();
     app.sidebar.set_node_config("205", config);
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));

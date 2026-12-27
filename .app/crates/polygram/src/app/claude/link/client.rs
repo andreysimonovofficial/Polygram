@@ -173,7 +173,7 @@ impl Remote {
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
                 "autopilot": request.autopilot, "allowed": request.allowed, "connections": request.connections, "decision": request.decision,
-                "from_user": request.from_user, "session": request.chat_session,
+                "budget": request.budget, "own_folder": request.own_folder, "from_user": request.from_user, "session": request.chat_session,
             });
             if self.insist(stopped, &command, None)?.is_none() {
                 return Ok(());
@@ -207,6 +207,7 @@ impl Remote {
                 Err(format!("Сервер: {}", text("text")))
             };
             let asked = Step::from_json(&finished["asked"]);
+            let _ = events.send(Event::Spent(finished["spent"].as_u64().unwrap_or_default()));
             let _ = events.send(Event::Finished { result, session: text("session"), asked });
             return Ok(());
         }

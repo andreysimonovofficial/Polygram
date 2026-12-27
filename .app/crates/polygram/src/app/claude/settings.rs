@@ -4,6 +4,7 @@ use egui::Ui;
 
 use super::{approval::render_access, connections, ClaudeLink};
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
+use crate::app::spending::{dollars, limit_field};
 use crate::app::{design, settings_window::Section, PolygramApp};
 
 /// Возвращает `true`, если настройки чата изменились.
@@ -31,6 +32,11 @@ pub(crate) fn render(
     render_access(ui, app, target_id, link);
     ui.add_space(10.0);
     connections::render(ui, app, link);
+    ui.add_space(10.0);
+    let theme = app.canvas.theme;
+    design::muted(ui, &theme, "Предел расходов на день, $");
+    limit_field(ui, target_id, &mut link.daily_limit);
+    design::muted(ui, &theme, format!("Сегодня потрачено {}, считая всё внутри.", dollars(app.spent_by(target_id))));
 
     config.claude != before
 }
@@ -58,11 +64,11 @@ fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
     if server.is_some() {
         ui.add(
             egui::TextEdit::singleline(folder)
-                .hint_text("Обычная папка Polygram на сервере")
+                .hint_text("Своя папка этого узла на сервере")
                 .desired_width(f32::INFINITY),
         );
     } else {
-        design::label(ui, &theme, if folder.is_empty() { "Обычная папка Polygram" } else { folder.as_str() });
+        design::label(ui, &theme, if folder.is_empty() { "Своя папка этого узла" } else { folder.as_str() });
         ui.horizontal(|ui| {
             if design::secondary_button(ui, &theme, "Другая папка").clicked() {
                 if let Some(chosen) = rfd::FileDialog::new().pick_folder() {

@@ -15,6 +15,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::spending::Spending;
 use crate::app::{persistence, PolygramApp};
 
 pub(crate) use control::RunControl;
@@ -31,6 +32,7 @@ type Seen = BTreeMap<String, Option<String>>;
 #[serde(default)]
 pub(crate) struct RunsSnapshot {
     paused: BTreeSet<String>,
+    spending: Spending,
     /// У каждого компьютера своё: процессы запускает только один из них.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     seen: BTreeMap<String, Seen>,
@@ -63,6 +65,14 @@ impl RunsState {
     /// Общая часть карты пришла с другого компьютера.
     pub(crate) fn adopt(&mut self, snapshot: RunsSnapshot) {
         self.data = snapshot;
+    }
+
+    pub(crate) fn spending(&self) -> &Spending {
+        &self.data.spending
+    }
+
+    pub(crate) fn spending_mut(&mut self) -> &mut Spending {
+        &mut self.data.spending
     }
 
     pub(crate) fn creates_images(&self) -> bool {

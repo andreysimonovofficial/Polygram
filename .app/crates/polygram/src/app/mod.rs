@@ -51,6 +51,7 @@ mod settings_window;
 mod shared_map;
 mod sidebar;
 mod sources;
+mod spending;
 mod ui_event;
 mod updates;
 mod voice;

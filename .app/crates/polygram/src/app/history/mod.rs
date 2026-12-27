@@ -202,6 +202,10 @@ impl PolygramApp {
         if was.access != now.access {
             self.note_user(format!("Доступ: {} → {}", was.access.title(), now.access.title()), id);
         }
+        if was.daily_limit != now.daily_limit {
+            let limit = now.daily_limit.map_or_else(|| "снят".to_owned(), super::spending::dollars);
+            self.note_user(format!("Предел расходов на день: {limit}"), id);
+        }
         if was.connections != now.connections {
             let list = if now.connections.is_empty() { "нет".to_owned() } else { now.connections.join(", ") };
             self.note_user(format!("Подключения агента: {list}"), id);

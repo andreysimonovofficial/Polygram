@@ -89,6 +89,9 @@ pub struct ClaudeLink {
     /// Подключения Claude, которые выбрали для этого узла. Остальных агент не видит.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
+    /// Предел расходов узла и всех внутри него на день, в миллионных долях доллара.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daily_limit: Option<u64>,
     /// Отмеченный шаг из карт до 0.1.14. При открытии карты он становится образцом.
     #[serde(skip_serializing)]
     pub success: Option<ClaudeStep>,
@@ -98,6 +101,25 @@ impl ClaudeLink {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// Собственная папка узла внутри обычной. После переименования узла находится прежняя: по номеру в конце имени.
+fn own_folder(name: &str) -> Result<String, String> {
+    let common = default_folder()?;
+    let Some((_, id)) = name.rsplit_once('#').filter(|(_, id)| !id.is_empty() && id.chars().all(|sign| sign.is_alphanumeric() || "-_".contains(sign))) else {
+        return Ok(common);
+    };
+    let ending = format!(" #{id}");
+    let known = std::fs::read_dir(&common).ok().into_iter().flatten().flatten().find(|entry| {
+        entry.file_name().to_str().is_some_and(|name| name.ends_with(&ending) || name == &ending[1..]) && entry.path().is_dir()
+    });
+    let folder = known.map_or_else(|| Path::new(&common).join(name), |entry| entry.path());
+    // Имя пришло с другого компьютера: из обычной папки оно вывести не может.
+    if folder.parent() != Some(Path::new(&common)) {
+        return Ok(common);
+    }
+    std::fs::create_dir_all(&folder).map_err(|error| format!("Папка узла не создана: {error}"))?;
+    Ok(folder.to_string_lossy().into_owned())
 }
 
 /// Обычная папка агентов: она есть всегда, выбирать её не нужно.
@@ -173,6 +195,12 @@ pub struct Request {
     /// Ответ человека на важный шаг: Claude Code продолжит ровно с него.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     decision: Option<Decision>,
+    /// Сколько ещё можно потратить; решается перед самым запуском.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    budget: Option<u64>,
+    /// Имя собственной папки узла в обычной папке агентов.
+    #[serde(default)]
+    own_folder: String,
 }
 
 /// Одно место из трёх всегда свободно для человека: работы, которые агенты начали сами,
@@ -313,7 +341,7 @@ impl PolygramApp {
         let link = self.sidebar.node_config(&target.id).claude;
         let outside = !from_user && self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.outside);
         let server = self.claude.links.work_server().is_some();
-        let folder = if server { self.node_folder(&target.id, true) } else { self.folder_here(&target.id)? };
+        let folder = if server { self.node_folder(&target.id, true) } else { self.session_folder(&target.id, chat_session)? };
         let request = Request {
             request_id: request_id.to_owned(),
             target_id: target.id.clone(),
@@ -332,6 +360,8 @@ impl PolygramApp {
             map: !server || self.claude.links.map_is_shared(),
             server,
             hop,
+            budget: None,
+            own_folder: self.own_folder(&target.id),
             started: false,
             again: false,
             decision,
@@ -359,12 +389,28 @@ impl PolygramApp {
             .unwrap_or_default()
     }
 
+    /// Название рядом с номером понятно человеку, а номер не меняется при переименовании узла.
+    fn own_folder(&self, target_id: &str) -> String {
+        let name: String = self.person_name(target_id).unwrap_or_default().chars().take(60).collect();
+        let name = name.replace(|sign: char| sign.is_control() || "<>:\"/\\|?*#".contains(sign), " ");
+        format!("{} #{target_id}", name.trim()).trim().to_owned()
+    }
+
+    /// Сессия открывается только из своей папки: начатая в общей папке там и продолжается.
+    fn session_folder(&self, target_id: &str, session_id: &str) -> Result<String, String> {
+        let folder = self.folder_here(target_id)?;
+        let common = default_folder()?;
+        let began = self.sidebar.session(target_id, session_id).and_then(|session| session.claude.as_ref()).map(|step| step.folder.as_str());
+        let own = Path::new(&folder).parent() == Some(Path::new(&common));
+        Ok(if own && began == Some(&common) { common } else { folder })
+    }
+
     pub(crate) fn folder_here(&self, target_id: &str) -> Result<String, String> {
         let own = self.node_folder(target_id, false);
         // Работу, начатую на самом сервере, ждёт та же папка, что и присланную с ноутбука.
         let folder = if own.is_empty() && self.claude.is_server() { self.node_folder(target_id, true) } else { own };
         match folder {
-            folder if folder.is_empty() => default_folder(),
+            folder if folder.is_empty() => own_folder(&self.own_folder(target_id)),
             folder if Path::new(&folder).is_dir() => Ok(folder),
             folder => Err(format!("Папки «{folder}» нет. Измените её в настройках этого чата.")),
         }
@@ -431,6 +477,7 @@ impl PolygramApp {
 
         let mut finished = Vec::new();
         let mut opened = Vec::new();
+        let mut spent = Vec::new();
         for run in &mut self.claude.runs {
             while let Some(event) = run.poll() {
                 if let Event::Session(session) = &event {
@@ -443,6 +490,7 @@ impl PolygramApp {
                         folder: run.request.place(),
                         message: run.last_message.clone(),
                     });
+                    spent.push((run.request.target_id.clone(), run.spent));
                     finished.push((run.request.clone(), result, step, asked));
                     break;
                 }
@@ -454,6 +502,9 @@ impl PolygramApp {
                 self.sidebar.set_claude_step(&target_id, &session_id, step);
             }
             persistence::save_now(self);
+        }
+        for (node, amount) in spent {
+            self.spend(&node, amount);
         }
         for (mut request, result, step, asked) in finished {
             let index = self.claude.runs.iter().position(|run| run.request.request_id == request.request_id);
@@ -507,6 +558,13 @@ impl PolygramApp {
                 }
                 continue;
             }
+            let budget = self.budget(&asked.target_id);
+            if budget == Some(0) {
+                self.finish_claude(&asked, Err(crate::app::spending::REACHED.to_owned()), None);
+                self.return_answer(&asked.target_id, &asked.chat_session);
+                continue;
+            }
+            asked.budget = budget;
             let (start, words) = self.claude_start(&asked);
             let mut request = asked.clone();
             let target = SidebarTarget::resolve(&self.canvas.objects, Some(&asked.target_id));

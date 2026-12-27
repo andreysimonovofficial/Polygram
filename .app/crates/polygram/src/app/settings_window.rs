@@ -6,7 +6,7 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuil
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
-use super::{autostart, backups_window, claude, design, history, map_settings, mcp, sidebar, updates, PolygramApp};
+use super::{autostart, backups_window, claude, design, history, map_settings, mcp, sidebar, spending, updates, PolygramApp};
 
 const SIZE: Vec2 = Vec2::new(820.0, 580.0);
 const SCREEN_MARGIN: f32 = 24.0;
@@ -198,6 +198,8 @@ fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
         Section::Devices => claude::render_devices(app, ui),
         Section::Agents => {
             claude::render_connect(app, ui);
+            ui.add_space(28.0);
+            spending::render(app, ui);
             ui.add_space(28.0);
             mcp::agent::render(ui, &mut app.agent_access, &theme);
         }
