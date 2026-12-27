@@ -132,6 +132,12 @@ def nim_flux_image(task, input_path):
     if not artifacts:
         raise RuntimeError("NIM завершился без изображения.")
     artifact = artifacts[0]
+    if artifact.get("finishReason") == "CONTENT_FILTERED":
+        # С 19.12.2026 фильтр NVIDIA бывает отклоняет любые описания, поэтому вина описания не утверждается.
+        raise RuntimeError(
+            "Фильтр NVIDIA отклонил описание (CONTENT_FILTERED). Если оно безобидное, это сбой самой NVIDIA: "
+            "попробуйте позже или выберите другую модель изображений в «Настройки → Поли»."
+        )
     if artifact.get("finishReason") != "SUCCESS":
         raise RuntimeError(f"NIM не создал изображение: {artifact.get('finishReason')}.")
     data = base64.b64decode(artifact.get("base64") or "")
