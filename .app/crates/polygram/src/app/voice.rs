@@ -25,7 +25,7 @@ pub(crate) use protocol::VoiceMessageEvent;
 pub use protocol::VoiceStatus;
 pub(crate) use settings::render_settings;
 pub use state::VoiceState;
-pub(crate) use text_request::TextHistoryMessage;
+pub(crate) use text_request::{terminate_child, TextHistoryMessage};
 
 #[cfg(test)]
 mod tests;

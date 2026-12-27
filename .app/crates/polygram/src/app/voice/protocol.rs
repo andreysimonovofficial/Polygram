@@ -40,6 +40,7 @@ pub(super) struct CallSpec {
     pub(super) node_instruction: Option<String>,
     /// Последние слова разговора в чате: звонок его продолжает.
     pub(super) words: String,
+    pub(super) voice: &'static str,
 }
 
 fn default_poly_target() -> String {

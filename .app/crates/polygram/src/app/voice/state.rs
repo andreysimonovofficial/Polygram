@@ -38,6 +38,8 @@ pub struct VoiceState {
     pub(super) live_model_manual: bool,
     pub(super) models: models::ModelCatalog,
     pub(super) child: Option<Child>,
+    /// Микрофон занят звонком Совещания.
+    pub(crate) meeting_call: bool,
     /// Кому звонят сейчас или звонили последним.
     pub(super) call_target: Option<String>,
     pub(super) status: VoiceStatus,
@@ -90,6 +92,7 @@ impl Default for VoiceState {
             live_model_manual: true,
             models: models::ModelCatalog::default(),
             child: None,
+            meeting_call: false,
             call_target: None,
             status: VoiceStatus {
                 state: "stopped".to_owned(),
@@ -117,6 +120,12 @@ impl Default for VoiceState {
 }
 
 impl VoiceState {
+    /// Проверки не обращаются к Gemini ключом этого компьютера.
+    #[cfg(test)]
+    pub(crate) fn forget_key(&mut self) {
+        self.gemini_key.clear();
+    }
+
     /// Закрытое окно настроек клавишу больше не выбирает.
     pub(crate) fn stop_choosing_hotkey(&mut self) {
         if self.quick.choosing {

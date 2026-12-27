@@ -26,6 +26,7 @@ const SESSIONS: &str = "sessions/";
 const NODE: &str = "node/";
 const TODO: &str = "todo/";
 const NOTE: &str = "note/";
+const MEETING: &str = "meeting/";
 const SOURCE: &str = "source/";
 /// Разделы одного Отдела или Процесса: при смене его номера переезжают вместе с ним.
 const OF_NODE: [&str; 4] = [CHAT, SESSIONS, NODE, TODO];
@@ -103,7 +104,7 @@ pub(crate) fn capture(app: &PolygramApp) -> Doc {
     capture_on(app, &this_computer())
 }
 
-fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
+pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
     let sidebar = &app.sidebar;
     let mut doc = Doc::new();
     doc.insert(COMMANDS.to_owned(), value(&app.engine.command_journal()));
@@ -145,6 +146,15 @@ fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
     }
     for (id, note) in sidebar.notes.items() {
         doc.insert(format!("{NOTE}{id}"), value(note));
+    }
+    for (id, meeting) in &sidebar.meetings {
+        let mut section = value(meeting);
+        // Очередь слова ведёт один компьютер, остальные видят только его имя.
+        let running = section.as_object_mut().and_then(|fields| fields.remove("round")).is_some();
+        if running {
+            section["device"] = json!(computer);
+        }
+        doc.insert(format!("{MEETING}{id}"), section);
     }
     for source in app.sources.registry().sources() {
         let mut section = value(source);
@@ -248,6 +258,22 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
     if let Some(id) = of(NOTE) {
         let note = if gone { None } else { Some(read(name, section)?) };
         return Ok(Box::new(move |app| app.sidebar.notes.set(id, note)));
+    }
+    if let Some(id) = of(MEETING) {
+        let mut meeting = if gone { None } else { Some(read::<super::meetings::Meeting>(name, section)?) };
+        if let Some(meeting) = meeting.as_mut().filter(|meeting| meeting.device == computer) {
+            meeting.device.clear();
+        }
+        return Ok(Box::new(move |app| {
+            // Обсуждение продолжили на другом компьютере: здесь оно останавливается.
+            if meeting.as_ref().is_none_or(|meeting| !meeting.device.is_empty()) {
+                app.stop_round(&id);
+            }
+            if let (Some(meeting), Some(own)) = (meeting.as_mut(), app.sidebar.meetings.get(&id)) {
+                meeting.round.clone_from(&own.round);
+            }
+            set(&mut app.sidebar.meetings, id, meeting);
+        }));
     }
     if let Some(id) = of(SOURCE) {
         if gone {

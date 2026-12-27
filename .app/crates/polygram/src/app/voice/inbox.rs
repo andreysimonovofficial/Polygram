@@ -31,6 +31,14 @@ impl VoiceState {
             .filter(|text| !text.is_empty())
     }
 
+    /// Ответ больше не нужен: модель останавливается, а очередь идёт дальше.
+    pub(crate) fn cancel_text_request(&mut self, request_id: &str) {
+        self.pending_text_requests.retain(|request| request.request_id != request_id);
+        if let Some(mut request) = self.text_request.take_if(|request| request.request_id() == request_id) {
+            request.stop();
+        }
+    }
+
     pub(super) fn queue_event(&mut self, event: VoiceMessageEvent) {
         if event.event_id.is_empty()
             || self

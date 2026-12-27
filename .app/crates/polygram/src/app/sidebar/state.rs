@@ -8,6 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::claude::{ClaudeLink, ClaudeStep};
+use crate::app::meetings::{is_meeting, Draft, Meeting};
 
 use super::{
     evidence::Evidence,
@@ -89,6 +90,9 @@ pub struct NodeAgentConfig {
     pub model: String,
     /// Голосовые звонки выключены; по умолчанию узел их принимает.
     pub calls_off: bool,
+    /// Голос узла в звонках; пусто — ещё не звучал.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub voice: String,
     /// Связь чата с Claude Code на этом компьютере.
     #[serde(skip_serializing_if = "ClaudeLink::is_empty")]
     pub claude: ClaudeLink,
@@ -320,6 +324,8 @@ pub struct SidebarSnapshot {
     pub full: bool,
     #[serde(default)]
     pub tree_hidden: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meetings: BTreeMap<String, Meeting>,
 }
 
 impl Default for SidebarSnapshot {
@@ -349,6 +355,7 @@ impl Default for SidebarSnapshot {
             unread: BTreeSet::new(),
             full: false,
             tree_hidden: false,
+            meetings: BTreeMap::new(),
         }
     }
 }
@@ -393,6 +400,11 @@ pub struct SidebarState {
     /// Чат занимает всё место карты.
     pub full: bool,
     pub tree_hidden: bool,
+    pub meetings: BTreeMap<String, Meeting>,
+    /// Состав Совещания, который отмечают в древе.
+    pub meeting_draft: Option<Draft>,
+    /// Другой человек, чей ответ сейчас вписывают в Совещание.
+    pub reply_for: Option<String>,
     pub tab: Tab,
     /// Названия узлов для общего списка задач; обновляются, пока он открыт.
     pub node_names: BTreeMap<String, String>,
@@ -456,6 +468,9 @@ impl Default for SidebarState {
             follow: None,
             full: false,
             tree_hidden: false,
+            meetings: BTreeMap::new(),
+            meeting_draft: None,
+            reply_for: None,
             tab: Tab::default(),
             node_names: BTreeMap::new(),
             todo_owner: USER_ROOT_ID.to_owned(),
@@ -494,6 +509,7 @@ impl SidebarState {
         self.composer.clear();
         self.pending_attachments.clear();
         self.outgoing_target = None;
+        self.reply_for = None;
         self.mention_index = 0;
         self.mention_closed = None;
         self.forward_message = None;
@@ -946,7 +962,7 @@ impl SidebarState {
 
     /// Открыто окно, в котором мог остаться недописанный текст.
     pub fn editing_in_window(&self) -> bool {
-        self.result_report.is_some() || self.branch_draft.is_some() || !self.todo_input.trim().is_empty()
+        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || !self.todo_input.trim().is_empty()
     }
 
     pub fn snapshot(&self) -> SidebarSnapshot {
@@ -957,7 +973,7 @@ impl SidebarState {
             tree_width: self.tree_width,
             process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
-            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id)),
+            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id) && !is_meeting(id)),
             expanded: self.expanded.clone(),
             execution_open: true,
             proof_open: true,
@@ -975,6 +991,7 @@ impl SidebarState {
             unread: self.unread.clone(),
             full: self.full,
             tree_hidden: self.tree_hidden,
+            meetings: self.meetings.clone(),
         }
     }
 
@@ -1008,6 +1025,9 @@ impl SidebarState {
         self.unread = snapshot.unread;
         self.full = snapshot.full;
         self.tree_hidden = snapshot.tree_hidden;
+        self.meetings = snapshot.meetings;
+        self.meeting_draft = None;
+        self.reply_for = None;
         self.todo_owner = USER_ROOT_ID.to_owned();
         self.todo_input.clear();
         self.todo_query.clear();

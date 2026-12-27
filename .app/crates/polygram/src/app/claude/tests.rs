@@ -53,6 +53,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         started: false,
         again: false,
         autopilot: false,
+        meeting: false,
         decision: None,
     }
 }
@@ -561,6 +562,41 @@ fn branch_forks_the_chosen_answer_and_quotes_answers_of_other_models() {
         assert_eq!(found, start);
         assert_eq!(quoted.is_some_and(|text| text.contains("Ответ good")), start == Start::New);
     }
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn an_important_step_in_a_meeting_waits_there_and_stopping_refuses_it() {
+    let (mut app, directory) = app_with_claude("claude_meeting", ClaudeAccess::Auto);
+    let line = json!({ "type": "result", "subtype": "success", "stop_reason": "tool_deferred", "result": "", "session_id": "s1",
+        "deferred_tool_use": { "id": "toolu_1", "name": "Bash", "input": { "command": "git push" } } });
+    let Some(Event::Finished { asked: Some(step), .. }) = parse(&line.to_string()).pop() else { panic!("step is asked") };
+    app.sidebar.pick_meeting(None);
+    app.sidebar.meeting_draft.as_mut().unwrap().members.push("205".to_owned());
+    app.save_draft();
+    let id = app.sidebar.selected_tree.clone().unwrap();
+    let ask = |app: &mut PolygramApp| {
+        app.say_in_meeting(&id, "Отправь", None);
+        app.tick_meetings();
+        let request = app.claude.queue.pop_front().expect("work is queued");
+        assert!(request.by_person() && !request.from_user, "важный шаг не считается разрешённым");
+        app.ask_person(&request, &step);
+        app.tick_meetings();
+        request.chat_session
+    };
+    let session = ask(&mut app);
+    let (node, text, widgets) = app.meeting_question(&id).expect("question is shown");
+    assert!(node == "205" && text.contains("git push") && widgets.len() == 1);
+    assert!(app.sidebar.meeting_waits(&app.sidebar.meetings[&id]));
+    app.answer_step("205", &session, "toolu_1", true).unwrap();
+    assert!(app.meeting_question(&id).is_none());
+    assert!(app.claude.queue[0].decision.as_ref().unwrap().allow);
+
+    assert_eq!(ask(&mut app), session, "участник продолжает свою сессию");
+    app.stop_round(&id);
+    assert!(app.claude.queue.is_empty() && app.answer_step("205", &session, "toolu_1", true).is_err());
+    assert!(!app.sidebar.session("205", &session).unwrap().status.is_open());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

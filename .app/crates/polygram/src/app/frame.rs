@@ -16,6 +16,9 @@ impl PolygramApp {
         self.tick_internet_backups(ctx);
         self.tick_sources();
         self.tick_claude();
+        // Без окна Поли и агенты тоже отвечают.
+        self.tick_voice();
+        self.tick_meetings();
         self.tick_results();
         self.tick_runs(ctx);
         self.tick_notices(ctx);
@@ -48,7 +51,6 @@ impl eframe::App for PolygramApp {
 
         if self.in_background() {
             self.tick_hidden(ui.ctx());
-            self.tick_voice();
             self.tick_results();
             self.tick_runs(ui.ctx());
             self.render_background(ui);
@@ -66,6 +68,7 @@ impl eframe::App for PolygramApp {
         self.tick_shared_map(ui.ctx());
         self.tick_internet_backups(ui.ctx());
         self.tick_claude();
+        self.tick_meetings();
         self.tick_results();
         self.tick_runs(ui.ctx());
         self.tick_notices(ui.ctx());

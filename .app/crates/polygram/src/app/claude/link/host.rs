@@ -371,6 +371,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         from_user: command["from_user"] == true,
         access,
         autopilot: command["autopilot"] == true,
+        meeting: false,
         decision,
         map: on_map,
         server: false,

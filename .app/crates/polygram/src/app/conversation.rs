@@ -114,7 +114,7 @@ impl PolygramApp {
     /// разговор, который человек начал кнопкой, начинается с чистого листа.
     pub(crate) fn work_sample(&self, target_id: &str, session_id: &str) -> Option<String> {
         let session = self.sidebar.session(target_id, session_id)?;
-        if matches!(session.initiator, SessionInitiator::User | SessionInitiator::Voice) {
+        if matches!(session.initiator, SessionInitiator::User | SessionInitiator::Voice | SessionInitiator::Meeting { .. }) {
             return None;
         }
         let sample = self.sidebar.node_config(target_id).sample?;

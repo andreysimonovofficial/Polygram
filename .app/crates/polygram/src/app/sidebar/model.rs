@@ -123,6 +123,7 @@ pub enum SidebarNodeKind {
     Enterprise,
     Department,
     Process,
+    Meeting,
 }
 
 #[derive(Clone, Debug)]
@@ -142,6 +143,7 @@ impl SidebarNode {
             SidebarNodeKind::Enterprise => "building",
             SidebarNodeKind::Department => "network",
             SidebarNodeKind::Process => "book-up",
+            SidebarNodeKind::Meeting => "users",
         }
     }
 }

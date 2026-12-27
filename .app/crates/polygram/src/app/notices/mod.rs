@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use super::meetings::is_meeting;
 use super::sidebar::model::{AGENT_ROOT_ID, USER_ROOT_ID};
 use super::sidebar::sessions::{ChatSession, SessionLink, SessionStatus};
 use super::sidebar::state::{MessageRole, Tab};
@@ -18,6 +19,7 @@ const TEXT: usize = 160;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Place {
     Session(SessionLink),
+    Meeting(String),
     Tasks,
 }
 
@@ -60,7 +62,7 @@ impl PolygramApp {
         focused
             && !self.in_background()
             && self.sidebar.is_shown()
-            && self.sidebar.tab == Tab::Chat
+            && (self.sidebar.tab == Tab::Chat || is_meeting(node))
             && self.sidebar.selected_tree.as_deref() == Some(node)
     }
 
@@ -83,6 +85,10 @@ impl PolygramApp {
         let mut news = Vec::new();
         for (node, session) in found {
             let waits = session.status == SessionStatus::AwaitingHuman;
+            // О Совещании сообщает его итог, а не каждая реплика.
+            if session.of_meeting() && !waits {
+                continue;
+            }
             // За другого человека отвечает он сам, а свой ответ новостью не бывает.
             if waits && !self.sidebar.waits_for_me(&node) || !waits && self.sidebar.node_entity(&node).is_person() {
                 continue;
@@ -105,6 +111,22 @@ impl PolygramApp {
                 place: Place::Session(SessionLink { target_id: node.clone(), session_id: session.id.clone() }),
             });
             self.sidebar.unread.insert(node);
+        }
+        news
+    }
+
+    /// Обсуждения, законченные, пока человек смотрел в другое место.
+    fn meeting_news(&mut self, focused: bool) -> Vec<Notice> {
+        let mut news = Vec::new();
+        for id in std::mem::take(&mut self.meetings.news) {
+            let Some(meeting) = self.sidebar.meetings.get(&id).filter(|_| !self.is_reading(&id, focused)) else { continue };
+            let Some(last) = meeting.messages.iter().rfind(|line| !line.text.is_empty()) else { continue };
+            news.push(Notice {
+                title: format!("Совещание закончено: {}", meeting.topic),
+                text: short(&last.text),
+                place: Place::Meeting(id.clone()),
+            });
+            self.sidebar.unread.insert(id);
         }
         news
     }
@@ -139,6 +161,7 @@ impl PolygramApp {
             return;
         }
         let mut news = self.news(focused);
+        news.extend(self.meeting_news(focused));
         news.extend(self.due_news(chrono::Local::now().naive_local()));
         let Some(notice) = news.pop() else { return };
         // Несколько новостей сразу, например после сна компьютера, приходят одним уведомлением.
@@ -159,6 +182,7 @@ impl PolygramApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         match place {
             Place::Session(link) => self.open_session(&link),
+            Place::Meeting(id) => self.select_node(&id),
             Place::Tasks => {
                 self.select_node(USER_ROOT_ID);
                 self.sidebar.tab = Tab::Tasks;

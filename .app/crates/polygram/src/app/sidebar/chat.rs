@@ -84,7 +84,7 @@ fn wrap_text_to_width(ui: &mut Ui, text: &str, font: FontId, max_width: f32) -> 
     })
 }
 
-fn bubble(user: bool) -> Frame {
+pub(super) fn bubble(user: bool) -> Frame {
     let (fill, border) = if user {
         (style::HOVER_BG, style::BORDER)
     } else {
@@ -295,7 +295,7 @@ fn render_meta(
 }
 
 /// Действие сообщения одной иконкой; название видно при наведении.
-fn meta_icon(ui: &mut Ui, icon: Lucide, label: &str) -> egui::Response {
+pub(super) fn meta_icon(ui: &mut Ui, icon: Lucide, label: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(META_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     if response.hovered() {
@@ -309,7 +309,7 @@ fn meta_icon(ui: &mut Ui, icon: Lucide, label: &str) -> egui::Response {
 }
 
 /// «22.12.2026 18:20» → «18:20»; полная дата видна при наведении на время.
-fn short_time(time: &str) -> &str {
+pub(super) fn short_time(time: &str) -> &str {
     time.split_once(' ').map_or(time, |(_, clock)| clock)
 }
 
@@ -325,7 +325,7 @@ fn widget_instance_id(
     )
 }
 
-fn render_widget(
+pub(super) fn render_widget(
     ui: &mut Ui,
     state: &mut SidebarState,
     target_id: &str,

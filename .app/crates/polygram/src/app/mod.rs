@@ -32,6 +32,7 @@ mod log;
 mod log_panel;
 mod map_settings;
 mod mcp;
+mod meetings;
 mod native_window;
 mod notices;
 mod open_path;
@@ -152,6 +153,7 @@ pub struct PolygramApp {
     /// Следующее сообщение узлу пришло от внешнего помощника, а не от агента Polygram.
     outside_message: bool,
     sidebar: sidebar::SidebarState,
+    pub(crate) meetings: meetings::Meetings,
     runs: runs::RunsState,
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
@@ -221,6 +223,7 @@ impl PolygramApp {
             claude: claude::ClaudeState::default(),
             outside_message: false,
             sidebar: sidebar::SidebarState::default(),
+            meetings: meetings::Meetings::default(),
             runs: runs::RunsState::default(),
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),

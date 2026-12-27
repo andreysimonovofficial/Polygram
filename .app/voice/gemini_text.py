@@ -223,6 +223,10 @@ def serve_text_request(stream):
         from dictation import serve_dictation
 
         return serve_dictation(stream, order["dictation"])
+    if order.get("meeting"):
+        from meeting_call import serve_meeting
+
+        return serve_meeting(stream, order["meeting"])
     return run_text_request(order["request"], order["result"])
 
 

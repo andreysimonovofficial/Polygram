@@ -99,7 +99,7 @@ pub fn input_id(target_id: &str) -> Id {
 }
 
 /// «Голос» начинает запись, «Готово» превращает её в текст.
-fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
+pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
     let (label, enabled) = match voice_data.dictation {
         DictationStep::Starting => ("Включаю…", false),
         DictationStep::Listening => ("Готово", true),
@@ -127,7 +127,7 @@ pub fn insert_dictated(ctx: &Context, state: &mut SidebarState, target_id: &str,
 }
 
 /// Строка над полем ввода с одним действием справа.
-fn extra_row(ui: &mut Ui, label: &str, action: &str) -> bool {
+pub(super) fn extra_row(ui: &mut Ui, label: &str, action: &str) -> bool {
     let size = Vec2::new(ui.available_width(), EXTRA_ROW);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
         let clicked = ui.small_button(action).clicked();
@@ -181,7 +181,7 @@ fn pick_recipient(
 }
 
 /// Стрелки, Enter и Esc управляют открытым списком раньше самого поля ввода.
-fn handle_mention_keys(
+pub(super) fn handle_mention_keys(
     ui: &Ui,
     state: &mut SidebarState,
     input_id: Id,
@@ -226,7 +226,7 @@ fn handle_mention_keys(
 }
 
 /// Показывает список под «@» и принимает выбор мышью.
-fn show_mention_menu(
+pub(super) fn show_mention_menu(
     ui: &Ui,
     state: &mut SidebarState,
     input_id: Id,

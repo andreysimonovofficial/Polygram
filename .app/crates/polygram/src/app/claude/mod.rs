@@ -141,6 +141,9 @@ pub struct Request {
     access: ClaudeAccess,
     #[serde(default)]
     autopilot: bool,
+    /// Реплика Совещания: её тоже ждёт человек.
+    #[serde(default)]
+    meeting: bool,
     /// Даются ли инструменты карты этого Polygram.
     map: bool,
     server: bool,
@@ -171,7 +174,7 @@ impl Request {
 
     /// Человек ждёт эту работу: он написал сообщение или нажал кнопку.
     fn by_person(&self) -> bool {
-        self.from_user || self.decision.is_some()
+        self.from_user || self.meeting || self.decision.is_some()
     }
 
     /// Где живёт сессия: одинаковые пути на двух компьютерах — разные места.
@@ -305,6 +308,7 @@ impl PolygramApp {
             from_user,
             access: if outside { ClaudeAccess::Read } else { link.access },
             autopilot: link.autopilot && !outside,
+            meeting: self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.of_meeting()),
             map: !server || self.claude.links.map_is_shared(),
             server,
             hop,
@@ -371,16 +375,20 @@ impl PolygramApp {
     /// Останавливает работу открытой сессии.
     pub(crate) fn stop_claude(&mut self, target_id: &str) {
         let session = self.sidebar.shown_session(target_id).map(|session| session.id.clone()).unwrap_or_default();
+        self.stop_claude_session(target_id, &session);
+    }
+
+    pub(crate) fn stop_claude_session(&mut self, target_id: &str, session: &str) {
         let queued: VecDeque<Request> = {
             let (stopped, kept) = std::mem::take(&mut self.claude.queue)
                 .into_iter()
-                .partition(|request| request.in_session(target_id, &session));
+                .partition(|request| request.in_session(target_id, session));
             self.claude.queue = kept;
             stopped
         };
         let (stopped, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut self.claude.runs)
             .into_iter()
-            .partition(|run| run.request.in_session(target_id, &session));
+            .partition(|run| run.request.in_session(target_id, session));
         self.claude.runs = kept;
         let requests: Vec<_> = stopped.iter().map(|run| run.request.clone()).chain(queued).collect();
         stopped.into_iter().for_each(Run::cancel);

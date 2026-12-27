@@ -22,7 +22,7 @@ use crate::app::{
 };
 
 /// Ширина колонки текста на полном экране.
-const COLUMN: f32 = 780.0;
+pub(super) const COLUMN: f32 = 780.0;
 /// Заметки шире: слева от текста стоит их список.
 const NOTES: f32 = 1040.0;
 
@@ -196,7 +196,7 @@ pub fn show_user(ui: &mut Ui, state: &mut SidebarState) -> Option<SessionLink> {
 }
 
 /// Панель рядом с картой или вместо неё, если чат развёрнут.
-fn panel(ui: &mut Ui, state: &mut SidebarState, contents: impl FnOnce(&mut Ui, &mut SidebarState)) {
+pub(super) fn panel(ui: &mut Ui, state: &mut SidebarState, contents: impl FnOnce(&mut Ui, &mut SidebarState)) {
     let frame = Frame::new().fill(style::BG);
     if state.full {
         egui::CentralPanel::default().frame(frame).show(ui, |ui| contents(ui, state));
@@ -226,7 +226,7 @@ fn column_rect(ui: &Ui, width: f32) -> Rect {
     rect.shrink2(Vec2::new(((rect.width() - width) / 2.0).max(0.0), 0.0))
 }
 
-fn column<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub(super) fn column<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
     let rect = column_rect(ui, width);
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_width(rect.width());
@@ -295,7 +295,7 @@ fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
     style::bottom_border(ui, row.response.rect);
 }
 
-/// Автопилот виден/// Автопилот виден в чате всегда: человек помнит о нём и выключает одним нажатием.
+/// Автопилот виден в чате всегда: человек помнит о нём и выключает одним нажатием.
 fn render_autopilot(ui: &mut Ui, state: &SidebarState, target_id: &str) -> Option<ChatAction> {
     let link = state.node_config(target_id).claude;
     if !link.enabled || !link.autopilot {
@@ -447,7 +447,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
 }
 
 /// Кнопка шапки: иконка и, если есть место, подпись. Возвращает ширину и нажатие.
-fn header_button(ui: &mut Ui, at: egui::Pos2, icon: &str, hint: &str, labelled: bool) -> (f32, bool) {
+pub(super) fn header_button(ui: &mut Ui, at: egui::Pos2, icon: &str, hint: &str, labelled: bool) -> (f32, bool) {
     let font = style::regular(12.5);
     let label = if labelled { ui.fonts_mut(|fonts| fonts.layout_no_wrap(hint.to_owned(), font.clone(), style::TEXT).size().x) + 8.0 } else { 0.0 };
     let rect = Rect::from_min_size(at, Vec2::new(26.0 + label, 26.0));

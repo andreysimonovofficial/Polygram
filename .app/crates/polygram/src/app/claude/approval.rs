@@ -131,6 +131,11 @@ impl PolygramApp {
         Some(Request { decision: Some(decision), ..approval.request })
     }
 
+    /// Работу остановили: её вопрос снимается с отказом.
+    pub(crate) fn refuse_step(&mut self, target_id: &str, session_id: &str) {
+        self.decide(target_id, session_id, Decision::default());
+    }
+
     /// Человек написал словами вместо кнопки: шаг не выполняется, а агент получает его слова.
     pub(super) fn answer_with_words(&mut self, target_id: &str, session_id: &str, words: &str) -> Option<Decision> {
         let step = self.sidebar.session(target_id, session_id)?.approval.as_ref()?.step.clone();

@@ -36,6 +36,7 @@ impl super::VoiceState {
             calls_off,
             dictation: self.dictation_step(target_id),
             dictation_busy: self.active()
+                || self.meeting_call
                 || self.dictating() && self.dictation_step(target_id) == DictationStep::Off,
             dictation_notice: match &self.dictation_notice {
                 Some((target, notice)) if target == target_id => notice.clone(),

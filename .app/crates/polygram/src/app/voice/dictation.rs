@@ -89,7 +89,7 @@ impl VoiceState {
             return;
         }
         // Микрофон занят разговором.
-        if self.active() {
+        if self.active() || self.meeting_call {
             return;
         }
         if let Err(error) = self.start_dictation(target_id) {
@@ -117,6 +117,33 @@ impl VoiceState {
             finished: None,
         });
         Ok(())
+    }
+
+    /// Помощник общего звонка: микрофон и голоса. Звонок длится, пока открыт его ввод.
+    pub(crate) fn start_meeting_helper(&mut self) -> Result<(Child, ChildStdin, PathBuf), String> {
+        if self.gemini_key.trim().is_empty() {
+            return Err("Для звонка введите ключ Gemini в настройках Поли.".to_owned());
+        }
+        if self.active() {
+            self.stop();
+        }
+        if let Some(dictation) = self.dictation.take() {
+            dictation.stop();
+        }
+        let report = self.requests_path.join("meeting.json");
+        let _ = std::fs::remove_file(&report);
+        let config = self.text_config();
+        let model = if config.provider == ModelProvider::Gemini { config.model.as_str() } else { DEFAULT_TEXT_MODEL };
+        let order = serde_json::json!({
+            "meeting": report,
+            "environment": {
+                "GEMINI_API_KEY": self.gemini_key.trim(),
+                "POLYGRAM_DICTATION_MODEL": model,
+                "POLYGRAM_GEMINI_LIVE_MODEL": self.live_model(),
+            },
+        });
+        let (child, input) = Helper::ready(self.helper.take(), &self.requests_path)?.assign_and_hold(&order)?;
+        Ok((child, input, report))
     }
 
     pub(super) fn tick_dictation(&mut self) {

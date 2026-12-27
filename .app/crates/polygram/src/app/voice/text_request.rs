@@ -240,6 +240,10 @@ impl TextRequest {
         &self.partial
     }
 
+    pub(crate) fn request_id(&self) -> &str {
+        &self.request_id
+    }
+
     pub(crate) fn target_id(&self) -> &str {
         &self.target_id
     }
@@ -346,7 +350,7 @@ impl TextRequest {
     }
 }
 
-pub(super) fn terminate_child(child: &mut Child) {
+pub(crate) fn terminate_child(child: &mut Child) {
     if child.try_wait().ok().flatten().is_some() {
         return;
     }

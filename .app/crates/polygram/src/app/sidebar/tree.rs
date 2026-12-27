@@ -69,6 +69,10 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                             let rows = flatten_visible(&tree, &state.query, &state.expanded);
                             for row in rows {
                                 let row_action = render_row(ui, state, row);
+                                if row_action == Some(RowAction::Select) && state.meeting_draft.is_some() {
+                                    check(state, row.node);
+                                    continue;
+                                }
                                 if let Some(row_action) = row_action {
                                     if let Some(selected) = apply_row_action(
                                         state,
@@ -80,6 +84,9 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                                         action = Some(selected);
                                     }
                                 }
+                            }
+                            if let Some(id) = render_meetings(ui, state) {
+                                action = Some(TreeAction { object_id: id, kind: SidebarNodeKind::Meeting });
                             }
                         });
                 });
@@ -209,6 +216,67 @@ fn apply_row_action(
     }
 }
 
+/// В Совещание зовут отделы и процессы любого уровня.
+fn invited(node: &SidebarNode) -> bool {
+    !matches!(node.kind, SidebarNodeKind::User | SidebarNodeKind::Agent)
+}
+
+fn check(state: &mut SidebarState, node: &SidebarNode) {
+    let Some(draft) = state.meeting_draft.as_mut().filter(|_| invited(node)) else { return };
+    if draft.members.contains(&node.id) {
+        draft.members.retain(|id| *id != node.id);
+    } else {
+        draft.members.push(node.id.clone());
+    }
+}
+
+/// Группа «Совещания» внизу древа, новые сверху. Возвращает выбранное.
+fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
+    ui.add_space(12.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+    let title = rect.with_min_x(rect.left() + 8.0);
+    text::paint_single_line(ui, title, "Совещания", style::medium(12.0), style::TEXT_MUTED);
+    let mut area = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    if area.add_enabled(state.meeting_draft.is_none(), egui::Button::new("Новое").small()).clicked() {
+        state.pick_meeting(None);
+    }
+    let query = state.query.trim().to_lowercase();
+    let mut opened = None;
+    for meeting in state.meetings.values().rev().filter(|meeting| meeting.topic.to_lowercase().contains(&query)) {
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
+        let selected = state.meeting_draft.is_none() && state.selected_tree.as_deref() == Some(&meeting.id);
+        let active = selected || response.hovered();
+        if active {
+            let fill = if selected { style::HOVER_BG } else { style::INPUT_BG };
+            ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+        }
+        if selected {
+            ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
+        }
+        let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
+        style::paint_icon(ui, icon, "users", style::TEXT_SECONDARY);
+        let dot = if state.meeting_waits(meeting) {
+            Some((style::LIVE_RED, "Ждёт тебя"))
+        } else {
+            state.unread.contains(&meeting.id).then_some((Color32::WHITE, "Обсуждение закончено"))
+        };
+        let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if dot.is_some() { 20.0 } else { 8.0 }, 0.0));
+        text::paint_single_line(ui, label, &meeting.topic, style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
+        let name = meeting.topic.clone();
+        response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        if response.clicked() {
+            opened = Some(meeting.id.clone());
+        }
+        if let Some((color, hint)) = dot {
+            ui.painter().circle_filled(egui::pos2(rect.right() - 11.0, rect.center().y), 3.0, color);
+            response.on_hover_text(hint);
+        }
+    }
+    // Пока отмечают состав, древо занято галочками.
+    opened.filter(|_| state.meeting_draft.is_none())
+}
+
 /// Красная точка — ждёт человека, белая — новый ответ. Свёрнутая ветвь показывает точку за всех внутри.
 fn dot(state: &SidebarState, node: &SidebarNode, folded: bool) -> Option<(Color32, &'static str)> {
     fn any(node: &SidebarNode, folded: bool, test: &dyn Fn(&str) -> bool) -> bool {
@@ -228,7 +296,7 @@ fn render_row(
     let width = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, style::ROW_HEIGHT), Sense::click());
-    let selected = state.selected_tree.as_deref() == Some(row.node.id.as_str());
+    let selected = state.meeting_draft.is_none() && state.selected_tree.as_deref() == Some(row.node.id.as_str());
     let hovered = response.hovered();
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -280,12 +348,17 @@ fn render_row(
         chevron_clicked = chevron.clicked();
     }
     x += 14.0 + 6.0;
-    style::paint_icon(
-        ui,
-        Rect::from_center_size(egui::pos2(x + 7.0, center_y), Vec2::splat(14.0)),
-        row.node.icon_name(),
-        style::TEXT_SECONDARY,
-    );
+    let icon_rect = Rect::from_center_size(egui::pos2(x + 7.0, center_y), Vec2::splat(14.0));
+    match state.meeting_draft.as_ref().filter(|_| invited(row.node)) {
+        Some(draft) if draft.members.contains(&row.node.id) => {
+            ui.painter().rect_filled(icon_rect, CornerRadius::same(3), Color32::WHITE);
+            style::paint_icon(ui, icon_rect.shrink(1.5), "check", style::BG);
+        }
+        Some(_) => {
+            ui.painter().rect_stroke(icon_rect, CornerRadius::same(3), Stroke::new(1.0, style::TEXT_DIM), StrokeKind::Inside);
+        }
+        None => style::paint_icon(ui, icon_rect, row.node.icon_name(), style::TEXT_SECONDARY),
+    }
     x += 14.0 + 6.0;
 
     let code_width = if row.node.code.is_empty() {

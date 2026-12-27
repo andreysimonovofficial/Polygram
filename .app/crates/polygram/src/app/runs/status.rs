@@ -132,7 +132,7 @@ impl PolygramApp {
         } else {
             "waiting_for_request"
         };
-        let last_run = sessions.iter().rev().find(|session| session.initiator != SessionInitiator::System).map(|session| {
+        let last_run = sessions.iter().rev().find(|session| session.initiator != SessionInitiator::System && !session.of_meeting()).map(|session| {
             let messages = self.sidebar.chats.get(id).map_or(&[][..], Vec::as_slice);
             let answer = messages.iter().rfind(|message| {
                 message.session_id.as_deref() == Some(&session.id) && message.source_id.is_none()

@@ -300,10 +300,14 @@ class GeminiLiveSession:
     def connection_config(self):
         """Формирует конфигурацию русского аудио-сеанса с восстановлением."""
         resumption = {} if self.resumption_handle is None else {"handle": self.resumption_handle}
+        speech = {"language_code": "ru-RU"}
+        # Голос закреплён за узлом: в звонке один на один он тот же, что на Совещании.
+        if voice := os.environ.get("POLYGRAM_CALL_VOICE"):
+            speech["voice_config"] = {"prebuilt_voice_config": {"voice_name": voice}}
         return {
             "response_modalities": ["AUDIO"],
             "system_instruction": call_instruction(),
-            "speech_config": {"language_code": "ru-RU"},
+            "speech_config": speech,
             "input_audio_transcription": {
                 "custom_vocabulary": ["Polygram", "Полиграм", "Поли"]
             },

@@ -295,6 +295,8 @@ impl PolygramApp {
             || self.voice.active()
             || self.voice.dictating()
             || self.voice.text_request_active()
+            || self.meetings.call.is_some()
+            || self.sidebar.meetings.values().any(|meeting| meeting.round.is_some())
             || self.claude.working()
             || (self.settings_window.is_open() && self.updates.last_activity.elapsed() < SETTINGS_INTERVAL)
             || self.sidebar.editing_in_window()

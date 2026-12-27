@@ -5,6 +5,7 @@ mod chat_image;
 mod composer;
 mod evidence;
 pub(crate) mod markdown;
+mod meeting;
 mod mention;
 pub(crate) mod notes;
 mod notes_view;
@@ -51,6 +52,9 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.select_node(&action.object_id);
     }
 
+    if meeting::show(app, ui) {
+        return;
+    }
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
         if let Some(link) = process::show_user(ui, &mut app.sidebar) {
             app.open_session(&link);
@@ -293,6 +297,9 @@ impl PolygramApp {
         } else if id == model::AGENT_ROOT_ID {
             self.selected_objects.clear();
             self.sidebar.select_poly();
+        } else if self.sidebar.meetings.contains_key(id) {
+            self.selected_objects.clear();
+            self.sidebar.select_target(id.to_owned());
         } else {
             self.selected_objects = vec![id.to_owned()];
             self.sidebar.select_target(id.to_owned());
@@ -392,7 +399,8 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .todos
         .retain(|id, _| model::is_root_id(id) || live_objects.contains(id.as_str()));
-    app.sidebar.unread.retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
+    let meetings = &app.sidebar.meetings;
+    app.sidebar.unread.retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()) || meetings.contains_key(id));
     if app.sidebar.tab != state::Tab::Chat {
         let names = published.geometry.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
         app.sidebar.node_names = names.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect();
@@ -401,7 +409,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .sidebar
         .outgoing_target
         .as_deref()
-        .is_some_and(|id| !live_objects.contains(id))
+        .is_some_and(|id| id != model::AGENT_ROOT_ID && !live_objects.contains(id))
     {
         app.sidebar.outgoing_target = None;
     }
@@ -430,7 +438,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .sidebar
         .selected_tree
         .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id))
+        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
     {
         app.sidebar.select_poly();
     }

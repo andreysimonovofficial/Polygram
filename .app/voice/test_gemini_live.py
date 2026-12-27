@@ -292,6 +292,12 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "Микрофон"):
                 await gemini_live.run_gemini_live(FakeBridge(), self.status)
 
+    def test_a_node_keeps_its_own_voice(self):
+        self.assertNotIn("voice_config", self.live.connection_config()["speech_config"])
+        with patch.dict(os.environ, {"POLYGRAM_CALL_VOICE": "Kore"}):
+            voice = self.live.connection_config()["speech_config"]["voice_config"]
+        self.assertEqual(voice["prebuilt_voice_config"]["voice_name"], "Kore")
+
     def test_tour_is_a_separate_opt_in_live_interaction(self):
         config = self.live.connection_config()
         instruction = config["system_instruction"]

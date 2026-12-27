@@ -9,7 +9,7 @@ use super::{
     state::NodeEntityKind,
     style,
 };
-use crate::app::{claude, design, persistence, settings_window::Section, voice, PolygramApp};
+use crate::app::{claude, design, meetings, persistence, settings_window::Section, voice, PolygramApp};
 
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
     let Some(target_id) = app.sidebar.settings_target.clone() else {
@@ -140,9 +140,12 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
         .changed();
     config.calls_off = !accepts_calls;
     ui.add_space(10.0);
+    design::muted(ui, &theme, "Голос");
+    let voice_changed = meetings::voices::render_choice(ui, &target.id, &mut config.voice);
+    ui.add_space(10.0);
     let claude_changed = claude::render_settings(ui, app, &target.id, &mut config);
     let changed =
-        entity_changed || model_response.changed() || calls_changed || claude_changed;
+        entity_changed || model_response.changed() || calls_changed || voice_changed || claude_changed;
     if changed {
         app.sidebar.set_node_config(&target.id, config.clone());
     }

@@ -53,6 +53,10 @@ pub enum SessionInitiator {
     },
     /// Процесс начал сам или по кнопке «Запустить»; прежде так назывались шаги кристаллов.
     Production,
+    /// Реплики узла в Совещании.
+    Meeting {
+        name: String,
+    },
     /// Служебные уведомления вне цикла.
     System,
     /// Переписка, существовавшая до появления сессий.
@@ -65,6 +69,7 @@ impl SessionInitiator {
             Self::User => "Вы".to_owned(),
             Self::Voice => "Вы, голосом".to_owned(),
             Self::Node { name } => format!("Узел «{name}»"),
+            Self::Meeting { name } => format!("Совещание «{name}»"),
             Self::Production => "Готовый Запрос".to_owned(),
             Self::System => "Система".to_owned(),
             Self::Legacy => "Прежняя переписка".to_owned(),
@@ -140,9 +145,13 @@ impl ChatSession {
     pub fn label(&self) -> String {
         format!("Сессия {}", self.number)
     }
+
+    pub fn of_meeting(&self) -> bool {
+        matches!(self.initiator, SessionInitiator::Meeting { .. })
+    }
 }
 
-pub(super) fn now_label() -> String {
+pub(in crate::app) fn now_label() -> String {
     Local::now().format(TIME_FORMAT).to_string()
 }
 
@@ -184,7 +193,33 @@ impl SidebarState {
         self.viewed_sessions
             .get(target_id)
             .and_then(|id| self.session(target_id, id))
-            .or_else(|| self.chat_sessions(target_id).last())
+            .or_else(|| self.last_talk(target_id))
+    }
+
+    /// Самая новая сессия чата. Реплики Совещания разговор человека с узлом не заслоняют.
+    fn last_talk(&self, target_id: &str) -> Option<&ChatSession> {
+        let sessions = self.chat_sessions(target_id);
+        sessions.iter().rfind(|session| !session.of_meeting()).or(sessions.last())
+    }
+
+    /// Сессия участника Совещания: прежняя продолжается, при первом слове начинается новая.
+    pub fn meeting_session(&mut self, target_id: &str, known: &str, topic: &str) -> String {
+        if let Some(session) = self.session_mut(target_id, known) {
+            session.status = SessionStatus::Running;
+            session.finished = None;
+            session.archived = false;
+            return known.to_owned();
+        }
+        let initiator = SessionInitiator::Meeting { name: topic.to_owned() };
+        self.push_session(target_id, initiator, format!("Совещание: {topic}"), SessionStatus::Running)
+    }
+
+    /// Вопрос узлу от Polygram в известной сессии.
+    pub fn ask_in_session(&mut self, target_id: &str, session_id: &str, from: &str, text: String, event_id: String) {
+        let mut message = SidebarMessage::new(MessageRole::User, text, session_id);
+        message.event_id = Some(event_id);
+        message.source_id = Some(from.to_owned());
+        self.push_message(target_id, message);
     }
 
     /// Открывает сессию; самая новая открывается в режиме слежения за новыми циклами.
@@ -192,7 +227,7 @@ impl SidebarState {
         let newest = self
             .chat_sessions(target_id)
             .last()
-            .is_some_and(|session| session.id == session_id);
+            .is_some_and(|session| session.id == session_id && !session.of_meeting());
         if newest {
             self.viewed_sessions.remove(target_id);
         } else {
@@ -378,11 +413,15 @@ impl SidebarState {
         }
         let from_user = matches!(initiator, SessionInitiator::User | SessionInitiator::Voice);
         let shown = if from_user {
-            self.shown_session(AGENT_ROOT_ID)
+            self.conversation_session(AGENT_ROOT_ID)
         } else {
-            self.chat_sessions(AGENT_ROOT_ID).last()
+            self.last_talk(AGENT_ROOT_ID).filter(|session| !session.of_meeting()).map(|session| session.id.clone())
         };
-        let id = shown.map(|session| session.id.clone()).unwrap_or_default();
+        let id = shown.unwrap_or_else(|| {
+            // Поли говорила только на Совещаниях.
+            self.start_poly_session();
+            self.chat_sessions(AGENT_ROOT_ID).last().map(|session| session.id.clone()).unwrap_or_default()
+        });
         self.make_current(AGENT_ROOT_ID, &id, from_user.then_some(initiator), text, widgets);
         if from_user {
             self.viewed_sessions.remove(AGENT_ROOT_ID);
@@ -425,8 +464,8 @@ impl SidebarState {
     pub fn conversation_session(&self, target_id: &str) -> Option<String> {
         let shown = self.shown_session(target_id)?;
         let session = match shown.initiator {
-            SessionInitiator::System => self.chat_sessions(target_id).iter().rev().find(|session| {
-                session.initiator != SessionInitiator::System
+            SessionInitiator::System | SessionInitiator::Meeting { .. } => self.chat_sessions(target_id).iter().rev().find(|session| {
+                session.initiator != SessionInitiator::System && !session.of_meeting()
             })?,
             _ => shown,
         };
@@ -628,6 +667,9 @@ impl SidebarState {
         };
         sessions[index].status = status;
         sessions[index].finished = Some(now_label());
+        if sessions[index].of_meeting() {
+            return;
+        }
         let shown = self.viewed_sessions.get(target_id);
         for session in &mut sessions[..index] {
             if session.status == SessionStatus::Done && !session.keep && shown != Some(&session.id) {

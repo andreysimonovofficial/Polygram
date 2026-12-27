@@ -359,7 +359,8 @@ impl PolygramApp {
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
-        if self.sidebar.node_config(target_id).claude.enabled {
+        // В звонке отвечает быстрая модель: собеседники не ждут запуска Claude Code.
+        if self.sidebar.node_config(target_id).claude.enabled && !self.speaks_in_call(target_id, &session_id) {
             let from_user = incoming.source_id.is_none();
             let event_id = incoming.event_id.clone().unwrap_or_default();
             let started = self.submit_claude(&target, &request_id, &session_id, &event_id, text, from_user, hop);
@@ -507,7 +508,9 @@ impl PolygramApp {
 
     /// Клавиша звонит Поли, а во время любого звонка кладёт трубку.
     fn quick_call(&mut self) {
-        if self.voice.active() {
+        if self.meetings.call.is_some() {
+            self.end_meeting_call();
+        } else if self.voice.active() {
             self.voice.stop();
         } else {
             self.toggle_call(&SidebarTarget::poly());
@@ -527,6 +530,7 @@ impl PolygramApp {
         if self.calls_off(&target.id) {
             return;
         }
+        self.end_meeting_call();
         self.voice.set_mode(VoiceMode::GeminiLive);
         let call = CallSpec {
             target_id: target.id.clone(),
@@ -534,6 +538,7 @@ impl PolygramApp {
             user_name: self.sidebar.user_name.clone(),
             node_instruction: self.node_system_instruction(target, None),
             words: self.call_words(&target.id),
+            voice: self.voice_of(&target.id),
         };
         self.voice.start(&call);
     }
@@ -555,6 +560,7 @@ impl PolygramApp {
 
     /// Останавливает микрофон, активный текстовый процесс и очередь при закрытии приложения.
     pub(crate) fn stop_voice(&mut self) {
+        self.end_meeting_call();
         self.voice.shutdown();
     }
 }
