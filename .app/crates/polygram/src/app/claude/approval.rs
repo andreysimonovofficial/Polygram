@@ -232,8 +232,7 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
     let mut on = *autopilot;
     if ui.checkbox(&mut on, "Полный доступ без вопросов").changed() {
         if on {
-            app.claude.ask_autopilot = Some(target_id.to_owned());
-            app.claude.autopilot_step = None;
+            app.claude.ask_autopilot(target_id);
         } else {
             *autopilot = false;
         }
@@ -244,7 +243,8 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
 pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let Some(target_id) = app.claude.ask_autopilot.clone() else { return };
-    let name = app.canvas.objects.iter().find(|object| object.id == target_id).map(|object| object.name.clone());
+    let poly = target_id == crate::app::sidebar::model::AGENT_ROOT_ID;
+    let name = app.person_name(&target_id);
     let Some(name) = name else {
         app.claude.ask_autopilot = None;
         return;
@@ -258,11 +258,18 @@ pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
             egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
                 design::window_title(ui, &theme, format!("Автопилот: {name}"));
                 ui.add_space(12.0);
-                let text = "На автопилоте агент без вопросов публикует посты, отправляет изменения и выполняет любые команды. \
-                            Отменить уже сделанное получится не всегда.";
+                let text = if poly {
+                    "На автопилоте Поли сама принимает результаты и итоги совещаний всей компании. Вы видите их в «Истории», \
+                     но Вашего ответа они не ждут."
+                } else {
+                    "На автопилоте агент без вопросов публикует посты, отправляет изменения и выполняет любые команды. \
+                            Отменить уже сделанное получится не всегда. Результаты и итоги внутри отдела он тоже принимает сам."
+                };
                 ui.add(egui::Label::new(text).wrap());
                 ui.add_space(8.0);
-                design::muted(ui, &theme, "Действует только здесь, на другие отделы и процессы не переходит.");
+                if !poly {
+                    design::muted(ui, &theme, "Важные шаги других отделов и процессов по-прежнему ждут «Разрешить».");
+                }
                 ui.add_space(18.0);
                 ui.horizontal(|ui| {
                     if design::primary_button(ui, &theme, "Включить автопилот").clicked() {
@@ -287,6 +294,14 @@ pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
                 let _ = app.answer_step(&target_id, &session, &step, true, Grant::Once);
             }
         }
+    }
+}
+
+impl super::ClaudeState {
+    /// Окно с вопросом: само включение ждёт ответа человека в нём.
+    pub(crate) fn ask_autopilot(&mut self, target_id: &str) {
+        self.ask_autopilot = Some(target_id.to_owned());
+        self.autopilot_step = None;
     }
 }
 

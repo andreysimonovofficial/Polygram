@@ -14,8 +14,10 @@ use super::{
     state::{ChatWidget, MessageRole, SidebarMessage},
     style,
 };
+use crate::app::acceptance::NO_EVIDENCE;
 use crate::app::conversation::Marker;
 use crate::app::id::unique_id;
+use crate::app::mcp::commands::OUTSIDE;
 use crate::app::interaction::metric::{parse_metric_value, value_row::render_value_row};
 use crate::app::node_agents::{entry_owner, transferable_widgets};
 use crate::app::{persistence, PolygramApp};
@@ -161,8 +163,9 @@ impl PolygramApp {
         }
         let source = text("source_id");
         let by = match source {
-            None | Some(USER_ROOT_ID) => "пользователь".to_owned(),
+            None | Some(USER_ROOT_ID) => self.user_shown(),
             Some(AGENT_ROOT_ID) => "Поли".to_owned(),
+            Some(OUTSIDE) => "внешний помощник".to_owned(),
             Some(id) => {
                 let allowed = std::iter::successors(Some(process_id.to_owned()), |id| parent(id))
                     .take(self.canvas.objects.len() + 1)
@@ -222,7 +225,7 @@ impl PolygramApp {
                     "object_id": process_id,
                     "marked": false,
                     "pending": true,
-                    "message": "Ответ этого запуска станет результатом, когда придёт в чат.",
+                    "message": "Ответ этого запуска станет результатом, когда придёт в чат. В нём должна быть ссылка или путь к готовому файлу в обратных кавычках.",
                 }));
             }
         }
@@ -309,15 +312,27 @@ impl PolygramApp {
             .and_then(|messages| messages.get(report.message_index))
             .cloned()
             .ok_or_else(|| "Сообщение не найдено".to_owned())?;
+        let evidence = self.evidence(&report.process_id, &message);
+        if evidence.is_none() && marker != Marker::Person {
+            return Err(NO_EVIDENCE.to_owned());
+        }
+        // Свою работу исполнитель сдаёт, а принимает её другой.
+        let accepted = (marker == Marker::Worker).then(|| self.accepts_alone(&report.process_id)).flatten();
         let hierarchy = self.engine.hierarchy();
         let mut statuses = Vec::new();
         if by.is_some() || changes.is_empty() {
-            statuses.push(ChatWidget::Status {
-                text: match by {
-                    Some(by) => format!("Отмечено результатом: {by}"),
-                    None => "Отмечено результатом".to_owned(),
-                },
-            });
+            let mut text = match (by, marker) {
+                (Some(by), Marker::Worker) => format!("Отмечено результатом: сдал {by}"),
+                (Some(by), _) => format!("Отмечено результатом: {by}"),
+                (None, _) => "Отмечено результатом".to_owned(),
+            };
+            if let Some(accepted) = &accepted {
+                text.push_str(&format!(", принял {accepted}"));
+            }
+            if let Some(evidence) = &evidence {
+                text.push_str(&format!(" · доказательство: {evidence}"));
+            }
+            statuses.push(ChatWidget::Status { text });
         }
         // Потребитель видит только связанные с ним показатели.
         let mut consumers: BTreeMap<String, Vec<ChatWidget>> = BTreeMap::new();
@@ -348,9 +363,17 @@ impl PolygramApp {
                 value: fact,
             });
         }
+        self.record_user();
         let applied = self.engine.apply_batch(Scope::Root, commands);
         self.sync_canvas_from_engine();
+        let who = by.map_or_else(|| self.user_shown(), str::to_owned);
+        let basis = evidence.unwrap_or_default();
+        self.record(&who, &basis);
         applied.map_err(|(_, error)| error.to_string())?;
+        let accepted = accepted.unwrap_or(if marker == Marker::Worker { String::new() } else { who });
+        if !accepted.is_empty() {
+            self.note(&accepted, "Результат принят".to_owned(), &report.process_id, &basis);
+        }
 
         if let Some(message) = self
             .sidebar
@@ -655,11 +678,15 @@ mod tests {
         assert!(mark(&mut app, "300", "+1").is_err());
         let error = app.mark_result(&json!({"object_id": "205"})).unwrap_err();
         assert!(error.contains("лиды"), "{error}");
+        let refused = mark(&mut app, "agent-poly", "+1").unwrap_err();
+        assert!(refused.contains("Нет доказательства"), "{refused}");
+        assert_eq!(fact(&app), MetricValue::Number(3.0));
+        app.sidebar.chats.get_mut("205").unwrap()[0].text.push_str(": https://polygram.id/leads");
         mark(&mut app, "agent-poly", "+1").unwrap();
         assert_eq!(fact(&app), MetricValue::Number(4.0));
         let marked = app.sidebar.chats["205"].last().unwrap();
         assert!(marked.widgets.contains(&ChatWidget::Status {
-            text: "Отмечено результатом: Поли".to_owned()
+            text: "Отмечено результатом: Поли · доказательство: https://polygram.id/leads".to_owned()
         }));
 
         // Свой ответ исполнитель отмечает до конца работы, поэтому отметка ждёт ответа.
@@ -673,7 +700,7 @@ mod tests {
         app.sidebar.complete_session(
             "205",
             &session,
-            "Готово".to_owned(),
+            "Готово: https://polygram.id/done".to_owned(),
             "done".to_owned(),
             Vec::new(),
             SessionStatus::Done,
@@ -682,8 +709,31 @@ mod tests {
         app.tick_results();
         assert_eq!(fact(&app), MetricValue::Number(9.0));
         let marked = app.sidebar.chats["205"].last().unwrap();
-        assert_eq!(marked.text, "Готово");
-        assert!(!marked.widgets.is_empty());
+        assert!(marked.text.starts_with("Готово"));
+        let status = |app: &PolygramApp| match &app.sidebar.chats["205"].last().unwrap().widgets[0] {
+            ChatWidget::Status { text } => text.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert!(!status(&app).contains("принял"), "без автопилота правило приёма ещё не выбрано");
+        let origin = app.history.origin("205", "лиды").unwrap();
+        assert_eq!((origin.who.as_str(), origin.basis.as_str()), ("«Процесс 205»", "https://polygram.id/done"));
+
+        // Поли на автопилоте принимает работу сама, Отдел на автопилоте ближе и принимает раньше неё.
+        app.set_autopilot("agent-poly", true);
+        assert_eq!(app.accepts_alone("205").as_deref(), Some("Поли на автопилоте"));
+        app.apply_cmd(Command::SetObjectParent { object: "205".to_owned(), parent: Some("300".to_owned()) });
+        let mut config = app.sidebar.node_config("300");
+        (config.claude.enabled, config.claude.autopilot) = (true, true);
+        app.sidebar.set_node_config("300", config);
+        assert_eq!(app.accepts_alone("205").as_deref(), Some("Отдел «Отдел» на автопилоте"));
+        // Отдел видит число своего Процесса вместе с тем, кто, когда и на чём его основал.
+        let department = crate::app::sidebar::model::SidebarTarget {
+            id: "300".to_owned(), kind: crate::app::sidebar::model::SidebarTargetKind::Department, name: "Отдел".to_owned(),
+            description: String::new(), icon: egui_lucide::Lucide::Bot, has_result: false,
+        };
+        let state = app.node_state(&department, None);
+        assert!(state.contains("доказательство: https://polygram.id/done"), "{state}");
+        assert!(state.contains("источник и дата неизвестны"), "{state}");
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove result report directory");
     }

@@ -10,6 +10,7 @@ use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
 use polygram_core::types::{ContainerDirection, Direction, NodeKind};
 use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
+mod acceptance;
 mod actions;
 mod application;
 mod autostart;

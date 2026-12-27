@@ -363,7 +363,8 @@ impl PolygramApp {
         prompt.push_str(&format!(
             "\n\nКогда ответ Процесса проверен и цель достигнута, отметь его результатом: mark_result с object_id Процесса, \
              source_id «{}» и тем, сколько сделано по каждому показателю Результата: число прибавится к факту. Процесс отмечает только свой ответ, Отдел — ответы \
-             Процессов внутри него. Неудачную или непроверенную попытку не отмечай: отмеченный ответ станет образцом следующих работ.",
+             Процессов внутри него. В ответе Процесса должна быть ссылка или готовый файл (путь в обратных кавычках), либо показатель \
+             присылает сервис: без доказательства результат не засчитывается. Неудачную или непроверенную попытку не отмечай: отмеченный ответ станет образцом следующих работ.",
             target.id
         ));
         prompt.push_str(&format!(
@@ -386,7 +387,7 @@ impl PolygramApp {
             let status = values.status[entry_ix.idx()];
             let unit = &hierarchy.metric_def(metadata.metric_def).unit;
             lines.push_str(&format!(
-                "- {} «{}» (#{}): есть {}, нужно {}. {}\n",
+                "- {} «{}» (#{}): есть {}, нужно {}. {}. {}\n",
                 match metadata.direction {
                     Direction::Request => "Запрос",
                     Direction::Result => "Результат",
@@ -400,6 +401,7 @@ impl PolygramApp {
                 with_unit(&values.value[entry_ix.idx()], unit),
                 with_unit(&values.required[entry_ix.idx()], unit),
                 status.label_ru(metadata.direction),
+                self.origin_text(&process.id, entry_ix),
             ));
         }
         lines
@@ -450,6 +452,12 @@ impl PolygramApp {
                     child.id,
                     child.status
                 ));
+                // Без чисел своих Процессов Отдел судил бы о работе по словам исполнителей.
+                if let Some(process) = objects.iter().find(|object| object.id == child.id && object.kind == NodeKind::Process) {
+                    for line in self.metric_lines(process).lines() {
+                        prompt.push_str(&format!("  {line}\n"));
+                    }
+                }
             }
         }
 

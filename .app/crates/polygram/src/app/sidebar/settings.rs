@@ -5,7 +5,7 @@ use polygram_canvas::modal;
 use polygram_core::runtime::Published;
 
 use super::{
-    model::{SidebarTarget, SidebarTargetKind, USER_ROOT_ID},
+    model::{AGENT_ROOT_ID, SidebarTarget, SidebarTargetKind, USER_ROOT_ID},
     state::NodeEntityKind,
 };
 use crate::app::{claude, design, meetings, persistence, settings_window::Section, voice, PolygramApp};
@@ -94,6 +94,19 @@ pub(crate) fn render_poly_settings(ui: &mut egui::Ui, app: &mut PolygramApp) {
     let gemini = app.voice.provider_used_by_nodes(voice::ModelProvider::Gemini, &models);
     let litellm = app.voice.provider_used_by_nodes(voice::ModelProvider::LiteLlm, &models);
     voice::render_settings(ui, &mut app.voice, &app.canvas.theme, gemini, litellm);
+    let theme = app.canvas.theme;
+    ui.add_space(24.0);
+    design::section_title(ui, &theme, "Автопилот Поли");
+    ui.add_space(6.0);
+    let mut on = app.poly_autopilot();
+    if ui.checkbox(&mut on, "Принимать всю работу без меня").changed() {
+        if on {
+            app.claude.ask_autopilot(AGENT_ROOT_ID);
+        } else {
+            app.set_autopilot(AGENT_ROOT_ID, false);
+        }
+    }
+    design::muted(ui, &theme, "Поли сама принимает результаты и итоги совещаний всей компании. Включить автопилот можете только Вы.");
 }
 
 /// Имя видно в древе сразу; пустое поле возвращает «Я».

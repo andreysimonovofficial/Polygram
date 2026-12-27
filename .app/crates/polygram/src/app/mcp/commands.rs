@@ -19,6 +19,11 @@ pub fn execute(
     mut params: JsonValue,
 ) -> Result<JsonValue, String> {
     let who = author(app, &params);
+    if method == "mark_result" {
+        // Внешний помощник не человек: доказательство нужно и ему.
+        let poly = params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID;
+        params["source_id"] = json!(if poly { crate::app::sidebar::model::AGENT_ROOT_ID } else { OUTSIDE });
+    }
     let room = Room::of(app, &mut params)?;
     if let Some(room) = &room {
         room.check(app, method, &mut params)?;
@@ -33,6 +38,9 @@ pub fn execute(
     }
     Ok(result)
 }
+
+/// Помощник человека вне Polygram.
+pub(crate) const OUTSIDE: &str = "outside";
 
 /// Кто дал команду. Подпись агента ставит приложение, модель её не меняет.
 fn author(app: &PolygramApp, params: &JsonValue) -> String {
