@@ -38,6 +38,15 @@ impl Modifier {
         })
     }
 
+    fn key(self) -> u32 {
+        match self {
+            Self::Ctrl => 0x11,
+            Self::Alt => 0x12,
+            Self::Shift => 0x10,
+            Self::Win => 0x5B,
+        }
+    }
+
     fn title(self) -> &'static str {
         match self {
             Self::Ctrl => "Ctrl",
@@ -51,6 +60,9 @@ impl Modifier {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Hotkey {
+    /// До 0.1.15 клавиша выключалась сама, когда выбрать новую не получалось. Прежнее «off»
+    /// поэтому не читается, и возвращается двойной Ctrl.
+    #[serde(rename = "turned_off")]
     Off,
     Double(Modifier),
     Combination { modifiers: Vec<Modifier>, key: u32 },
@@ -90,6 +102,19 @@ fn key_title(key: u32) -> Option<String> {
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(key).map(String::from),
         0x70..=0x87 => Some(format!("F{}", key - 0x6F)),
         _ => None,
+    }
+}
+
+/// Код Windows клавиши, которую видит окно. Остальные клавиши сочетанию не подходят.
+fn window_key(key: egui::Key) -> Option<u32> {
+    let name = key.name();
+    if let Some(number) = name.strip_prefix('F').and_then(|number| number.parse::<u32>().ok()) {
+        return Some(0x6F + number).filter(|key| *key <= 0x87);
+    }
+    match key {
+        egui::Key::Escape => Some(ESCAPE),
+        egui::Key::Space => Some(0x20),
+        _ => name.bytes().next().filter(|sign| name.len() == 1 && sign.is_ascii_alphanumeric()).map(u32::from),
     }
 }
 
@@ -197,6 +222,9 @@ pub(crate) struct QuickCall {
     pub(crate) choosing: bool,
     pub(crate) notice: String,
     heard: Option<Receiver<Heard>>,
+    window: Option<egui::Context>,
+    /// Клавиши-модификаторы, которые видело окно в прошлом кадре.
+    seen: Vec<Modifier>,
 }
 
 impl QuickCall {
@@ -205,7 +233,7 @@ impl QuickCall {
         self.hotkey = Hotkey::load();
         let (sender, heard) = channel();
         match keyboard::listen(self.hotkey.clone(), sender, ctx.clone()) {
-            Ok(()) => self.heard = Some(heard),
+            Ok(()) => (self.heard, self.window) = (Some(heard), Some(ctx.clone())),
             Err(error) => self.notice = error,
         }
     }
@@ -221,6 +249,13 @@ impl QuickCall {
         keyboard::choose(choosing);
     }
 
+    /// Возвращает двойной Ctrl.
+    pub(crate) fn reset(&mut self) {
+        self.choose(false);
+        self.set(Hotkey::default());
+        keyboard::set(Hotkey::default());
+    }
+
     pub(crate) fn turn_off(&mut self) {
         self.choose(false);
         self.set(Hotkey::Off);
@@ -232,8 +267,34 @@ impl QuickCall {
         self.notice = self.hotkey.save().err().unwrap_or_default();
     }
 
+    /// Нажатия, которые получило само окно Polygram: они нужны, если Windows их не сообщила.
+    fn hear_window(&mut self, ctx: &egui::Context) {
+        let (now, keys) = ctx.input(|input| {
+            let held = [(input.modifiers.ctrl, Modifier::Ctrl), (input.modifiers.alt, Modifier::Alt), (input.modifiers.shift, Modifier::Shift)];
+            let now: Vec<Modifier> = held.into_iter().filter_map(|(held, modifier)| held.then_some(modifier)).collect();
+            let keys: Vec<(u32, bool)> = input
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::Event::Key { key, pressed, .. } => Some((window_key(*key)?, *pressed)),
+                    _ => None,
+                })
+                .collect();
+            (now, keys)
+        });
+        let before = std::mem::replace(&mut self.seen, now.clone());
+        let pressed = now.iter().filter(|modifier| !before.contains(modifier)).map(|modifier| (modifier.key(), true));
+        let released = before.iter().filter(|modifier| !now.contains(modifier)).map(|modifier| (modifier.key(), false));
+        for (key, down) in pressed.chain(keys).chain(released) {
+            keyboard::from_window(key, down);
+        }
+    }
+
     /// `true` — человек нажал клавишу звонка.
     pub(super) fn pressed(&mut self) -> bool {
+        if let Some(ctx) = self.window.clone() {
+            self.hear_window(&ctx);
+        }
         let heard: Vec<Heard> = self.heard.iter().flat_map(|heard| heard.try_iter()).collect();
         let mut pressed = false;
         for event in heard {
@@ -254,6 +315,9 @@ static KEYBOARD: Mutex<Option<Listener>> = Mutex::new(None);
 
 struct Listener {
     detector: Detector,
+    /// Когда Windows в последний раз сообщила о нажатии: тогда окно не повторяет его.
+    #[cfg(windows)]
+    heard_at: Option<Instant>,
     sender: Sender<Heard>,
     ctx: egui::Context,
 }
@@ -261,7 +325,7 @@ struct Listener {
 #[cfg(windows)]
 mod keyboard {
     use std::ffi::c_void;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::{Detector, Heard, Hotkey, Listener, Sender, KEYBOARD};
 
@@ -269,6 +333,16 @@ mod keyboard {
     const KEY_UP: u32 = 0x80;
     /// Нажатие создала программа, а не человек.
     const INJECTED: u32 = 0x10;
+    /// Столько нажатие идёт от Windows до кадра окна даже при медленной отрисовке.
+    const SAME_PRESS: Duration = Duration::from_millis(700);
+
+    #[repr(C)]
+    struct RawDevice {
+        page: u16,
+        usage: u16,
+        flags: u32,
+        target: *mut c_void,
+    }
 
     #[repr(C)]
     struct KeyEvent {
@@ -297,6 +371,7 @@ mod keyboard {
     extern "system" {
         fn SetWindowsHookExW(kind: i32, call: Hook, module: *mut c_void, thread: u32) -> *mut c_void;
         fn CallNextHookEx(hook: *mut c_void, code: i32, wparam: usize, lparam: isize) -> isize;
+        fn RegisterRawInputDevices(devices: *const RawDevice, count: u32, size: u32) -> i32;
         fn GetMessageW(message: *mut Message, window: *mut c_void, first: u32, last: u32) -> i32;
     }
 
@@ -306,7 +381,12 @@ mod keyboard {
     }
 
     pub(super) fn listen(hotkey: Hotkey, sender: Sender<Heard>, ctx: egui::Context) -> Result<(), String> {
-        *lock() = Some(Listener { detector: Detector { hotkey: Some(hotkey), ..Default::default() }, sender, ctx });
+        *lock() = Some(Listener { detector: Detector { hotkey: Some(hotkey), ..Default::default() }, heard_at: None, sender, ctx });
+        // Окно подписано на «сырую» клавиатуру, и Windows, пока оно открыто поверх других, не вызывает
+        // обработчик своей же программы. Набору текста подписка не нужна.
+        let raw = RawDevice { page: 1, usage: 6, flags: 1, target: std::ptr::null_mut() };
+        // SAFETY: одна запись верного размера; отказ означает, что подписки не было.
+        unsafe { RegisterRawInputDevices(&raw, 1, std::mem::size_of::<RawDevice>() as u32) };
         let (started, result) = std::sync::mpsc::channel();
         // Windows вызывает обработчик в потоке, который его поставил, поэтому поток отдельный:
         // занятое окно не задержит клавиатуру.
@@ -352,9 +432,22 @@ mod keyboard {
         CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
     }
 
+    pub(super) fn from_window(key: u32, down: bool) {
+        feed(key, down, false);
+    }
+
     fn take(key: u32, down: bool) -> bool {
+        feed(key, down, true)
+    }
+
+    fn feed(key: u32, down: bool, from_windows: bool) -> bool {
         let mut listener = lock();
         let Some(listener) = listener.as_mut() else { return false };
+        if from_windows {
+            listener.heard_at = Some(Instant::now());
+        } else if listener.heard_at.is_some_and(|at| at.elapsed() < SAME_PRESS) {
+            return false;
+        }
         let (event, taken) = listener.detector.feed(key, down, Instant::now());
         if let Some(event) = event {
             let _ = listener.sender.send(event);
@@ -373,6 +466,8 @@ mod keyboard {
     }
 
     pub(super) fn choose(_: bool) {}
+
+    pub(super) fn from_window(_: u32, _: bool) {}
 
     pub(super) fn set(_: Hotkey) {}
 }
@@ -460,6 +555,15 @@ mod tests {
         keys.press(10, C, false);
         assert_eq!(keys.press(10, ESCAPE, true), (Some(Heard::Cancelled), true));
         assert_eq!(keys.detector.hotkey, Some(chosen));
+    }
+
+    #[test]
+    fn the_window_knows_the_same_keys() {
+        for (key, code) in [(egui::Key::C, Some(C)), (egui::Key::Num7, Some(0x37)), (egui::Key::F8, Some(0x77)), (egui::Key::Escape, Some(ESCAPE)), (egui::Key::Space, Some(0x20)), (egui::Key::Enter, None)] {
+            assert_eq!(window_key(key), code, "{key:?}");
+        }
+        assert!(Modifier::ALL.into_iter().all(|modifier| Modifier::of(modifier.key()) == Some(modifier)));
+        assert!(serde_json::from_str::<Hotkey>("\"off\"").is_err(), "прежнее «выключена» возвращает двойной Ctrl");
     }
 
     #[test]

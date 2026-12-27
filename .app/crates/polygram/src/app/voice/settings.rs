@@ -20,6 +20,9 @@ fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
         if quick.hotkey != Hotkey::Off && design::secondary_button(ui, theme, "Выключить").clicked() {
             quick.turn_off();
         }
+        if quick.hotkey != Hotkey::default() && design::secondary_button(ui, theme, "Вернуть двойной Ctrl").clicked() {
+            quick.reset();
+        }
     });
     ui.add_space(6.0);
     let hint = if quick.choosing {
