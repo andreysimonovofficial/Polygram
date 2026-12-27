@@ -13,6 +13,7 @@ from google.genai import types
 from gemini_text import (
     connection_config,
     consume_text_model,
+    insist,
     run_text_request,
     serve_text_request,
 )
@@ -100,6 +101,35 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
         for tool in models.calls[0]["config"]["tools"]:
             for declaration in tool.get("function_declarations", []):
                 self.assertNotIn("behavior", declaration)
+
+    async def test_overloaded_gemini_is_asked_again_without_repeating_actions(self):
+        class Busy(FakeModels):
+            failures = 0
+
+            async def generate_content_stream(self, **request):
+                if len(self.calls) == 1 and self.failures < 2:
+                    self.failures += 1
+                    raise RuntimeError("503 UNAVAILABLE. The model is overloaded.")
+                return await super().generate_content_stream(**request)
+
+        models, tools = Busy([ask("focus_object"), say("Показала")]), FakeTools()
+        with patch("gemini_text.asyncio.sleep") as pause:
+            self.assertEqual(await consume_text_model(models, tools, FakeStatus(), "Покажи"), "Показала")
+        self.assertEqual(([call.args[0] for call in pause.await_args_list], len(tools.calls)), ([1, 3], 1))
+
+        async def always():
+            raise RuntimeError("503 UNAVAILABLE")
+
+        async def wrong():
+            raise RuntimeError("400 INVALID_ARGUMENT")
+
+        with patch("gemini_text.asyncio.sleep") as pause:
+            with self.assertRaisesRegex(RuntimeError, "перегружен.*Напишите ещё раз"):
+                await insist(always)
+            pause.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "400"):
+                await insist(wrong)
+            pause.assert_not_awaited()
 
     async def test_answer_is_shown_while_it_is_written(self):
         class RecordingStatus(FakeStatus):

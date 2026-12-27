@@ -13,7 +13,7 @@ pub(crate) struct VoicePanelData {
     /// Чат не принимает звонки: кнопка серая и не нажимается.
     pub calls_off: bool,
     pub dictation: DictationStep,
-    /// Микрофон занят звонком или записью для другого чата.
+    /// Микрофон занят звонком.
     pub dictation_busy: bool,
     pub dictation_notice: String,
 }
@@ -35,9 +35,7 @@ impl super::VoiceState {
             in_call: active,
             calls_off,
             dictation: self.dictation_step(target_id),
-            dictation_busy: self.active()
-                || self.meeting_call
-                || self.dictating() && self.dictation_step(target_id) == DictationStep::Off,
+            dictation_busy: self.active() || self.meeting_call,
             dictation_notice: match &self.dictation_notice {
                 Some((target, notice)) if target == target_id => notice.clone(),
                 _ => String::new(),

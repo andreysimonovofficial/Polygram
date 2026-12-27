@@ -57,11 +57,19 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
         } else if draft.config.auth_mode != AuthMode::None {
             kit::heading(ui, "Ключ");
             let saved = !draft.config.auth_secret_ref.is_empty();
-            secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Вставь новый, чтобы заменить" } else { "Ключ" });
+            secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Вставьте новый, чтобы заменить" } else { "Ключ" });
             kit::note(ui, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows");
         }
+        let steps = service.key_steps();
+        if !steps.is_empty() && draft.config.auth_secret_ref.is_empty() {
+            kit::heading(ui, "Как получить ключ");
+            for (index, step) in steps.iter().enumerate() {
+                kit::note(ui, format!("{}. {step}", index + 1));
+            }
+        }
         if let Some(page) = service.key_page().filter(|_| !google || !known_google) {
-            if ui.link(egui::RichText::new("Где взять ключ?").font(style::regular(13.0))).clicked() {
+            let link = if steps.is_empty() { "Где взять ключ?" } else { "Открыть страницу Google" };
+            if ui.link(egui::RichText::new(link).font(style::regular(13.0))).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(page));
             }
         }

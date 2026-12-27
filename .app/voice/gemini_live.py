@@ -140,6 +140,13 @@ CALL_RULES = """
 """
 
 
+SPEECH_RULES = """
+КАК ГОВОРИТЬ: быстро, бодро и тепло, как живой человек по телефону: с естественной интонацией,
+короткими фразами и без пауз между ними. Отвечай сразу по делу, без вступлений вроде «Конечно»
+или «Хороший вопрос» и не повторяй вопрос. Имя «Поли» произноси с ударением на «о»: По́ли.
+"""
+
+
 NAME_RULES = """Иногда обращайся к пользователю по имени: в приветствии, когда сообщаешь важное или
 спрашиваешь. Только иногда, не в каждом ответе и не в двух ответах подряд.
 """
@@ -152,6 +159,7 @@ def call_instruction():
         instruction = f"{node}\n{CALL_RULES}"
     else:
         instruction = poly_instruction(os.environ.get("POLYGRAM_POLY_DESCRIPTION"), os.environ.get("POLYGRAM_USER_NAME"))
+    instruction = f"{instruction.rstrip()}\n{SPEECH_RULES}"
     if words := (os.environ.get("POLYGRAM_CALL_WORDS") or "").strip():
         instruction = f"{instruction.rstrip()}\n\nПОСЛЕДНИЕ СЛОВА ЭТОГО РАЗГОВОРА В ЧАТЕ, звонок его продолжает:\n{words}\n"
     return instruction
@@ -320,7 +328,7 @@ class GeminiLiveSession:
                     # Остаток звука из колонок и шум не должны считаться речью.
                     "start_of_speech_sensitivity": "START_SENSITIVITY_LOW",
                     "prefix_padding_ms": 200,
-                    "silence_duration_ms": 600,
+                    "silence_duration_ms": 500,
                 }
             },
             "tools": declarations(),

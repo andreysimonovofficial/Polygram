@@ -60,12 +60,32 @@ def open_stream(create, wanted, own_rate, prepare):
     raise failure
 
 
-def short_tone(rate=24000, seconds=0.09, frequency=880, volume=0.08):
-    """Тихий сигнал «микрофон включён»: моно PCM16 с плавными краями, чтобы не щёлкал."""
-    count = int(rate * seconds)
-    return array("h", (
-        int(32767 * volume * math.sin(math.pi * index / count) * math.sin(2 * math.pi * frequency * index / rate))
+RING_TONE = 425
+
+
+def phone_ring(rate=24000, seconds=0.8, pause=1.6, volume=0.08):
+    """Гудок как в телефоне и пауза после него: моно PCM16 с плавными краями, чтобы не щёлкал."""
+    count, edge = int(rate * seconds), rate * 0.1
+    tone = array("h", (
+        int(32767 * volume * min(1.0, index / edge, (count - index) / edge) * math.sin(2 * math.pi * RING_TONE * index / rate))
         for index in range(count)
+    ))
+    return tone.tobytes() + bytes(int(rate * pause) * 2)
+
+
+def without_ring(data, rate):
+    """Убирает из микрофона гудок, пришедший из колонок: слова, сказанные поверх него, остаются."""
+    samples = array("h")
+    samples.frombytes(data)
+    if not samples:
+        return data
+    step = 2 * math.pi * RING_TONE / rate
+    waves = [(math.sin(step * index), math.cos(step * index)) for index in range(len(samples))]
+    sine = 2 * sum(sample * wave[0] for sample, wave in zip(samples, waves)) / len(samples)
+    cosine = 2 * sum(sample * wave[1] for sample, wave in zip(samples, waves)) / len(samples)
+    return array("h", (
+        max(-32768, min(32767, round(sample - sine * wave[0] - cosine * wave[1])))
+        for sample, wave in zip(samples, waves)
     )).tobytes()
 
 

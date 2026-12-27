@@ -380,7 +380,7 @@ impl SourcesState {
             match catalog::youtube_url(&draft.channel) {
                 Some(url) => config.url = url,
                 None => {
-                    draft.error = Some("Напиши имя канала, например @polygram, или вставь ссылку на него.".to_owned());
+                    draft.error = Some("Напишите имя канала, например @polygram, или вставьте ссылку на него.".to_owned());
                     return;
                 }
             }
@@ -396,14 +396,14 @@ impl SourcesState {
         let host = config.url.strip_prefix("https://").or_else(|| config.url.strip_prefix("http://"));
         let host = host.and_then(|rest| rest.split(['/', '?']).next()).unwrap_or_default().to_owned();
         if host.is_empty() {
-            draft.error = Some("Вставь ссылку, которая начинается с https://".to_owned());
+            draft.error = Some("Вставьте ссылку, которая начинается с https://".to_owned());
             return;
         }
         if config.name.trim().is_empty() {
             config.name = host;
         }
         if config.auth_mode != model::AuthMode::None && config.auth_token.trim().is_empty() && config.auth_secret_ref.is_empty() {
-            draft.error = Some("Вставь ключ.".to_owned());
+            draft.error = Some("Вставьте ключ.".to_owned());
             return;
         }
         config.auth_token = config.auth_token.trim().to_owned();
@@ -425,7 +425,7 @@ impl SourcesState {
         let mut secret = Some(std::mem::take(&mut draft.oauth_client_secret_input)).filter(|text| !text.trim().is_empty());
         if draft.config.oauth_client_id.trim().is_empty() {
             let Some((client, reference)) = known else {
-                draft.error = Some("Вставь Client ID из Google Cloud.".to_owned());
+                draft.error = Some("Вставьте Client ID из Google Cloud.".to_owned());
                 return;
             };
             draft.config.oauth_client_id = client;

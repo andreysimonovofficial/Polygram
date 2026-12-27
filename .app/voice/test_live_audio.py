@@ -5,7 +5,7 @@ import math
 import unittest
 from array import array
 
-from audio import Resampler, open_stream
+from audio import Resampler, open_stream, phone_ring
 from live_audio import INPUT_LIMIT, LiveAudio
 
 
@@ -77,6 +77,28 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertTrue(self.audio.heard_speech())
         self.assertEqual([await self.audio.read_input() for _ in range(6)], [quiet] + [loud] * 5)
+
+    async def test_phone_rings_until_the_answer_and_is_not_heard_as_speech(self):
+        self.audio.ring = phone_ring(24000)
+        length = 24000 * 24 // 10 * 2
+        output = bytearray(length * 2)
+        self.audio._output_callback(output, length, None, None)
+        self.assertEqual(output[:length], output[length:], "после паузы гудок звучит снова")
+        self.assertEqual(max(output[length - 48000:length]), 0)
+        echo = phone_ring(16000)
+        for start in range(0, len(echo), 1600):
+            self.audio._input_callback(echo[start:start + 1600], 800, None, None)
+        self.assertFalse(self.audio.heard_speech())
+        self.audio.play(b"ab")
+        output = bytearray(4)
+        self.audio._output_callback(output, 2, None, None)
+        self.assertEqual(output, b"ab\x00\x00")
+
+    async def test_person_who_speaks_first_stops_the_ringing(self):
+        self.audio.ring = phone_ring(24000)
+        for _ in range(5):
+            self.audio._input_callback(b"\x00\x20" * 800, 800, None, None)
+        self.assertEqual(self.audio.ring, b"")
 
     async def test_noise_is_not_speech(self):
         for _ in range(100):

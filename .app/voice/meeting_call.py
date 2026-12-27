@@ -9,6 +9,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -17,6 +18,7 @@ from pathlib import Path
 from audio import pcm16_level, refresh_devices
 from dictation import recognize
 from live_audio import LiveAudio
+from speech import windows_speech
 from status import write_json_atomic
 
 SPEECH_MODEL = "gemini-3.8-flash-lite-tts"
@@ -29,6 +31,32 @@ REPORT_EVERY = 0.08
 BYTES_PER_SECOND = 48_000
 # Короче этого «ответ» — щелчок, а не речь.
 SHORTEST_SOUND = 2_400
+# Сколько ждать начала речи и её продолжения, прежде чем текст прочитает другой голос.
+FIRST_SOUND = 5.0
+NEXT_SOUND = 4.0
+
+
+async def in_time(sounds, first=None, following=None):
+    """Звук, который не начался или оборвался, не держит весь звонок."""
+    sounds = aiter(sounds)
+    limit = FIRST_SOUND if first is None else first
+    try:
+        while True:
+            try:
+                data = await asyncio.wait_for(anext(sounds), limit)
+            except StopAsyncIteration:
+                return
+            except TimeoutError as exc:
+                raise RuntimeError("голос не ответил вовремя") from exc
+            yield data
+            limit = NEXT_SOUND if following is None else following
+    finally:
+        await sounds.aclose()
+
+
+def stressed(text):
+    """Имя Поли без знака ударения голоса читают по-разному."""
+    return re.sub(r"\bПоли\b", "По\u0301ли", text)
 
 
 class Phrases:
@@ -78,7 +106,9 @@ class Phrases:
 
 
 class Speaker:
-    """Озвучивает реплику выбранным голосом. Если модель речи недоступна, читает модель звонка."""
+    """Озвучивает реплику выбранным голосом. Если модель речи недоступна, читает модель звонка,
+
+    а без связи с Gemini — голос Windows: реплика звучит всегда."""
 
     def __init__(self):
         from google import genai
@@ -87,22 +117,24 @@ class Speaker:
         self.live_only = False
 
     async def __call__(self, text, voice):
-        if not self.live_only:
+        for read in (self._speech, self._read_aloud):
+            if self.live_only and read == self._speech:
+                continue
             sounded = False
             try:
-                async for data in self._speech(text, voice):
+                async for data in in_time(read(stressed(text), voice)):
                     sounded = True
                     yield data
             except Exception as exc:
                 from gemini_live import safe_error
 
-                print(f"Модель речи не ответила: {safe_error(exc)}", flush=True)
-                # Лимит или закрытый доступ за время звонка не изменятся.
-                self.live_only = any(code in str(exc) for code in ("429", "403", "404"))
+                print(f"Голос Gemini не ответил: {safe_error(exc)}", flush=True)
+                if read == self._speech:
+                    # Лимит или закрытый доступ за время звонка не изменятся.
+                    self.live_only = any(code in str(exc) for code in ("429", "403", "404"))
             if sounded:
                 return
-        async for data in self._read_aloud(text, voice):
-            yield data
+        yield await asyncio.to_thread(windows_speech, text)
 
     async def _speech(self, text, voice):
         stream = await self.client.interactions.create(
@@ -272,6 +304,10 @@ class MeetingCall:
                 # Отменили реплику, а не весь звонок.
                 if asyncio.current_task().cancelling():
                     raise
+            except Exception as exc:
+                # Одна неозвученная реплика звонок не заканчивает: её текст остаётся в чате.
+                print(f"Реплика не прозвучала: {exc}", flush=True)
+                self.report["notice"] = "Реплика не прозвучала, её текст в чате."
             finally:
                 self.playback = None
             if line in self.waiting:
@@ -295,8 +331,10 @@ class MeetingCall:
             self.playing += data
             self.audio.play(data)
         if len(self.playing) < SHORTEST_SOUND:
-            raise RuntimeError("Gemini не озвучил реплику. Попробуйте позвонить ещё раз.")
-        while self.audio.playback_active:
+            raise RuntimeError("голос не прислал звук")
+        # Отключённые наушники не должны остановить разговор навсегда.
+        deadline = self.play_started + len(self.playing) / BYTES_PER_SECOND + 3
+        while self.audio.playback_active and time.monotonic() < deadline:
             await asyncio.sleep(0.03)
 
     def voice_level(self):

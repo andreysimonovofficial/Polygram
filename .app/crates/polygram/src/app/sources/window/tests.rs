@@ -60,7 +60,7 @@ fn chosen_value_appears_on_the_map() {
     let mut app = app("polygram_source_shown");
     let id = connected(&mut app);
     let source = app.sources.registry().get(&id).unwrap().clone();
-    assert!(app.show_on_map(&id, &source.metrics[0]).unwrap_err().contains("выбери процесс"));
+    assert!(app.show_on_map(&id, &source.metrics[0]).unwrap_err().contains("выберите процесс"));
     app.sources.ui.process = Some("p".into());
     app.show_on_map(&id, &source.metrics[0]).unwrap();
     app.tick_sources();

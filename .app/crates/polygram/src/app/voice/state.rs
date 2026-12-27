@@ -54,6 +54,8 @@ pub struct VoiceState {
     pub(super) helper_started: Option<Instant>,
     pub(super) quick: QuickCall,
     pub(super) dictation: Option<Dictation>,
+    /// Чат, в котором нажали «Диктовать», пока распознаются слова для другого.
+    pub(super) next_dictation: Option<String>,
     /// Распознанный текст и чат, для которого его говорили.
     pub(super) dictated: Vec<(String, String)>,
     pub(super) dictation_notice: Option<(String, String)>,
@@ -108,6 +110,7 @@ impl Default for VoiceState {
             helper_started: None,
             quick: QuickCall::default(),
             dictation: None,
+            next_dictation: None,
             dictated: Vec::new(),
             dictation_notice: None,
             pending_text_requests: VecDeque::new(),

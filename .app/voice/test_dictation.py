@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import threading
 import unittest
 from pathlib import Path
@@ -36,7 +37,7 @@ class DictationTests(unittest.TestCase):
         stream = HeldStream()
         states = []
 
-        def record(finished, started):
+        def record(finished, started, listen):
             started()
             states.append(self.read()["state"])
             self.assertFalse(finished.is_set())
@@ -51,6 +52,33 @@ class DictationTests(unittest.TestCase):
             self.assertEqual(dictation.serve_dictation(stream, self.result), 0)
         self.assertEqual(states, ["listening"])
         self.assertEqual(self.read(), {"state": "completed", "text": "Привет", "notice": ""})
+
+    def test_words_appear_while_the_person_speaks(self):
+        class Recognizer:
+            heard = 0
+
+            def AcceptWaveform(self, chunk):
+                self.heard += 1
+                return self.heard == 2
+
+            def PartialResult(self):
+                return json.dumps({"partial": "добрый" if self.heard == 1 else "как дела"})
+
+            def Result(self):
+                return json.dumps({"text": "добрый день"})
+
+        shown = []
+        with patch.object(dictation, "SHOW_EVERY", 0):
+            words = dictation.LiveWords(shown.append, Recognizer)
+            for _ in range(3):
+                words.add(b"sound")
+            for _ in range(200):
+                if len(shown) == 3:
+                    break
+                time.sleep(0.01)
+            words.close()
+        self.assertEqual(shown, ["добрый", "добрый день", "добрый день как дела"])
+        self.assertFalse(words.thread.is_alive())
 
     def test_missing_microphone_is_explained_without_the_key(self):
         def record(*_):

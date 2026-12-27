@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from array import array
 from pathlib import Path
+from unittest.mock import patch
 
 from meeting_call import MeetingCall, Phrases, Speaker
 
@@ -126,6 +127,22 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: "3" in self.call.report["done"])
         self.assertEqual(len(self.audio.played), 2)
 
+    async def test_a_silent_line_does_not_end_the_call(self):
+        whole = self.call.speaker
+
+        async def speaker(text, voice):
+            if text == "Реплика 1":
+                raise RuntimeError("нет голоса")
+            async for data in whole(text, voice):
+                yield data
+
+        self.call.speaker = speaker
+        self.say("1", "Charon")
+        self.say("2", "Kore")
+        await self.until(lambda: self.call.report["done"] == ["1", "2"])
+        self.assertIn("в чате", self.call.report["notice"])
+        self.assertFalse(self.work.done())
+
     async def test_hush_and_mute(self):
         self.audio.playback_active = True
         self.say("1", "Charon")
@@ -159,6 +176,21 @@ class SpeakerTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             self.assertEqual([data async for data in speaker("Текст", "Kore")], [SOUND])
         self.assertEqual(asked, ["speech", "Kore", "Kore"])
+
+    async def test_windows_reads_when_gemini_keeps_silent(self):
+        speaker = Speaker.__new__(Speaker)
+        speaker.live_only = False
+        texts = []
+
+        async def silent(text, voice):
+            texts.append(text)
+            await asyncio.sleep(60)
+            yield SOUND
+
+        speaker._speech = speaker._read_aloud = silent
+        with patch("meeting_call.FIRST_SOUND", 0.01), patch("meeting_call.windows_speech", lambda text: SOUND):
+            self.assertEqual([data async for data in speaker("Я Поли, с Полиграмом", "Kore")], [SOUND])
+        self.assertEqual(texts[0], "Я По\u0301ли, с Полиграмом")
 
 
 if __name__ == "__main__":

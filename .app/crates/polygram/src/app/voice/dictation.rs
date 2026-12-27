@@ -87,10 +87,10 @@ impl VoiceState {
     pub(crate) fn toggle_dictation(&mut self, target_id: &str) {
         self.dictation_notice = None;
         if let Some(dictation) = &mut self.dictation {
-            if dictation.target_id == target_id {
-                dictation.input = None;
-                dictation.finished.get_or_insert_with(Instant::now);
-            }
+            // Запись для другого чата заканчивается, её слова придут туда, а здесь начнётся своя.
+            self.next_dictation = (dictation.target_id != target_id).then(|| target_id.to_owned());
+            dictation.input = None;
+            dictation.finished.get_or_insert_with(Instant::now);
             return;
         }
         // Микрофон занят разговором.
@@ -136,6 +136,7 @@ impl VoiceState {
         if let Some(dictation) = self.dictation.take() {
             dictation.stop();
         }
+        self.next_dictation = None;
         let report = self.requests_path.join("meeting.json");
         let _ = std::fs::remove_file(&report);
         let config = self.text_config();
@@ -163,6 +164,9 @@ impl VoiceState {
         if !report.text.trim().is_empty() {
             self.dictated.push((target_id, report.text.trim().to_owned()));
         }
+        if let Some(next) = self.next_dictation.take() {
+            self.toggle_dictation(&next);
+        }
     }
 
     pub(crate) fn dictating(&self) -> bool {
@@ -175,6 +179,7 @@ impl VoiceState {
                 Some(_) => DictationStep::Writing,
                 None => dictation.step,
             },
+            _ if self.next_dictation.as_deref() == Some(target_id) => DictationStep::Starting,
             _ => DictationStep::Off,
         }
     }
@@ -259,12 +264,14 @@ mod tests {
     }
 
     #[test]
-    fn second_press_finishes_and_other_chats_do_not_interfere() {
+    fn second_press_finishes_and_another_chat_takes_its_turn() {
         let mut voice = state("press");
+        assert!(!voice.panel_data("other", false).dictation_busy, "кнопка нажимается и в другом чате");
         voice.toggle_dictation("other");
-        assert_eq!(voice.dictation_step("sales"), DictationStep::Starting);
+        assert_eq!(voice.dictation_step("sales"), DictationStep::Writing);
+        assert_eq!(voice.dictation_step("other"), DictationStep::Starting);
         voice.toggle_dictation("sales");
         assert_eq!(voice.dictation_step("sales"), DictationStep::Writing);
-        assert_eq!(voice.dictation_step("other"), DictationStep::Off);
+        assert_eq!(voice.dictation_step("other"), DictationStep::Off, "передумали");
     }
 }

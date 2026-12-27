@@ -315,7 +315,8 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"POLYGRAM_POLY_DESCRIPTION": "Говори о кристаллах"}, clear=False):
             extended = self.live.connection_config()["system_instruction"]
         self.assertNotIn("ОПИСАНИЕ ПОЛИ", base)
-        self.assertTrue(extended.startswith(base.rstrip()))
+        self.assertIn("КАК ГОВОРИТЬ", base)
+        self.assertIn("КАК ГОВОРИТЬ", extended)
         self.assertIn("Говори о кристаллах", extended)
 
     def test_call_to_a_node_speaks_for_that_node(self):

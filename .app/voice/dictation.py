@@ -1,7 +1,9 @@
 """Голосовой ввод: записывает речь и возвращает её текстом для поля сообщения."""
 
 import io
+import json
 import os
+import queue
 import threading
 import time
 import wave
@@ -17,6 +19,8 @@ LIMIT = 300
 # Последний фрагмент микрофона приходит уже после нажатия «Готово».
 TAIL = 0.15
 SILENCE = 0.01
+# Чаще окно не успевает показать новые слова.
+SHOW_EVERY = 0.15
 MODEL = "gemini-3.5-flash-lite"
 INSTRUCTION = (
     "Запиши дословно, что сказано в записи, на языке говорящего и со знаками препинания. "
@@ -36,7 +40,11 @@ def serve_dictation(stream, result_path):
 
     threading.Thread(target=wait_for_end, daemon=True).start()
     try:
-        recording = record(finished, lambda: write_json_atomic(result_path, {"state": "listening"}))
+        words = LiveWords(lambda text: write_json_atomic(result_path, {"state": "listening", "text": text}))
+        try:
+            recording = record(finished, lambda: write_json_atomic(result_path, {"state": "listening"}), words.add)
+        finally:
+            words.close()
         write_json_atomic(result_path, {"state": "writing"})
         text, notice = recognize(recording)
         write_json_atomic(result_path, {"state": "completed", "text": text, "notice": notice})
@@ -49,7 +57,48 @@ def serve_dictation(stream, result_path):
         return 1
 
 
-def record(finished, started):
+class LiveWords:
+    """Показывает слова во время речи. Их распознаёт этот компьютер, итог потом уточняет Gemini."""
+
+    def __init__(self, show, recognizer=None):
+        self.show = show
+        self.chunks = queue.Queue()
+        self.open = True
+        self.thread = threading.Thread(target=self._work, args=(recognizer or local_recognizer,), daemon=True)
+        self.thread.start()
+
+    def add(self, chunk):
+        self.chunks.put(chunk)
+
+    def close(self):
+        """После этого файл результата пишет только сам ввод."""
+        self.open = False
+        self.chunks.put(b"")
+        self.thread.join()
+
+    def _work(self, create):
+        try:
+            recognizer = create()
+            phrases, shown, shown_at = [], "", 0.0
+            while self.open:
+                chunk = self.chunks.get()
+                if not chunk:
+                    continue
+                if recognizer.AcceptWaveform(chunk):
+                    phrases.append(json.loads(recognizer.Result()).get("text", ""))
+                    partial = ""
+                else:
+                    partial = json.loads(recognizer.PartialResult()).get("partial", "")
+                text = " ".join(phrase for phrase in [*phrases, partial] if phrase)
+                if text != shown and self.open and time.monotonic() - shown_at >= SHOW_EVERY:
+                    self.show(text)
+                    shown, shown_at = text, time.monotonic()
+        except Exception as exc:
+            # Без слов на экране ввод работает по-прежнему.
+            print(f"Слова по ходу речи недоступны: {exc}", flush=True)
+
+
+def record(finished, started, listen=None):
     """Возвращает речь одним куском PCM16 16 кГц."""
     import sounddevice
 
@@ -63,6 +112,8 @@ def record(finished, started):
 
     def heard(data, *_):
         chunks.append(resampler.convert(bytes(data)))
+        if listen:
+            listen(chunks[-1])
 
     try:
         own_rate = sounddevice.query_devices(kind="input")["default_samplerate"]
@@ -108,7 +159,9 @@ def recognize_with_gemini(recording):
         file.setsampwidth(2)
         file.setframerate(RATE)
         file.writeframes(recording)
-    client = genai.Client(http_options=types.HttpOptions(timeout=60_000))
+    # Короткую фразу звонка ждут все участники, поэтому срок зависит от её длины.
+    timeout = min(60, 10 + len(recording) // (RATE * 2))
+    client = genai.Client(http_options=types.HttpOptions(timeout=timeout * 1000))
     response = client.models.generate_content(
         model=os.environ.get("POLYGRAM_DICTATION_MODEL") or MODEL,
         contents=[types.Part.from_bytes(data=sound.getvalue(), mime_type="audio/wav")],
@@ -117,16 +170,18 @@ def recognize_with_gemini(recording):
     return (response.text or "").strip()
 
 
-def recognize_here(recording):
-    import json
-
+def local_recognizer():
     from vosk import KaldiRecognizer
     from vosk_model import load_model
 
     model = Path(__file__).resolve().parent / "models" / "vosk-model-small-ru-0.22"
     if not model.exists():
         raise RuntimeError("Для голосового ввода введите ключ Gemini в настройках Поли.")
-    recognizer = KaldiRecognizer(load_model(model), RATE)
+    return KaldiRecognizer(load_model(model), RATE)
+
+
+def recognize_here(recording):
+    recognizer = local_recognizer()
     phrases = []
     for start in range(0, len(recording), RATE):
         if recognizer.AcceptWaveform(recording[start:start + RATE]):

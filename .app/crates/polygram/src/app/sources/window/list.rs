@@ -121,7 +121,7 @@ pub(super) fn render_new(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<S
             }
         });
     }
-    kit::note(ui, "Или просто напиши Поли: «Подключи YouTube»");
+    kit::note(ui, "Или просто напишите Поли: «Подключи YouTube»");
 }
 
 pub(super) fn render_remove(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Option<Step>) {

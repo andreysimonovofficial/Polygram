@@ -16,6 +16,7 @@ from status import VoiceStatus, write_json_atomic
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
 # Чаще окно всё равно не перерисовывается.
 SHOW_EVERY = 0.1
+RETRY_DELAYS = (1, 3, 8)
 
 
 def connection_config(system_instruction=None):
@@ -45,6 +46,34 @@ def _turns(history, text):
     return turns
 
 
+def is_overloaded(exc):
+    """Временный сбой сервиса: тот же запрос через несколько секунд обычно проходит."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    message = str(exc).casefold()
+    return code in (500, 502, 503, 504) or "overloaded" in message or "unavailable" in message
+
+
+async def insist(ask, name="Gemini", delays=RETRY_DELAYS):
+    """Повторяет один запрос к модели. Действия на карте выполняются между запросами и не повторяются."""
+    for delay in delays:
+        try:
+            return await ask()
+        except Exception as exc:
+            if not is_overloaded(exc):
+                raise
+            print(f"{name} перегружен, повтор через {delay} с: {safe_error(exc)}", flush=True)
+            await asyncio.sleep(delay)
+    try:
+        return await ask()
+    except Exception as exc:
+        if is_overloaded(exc):
+            raise RuntimeError(
+                f"{name} сейчас перегружен. Запрос повторён {len(delays)} раза, ответа нет. "
+                "Напишите ещё раз через несколько минут."
+            ) from exc
+        raise
+
+
 async def _stream_answer(models, status, visible, **request):
     """Собирает ответ из частей и показывает готовый текст, пока модель пишет остальное."""
     parts = []
@@ -72,14 +101,15 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
     tool_failed = False
     for _ in range(16):
         # После создания объектов ответ заменяется на «Готово.», показывать его текст незачем.
-        parts, response_text = await _stream_answer(
+        visible = not creation_completed or tool_failed
+        parts, response_text = await insist(lambda: _stream_answer(
             models,
             status,
-            visible=not creation_completed or tool_failed,
+            visible=visible,
             model=model,
             contents=contents,
             config=connection_config(system_instruction),
-        )
+        ))
         function_calls = [part.function_call for part in parts if part.function_call]
         if function_calls:
             status.update(state="executing", response="")
@@ -111,7 +141,7 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
 
 
 async def run_gemini_text(bridge, status, text, history=None, text_model=None, system_instruction=None, source_node_id=None, hop=0):
-    """Выполняет одно поручение без автоматического повтора после сбоя."""
+    """Выполняет одно поручение."""
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         raise RuntimeError("Введите ключ Gemini в настройках Поли.")
     if not text.strip():
@@ -121,8 +151,6 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None, s
 
     client = genai.Client(http_options={"api_version": "v1beta"})
     tools = GeminiToolExecutor(bridge, status, source_node_id=source_node_id, hop=hop)
-    creation_completed = False
-    tool_failed = False
     return await consume_text_model(
         client.aio.models,
         tools,
@@ -135,7 +163,7 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None, s
 
 
 async def run_litellm_text(bridge, status, text, history=None, text_model=None, base_url=None, system_instruction=None, source_node_id=None, hop=0):
-    """OpenAI-compatible tool calling через LiteLLM без повторов после ошибок."""
+    """OpenAI-compatible tool calling через LiteLLM."""
     import urllib.request
 
     model = text_model or os.environ.get("LITELLM_TEXT_MODEL")
@@ -159,6 +187,8 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
             messages.append({"role": "assistant" if message.get("role") in ("model", "agent") else "user", "content": content})
     messages.append({"role": "user", "content": text.strip()})
     tools = GeminiToolExecutor(bridge, status, source_node_id=source_node_id, hop=hop)
+    creation_completed = False
+    tool_failed = False
     headers = {"Content-Type": "application/json"}
     key = os.environ.get("LITELLM_API_KEY", "")
     if key:
@@ -167,7 +197,9 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         payload = json.dumps({"model": model, "messages": messages, "tools": declarations_flat}).encode("utf-8")
         http_request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
-            raw = await asyncio.to_thread(lambda: urllib.request.urlopen(http_request, timeout=145).read())
+            raw = await insist(
+                lambda: asyncio.to_thread(lambda: urllib.request.urlopen(http_request, timeout=145).read()), "LiteLLM"
+            )
         except Exception as exc:
             raise RuntimeError(f"LiteLLM недоступен или вернул ошибку: {safe_error(exc)}") from exc
         response = json.loads(raw.decode("utf-8"))

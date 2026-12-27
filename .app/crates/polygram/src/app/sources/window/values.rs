@@ -132,7 +132,7 @@ fn choose_process(ui: &mut Ui, app: &mut PolygramApp, metrics: &[ExternalMetric]
         app.sources.ui.process = guess.or_else(|| processes.first().filter(|_| processes.len() == 1).map(|(id, _)| id.clone()));
     }
     let chosen = &mut app.sources.ui.process;
-    let name = processes.iter().find(|(id, _)| Some(id) == chosen.as_ref()).map_or("Выбери процесс", |(_, name)| name);
+    let name = processes.iter().find(|(id, _)| Some(id) == chosen.as_ref()).map_or("Выберите процесс", |(_, name)| name);
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 36.0;
         ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
@@ -149,7 +149,7 @@ fn choose_process(ui: &mut Ui, app: &mut PolygramApp, metrics: &[ExternalMetric]
 impl PolygramApp {
     /// Создаёт Результат выбранного процесса и связывает его со значением сервиса.
     pub(super) fn show_on_map(&mut self, source: &str, metric: &ExternalMetric) -> Result<(), String> {
-        let process = self.sources.ui.process.clone().ok_or("Сначала выбери процесс, в котором показывать значение")?;
+        let process = self.sources.ui.process.clone().ok_or("Сначала выберите процесс, в котором показывать значение")?;
         let object = self.canvas.objects.iter().find(|object| object.id == process).ok_or("Этого процесса больше нет на карте")?;
         if object.requests.iter().any(|entry| entry.title == metric.name || entry.name == metric.name) {
             return Err(format!("В Запросе этого процесса уже есть «{}»", metric.name));
@@ -159,7 +159,7 @@ impl PolygramApp {
             Some(entry) => {
                 let (_, ix) = self.engine.find_entry(&process, &entry).map_err(|error| error.to_string())?;
                 if !self.engine.hierarchy().object_metric(ix).formula.is_empty() {
-                    return Err(format!("«{}» уже считает формула. Выбери другой процесс", metric.name));
+                    return Err(format!("«{}» уже считает формула. Выберите другой процесс", metric.name));
                 }
                 entry
             }

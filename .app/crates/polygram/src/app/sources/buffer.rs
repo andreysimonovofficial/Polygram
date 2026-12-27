@@ -58,8 +58,8 @@ pub fn read(
     }
     if !channels_seen {
         return Err(match only {
-            Some(only) => format!("В Buffer нет канала {}. Подключи его там и попробуй снова.", network(only)),
-            None => "В Buffer пока нет каналов. Подключи их там и попробуй снова.".to_owned(),
+            Some(only) => format!("В Buffer нет канала {}. Подключите его там и попробуйте снова.", network(only)),
+            None => "В Buffer пока нет каналов. Подключите их там и попробуйте снова.".to_owned(),
         });
     }
     Ok(found)

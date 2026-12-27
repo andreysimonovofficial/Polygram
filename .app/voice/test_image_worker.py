@@ -104,9 +104,7 @@ class ImageWorkerTests(unittest.TestCase):
                     run(task)
             self.assertEqual(output.read_bytes(), b"nim-image")
             self.assertEqual(calls[0][0], "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b")
-            self.assertEqual(calls[0][1]["cfg_scale"], 1)
-            self.assertEqual(calls[0][1]["steps"], 4)
-            self.assertNotIn("mode", calls[0][1])
+            self.assertEqual(calls[0][1], {"prompt": "A cat"})
 
     def test_nim_content_filtered_is_not_success(self):
         with tempfile.TemporaryDirectory() as directory:

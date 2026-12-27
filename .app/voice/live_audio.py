@@ -6,7 +6,7 @@ import threading
 import time
 from functools import partial
 
-from audio import Resampler, open_stream, pcm16_level, short_tone
+from audio import Resampler, open_stream, pcm16_level, phone_ring, without_ring
 from echo import BARGE_IN, SUPPRESS, WAIT, EchoGate
 
 
@@ -24,6 +24,8 @@ INPUT_LIMIT = 600
 # Громкость и длительность, с которых звук до соединения считается речью, а не шумом.
 SPEECH_LEVEL = 0.08
 SPEECH_CHUNKS = 5
+# Гудок ещё слышен в комнате, когда он уже кончился.
+RING_ECHO = 0.5
 
 
 class LiveAudio:
@@ -55,12 +57,15 @@ class LiveAudio:
         self.from_microphone = Resampler(INPUT_RATE, INPUT_RATE)
         self.to_speaker = Resampler(OUTPUT_RATE, OUTPUT_RATE)
         self.loud_chunks = 0
+        self.ring = b""
+        self.ring_place = 0
+        self.ring_ended = 0.0
         self.active = True
         self.input_stream = None
         self.output_stream = None
 
     def start(self):
-        """Сразу открывает микрофон, затем поток воспроизведения с коротким сигналом «говорите»."""
+        """Сразу открывает микрофон, затем поток воспроизведения. До первого ответа звучат гудки."""
         import sounddevice
 
         own_rate = sounddevice.query_devices(kind="input")["default_samplerate"]
@@ -80,7 +85,7 @@ class LiveAudio:
                 own_rate,
                 self._speak_at,
             )
-            self.playback_chunks.put(short_tone(self.to_speaker.target))
+            self.ring = phone_ring(self.to_speaker.target)
 
     def _listen_at(self, rate):
         self.from_microphone = Resampler(rate, INPUT_RATE)
@@ -102,6 +107,12 @@ class LiveAudio:
         self.output_stream = None
         self.clear_playback()
 
+    def stop_ringing(self):
+        """Ответили или человек заговорил сам."""
+        if self.ring:
+            self.ring = b""
+            self.ring_ended = time.monotonic()
+
     def heard_speech(self):
         """Человек уже говорит: здороваться первой Поли не нужно."""
         return self.loud_chunks >= SPEECH_CHUNKS
@@ -117,6 +128,7 @@ class LiveAudio:
         if time.monotonic() < self.discard_until:
             return
         self.discard_until = 0.0
+        self.stop_ringing()
         if not self.playback_active:
             self.barge_buffer.clear()
         self.playback_active = True
@@ -164,8 +176,12 @@ class LiveAudio:
         if not self.active:
             return
         data = self.from_microphone.convert(bytes(indata))
+        if self.ring or time.monotonic() - self.ring_ended < RING_ECHO:
+            data = without_ring(data, INPUT_RATE)
         level = pcm16_level(data)
         self.loud_chunks += level >= SPEECH_LEVEL
+        if self.ring and self.heard_speech():
+            self.stop_ringing()
         self.status.set_level(level)
         try:
             self.loop.call_soon_threadsafe(self._route_input, data)
@@ -233,6 +249,11 @@ class LiveAudio:
                 take = min(required - len(data), len(self.playback_remainder))
                 data.extend(self.playback_remainder[:take])
                 self.playback_remainder = self.playback_remainder[take:]
+            if ring := self.ring:
+                while len(data) < required:
+                    piece = ring[self.ring_place:self.ring_place + required - len(data)]
+                    data.extend(piece)
+                    self.ring_place = (self.ring_place + len(piece)) % len(ring)
             if len(data) < required:
                 data.extend(b"\x00" * (required - len(data)))
             outdata[:] = bytes(data)

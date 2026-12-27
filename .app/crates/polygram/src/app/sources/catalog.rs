@@ -80,12 +80,27 @@ impl Service {
     /// Что человеку сделать на экране подключения.
     pub fn explanation(self) -> &'static str {
         match self {
-            Self::YouTube => "Укажи канал и вставь ключ YouTube Data API v3.",
-            Self::LinkedIn => "LinkedIn отдаёт цифры через Buffer: подключи там свою страницу и вставь ключ Buffer.",
-            Self::Buffer => "Вставь ключ Buffer. Polygram только читает цифры.",
+            Self::YouTube => "Укажите канал и вставьте ключ YouTube Data API v3.",
+            Self::LinkedIn => "LinkedIn отдаёт цифры через Buffer: подключите там свою страницу и вставьте ключ Buffer.",
+            Self::Buffer => "Вставьте ключ Buffer. Polygram только читает цифры.",
             Self::Analytics => "Откроется страница входа. Polygram сможет только читать цифры.",
-            Self::Monobank => "Вставь ключ Monobank. Polygram только читает остаток.",
-            Self::Other => "Вставь ссылку, по которой сервис отдаёт данные. Если понадобится ключ, Polygram спросит.",
+            Self::Monobank => "Вставьте ключ Monobank. Polygram только читает остаток.",
+            Self::Other => "Вставьте ссылку, по которой сервис отдаёт данные. Если понадобится ключ, Polygram спросит.",
+        }
+    }
+
+    /// Как получить ключ, если его ещё нет.
+    pub fn key_steps(self) -> &'static [&'static str] {
+        match self {
+            Self::YouTube => &[
+                "Откройте страницу YouTube Data API v3 и войдите в свой аккаунт Google.",
+                "Если Google попросит, создайте проект. Подойдёт любое название.",
+                "Нажмите «Включить» (Enable).",
+                "Слева откройте «Учётные данные» (Credentials), затем «Создать учётные данные» и «Ключ API».",
+                "Если Google спросит, для каких API ключ, выберите YouTube Data API v3.",
+                "Скопируйте ключ и вставьте его в поле выше.",
+            ],
+            _ => &[],
         }
     }
 
@@ -137,7 +152,7 @@ impl Service {
             Self::YouTube => {
                 let numbers = &json["items"][0]["statistics"];
                 if !numbers.is_object() {
-                    return Err("Канал не найден. Проверь его адрес.".to_owned());
+                    return Err("Канал не найден. Проверьте его адрес.".to_owned());
                 }
                 for (key, name) in [("viewCount", "Просмотры"), ("subscriberCount", "Подписчики"), ("videoCount", "Видео")] {
                     // YouTube присылает числа строками.
@@ -229,13 +244,13 @@ pub fn analytics_body() -> String {
 pub fn explain(error: &str) -> String {
     let has = |part: &str| error.contains(part);
     if has("API key not valid") || has("HTTP 401") {
-        "Сервис не принял ключ. Проверь его и вставь ещё раз.".to_owned()
+        "Сервис не принял ключ. Проверьте его и вставьте ещё раз.".to_owned()
     } else if has("invalid_grant") {
-        "Вход в Google закончился. Войди снова.".to_owned()
+        "Вход в Google закончился. Войдите снова.".to_owned()
     } else if has("HTTP 429") {
         "Сервис просит подождать. Polygram попробует позже сам.".to_owned()
     } else if has("ошибка соединения") || has("ошибка OAuth-соединения") {
-        "Нет связи с сервисом. Проверь интернет и ссылку.".to_owned()
+        "Нет связи с сервисом. Проверьте интернет и ссылку.".to_owned()
     } else if has("не является JSON") {
         "По этой ссылке открывается страница, а не данные. Нужна ссылка на API сервиса.".to_owned()
     } else {

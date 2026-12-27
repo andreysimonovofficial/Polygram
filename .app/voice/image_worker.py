@@ -114,12 +114,8 @@ def nim_flux_image(task, input_path):
     key = os.environ.get("NVIDIA_API_KEY") or os.environ.get("LITELLM_API_KEY", "")
     if not key:
         raise RuntimeError("Для NIM нужен NVIDIA_API_KEY или сохранённый LiteLLM key.")
-    payload = {
-        "prompt": task["prompt"], "width": 1024, "height": 1024,
-        "steps": 4 if model.endswith("flux.2-klein-4b") else 50,
-        "samples": 1,
-        "cfg_scale": 1 if model.endswith("flux.2-klein-4b") else 3.5,
-    }
+    # Сервис отклоняет запрос с лишним или недопустимым полем, а размер и число шагов у каждой модели свои.
+    payload = {"prompt": task["prompt"]}
     http_request = request.Request(
         base + "/v1/genai/" + model,
         data=json.dumps(payload).encode("utf-8"),

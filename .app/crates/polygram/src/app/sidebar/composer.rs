@@ -108,7 +108,7 @@ pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool
     };
     ui.add_enabled(enabled, egui::Button::new(label).small())
         .on_hover_text("Сказать сообщение голосом: слова появятся в поле, отправишь сам")
-        .on_disabled_hover_text("Микрофон занят")
+        .on_disabled_hover_text("Идёт звонок, микрофон занят. Завершите звонок, чтобы диктовать")
         .clicked()
 }
 

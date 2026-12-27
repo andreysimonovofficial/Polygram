@@ -12,6 +12,8 @@
 
 `subprocess.run` запускает `powershell -NoProfile -NonInteractive -Command <script> <text>`. Текст передаётся отдельным аргументом, а не интерполируется в сценарий. Используются `check = false`, timeout 25 секунд и `CREATE_NO_WINDOW`, если константа доступна. Возвращаемого значения нет; ошибка ненулевого exit code не выбрасывается из-за check=false, а timeout контролируется subprocess.
 
+`windows_speech(text)` возвращает русскую речь Windows как PCM16 24 кГц. Это последний запасной голос [[Звонок Совещания Python.md]].
+
 Теги: #PowerShell #Python #Windows #Голос #Код #Модуль
 
 [[Запуск локальной Поли.md]]

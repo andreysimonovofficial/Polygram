@@ -56,7 +56,7 @@ impl SourceDraft {
                 let closed = error.contains("HTTP 401") || error.contains("HTTP 403");
                 self.error = Some(if closed && self.config.auth_mode == AuthMode::None {
                     self.config.auth_mode = AuthMode::Bearer;
-                    "Сервис просит ключ. Вставь его и подключи ещё раз.".to_owned()
+                    "Сервис просит ключ. Вставьте его и подключите ещё раз.".to_owned()
                 } else {
                     error
                 });
