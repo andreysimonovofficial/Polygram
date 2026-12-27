@@ -20,6 +20,8 @@ use crate::app::interaction::metric::{parse_metric_value, value_row::render_valu
 use crate::app::node_agents::{entry_owner, transferable_widgets};
 use crate::app::{persistence, PolygramApp};
 
+pub(crate) const NO_RESULT: &str = "В «Результате» процесса нет показателя. Сначала человек указывает, что должно получиться.";
+
 /// Окно значений для одного сообщения. Пустые строки показатели не меняют.
 #[derive(Clone, Debug)]
 pub struct ResultReport {
@@ -70,13 +72,14 @@ impl ResultMetric {
         matches!(self.kind, MetricKind::Number | MetricKind::Percentage)
     }
 
-    /// Новый факт: «+2» и «-1» меняют текущее число, значение без знака заменяет его.
+    /// Новый факт: число накапливается, «-1» вычитает, «=5» заменяет. Процент и всё остальное заменяются.
     fn next_fact(&self, input: &str) -> Result<MetricValue, String> {
         let input = input.trim();
         if input.is_empty() {
             return Err("Введите значение".to_owned());
         }
-        let signed = input.starts_with(['+', '-']);
+        let (replaces, input) = input.strip_prefix('=').map_or((false, input), |rest| (true, rest.trim()));
+        let grows = !replaces && (self.kind == MetricKind::Number || input.starts_with(['+', '-']));
         let parsed = if self.adds() {
             let number = input.trim_start_matches('+').replace(',', ".");
             parse_metric_value(&number, self.kind)
@@ -86,7 +89,7 @@ impl ResultMetric {
         if parsed.is_null() {
             return Err(format!("Значение не подходит показателю «{}»", self.title));
         }
-        if !(signed && self.adds()) {
+        if !(grows && self.adds()) {
             return Ok(parsed);
         }
         Ok(match (&self.fact, parsed) {
@@ -100,6 +103,11 @@ impl ResultMetric {
 }
 
 impl PolygramApp {
+    /// Без показателя в «Результате» отмечать нечего и работать не над чем.
+    pub(crate) fn has_result(&self, process_id: &str) -> bool {
+        self.canvas.objects.iter().any(|object| object.id == process_id && !object.results.is_empty())
+    }
+
     pub(crate) fn open_result_report(&mut self, process_id: &str, message_index: usize) {
         self.sidebar.result_report = Some(ResultReport {
             process_id: process_id.to_owned(),
@@ -147,6 +155,9 @@ impl PolygramApp {
             .any(|object| object.id == process_id && object.kind == NodeKind::Process)
         {
             return Err(format!("Процесс не найден: {process_id}"));
+        }
+        if !self.has_result(process_id) {
+            return Err(NO_RESULT.to_owned());
         }
         let source = text("source_id");
         let by = match source {
@@ -426,7 +437,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             close |= modal::header(
                 ui,
                 "Отметить как результат",
-                "5 заменит значение, +2 прибавит. Пустая строка не изменится",
+                "Число прибавится к факту, =5 заменит его. Пустая строка не изменится",
                 None,
             );
             egui::Frame::new()
@@ -437,10 +448,6 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                     bottom: 16,
                 })
                 .show(ui, |ui| {
-                    if metrics.is_empty() {
-                        ui.label("В «Результате» этого Процесса пока нет показателей. Ответ будет отмечен без значений.");
-                        return;
-                    }
                     egui::ScrollArea::vertical().max_height(352.0).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         for metric in &metrics {
@@ -588,7 +595,7 @@ mod tests {
         assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Number(100.0)]);
         assert!(!app.sidebar.chats.contains_key("206"));
 
-        set(&mut report, "+2", "250");
+        set(&mut report, "2", "=250");
         app.apply_result_report(&report, None, Marker::Person).expect("apply report");
         assert_eq!(facts(&app), [MetricValue::Number(5.0), MetricValue::Number(250.0)]);
         let status = |widgets: &[ChatWidget], change: &str| {
@@ -607,7 +614,7 @@ mod tests {
         assert!(!app.voice.text_target_active("206"));
 
         // Пустая строка оставляет показатель прежним.
-        set(&mut report, "4", " ");
+        set(&mut report, "=4", " ");
         app.apply_result_report(&report, None, Marker::Person).expect("replace fact");
         assert_eq!(facts(&app), [MetricValue::Number(4.0), MetricValue::Number(250.0)]);
         drop(app);

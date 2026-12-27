@@ -163,6 +163,7 @@ impl Values {
             return;
         }
 
+        let unfinished = if meta.in_process { StatusCode::InProgress } else { StatusCode::Expected };
         if is_numeric(kind) {
             let fact = self.value[i].as_f64().unwrap_or(0.0);
             let plan: f64 = h
@@ -170,12 +171,10 @@ impl Values {
                 .map(|edge| self.required[h.edge(edge).to.idx()].as_f64().unwrap_or(0.0))
                 .sum();
             self.required[i] = numeric_value(kind, plan);
-            let new_status = if plan > fact + EPS {
-                if h.object_metric(e).in_process {
-                    StatusCode::InProgress
-                } else {
-                    StatusCode::Expected
-                }
+            // Ничего не сделано и цель не задана: обеспечивать такому Результату пока нечего.
+            let empty = plan.abs() <= EPS && fact.abs() <= EPS;
+            let new_status = if plan > fact + EPS || empty {
+                unfinished
             } else if (plan - fact).abs() <= EPS {
                 StatusCode::Ok
             } else {
@@ -186,7 +185,7 @@ impl Values {
         }
 
         self.required[i] = MetricValue::Null;
-        let satisfied = h.out_entries(e).all(|edge| {
+        let satisfied = !self.value[i].is_null() && h.out_entries(e).all(|edge| {
             let target = h.edge(edge).to;
             let target_plan = &self.required[target.idx()];
             if target_plan.is_null() {
@@ -201,13 +200,10 @@ impl Values {
                 MetricValue::Deadline(date) | MetricValue::Date(date) if date < local_clock(Utc::now()) => {
                     StatusCode::Expected
                 }
-                _ if h.object_metric(e).in_process => StatusCode::InProgress,
-                _ => StatusCode::Expected,
+                _ => unfinished,
             }
-        } else if h.object_metric(e).in_process {
-            StatusCode::InProgress
         } else {
-            StatusCode::Expected
+            unfinished
         };
         self.set_status(e, new_status, changes);
     }

@@ -12,7 +12,7 @@ use crate::app::{
     id::unique_id,
     node_agents::{entry_owner, transferable_widgets},
     sidebar::{
-        result_report::with_unit,
+        result_report::{with_unit, NO_RESULT},
         sessions::SessionLink,
         state::{ChatWidget, NodeEntityKind},
     },
@@ -88,6 +88,10 @@ impl PolygramApp {
             }
             if before.is_some_and(|before| became_ready(before, &now)) {
                 if self.sidebar.node_entity(&process_id) == NodeEntityKind::Agent {
+                    // Начнёт сам, как только человек укажет Результат.
+                    if !self.has_result(&process_id) {
+                        continue;
+                    }
                     // Изменение не теряется: работа начнётся после паузы или после идущей работы.
                     if self.is_object_paused(&process_id) || self.sidebar.running_start(&process_id).is_some() {
                         continue;
@@ -145,6 +149,9 @@ impl PolygramApp {
     pub(super) fn start_process(&mut self, process_id: &str) -> Result<(), String> {
         if self.sidebar.node_entity(process_id) != NodeEntityKind::Agent {
             return Err("Этот процесс выполняет человек, а не агент.".to_owned());
+        }
+        if !self.has_result(process_id) {
+            return Err(NO_RESULT.to_owned());
         }
         if self.sidebar.running_start(process_id).is_some() {
             return Err("Процесс уже работает.".to_owned());
@@ -221,7 +228,7 @@ impl PolygramApp {
                 source = message.session_id.clone().map(|session_id| SessionLink { target_id: producer.clone(), session_id });
             }
         }
-        text.push_str("\n\nКогда закончишь, отметь результат и запиши значения показателей Результата.");
+        text.push_str("\n\nКогда закончишь, отметь результат и запиши, сколько сделано по каждому показателю Результата.");
         (text, widgets, source)
     }
 }

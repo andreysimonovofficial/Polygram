@@ -296,14 +296,26 @@ impl Draft {
         } else if result && self.from == From::Agent && !matches!(self.kind, MetricKind::Deadline) {
             note(ui, "Значение запишет агент процесса, когда закончит работу.");
         } else {
-            self.typed_ui(ui);
+            self.typed_ui(ui, side);
         }
         if self.kind == MetricKind::Number {
             self.unit_ui(ui);
         }
     }
 
-    fn typed_ui(&mut self, ui: &mut Ui) {
+    /// Одно поле без подписи не говорит, план это или факт.
+    fn value_title(&self, side: Direction) -> &'static str {
+        match (side, self.kind) {
+            (_, MetricKind::Repeat) => "Когда начинать",
+            (Direction::Request, MetricKind::Date | MetricKind::Deadline) => "Когда наступит условие",
+            (Direction::Request, _) => "План: сколько нужно, чтобы процесс начал",
+            (Direction::Result, MetricKind::Date | MetricKind::Deadline) => "Когда",
+            (Direction::Result, _) => "Факт: сколько уже есть",
+        }
+    }
+
+    fn typed_ui(&mut self, ui: &mut Ui, side: Direction) {
+        heading(ui, self.value_title(side));
         match self.kind {
             MetricKind::Binary => row(ui, |ui| {
                 for (text, flag) in [("Да", true), ("Нет", false)] {

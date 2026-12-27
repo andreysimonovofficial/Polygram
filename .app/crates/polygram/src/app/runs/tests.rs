@@ -49,6 +49,7 @@ fn factory(name: &str) -> (PolygramApp, std::path::PathBuf) {
     }
     let mut commands: Vec<Command> = metric("205", Direction::Result, "Тексты", MetricKind::Number, MetricValue::Number(0.0)).into();
     commands.extend(metric("206", Direction::Request, "Тексты", MetricKind::Number, MetricValue::Number(1.0)).into_iter().skip(1));
+    commands.extend(metric("206", Direction::Result, "Посты", MetricKind::Number, MetricValue::Null));
     commands.push(Command::Connect {
         from_object: "205".to_owned(),
         from_entry: "Тексты".to_owned(),
@@ -103,6 +104,21 @@ fn a_process_starts_itself_when_its_request_is_met() {
     assert_eq!(app.run_line("206").unwrap().state, RunState::Failed);
     app.look_at_requests();
     assert_eq!(starts(&app, "206"), 2, "новый результат прошлого шага — новая работа");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_process_without_a_result_waits_for_the_person_to_set_it() {
+    let (mut app, directory) = factory("runs_no_result");
+    app.apply_cmd(Command::RemoveMetricEntry { object: "206".to_owned(), entry: "Посты".to_owned() });
+    texts(&mut app, 1.0);
+    assert_eq!(starts(&app, "206"), 0);
+    assert!(app.control_run("206", RunControl::Start).unwrap_err().contains("нет показателя"));
+    assert_eq!(app.run_line("206").unwrap().state, RunState::NoResult);
+    app.apply_batch(metric("206", Direction::Result, "Посты 2", MetricKind::Number, MetricValue::Null).into());
+    app.look_at_requests();
+    assert_eq!(starts(&app, "206"), 1, "готовый Запрос не потерян");
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

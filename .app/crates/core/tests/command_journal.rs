@@ -1046,6 +1046,7 @@ fn metrics_of_removed_kinds_open_as_numbers_without_losing_values() {
     let read = |json: &str| serde_json::from_str::<MetricValue>(json).unwrap();
     assert_eq!(read(r#"{"kind":"Money","value":1250}"#), Number(1250.0));
     assert_eq!(read(r#"{"kind":"Money","value":-3}"#), Number(-3.0));
-    assert_eq!(read(r#"{"kind":"Number","value":19.99}"#).to_string(), "19.99");
-    assert_eq!(Number(0.1 + 0.2).to_string(), "0.3");
+    assert_eq!(read(r#"{"kind":"Number","value":19.99}"#).to_string(), "19,99");
+    assert_eq!(Number(0.1 + 0.2).to_string(), "0,3");
+    assert_eq!(Number(-0.0).to_string(), "0");
 }

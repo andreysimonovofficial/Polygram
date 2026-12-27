@@ -30,6 +30,8 @@ pub(crate) enum RunState {
     /// Паузу поставили Отделу выше, здесь её не снять.
     PausedAbove,
     Failed,
+    /// Не указано, что должно получиться: такой Процесс не запускается.
+    NoResult,
 }
 
 /// «завтра в 09:00»
@@ -55,6 +57,9 @@ impl PolygramApp {
         if let Some(status) = self.sidebar.running_start(process_id) {
             let waits = status == SessionStatus::AwaitingHuman;
             return line(RunState::Working, if waits { "Ждёт твоего ответа" } else { "Работает…" }.to_owned());
+        }
+        if !self.has_result(process_id) {
+            return line(RunState::NoResult, "Не начнёт работу: укажи на карте его Результат".to_owned());
         }
         if self.runs.data.paused.contains(process_id) {
             return line(RunState::Paused, "На паузе".to_owned());
@@ -156,7 +161,8 @@ impl PolygramApp {
             "name": name,
             "state": state,
             "paused": paused,
-            "starts_by_itself": self.run_line(id).is_some(),
+            "starts_by_itself": self.run_line(id).is_some_and(|line| line.state != RunState::NoResult),
+            "has_result": self.has_result(id),
             "waits_for": self.start_condition(id),
             "last_run": last_run,
         })

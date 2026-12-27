@@ -101,7 +101,7 @@ impl std::fmt::Display for MetricValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MetricValue::Null => write!(f, "–"),
-            MetricValue::Number(v) => write!(f, "{}", without_noise(*v)),
+            MetricValue::Number(v) => write!(f, "{}", written(*v)),
             MetricValue::Date(dt) if dt.time() == chrono::NaiveTime::MIN => {
                 write!(f, "{}", dt.format("%d.%m.%Y"))
             }
@@ -114,21 +114,19 @@ impl std::fmt::Display for MetricValue {
                 let m = (secs % 3600) / 60;
                 write!(f, "{h}:{m:02}")
             }
-            MetricValue::Percentage(v) => write!(f, "{}%", without_noise(*v)),
+            MetricValue::Percentage(v) => write!(f, "{}%", written(*v)),
             MetricValue::Binary(b) => write!(f, "{}", if *b { "да" } else { "нет" }),
             MetricValue::Text(s) => write!(f, "{s}"),
         }
     }
 }
 
-/// Убирает хвост двоичной дроби: 0.1 + 0.2 показывается как 0.3.
-fn without_noise(value: f64) -> f64 {
+/// Число, как его пишут люди: с запятой, без хвоста двоичной дроби и без «-0».
+fn written(value: f64) -> String {
     let rounded = (value * 1e6).round() / 1e6;
-    if rounded.is_finite() {
-        rounded
-    } else {
-        value
-    }
+    let value = if rounded.is_finite() { rounded } else { value };
+    // Сумма пустого списка в Rust — минус ноль.
+    (value + 0.0).to_string().replace('.', ",")
 }
 
 /// Момент по местным часам в том виде, в каком его хранят дата и срок.
