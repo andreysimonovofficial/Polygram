@@ -75,7 +75,7 @@ impl Service {
     }
 
     fn tick_server(&self) {
-        let listing = Listing { email: String::new(), me: "s".to_owned(), devices: self.devices.lock().unwrap().clone() };
+        let listing = Listing { drive: false, email: String::new(), me: "s".to_owned(), devices: self.devices.lock().unwrap().clone() };
         self.server.lock().unwrap().host.keep_only(&listing.devices);
     }
 }

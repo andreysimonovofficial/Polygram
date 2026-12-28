@@ -38,7 +38,7 @@ pub fn root_for(map: &Path) -> PathBuf {
 }
 
 /// Имя, которое Windows разрешает файлу или папке.
-fn file_name(text: &str) -> String {
+pub(crate) fn file_name(text: &str) -> String {
     let clean: String = text.chars().map(|sign| if sign.is_control() || "\\/:*?\"<>|".contains(sign) { ' ' } else { sign }).collect();
     let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
     let short = short.trim_matches(['.', ' ']).to_owned();

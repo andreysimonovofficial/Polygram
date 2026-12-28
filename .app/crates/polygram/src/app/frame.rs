@@ -18,6 +18,7 @@ impl PolygramApp {
         self.claude.tick_link(ctx);
         self.tick_shared_map(ctx);
         self.tick_internet_backups(ctx);
+        self.tick_drive(ctx);
         self.tick_sources();
         self.tick_claude();
         // Без окна Поли и агенты тоже отвечают.
@@ -77,6 +78,7 @@ impl eframe::App for PolygramApp {
         self.claude.tick_link(ui.ctx());
         self.tick_shared_map(ui.ctx());
         self.tick_internet_backups(ui.ctx());
+        self.tick_drive(ui.ctx());
         self.tick_claude();
         self.tick_meetings();
         self.tick_results();

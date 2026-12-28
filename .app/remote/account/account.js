@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Backups } from "./backup.js";
 import { digest, random } from "./crypto.js";
+import { Drive } from "./drive.js";
 
 const MAX_DEVICES = 20;
 const ANSWER_MS = 60_000;
@@ -21,6 +22,7 @@ export class Account extends DurableObject {
       id TEXT PRIMARY KEY, name TEXT NOT NULL, server INTEGER NOT NULL DEFAULT 0,
       token TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL)`);
     this.backups = new Backups(ctx, env);
+    this.drive = new Drive(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -46,9 +48,16 @@ export class Account extends DurableObject {
       const answer = await this.backups.answer(path.slice("/device/backup/".length), me, body);
       return answer ? Response.json(answer) : Response.json({ error: "backup" }, { status: 400 });
     }
+    if (path.startsWith("/device/drive/")) {
+      const answer = await this.drive.answer(path.slice("/device/drive/".length));
+      if (answer?.changed) this.changed();
+      return answer ? Response.json(answer) : Response.json({ error: "drive" }, { status: 400 });
+    }
     switch (path) {
       case "/device/list":
-        return Response.json({ email: await this.ctx.storage.get("email"), me: me.id, devices: this.list() });
+        return Response.json({
+          email: await this.ctx.storage.get("email"), me: me.id, devices: this.list(), drive: await this.drive.linked(),
+        });
       case "/device/update":
         if (body.name !== undefined) this.sql.exec("UPDATE device SET name = ? WHERE id = ?", cleanName(body.name), me.id);
         if (body.server !== undefined) this.sql.exec("UPDATE device SET server = ? WHERE id = ?", body.server === true ? 1 : 0, me.id);
@@ -61,6 +70,14 @@ export class Account extends DurableObject {
       default:
         return new Response("Not found", { status: 404 });
     }
+  }
+
+  /** Владелец открыл доступ к своему Диску. Вход к этому времени проверен. */
+  async linkDrive(token) {
+    if (!this.rows().length) return false;
+    await this.drive.keep(token);
+    this.changed();
+    return true;
   }
 
   /** Команда агента владельца: в Polygram на сервере, а без него — на последнее подключённое устройство. */
@@ -89,8 +106,11 @@ export class Account extends DurableObject {
   remove(id) {
     const known = this.rows().some((row) => row.id === id);
     this.sql.exec("DELETE FROM device WHERE id = ?", id);
-    // Последнее устройство отключено: почту хранить больше незачем.
-    if (!this.rows().length) this.ctx.storage.delete("email");
+    // Последнее устройство отключено: почта и доступ к Диску больше не нужны.
+    if (!this.rows().length) {
+      this.ctx.storage.delete("email");
+      this.ctx.waitUntil(this.drive.forget());
+    }
     for (const socket of this.ctx.getWebSockets(id)) this.close(socket, REMOVED, "removed");
     this.changed();
     return known;

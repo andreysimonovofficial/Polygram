@@ -212,7 +212,7 @@ impl PolygramApp {
     }
 
     /// Имена узлов: так называются папки с их заметками.
-    fn note_names(&self) -> note_files::Names {
+    pub(crate) fn note_names(&self) -> note_files::Names {
         let nodes = self.canvas.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
         nodes.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect()
     }

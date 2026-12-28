@@ -10,7 +10,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{markdown::Link, model::USER_ROOT_ID, note_files::{Names, NoteFiles, Vault, ATTACHMENTS}, note_orders, sessions::SessionLink};
+use super::{markdown::Link, model::USER_ROOT_ID, note_files::{file_name, Names, NoteFiles, Vault, ATTACHMENTS}, note_orders, sessions::SessionLink};
 use crate::app::id::unique_id;
 
 /// Заметка, которой не дали названия, показывается по первой строке.
@@ -114,6 +114,19 @@ pub struct Imported {
     notes: Vec<Note>,
     files: usize,
     skipped: usize,
+}
+
+impl Imported {
+    /// Заметки из копии Polygram возвращаются к своим узлам: папка первого уровня названа по узлу.
+    pub fn at_home(mut self, names: &Names) -> Self {
+        for note in &mut self.notes {
+            let (top, rest) = note.folder.split_once('/').unwrap_or((&note.folder, ""));
+            if let Some((id, _)) = names.iter().filter(|(_, name)| !top.is_empty() && file_name(name) == top).min() {
+                (note.owner, note.folder) = (id.clone(), rest.to_owned());
+            }
+        }
+        self
+    }
 }
 
 pub(super) fn clean_title(title: &str) -> String {
@@ -433,17 +446,20 @@ impl Notes {
 
     /// Добавляет загруженные заметки. Уже загруженные раньше не трогает: их могли изменить здесь.
     pub fn adopt(&mut self, owner: &str, imported: Imported) {
-        let known: HashSet<(String, String)> =
-            self.items.values().filter(|note| note.owner == owner).map(|note| (note.folder.clone(), note.title.clone())).collect();
+        let known: HashSet<(String, String, String)> =
+            self.items.values().map(|note| (note.owner.clone(), note.folder.clone(), note.title.clone())).collect();
         let (mut added, mut kept) = (0, 0);
-        for note in imported.notes {
-            if known.contains(&(note.folder.clone(), note.title.clone())) {
+        for mut note in imported.notes {
+            if note.owner.is_empty() {
+                owner.clone_into(&mut note.owner);
+            }
+            if known.contains(&(note.owner.clone(), note.folder.clone(), note.title.clone())) {
                 kept += 1;
                 continue;
             }
             let id = unique_id("note");
             self.disk.changed.insert(id.clone(), false);
-            self.items.insert(id, Arc::new(Note { owner: owner.to_owned(), ..note }));
+            self.items.insert(id, Arc::new(note));
             added += 1;
         }
         self.revision += 1;

@@ -23,7 +23,7 @@ use run::{Event, Run};
 pub use approval::Approval;
 pub(crate) use approval::{render_autopilot, ASKED};
 pub(crate) use connect::render as render_connect;
-pub(crate) use link::{render_confirmation as render_device_link, render_devices, render_internet_backups};
+pub(crate) use link::{render_confirmation as render_device_link, render_devices, render_drive, render_internet_backups};
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.

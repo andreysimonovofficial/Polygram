@@ -37,6 +37,9 @@ pub(super) struct Listing {
     pub(super) email: String,
     pub(super) me: String,
     pub(super) devices: Vec<Device>,
+    /// Владелец открыл Polygram свой Google Диск.
+    #[serde(default)]
+    pub(super) drive: bool,
 }
 
 type Transport = Arc<dyn Fn(&str, &JsonValue) -> Result<JsonValue, Failure> + Send + Sync>;
@@ -67,8 +70,12 @@ impl Api {
         (self.0)("remove", &json!({ "id": id })).map(|_| ())
     }
 
+    pub(super) fn call(&self, path: &str, body: &JsonValue) -> Result<JsonValue, Failure> {
+        (self.0)(path, body)
+    }
+
     pub(super) fn backup(&self, action: &str, body: &JsonValue) -> Result<JsonValue, Failure> {
-        (self.0)(&format!("backup/{action}"), body)
+        self.call(&format!("backup/{action}"), body)
     }
 
     /// Сообщение Polygram на другом устройстве и его ответ. Ошибка — сообщение не дошло.

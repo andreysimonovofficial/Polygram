@@ -4,7 +4,8 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { Account } from "./account.js";
 import { challenge, digest, random } from "./crypto.js";
-import { SignInError, googleUrl, googleUser } from "./google.js";
+import { LOGIN_MS } from "./drive.js";
+import { SignInError, googleUrl, googleUser, revoke } from "./google.js";
 import { Once, keep, take } from "./once.js";
 import { consent, message } from "./pages.js";
 
@@ -14,7 +15,6 @@ const ISSUER = "https://account.polygram.id";
 const RESOURCE = "https://mcp.polygram.id/mcp";
 const SCOPE = "map";
 const MAX_BODY = 1024 * 1024;
-const LOGIN_MS = 10 * 60_000;
 const CODE_MS = 60_000;
 const COOKIE = "__Host-polygram-login";
 const DEVICE = /^Bearer pgd_([0-9a-f]{64})_([0-9a-f]{64})$/;
@@ -53,6 +53,7 @@ export default {
       if (pathname === "/authorize") return await authorize(request, env);
       if (pathname === "/google") return await google(request, env);
       if (pathname === "/app" && request.method === "GET") return await app(request, env);
+      if (pathname === "/drive" && request.method === "GET") return await drive(request, env);
       if (pathname === "/app/token" && request.method === "POST") return await appToken(request, env);
       if (pathname.startsWith("/device/")) return await device(request, env);
     } catch (error) {
@@ -92,6 +93,7 @@ async function google(request, env) {
   const { searchParams } = new URL(request.url);
   const state = searchParams.get("state") ?? "";
   if (state.startsWith("app.")) return appSignedIn(request, env, state);
+  if (state.startsWith("drive.")) return driveAllowed(request, env, state);
   const oauth = authorization.getOAuthApi(env);
   const { request: asked, data, headers } = await oauth.finishUpstream(request);
   if (searchParams.get("error") || !searchParams.get("code")) {
@@ -112,24 +114,57 @@ async function app(request, env) {
   const [proof, port, back] = [query.get("challenge") ?? "", Number(query.get("port")), query.get("state") ?? ""];
   const valid = /^[\w-]{43}$/.test(proof) && Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{16,128}$/.test(back);
   if (!valid) return message("Вход не удался", "Откройте вход кнопкой в Polygram.", 400);
-  const [state, browser] = [`app.${random()}`, random()];
+  return toGoogle(env, "app", { proof, port, back });
+}
+
+/** Отправляет человека в Google и запоминает, какой браузер начал вход. */
+async function toGoogle(env, kind, login) {
+  const [state, browser] = [`${kind}.${random()}`, random()];
   const secrets = { nonce: random(), verifier: random() };
-  await keep(env, state, { ...secrets, proof, port, back, browser: await digest(browser) }, LOGIN_MS);
+  await keep(env, state, { ...login, ...secrets, browser: await digest(browser) }, LOGIN_MS);
   return new Response(null, { status: 302, headers: {
-    Location: await googleUrl(env, { state, ...secrets }),
+    Location: await googleUrl(env, { state, ...secrets, drive: login.email }),
     "Set-Cookie": `${COOKIE}=${browser}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${LOGIN_MS / 1000}`,
     "Cache-Control": "no-store",
   } });
 }
 
-async function appSignedIn(request, env, state) {
-  const query = new URL(request.url).searchParams;
+async function fromGoogle(request, env, state) {
   const login = await take(env, state);
   const browser = new RegExp(`(?:^|; )${COOKIE}=([0-9a-f]{64})(?:;|$)`).exec(request.headers.get("Cookie") ?? "")?.[1];
   // Завершить вход может только тот браузер, который его начал.
   if (!login || !browser || (await digest(browser)) !== login.browser) {
     throw new SignInError("Страница входа устарела. Нажмите «Войти» в Polygram ещё раз.");
   }
+  return login;
+}
+
+/** Устройство попросило доступ к Диску: открыть его может только владелец этого же аккаунта. */
+async function drive(request, env) {
+  const ticket = await take(env, `ticket.${new URL(request.url).searchParams.get("ticket")}`);
+  if (!ticket) return message("Google Диск не подключён", "Страница устарела. Нажмите «Подключить» в Polygram ещё раз.", 400);
+  return toGoogle(env, "drive", ticket);
+}
+
+async function driveAllowed(request, env, state) {
+  const query = new URL(request.url).searchParams;
+  const login = await fromGoogle(request, env, state);
+  const failed = (reason) => message("Google Диск не подключён", reason, 400);
+  if (query.get("error") || !query.get("code")) return failed("Доступ не разрешён. Заметки остаются на этом компьютере.");
+  const user = await googleUser(env, query.get("code"), login);
+  const owner = account(env, user.id);
+  if (owner.id.toString() !== login.account) {
+    if (user.refresh) await revoke(user.refresh);
+    return failed("Это другой аккаунт Google. Выберите тот, с которым Вы вошли в Polygram.");
+  }
+  if (!user.refresh || !user.drive) return failed("На странице Google отметьте разрешение на файлы Polygram и повторите.");
+  if (!(await owner.linkDrive(user.refresh))) return failed("Этот компьютер отключён от аккаунта. Войдите в Polygram снова.");
+  return message("Google Диск подключён", "Вернитесь в Polygram, эту страницу можно закрыть.");
+}
+
+async function appSignedIn(request, env, state) {
+  const query = new URL(request.url).searchParams;
+  const login = await fromGoogle(request, env, state);
   const back = new URL(`http://127.0.0.1:${login.port}/`);
   back.searchParams.set("state", login.back);
   if (query.get("error") || !query.get("code")) {

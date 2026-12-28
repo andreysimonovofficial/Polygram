@@ -10,6 +10,7 @@ const MCP = "https://mcp.polygram.id/mcp";
 const b64 = (value) => Buffer.from(value).toString("base64url");
 const s256 = (value) => createHash("sha256").update(value).digest("base64url");
 let worker;
+const revoked = new Set();
 
 before(async () => {
   const { outputFiles } = await build({
@@ -32,10 +33,21 @@ before(async () => {
     },
     // Код от подставного Google и есть сведения о вошедшем: тесты не мешают друг другу.
     async outboundService(request) {
+      if (request.url === "https://oauth2.googleapis.com/revoke") {
+        revoked.add(new URLSearchParams(await request.text()).get("token"));
+        return new Response("{}");
+      }
       if (request.url !== "https://oauth2.googleapis.com/token") return new Response("unexpected", { status: 500 });
       const form = new URLSearchParams(await request.text());
-      if (!form.get("code_verifier") || form.get("client_secret") !== "test-only") return new Response("refused", { status: 400 });
-      return Response.json({ id_token: `x.${form.get("code")}.x` });
+      if (form.get("client_secret") !== "test-only") return new Response("refused", { status: 400 });
+      if (form.get("grant_type") === "refresh_token") {
+        return revoked.has(form.get("refresh_token"))
+          ? Response.json({ error: "invalid_grant" }, { status: 400 })
+          : Response.json({ access_token: `ключ ${form.get("refresh_token")}`, expires_in: 3600 });
+      }
+      if (!form.get("code_verifier")) return new Response("refused", { status: 400 });
+      const { refresh, scope } = JSON.parse(Buffer.from(form.get("code"), "base64url"));
+      return Response.json({ id_token: `x.${form.get("code")}.x`, refresh_token: refresh, scope });
     },
   }));
   await worker.ready;
@@ -203,6 +215,53 @@ describe("аккаунт", { concurrency: true }, () => {
 
   it("отказ владельца возвращается агенту", async () => {
     assert.equal((await agent("gleb", "deny")).searchParams.get("error"), "access_denied");
+  });
+});
+
+describe("Google Диск", () => {
+  const scope = "openid https://www.googleapis.com/auth/drive.file";
+  const start = async (device) => go((await (await call(device, "drive/start", {})).json()).url);
+  const token = async (device) => (await call(device, "drive/token", {})).json();
+  /** Устройство не ждёт, пока Google закроет доступ. */
+  const closed = async (key) => {
+    for (let wait = 0; wait < 100 && !revoked.has(key); wait++) await new Promise((done) => setTimeout(done, 20));
+    assert.ok(revoked.has(key));
+  };
+
+  it("доступ открывает только владелец аккаунта, закрывается он и у Google", async () => {
+    const [laptop, other] = [await signIn("disk", "Ноутбук"), await signIn("disk", "Сервер")];
+    const { url } = await (await call(laptop, "drive/start", {})).json();
+    const started = await go(url);
+    const asked = new URL(started.headers.get("Location")).searchParams;
+    assert.ok(asked.get("scope").endsWith("/auth/drive.file") && asked.get("access_type") === "offline");
+    assert.equal((await go(url)).status, 400, "ссылка действует один раз");
+    assert.equal((await google(started, "stranger", { refresh: "чужой", scope })).status, 400);
+    assert.ok(revoked.has("чужой"));
+    assert.equal((await google(await start(laptop), "disk", { refresh: "первый", scope }, "")).status, 400, "другой браузер");
+    assert.equal((await google(await start(laptop), "disk", { refresh: "первый", scope: "openid" })).status, 400, "галочка снята");
+    assert.deepEqual([(await list(laptop)).drive, await token(laptop)], [false, { linked: false }]);
+
+    const socket = await connect(other, "сервер");
+    assert.equal((await google(await start(laptop), "disk", { refresh: "свой", scope })).status, 200);
+    assert.ok(socket.changed > 0, "остальные устройства узнают сразу");
+    assert.equal((await list(other)).drive, true);
+    assert.deepEqual(await token(other), { linked: true, token: "ключ свой", seconds: 3600 });
+    assert.equal((await token(await signIn("disk-stranger", "Чужой"))).linked, false);
+
+    await call(other, "drive/unlink", {});
+    await closed("свой");
+    assert.deepEqual(await token(laptop), { linked: false });
+  });
+
+  it("закрытый в Google доступ не считается открытым, а с последним устройством исчезает", async () => {
+    const device = await signIn("disk-closed", "Ноутбук");
+    await google(await start(device), "disk-closed", { refresh: "закрытый", scope });
+    revoked.add("закрытый");
+    assert.equal((await token(device)).linked, false);
+    assert.equal((await list(device)).drive, false);
+    await google(await start(device), "disk-closed", { refresh: "последний", scope });
+    await call(device, "remove", {});
+    await closed("последний");
   });
 });
 

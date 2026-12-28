@@ -1,6 +1,6 @@
 // Копии карты владельца. Хранятся зашифрованными здесь, а ключ — отдельно, в KV: утечка одного хранилища ничего не раскрывает.
 // Получить копию может только устройство, на котором владелец вошёл через Google. Решение: ADR-017.
-import { digest, random } from "./crypto.js";
+import { bytes, digest, random } from "./crypto.js";
 
 const MAX_PART = 700 * 1024;
 const MAX_PARTS = 64;
@@ -11,7 +11,6 @@ const DAY = 24 * 3600_000;
 /** Столько последних копий хранится всегда, из более старых — по одной за день, но не дольше 30 дней. */
 const RECENT = 5;
 
-const bytes = (text) => Uint8Array.from(atob(text), (sign) => sign.charCodeAt(0));
 const base64 = (data) => {
   let text = "";
   for (let at = 0; at < data.length; at += 0x8000) text += String.fromCharCode(...data.subarray(at, at + 0x8000));

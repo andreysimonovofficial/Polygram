@@ -7,6 +7,8 @@ mod account;
 mod api;
 mod client;
 mod cloud;
+mod drive;
+mod drive_files;
 mod host;
 mod map;
 mod secure;
@@ -26,6 +28,7 @@ use client::{Failure, Newcomer, ServerInfo};
 use host::Host;
 use secure::Secret;
 pub(crate) use cloud::render_internet_backups;
+pub(crate) use drive::render_drive;
 pub(crate) use window::{render as render_devices, render_confirmation};
 
 use crate::app::{autostart, voice::key_store, PolygramApp};
@@ -53,6 +56,7 @@ pub(super) struct ClaudeLinks {
     account: Account,
     map: map::SharedMap,
     cloud: cloud::Cloud,
+    drive: drive::Drive,
     /// Ключ сервера, с которым этот компьютер уже познакомился.
     secret: Option<(String, Secret)>,
     info: Option<ServerInfo>,

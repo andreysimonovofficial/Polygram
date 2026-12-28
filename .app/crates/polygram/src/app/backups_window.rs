@@ -91,6 +91,8 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     ui.add_space(20.0);
     crate::app::claude::render_internet_backups(app, ui);
     ui.add_space(24.0);
+    crate::app::claude::render_drive(app, ui);
+    ui.add_space(24.0);
     design::section_title(ui, &theme, "Копии на этом компьютере");
     ui.add_space(6.0);
     let (mut make_backup, mut open_folder) = (false, false);
