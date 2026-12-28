@@ -497,6 +497,7 @@ impl PolygramApp {
         let seat = meeting.seats.get(&turn.node).cloned().unwrap_or_default();
         let session = self.sidebar.session(&turn.node, &seat.session);
         if session.is_some_and(|session| session.status.is_open()) {
+            self.speak_beginning(id, turn);
             return false;
         }
         let failed = session.is_none_or(|session| session.status == SessionStatus::Error);
@@ -552,7 +553,8 @@ impl PolygramApp {
             if let Some(last) = meeting.messages.last_mut() {
                 last.tasks = tasks;
             }
-            self.speak_line(id, &turn.node, &line, &text);
+            let rest = self.unspoken(&turn.asked, &text).to_owned();
+            self.speak_line(id, &turn.node, &line, &rest);
             if kind == LineKind::Summary {
                 if let Some(who) = self.approves_alone(&turn.node) {
                     let _ = self.approve_summary(id, &line, &who);

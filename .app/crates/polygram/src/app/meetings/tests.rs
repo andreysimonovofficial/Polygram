@@ -1,4 +1,4 @@
-use super::call::{Call, Report};
+use super::call::{beginning, Call, Report};
 use super::talk::{lead, without_name, Lead, Person};
 use super::*;
 use crate::app::sidebar::state::NodeAgentConfig;
@@ -335,6 +335,35 @@ fn everyone_introduces_themselves_in_a_call_and_answers_by_name() {
     assert!(app.sidebar.meetings[&id].round.is_none());
     app.end_meeting_call();
     assert!(app.meetings.call.is_none());
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn silence_in_a_call_is_explained_and_the_first_phrase_does_not_wait() {
+    let (mut app, directory) = company("meeting_wait");
+    let id = meet(&mut app, &["2", "3"], AGENT_ROOT_ID);
+    let report = directory.join("meeting.json");
+    app.open_meeting_call(&id, Call::new(&id, None, None, report.clone()));
+    let heard = serde_json::json!({ "state": "listening", "heard": ["Что с бюджетом?"] });
+    std::fs::write(&report, heard.to_string()).unwrap();
+    app.tick_meeting_call();
+    let call = app.meetings.call.as_ref().unwrap();
+    assert_eq!(call.spoken(), [(AGENT_ROOT_ID, "Слышу Вас, сейчас ответим.")]);
+    assert_eq!(lines(&app, &id).last().unwrap().2, "Что с бюджетом?", "ожидание в разговор не записано");
+    let call = app.meetings.call.as_mut().unwrap();
+    assert_eq!(call.silent_for(60), Some("Готовим ответ, ещё несколько секунд."));
+    assert_eq!(call.silent_for(5), None, "вторая фраза ждёт дольше");
+    assert_eq!(call.silent_for(60), Some("Ещё немного, ответ уже готовится."));
+    assert_eq!(call.silent_for(600), None, "третьей не бывает");
+
+    let start = "По Складу на карте двенадцать из двадцати.";
+    assert_eq!(beginning(&format!("{start} Не хвата")), Some(start));
+    assert_eq!(beginning(start), None, "фраза может продолжиться");
+    assert_eq!(beginning("Да. Не хвата"), None);
+    app.meetings.call.as_mut().unwrap().begin("word-1", start);
+    assert_eq!(app.unspoken("word-1", &format!("{start} Не хватает восьми.")).trim(), "Не хватает восьми.");
+    assert_eq!(app.unspoken("word-1", "Другой ответ."), "Другой ответ.");
+    assert_eq!(app.unspoken("word-2", start), start);
     let _ = std::fs::remove_dir_all(directory);
 }
 

@@ -180,10 +180,9 @@ fn view(app: &PolygramApp, meeting: Meeting) -> View {
     let (activity, partial) = app.meeting_progress(&meeting.id);
     let call = app.meetings.call.as_ref().filter(|call| call.id == meeting.id).map(|call| {
         let speaking = call.speaking();
-        let line = speaking.and_then(|(_, line)| meeting.messages.iter().rfind(|other| other.id == line));
         CallView {
             speaker: speaking.map(|(node, _)| node.to_owned()),
-            text: line.map(|line| line.text.clone()).unwrap_or_default(),
+            text: speaking.map(|(_, text)| text.to_owned()).unwrap_or_default(),
             level: call.report.voice_level,
             muted: call.muted,
             hearing: call.report.hearing,
@@ -362,7 +361,9 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
     ];
     let extra = extra.into_iter().filter(|shown| *shown).count() as f32 * 28.0;
     let top = ui.cursor().top();
-    let below = 136.0 + extra + if state_line.is_some() { 45.0 } else { 0.0 };
+    // Поля вокруг текста занимают 50; в узкой панели над кнопками стоит ещё строка с подписью.
+    let promise = if ui.available_width() - 50.0 < WIDE { 24.0 } else { 0.0 };
+    let below = 136.0 + extra + promise + if state_line.is_some() { 45.0 } else { 0.0 };
     let height = (ui.available_height() - below).max(0.0);
     ui.allocate_ui(Vec2::new(ui.available_width(), height), |ui| {
         ScrollArea::vertical().id_salt(("meeting", &view.meeting.id)).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
@@ -586,7 +587,6 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
             }
             let input = ui
                 .allocate_ui_with_layout(Vec2::new(ui.available_width(), 44.0), Layout::right_to_left(Align::Min), |ui| {
-                    pressed.dictate = composer::dictation_button(ui, &view.voice);
                     let listening = view.voice.dictation == crate::app::voice::DictationStep::Listening;
                     let hint = if listening { "Говорите…" } else { "Сообщение" };
                     ui.add_sized(
@@ -605,9 +605,20 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
                 state.mention_index = 0;
             }
             pressed.send = input.has_focus() && ui.input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
+            let promise = if answering { "Участники услышат этот ответ".to_owned() } else { view.promise(state.outgoing_target.as_deref()) };
+            // Рядом с кнопками подпись не помещается в узкую панель целиком.
+            let above = ui.available_width() < WIDE;
+            if above {
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::hover());
+                text::paint_single_line(ui, rect, &promise, style::regular(12.0), style::TEXT_MUTED);
+                response.on_hover_text(&promise);
+            }
             ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 28.0), Layout::right_to_left(Align::Center), |ui| {
                 pressed.send |= main_button(ui, "Отправить", true);
-                let promise = if answering { "Участники услышат этот ответ".to_owned() } else { view.promise(state.outgoing_target.as_deref()) };
+                pressed.dictate = composer::dictation_button(ui, &view.voice);
+                if above {
+                    return;
+                }
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
                 text::paint_single_line(ui, rect, &promise, style::regular(12.0), style::TEXT_MUTED);
                 response.on_hover_text(promise);

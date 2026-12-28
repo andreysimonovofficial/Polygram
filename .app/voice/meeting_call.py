@@ -1,7 +1,8 @@
 """Общий звонок Совещания: каждый участник говорит своим голосом, человека слышно всегда.
 
 Что говорить и кому слово, решает Polygram. Он присылает по строке JSON:
-`say` — реплика с номером и голосом, `hush` — замолчать, `mute` — выключить микрофон.
+`say` — реплика с номером и голосом, `hush` — замолчать, `mute` — выключить микрофон,
+`prepare` — озвучить заранее короткие фразы, которыми заполняется ожидание.
 Закрытый поток заканчивает звонок. Состояние звонка лежит в одном JSON-файле.
 """
 
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from audio import pcm16_level, refresh_devices
 from dictation import recognize
+from echo import is_self_echo
 from live_audio import LiveAudio
 from speech import windows_speech
 from status import write_json_atomic
@@ -34,6 +36,12 @@ SHORTEST_SOUND = 2_400
 # Сколько ждать начала речи и её продолжения, прежде чем текст прочитает другой голос.
 FIRST_SOUND = 5.0
 NEXT_SOUND = 4.0
+# Если голос не начался за это время, второй начинает готовить то же самое: звучит тот, кто раньше.
+SECOND_VOICE = 1.5
+# Запас речи до начала реплики. Здесь он больше, чем в разговоре с Поли: голос приходит неровно.
+LEAD = 0.5
+# Фраза, начавшаяся сразу после реплики, может быть её эхом.
+ECHO_START = 0.8
 
 
 # Вздох, «а» или «эм» рядом с микрофоном — не реплика. «Да», «угу» и «ага» остаются ответом.
@@ -127,24 +135,56 @@ class Speaker:
         self.live_only = False
 
     async def __call__(self, text, voice):
-        for read in (self._speech, self._read_aloud):
-            if self.live_only and read == self._speech:
-                continue
-            sounded = False
-            try:
-                async for data in in_time(read(stressed(text), voice)):
-                    sounded = True
+        tasks = []
+        try:
+            sound = await self._first(text, voice, tasks)
+            if sound is not None:
+                while (data := await sound.get()) is not None:
                     yield data
-            except Exception as exc:
-                from gemini_live import safe_error
-
-                print(f"Голос Gemini не ответил: {safe_error(exc)}", flush=True)
-                if read == self._speech:
-                    # Лимит или закрытый доступ за время звонка не изменятся.
-                    self.live_only = any(code in str(exc) for code in ("429", "403", "404"))
-            if sounded:
                 return
+        finally:
+            for task in tasks:
+                task.cancel()
         yield await asyncio.to_thread(windows_speech, text)
+
+    async def _first(self, text, voice, tasks):
+        """Звук того голоса, который ответил раньше, или None, если промолчали оба."""
+        readers = [self._read_aloud] if self.live_only else [self._speech, self._read_aloud]
+        started = asyncio.Queue()
+        running = 0
+        for read in readers:
+            tasks.append(asyncio.create_task(self._attempt(read, text, voice, started)))
+            running += 1
+            limit = None if read == readers[-1] else SECOND_VOICE
+            while running:
+                try:
+                    sound = await asyncio.wait_for(started.get(), limit)
+                except TimeoutError:
+                    break
+                if sound is not None:
+                    return sound
+                running -= 1
+        return None
+
+    async def _attempt(self, read, text, voice, started):
+        sound = asyncio.Queue()
+        sounded = False
+        try:
+            async for data in in_time(read(stressed(text), voice)):
+                sound.put_nowait(data)
+                if not sounded:
+                    sounded = True
+                    started.put_nowait(sound)
+        except Exception as exc:
+            from gemini_live import safe_error
+
+            print(f"Голос Gemini не ответил: {safe_error(exc)}", flush=True)
+            if read == self._speech:
+                # Лимит или закрытый доступ за время звонка не изменятся.
+                self.live_only = any(code in str(exc) for code in ("429", "403", "404"))
+        sound.put_nowait(None)
+        if not sounded:
+            started.put_nowait(None)
 
     async def _speech(self, text, voice):
         stream = await self.client.interactions.create(
@@ -184,6 +224,8 @@ class Line:
     def __init__(self, order, speaker):
         self.id = order["id"]
         self.text = order["text"]
+        # Фраза ожидания не нужна, если настоящий ответ уже пришёл.
+        self.filler = bool(order.get("filler"))
         self.sound = asyncio.Queue()
         self.task = asyncio.create_task(self._prepare(speaker, order["voice"]))
 
@@ -199,11 +241,13 @@ class Line:
 class MeetingCall:
     def __init__(self, path, audio=None, speaker=None, recognizer=recognize):
         self.path = Path(path)
-        self.audio = audio or LiveAudio(self)
+        self.audio = audio or LiveAudio(self, lead=LEAD)
         self.speaker = speaker or Speaker()
         self.recognizer = recognizer
         self.lines = asyncio.Queue()
         self.waiting = []
+        self.phrases_ready = {}
+        self.preparing = None
         self.phrases = Phrases()
         self.free = asyncio.Event()
         self.free.set()
@@ -233,22 +277,43 @@ class MeetingCall:
                 task.result()
         finally:
             self.hush()
-            for task in [orders, *tasks]:
+            for task in [orders, *tasks, *filter(None, [self.preparing])]:
                 task.cancel()
             self.audio.close()
 
     async def _obey(self, orders):
         while (order := await orders.get()) is not None:
             if say := order.get("say"):
-                line = Line(say, self.speaker)
+                line = Line(say, self._voice)
                 self.waiting.append(line)
                 self.lines.put_nowait(line)
+            if phrases := order.get("prepare"):
+                self.preparing = asyncio.create_task(self._prepare(phrases))
             if order.get("hush"):
                 self.hush()
             if "mute" in order:
                 self.muted = bool(order["mute"])
                 self.phrases.reset()
                 self._breathe()
+
+    async def _prepare(self, phrases):
+        """Озвучивает фразы ожидания по одной и после первой реплики: её ждут больше."""
+        while not self.report["speaking"] and not self.report["done"]:
+            await asyncio.sleep(0.1)
+        for phrase in phrases:
+            try:
+                sound = [data async for data in self.speaker(phrase["text"], phrase["voice"])]
+                self.phrases_ready[phrase["voice"], phrase["text"]] = sound
+            except Exception as exc:
+                print(f"Фраза ожидания не готова: {exc}", flush=True)
+
+    async def _voice(self, text, voice):
+        if ready := self.phrases_ready.get((voice, text)):
+            for data in ready:
+                yield data
+            return
+        async for data in self.speaker(text, voice):
+            yield data
 
     def hush(self):
         """Обрывает звук и забывает всё, что ещё не прозвучало."""
@@ -289,9 +354,13 @@ class MeetingCall:
             self._breathe()
 
     async def _recognize(self, phrase):
+        # Микрофон 16 кГц: по длине видно, когда фраза началась.
+        began = time.monotonic() - len(phrase) / 32_000
+        echo = began - self.audio.playback_ended < ECHO_START + self.audio.delay
+        spoken = f"{self.audio.previous_text} {self.audio.assistant_text}"
         try:
             text, _ = await asyncio.to_thread(self.recognizer, phrase)
-            if is_said(text):
+            if is_said(text) and not (echo and is_self_echo(text, spoken)):
                 self.report["heard"].append(text.strip())
         except Exception as exc:
             from gemini_live import safe_error
@@ -306,6 +375,11 @@ class MeetingCall:
             line = await self.lines.get()
             await self.free.wait()
             if line not in self.waiting:
+                continue
+            if line.filler and any(not other.filler for other in self.waiting):
+                line.task.cancel()
+                self.waiting.remove(line)
+                self.report["done"].append(line.id)
                 continue
             self.playback = asyncio.create_task(self._play(line))
             try:

@@ -10,12 +10,20 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{LineKind, Round};
-use crate::app::{persistence, PolygramApp};
+use super::{talk, LineKind, Part, Round, Turn};
+use crate::app::sidebar::model::AGENT_ROOT_ID;
+use crate::app::{id::unique_id, persistence, PolygramApp};
 
 /// Одна реплика звучит, вторая готова. Больше вперёд не готовим: человек может перебить.
 const AHEAD: usize = 2;
 const READ: Duration = Duration::from_millis(80);
+/// Тишина, после которой человеку говорят, что ответ готовится, и такая же перед вторым разом.
+const SILENCE: Duration = Duration::from_secs(4);
+const SILENCE_AGAIN: Duration = Duration::from_secs(10);
+const HEARD: &str = "Слышу Вас, сейчас ответим.";
+const WAITS: [&str; 2] = ["Готовим ответ, ещё несколько секунд.", "Ещё немного, ответ уже готовится."];
+/// Начало реплики звучит, пока пишется остальное. Короче этого фраза ещё не кончилась.
+const FIRST_PHRASE: usize = 30;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -40,11 +48,24 @@ pub(crate) struct Call {
     path: PathBuf,
     pub(crate) report: Report,
     heard: usize,
-    /// Реплики, отправленные на озвучивание: номер, узел.
-    queue: Vec<(String, String)>,
+    /// Реплики, отправленные на озвучивание.
+    queue: Vec<Spoken>,
+    /// Начало реплики, которое прозвучало раньше остального: номер просьбы и слова.
+    begun: Option<(String, String)>,
+    /// С какого времени все молчат и сколько раз об ожидании уже сказано.
+    silent: Option<Instant>,
+    waits: usize,
     introduced: BTreeSet<String>,
     pub(crate) muted: bool,
     read: Option<Instant>,
+}
+
+struct Spoken {
+    line: String,
+    node: String,
+    text: String,
+    /// Целая реплика участника, а не её начало и не фраза ожидания.
+    whole: bool,
 }
 
 impl Call {
@@ -57,6 +78,9 @@ impl Call {
             report: Report { state: "starting".to_owned(), ..Report::default() },
             heard: 0,
             queue: Vec::new(),
+            begun: None,
+            silent: None,
+            waits: 0,
             introduced: BTreeSet::new(),
             muted: false,
             read: None,
@@ -72,12 +96,50 @@ impl Call {
 
     /// Чей голос звучит и что он говорит.
     pub(crate) fn speaking(&self) -> Option<(&str, &str)> {
-        let (line, node) = self.queue.iter().find(|(line, _)| *line == self.report.speaking)?;
-        Some((node, line))
+        let spoken = self.queue.iter().find(|spoken| spoken.line == self.report.speaking)?;
+        Some((&spoken.node, &spoken.text))
+    }
+
+    fn say(&mut self, line: &str, node: &str, voice: &str, text: &str, whole: bool, filler: bool) {
+        self.queue.push(Spoken { line: line.to_owned(), node: node.to_owned(), text: text.to_owned(), whole });
+        self.send(json!({ "say": { "id": line, "voice": voice, "text": text, "filler": filler } }));
+        self.silent = None;
+    }
+
+    /// Пора ли сказать, что ответ готовится. Больше двух раз за одно ожидание это не повторяется.
+    fn wait_phrase(&mut self) -> Option<&'static str> {
+        if self.report.state != "listening" || self.report.hearing || !self.queue.is_empty() {
+            self.silent = None;
+            return None;
+        }
+        let silent = *self.silent.get_or_insert_with(Instant::now);
+        let patience = if self.waits == 0 { SILENCE } else { SILENCE_AGAIN };
+        let phrase = WAITS.get(self.waits).filter(|_| silent.elapsed() >= patience)?;
+        self.waits += 1;
+        Some(phrase)
+    }
+
+    #[cfg(test)]
+    pub(super) fn spoken(&self) -> Vec<(&str, &str)> {
+        self.queue.iter().map(|spoken| (spoken.node.as_str(), spoken.text.as_str())).collect()
+    }
+
+    /// Проверка ожидания, как будто все молчат уже столько секунд.
+    #[cfg(test)]
+    pub(super) fn silent_for(&mut self, seconds: u64) -> Option<&'static str> {
+        self.queue.clear();
+        self.silent = Instant::now().checked_sub(Duration::from_secs(seconds));
+        self.wait_phrase()
+    }
+
+    #[cfg(test)]
+    pub(super) fn begin(&mut self, asked: &str, text: &str) {
+        self.begun = Some((asked.to_owned(), text.to_owned()));
     }
 
     fn hush(&mut self) {
         self.queue.clear();
+        self.begun = None;
         self.send(json!({ "hush": true }));
     }
 
@@ -97,7 +159,7 @@ impl Call {
             return Err("Звонок прервался. Попробуйте ещё раз.".to_owned());
         }
         let done = &self.report.done;
-        self.queue.retain(|(line, _)| !done.contains(line));
+        self.queue.retain(|spoken| !done.contains(&spoken.line));
         let said = self.report.heard.get(self.heard..).unwrap_or_default().to_vec();
         self.heard += said.len();
         Ok(said)
@@ -110,6 +172,13 @@ impl Call {
         }
         let _ = std::fs::remove_file(&self.path);
     }
+}
+
+/// Законченное начало ещё не дописанной реплики: дальше уже начата следующая фраза.
+pub(super) fn beginning(partial: &str) -> Option<&str> {
+    let ends = partial.char_indices().enumerate().filter(|(count, (_, sign))| *count + 1 >= FIRST_PHRASE && ".!?…".contains(*sign));
+    let mut ends = ends.map(|(_, (at, sign))| at + sign.len_utf8());
+    ends.find(|end| partial[*end..].starts_with(char::is_whitespace)).map(|end| &partial[..end])
 }
 
 /// Голос не читает знаки разметки.
@@ -136,7 +205,7 @@ impl PolygramApp {
     }
 
     pub(super) fn call_is_ahead(&self, id: &str) -> bool {
-        self.meetings.call.as_ref().is_some_and(|call| call.id == id && (call.queue.len() >= AHEAD || call.report.hearing))
+        self.meetings.call.as_ref().is_some_and(|call| call.id == id && (call.queue.iter().filter(|spoken| spoken.whole).count() >= AHEAD || call.report.hearing))
     }
 
     pub(super) fn speak_line(&mut self, id: &str, node: &str, line: &str, text: &str) {
@@ -147,8 +216,48 @@ impl PolygramApp {
         let text = spoken(text);
         if let Some(call) = self.meetings.call.as_mut().filter(|_| !text.is_empty()) {
             call.introduced.insert(node.to_owned());
-            call.queue.push((line.to_owned(), node.to_owned()));
-            call.send(json!({ "say": { "id": line, "voice": voice, "text": text } }));
+            call.waits = 0;
+            call.say(line, node, voice, &text, true, false);
+        }
+    }
+
+    /// Первая фраза участника звучит сразу, пока он дописывает остальное.
+    pub(super) fn speak_beginning(&mut self, id: &str, turn: &Turn) {
+        let begun = |call: &Call| call.begun.as_ref().is_some_and(|(asked, _)| *asked == turn.asked);
+        if turn.part != Part::Speak || !self.meetings.call.as_ref().is_some_and(|call| call.id == id && !call.report.hearing && !begun(call)) {
+            return;
+        }
+        let name = self.person_name(&turn.node).unwrap_or_default();
+        let Some(partial) = self.meeting_progress(id).1.map(|text| talk::without_name(&text, &name)) else { return };
+        let Some(phrase) = beginning(&partial) else { return };
+        let (voice, text) = (self.voice_of(&turn.node), spoken(phrase));
+        if let Some(call) = self.meetings.call.as_mut().filter(|_| !text.is_empty()) {
+            call.begun = Some((turn.asked.clone(), phrase.to_owned()));
+            call.waits = 0;
+            call.say(&format!("{}:start", turn.asked), &turn.node, voice, &text, false, false);
+        }
+    }
+
+    /// Остаток реплики: её начало уже прозвучало.
+    pub(super) fn unspoken<'a>(&self, asked: &str, text: &'a str) -> &'a str {
+        let begun = self.meetings.call.as_ref().and_then(|call| call.begun.as_ref()).filter(|(turn, _)| turn == asked);
+        begun.and_then(|(_, start)| text.strip_prefix(start.as_str())).unwrap_or(text)
+    }
+
+    /// Кто говорит об ожидании: Поли, без неё ведущий, а без ведущего первый агент.
+    fn call_host(&self, id: &str) -> Option<String> {
+        let meeting = self.sidebar.meetings.get(id)?;
+        let agents: Vec<String> = meeting.people().into_iter().filter(|node| self.is_agent(node)).collect();
+        let host = [AGENT_ROOT_ID, meeting.chair.as_str()].into_iter().find(|node| agents.iter().any(|agent| agent == node));
+        host.map(str::to_owned).or_else(|| agents.first().cloned())
+    }
+
+    /// Фраза ожидания звучит, но в разговор не записывается.
+    fn say_waiting(&mut self, id: &str, text: &str) {
+        let Some(host) = self.call_host(id) else { return };
+        let voice = self.voice_of(&host);
+        if let Some(call) = &mut self.meetings.call {
+            call.say(&unique_id("wait"), &host, voice, text, false, true);
         }
     }
 
@@ -174,6 +283,12 @@ impl PolygramApp {
         // Голоса закрепляются все сразу: на экране они видны до первой реплики.
         for node in meeting.people().iter().filter(|node| self.is_agent(node)).cloned().collect::<Vec<_>>() {
             self.voice_of(&node);
+        }
+        if let Some(voice) = self.call_host(id).map(|host| self.voice_of(&host)) {
+            let phrases: Vec<_> = [HEARD, WAITS[0], WAITS[1]].iter().map(|text| json!({ "voice": voice, "text": text })).collect();
+            if let Some(call) = &mut self.meetings.call {
+                call.send(json!({ "prepare": phrases }));
+            }
         }
         let left = self.agents_of(&meeting);
         if let Some(name) = self.person_name(&meeting.chair).filter(|_| self.is_agent(&meeting.chair)) {
@@ -251,6 +366,18 @@ impl PolygramApp {
         if !said.is_empty() {
             let to = self.addressed(&id, &said);
             self.say_in_meeting(&id, &said, to.as_deref());
+            if self.sidebar.meetings.get(&id).is_some_and(|meeting| meeting.round.is_some()) {
+                if let Some(call) = &mut self.meetings.call {
+                    call.waits = 0;
+                }
+                self.say_waiting(&id, HEARD);
+            }
+        }
+        // Пока ждут разрешения человека, обещать скорый ответ нельзя.
+        let thinks = self.sidebar.meetings.get(&id).is_some_and(|meeting| meeting.round.is_some() && !self.sidebar.meeting_waits(meeting));
+        let phrase = self.meetings.call.as_mut().filter(|_| thinks).and_then(Call::wait_phrase);
+        if let Some(phrase) = phrase {
+            self.say_waiting(&id, phrase);
         }
     }
 }

@@ -6,8 +6,8 @@ import threading
 import time
 from functools import partial
 
-from audio import Resampler, open_stream, pcm16_level, phone_ring, without_ring
-from echo import BARGE_IN, SUPPRESS, WAIT, EchoGate
+from audio import Loudness, Resampler, open_stream, pcm16_level, pcm16_rms, phone_ring, without_ring
+from echo import BARGE_IN, SUPPRESS, WAIT, EchoGate, EchoLevel
 
 
 # Звук из колонок доходит до микрофона с опозданием: столько ждём после конца речи.
@@ -26,6 +26,10 @@ SPEECH_LEVEL = 0.08
 SPEECH_CHUNKS = 5
 # Гудок ещё слышен в комнате, когда он уже кончился.
 RING_ECHO = 0.5
+# Столько речи копится до начала: иначе каждая задержка сети слышна как обрыв.
+LEAD = 0.25
+# Больше устройство не задерживает; невозможное значение драйвера не должно глушить микрофон.
+MOST_DELAY = 0.5
 
 
 class LiveAudio:
@@ -37,10 +41,18 @@ class LiveAudio:
     ограничение вырезает куски речи.
     """
 
-    def __init__(self, status, speech_enabled=True, echo_gate=None):
+    def __init__(self, status, speech_enabled=True, echo_gate=None, lead=LEAD):
         self.status = status
         self.speech_enabled = speech_enabled
         self.echo_gate = echo_gate or EchoGate()
+        self.echo_level = EchoLevel()
+        self.wanted_lead = lead
+        # Запас, громкость и задержка относятся к настоящему устройству, их задаёт start().
+        self.lead = 0.0
+        self.loudness = None
+        self.delay = 0.0
+        self.hold_until = 0.0
+        self.buffered = 0
         self.playback_active = False
         self.assistant_text = ""
         self.previous_text = ""
@@ -85,6 +97,10 @@ class LiveAudio:
                 own_rate,
                 self._speak_at,
             )
+            self.lead = self.wanted_lead
+            self.loudness = Loudness()
+            delays = (getattr(stream, "latency", 0.0) for stream in (self.input_stream, self.output_stream))
+            self.delay = min(MOST_DELAY, sum(delay for delay in delays if isinstance(delay, float)))
             self.ring = phone_ring(self.to_speaker.target)
 
     def _listen_at(self, rate):
@@ -131,9 +147,16 @@ class LiveAudio:
         self.stop_ringing()
         if not self.playback_active:
             self.barge_buffer.clear()
+            self.hold_until = time.monotonic() + self.lead if self.lead else 0.0
         self.playback_active = True
         self.barging = False
-        self.playback_chunks.put(self.to_speaker.convert(bytes(data)))
+        data = bytes(data)
+        if self.loudness:
+            data = self.loudness.convert(data)
+        data = self.to_speaker.convert(data)
+        with self.playback_lock:
+            self.buffered += len(data)
+            self.playback_chunks.put(data)
 
     def end_turn(self):
         """Ответ закончен или прерван сервером: следующий звук относится к новому."""
@@ -161,6 +184,7 @@ class LiveAudio:
         self._finish_playback()
         with self.playback_lock:
             self.playback_remainder = b""
+            self.buffered = 0
             while not self.playback_chunks.empty():
                 try:
                     self.playback_chunks.get_nowait()
@@ -170,7 +194,7 @@ class LiveAudio:
     def _finish_playback(self):
         self.playback_active = False
         self.playback_ended = time.monotonic()
-        self.echo_grace_until = self.playback_ended + ECHO_GRACE
+        self.echo_grace_until = self.playback_ended + ECHO_GRACE + self.delay
 
     def _input_callback(self, indata, frames, time_info, stream_status):
         if not self.active:
@@ -196,7 +220,7 @@ class LiveAudio:
         if self.barging or not gated:
             # Короткий ответ сразу после Поли не теряется.
             for received, chunk in self.barge_buffer:
-                if received >= self.playback_ended + ECHO_TAIL:
+                if received >= self.playback_ended + ECHO_TAIL + self.delay:
                     self._enqueue_input(chunk)
             self.barge_buffer.clear()
             self._enqueue_input(data)
@@ -206,7 +230,11 @@ class LiveAudio:
         decision = self.echo_gate.process(
             data, f"{self.previous_text} {self.assistant_text}"
         )
+        if self.playback_active:
+            self.echo_level.add(pcm16_rms(data) if len(data) % 2 == 0 else 0.0)
         if decision == BARGE_IN and self.playback_active and not self.assistant_text.strip():
+            decision = WAIT
+        if decision == BARGE_IN and self.playback_active and not self.echo_level.person_speaks():
             decision = WAIT
         if decision == BARGE_IN:
             self.barging = True
@@ -240,7 +268,9 @@ class LiveAudio:
                 outdata[:] = b"\x00" * required
                 return
             data = bytearray()
-            while len(data) < required:
+            if self.hold_until and (self.buffered >= self.lead * self.to_speaker.target * 2 or time.monotonic() >= self.hold_until):
+                self.hold_until = 0.0
+            while len(data) < required and not self.hold_until:
                 if not self.playback_remainder:
                     try:
                         self.playback_remainder = self.playback_chunks.get_nowait()
@@ -249,6 +279,8 @@ class LiveAudio:
                 take = min(required - len(data), len(self.playback_remainder))
                 data.extend(self.playback_remainder[:take])
                 self.playback_remainder = self.playback_remainder[take:]
+            self.buffered -= len(data)
+            self.echo_level.played(pcm16_rms(data) if len(data) % 2 == 0 else 0.0)
             if ring := self.ring:
                 while len(data) < required:
                     piece = ring[self.ring_place:self.ring_place + required - len(data)]

@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from echo import BARGE_IN, SUPPRESS, WAIT, is_self_echo, speech_decision
+from echo import BARGE_IN, SUPPRESS, WAIT, EchoLevel, is_self_echo, speech_decision
 from live_audio import LiveAudio
 
 
@@ -33,6 +33,34 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(speech_decision("", spoken), WAIT)
         for heard in ("стоп", "расскажи про продажи", "подробнее"):
             self.assertEqual(speech_decision(heard, spoken), BARGE_IN, heard)
+
+    def test_speakers_do_not_interrupt_but_a_louder_person_does(self):
+        import random
+
+        chance = random.Random(1)
+        for share in (0.05, 0.3, 1.2):
+            for delay in (2, 5, 9):
+                level = EchoLevel()
+                sound = [chance.choice((0.0, 0.05, 0.1, 0.2)) for _ in range(400)]
+                for index, playing in enumerate(sound):
+                    level.played(playing)
+                    level.add(share * sound[index - delay] if index >= delay else 0.0)
+                    if index > 60:
+                        self.assertFalse(level.person_speaks(), (share, delay, index))
+                for index in range(12):
+                    level.played(sound[index])
+                    level.add(share * sound[index] + 0.25 * max(share, 0.3))
+                self.assertTrue(level.person_speaks(), (share, delay))
+
+    async def test_misheard_echo_does_not_stop_poly(self):
+        audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([BARGE_IN]))
+        audio.echo_level.person_speaks = lambda: False
+        audio.play(b"model1")
+        audio.set_assistant_text("Поли слушает вас")
+        audio._route_input(b"echo")
+        self.assertFalse(audio.barging)
+        self.assertTrue(audio.playback_active)
+        audio.close()
 
     async def test_rest_of_interrupted_answer_is_not_played(self):
         audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([BARGE_IN]))

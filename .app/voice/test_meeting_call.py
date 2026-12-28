@@ -22,6 +22,9 @@ class FakeAudio:
         self.barging = False
         self.played = []
         self.closed = False
+        self.playback_ended = -100.0
+        self.delay = 0.0
+        self.previous_text = self.assistant_text = ""
 
     def start(self):
         pass
@@ -39,7 +42,7 @@ class FakeAudio:
         self.barging = False
 
     def set_assistant_text(self, text):
-        self.text = text
+        self.assistant_text = text
 
     def clear_playback(self):
         self.playback_active = False
@@ -154,6 +157,35 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
         for text in ("Да", "Угу", "Ага.", "Нет", "А почему?", "5", "Я"):
             self.assertTrue(is_said(text), text)
 
+    async def test_waiting_phrase_is_ready_and_gives_way_to_the_answer(self):
+        phrase = {"voice": "Sulafat", "text": "Слышу Вас. Сейчас ответим."}
+        self.orders.put_nowait({"prepare": [phrase]})
+        self.say("1", "Charon")
+        await self.until(lambda: self.call.phrases_ready)
+        asked = len(self.voices)
+        self.orders.put_nowait({"say": {"id": "wait", "filler": True, **phrase}})
+        await self.until(lambda: "wait" in self.call.report["done"])
+        self.assertEqual(len(self.voices), asked, "готовая фраза озвучена один раз")
+        played = len(self.audio.played)
+        self.call.free.clear()
+        self.orders.put_nowait({"say": {"id": "late", "filler": True, **phrase}})
+        self.say("2", "Kore")
+        await self.until(lambda: len(self.call.waiting) == 2)
+        self.call.free.set()
+        await self.until(lambda: {"late", "2"} <= set(self.call.report["done"]))
+        self.assertEqual(len(self.audio.played), played + 1, "вместо ожидания прозвучал ответ")
+
+    async def test_own_voice_from_the_speakers_is_not_a_message(self):
+        import time
+
+        self.audio.assistant_text = "Склад просит: Маркетинг, а бюджет?"
+        self.audio.playback_ended = time.monotonic()
+        await self.call._recognize(LOUD * 6)
+        self.assertEqual(self.call.report["heard"], [])
+        self.audio.playback_ended -= 10
+        await self.call._recognize(LOUD * 6)
+        self.assertEqual(self.call.report["heard"], ["Маркетинг, а бюджет?"])
+
     async def test_hush_and_mute(self):
         self.audio.playback_active = True
         self.say("1", "Charon")
@@ -187,6 +219,23 @@ class SpeakerTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             self.assertEqual([data async for data in speaker("Текст", "Kore")], [SOUND])
         self.assertEqual(asked, ["speech", "Kore", "Kore"])
+
+    async def test_the_second_voice_starts_when_the_first_is_slow(self):
+        speaker = Speaker.__new__(Speaker)
+        speaker.live_only = False
+
+        async def slow(text, voice):
+            await asyncio.sleep(60)
+            yield b"slow"
+
+        async def quick(text, voice):
+            yield SOUND
+
+        speaker._speech, speaker._read_aloud = slow, quick
+        with patch("meeting_call.SECOND_VOICE", 0.01):
+            sound = await asyncio.wait_for(anext(speaker("Текст", "Kore")), 1)
+        self.assertEqual(sound, SOUND)
+        self.assertFalse(speaker.live_only)
 
     async def test_windows_reads_when_gemini_keeps_silent(self):
         speaker = Speaker.__new__(Speaker)

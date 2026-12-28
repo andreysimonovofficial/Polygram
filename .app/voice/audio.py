@@ -63,7 +63,7 @@ def open_stream(create, wanted, own_rate, prepare):
 RING_TONE = 425
 
 
-def phone_ring(rate=24000, seconds=0.8, pause=1.6, volume=0.08):
+def phone_ring(rate=24000, seconds=0.8, pause=1.6, volume=0.2):
     """Гудок как в телефоне и пауза после него: моно PCM16 с плавными краями, чтобы не щёлкал."""
     count, edge = int(rate * seconds), rate * 0.1
     tone = array("h", (
@@ -89,9 +89,34 @@ def without_ring(data, rate):
     )).tobytes()
 
 
-def pcm16_level(data):
-    """Возвращает громкость 0..1 и корректно разбирает байты CFFI."""
+def pcm16_rms(data):
+    """Средняя громкость 0..1 без ограничения сверху; байты CFFI разбираются так же."""
     samples = array("h")
     samples.frombytes(data)
-    rms = math.sqrt(sum(sample * sample for sample in samples) / max(1, len(samples)))
-    return min(1.0, rms / 32768.0 * 8.0)
+    return math.sqrt(sum(sample * sample for sample in samples) / max(1, len(samples))) / 32768.0
+
+
+def pcm16_level(data):
+    """Громкость 0..1 для окна: обычная речь занимает большую часть шкалы."""
+    return min(1.0, pcm16_rms(data) * 8.0)
+
+
+class Loudness:
+    """Тихий голос становится громче, но самое громкое место не искажается."""
+
+    TARGET = 0.9 * 32767
+    MOST = 1.6
+
+    def __init__(self):
+        self.peak = self.TARGET / self.MOST
+
+    def convert(self, data):
+        if len(data) % 2:
+            return data
+        samples = array("h")
+        samples.frombytes(data)
+        self.peak = max(self.peak, max(map(abs, samples), default=0))
+        gain = self.TARGET / self.peak
+        if gain <= 1.05:
+            return data
+        return array("h", (int(sample * gain) for sample in samples)).tobytes()

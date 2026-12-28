@@ -5,7 +5,7 @@ import math
 import unittest
 from array import array
 
-from audio import Resampler, open_stream, phone_ring
+from audio import Loudness, Resampler, open_stream, phone_ring
 from live_audio import INPUT_LIMIT, LiveAudio
 
 
@@ -48,6 +48,16 @@ class DeviceRateTests(unittest.TestCase):
 
         with self.assertRaisesRegex(OSError, "16000"):
             open_stream(create, 16000, 44100.0, lambda rate: None)
+
+
+class LoudnessTests(unittest.TestCase):
+    def test_quiet_voice_grows_and_loud_one_is_not_distorted(self):
+        quiet = array("h", [4000, -4000] * 100).tobytes()
+        grown = array("h")
+        grown.frombytes(Loudness().convert(quiet))
+        self.assertAlmostEqual(max(grown), 6400, delta=2)
+        loud = array("h", [32000, -32768] * 100).tobytes()
+        self.assertEqual(Loudness().convert(loud), loud)
 
 
 class FakeStatus:
@@ -134,6 +144,23 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         self.audio._output_callback(output, 500, None, None)
         self.assertEqual(output, b"".join(index.to_bytes(2, "little") for index in range(500)))
         self.assertFalse(self.audio.playback_active)
+
+    async def test_uneven_network_is_smoothed_by_a_short_lead(self):
+        self.audio.lead = 0.25
+        output = bytearray(2400)
+        self.audio.play(b"\x01\x01" * 1200)
+        self.audio._output_callback(output, 1200, None, None)
+        self.assertEqual(max(output), 0, "первый кусок ждёт следующих")
+        self.assertTrue(self.audio.playback_active)
+        for _ in range(4):
+            self.audio.play(b"\x01\x01" * 1200)
+        self.audio._output_callback(output, 1200, None, None)
+        self.assertEqual(min(output), 1)
+        self.audio.clear_playback()
+        self.audio.play(b"\x01\x01")
+        self.audio.hold_until = 1.0
+        self.audio._output_callback(output, 1200, None, None)
+        self.assertEqual(max(output), 1, "короткий ответ не ждёт вечно")
 
     async def test_playback_pads_missing_pcm_with_silence(self):
         self.audio.play(b"\x01\x02")

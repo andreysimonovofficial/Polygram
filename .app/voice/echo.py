@@ -3,6 +3,7 @@
 import difflib
 import json
 import re
+from collections import deque
 from pathlib import Path
 
 
@@ -57,6 +58,48 @@ def speech_decision(text, assistant_text):
     if STOP_WORDS.intersection(new) or (len(new) >= 2 and len(new) * 2 >= len(words)):
         return BARGE_IN
     return WAIT
+
+
+class EchoLevel:
+    """Отличает человека от колонок по громкости: эхо не громче того, что сейчас звучит.
+
+    Распознаватель слышит речь из колонок с ошибками, и ошибка похожа на новые слова. Поэтому
+    перебить можно, только если микрофон слышит заметно больше обычного эха. В наушниках эха нет,
+    и хватает любой речи.
+    """
+
+    # Всё измеряется фрагментами по 50 мс.
+    WINDOW = 12
+    # Настолько звук из колонок может опоздать в микрофон.
+    DELAY = 10
+    KNOWN = 20
+    LOUDER = 1.5
+    SILENCE = 0.003
+
+    def __init__(self):
+        self.playing = deque([0.0] * (self.WINDOW + self.DELAY), maxlen=self.WINDOW + self.DELAY)
+        self.heard = deque(maxlen=self.WINDOW)
+        self.shares = deque(maxlen=160)
+
+    def played(self, level):
+        self.playing.append(level)
+
+    def add(self, level):
+        self.heard.append(level)
+        if len(self.heard) < self.WINDOW:
+            return
+        playing = list(self.playing)
+        # Точное опоздание неизвестно, поэтому берётся самое громкое из возможных мест.
+        most = max(sum(playing[start:start + self.WINDOW]) for start in range(self.DELAY + 1)) / self.WINDOW
+        if most >= self.SILENCE:
+            self.shares.append(sum(self.heard) / self.WINDOW / most)
+
+    def person_speaks(self):
+        """Пока обычная громкость эха неизвестна, решают только слова."""
+        usual = sorted(list(self.shares)[:-self.DELAY])
+        if len(usual) < self.KNOWN:
+            return True
+        return max(list(self.shares)[-self.DELAY:]) > usual[len(usual) * 3 // 4] * self.LOUDER
 
 
 class EchoGate:
