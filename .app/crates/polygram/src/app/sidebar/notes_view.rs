@@ -5,8 +5,9 @@ use std::path::Path;
 use egui::{CornerRadius, CursorIcon, Frame, Label, Margin, RichText, Sense, TextEdit, Ui, Vec2};
 
 use super::{
-    markdown::{self, Link},
+    markdown::Link,
     model::USER_ROOT_ID,
+    note_editor,
     notes::{Asked, Notes},
     state::SidebarState,
     style, text,
@@ -121,9 +122,6 @@ fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, narrow: boo
         if narrow && ui.button("Все заметки").clicked() {
             notes.open = None;
         }
-        if ui.button(if notes.editing { "Готово" } else { "Править" }).clicked() {
-            notes.editing = !notes.editing;
-        }
         if ui.button("Вложение").clicked() {
             notes.asked = Some(Asked::Attach { note: id.clone() });
         }
@@ -157,25 +155,19 @@ fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, narrow: boo
         ui.add(Label::new(RichText::new(&note.folder).font(style::regular(11.5)).color(style::TEXT_DIM)).truncate());
     }
     ui.add_space(8.0);
-    egui::ScrollArea::vertical().id_salt(("note", &id, notes.editing)).auto_shrink([false, false]).show(ui, |ui| {
-        if notes.editing {
-            let mut text = note.text.clone();
-            let field = TextEdit::multiline(&mut text)
-                .id_salt(("note_text", &id))
-                .hint_text("Текст заметки. Ссылка на другую заметку: [[Название]]")
-                .font(style::regular(13.5))
-                .text_color(style::AGENT_TEXT)
-                .frame(Frame::NONE)
-                .margin(Margin::ZERO)
-                .desired_width(f32::INFINITY)
-                .desired_rows(16);
-            if ui.add(field).changed() {
-                notes.write(&id, text);
-            }
-            return;
+    egui::ScrollArea::vertical().id_salt(("note", &id)).auto_shrink([false, false]).show(ui, |ui| {
+        let field = egui::Id::new(("note_text", &id));
+        if std::mem::take(&mut notes.focus) {
+            note_editor::focus_end(ui.ctx(), field, &note.text);
         }
-        let mut image = |ui: &mut Ui, name: &str| draw_image(ui, state, notes.file(name).as_deref());
-        if let Some(link) = markdown::render(ui, &note.text, style::AGENT_TEXT, 13.5, &mut image) {
+        let mut text = note.text.clone();
+        let ctx = ui.ctx().clone();
+        let mut picture = |name: &str| note_editor::load(&ctx, state, notes.file(name));
+        let output = note_editor::show(ui, field, &mut text, 14.0, "Начните писать. «## » станет заголовком, «- » списком.", &mut picture);
+        if output.changed {
+            notes.write(&id, text);
+        }
+        if let Some(link) = output.link {
             notes.asked = Some(Asked::Follow { link, note: Some(id.clone()) });
         }
         ui.add_space(18.0);

@@ -9,6 +9,8 @@ mod meeting;
 mod mention;
 pub(crate) mod note_files;
 pub(crate) mod notes;
+mod note_editor;
+mod note_text;
 mod notes_view;
 pub(crate) mod model;
 mod process;

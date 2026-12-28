@@ -70,7 +70,7 @@ fn address(text: &str) -> Link {
 }
 
 /// Ссылка в начале текста: подпись, цель и остаток после неё.
-fn link(rest: &str) -> Option<(String, Link, &str)> {
+pub(super) fn link(rest: &str) -> Option<(String, Link, &str)> {
     let embedded = rest.starts_with('!');
     let body = rest.strip_prefix('!').unwrap_or(rest);
     if let Some(inner) = body.strip_prefix("[[") {

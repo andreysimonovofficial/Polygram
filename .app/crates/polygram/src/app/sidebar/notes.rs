@@ -56,7 +56,8 @@ pub struct Notes {
     found: Option<((u64, String, String), Vec<String>)>,
     pub(super) open: Option<String>,
     pub(super) query: String,
-    pub(super) editing: bool,
+    /// Поставить курсор в текст открытой заметки.
+    pub(super) focus: bool,
     pub(super) title_input: String,
     pub(super) confirm_delete: bool,
     /// Итог загрузки или ошибка вложения.
@@ -203,14 +204,14 @@ impl Notes {
     pub fn show(&mut self, id: &str) {
         self.title_input = self.get(id).map(|note| note.title.clone()).unwrap_or_default();
         self.open = Some(id.to_owned());
-        self.editing = false;
+        self.focus = false;
         self.confirm_delete = false;
     }
 
     pub fn new_note(&mut self, owner: &str, title: &str) {
         let id = self.add(owner, title, "");
         self.show(&id);
-        self.editing = true;
+        self.focus = true;
         self.query.clear();
     }
 
