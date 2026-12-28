@@ -109,7 +109,7 @@ pub(super) fn prompt(turn: &Turn) -> String {
     if turn.call {
         text.push_str(
             "\n\nИдёт голосовой звонок, твои слова прозвучат вслух: одна-три короткие живые фразы, без списков, разметки, \
-             ссылок и номеров узлов.",
+             ссылок и номеров узлов. Строки «ЗАДАЧА:» вслух не звучат, поэтому в итоге они нужны и здесь.",
         );
     }
     if turn.introduce {
@@ -181,9 +181,10 @@ pub(super) enum Lead {
     /// Сказанное вслух и участник, которому дано слово.
     Word(String, String),
     Summary(String),
+    /// Ни итога, ни понятной команды.
+    Unclear(String),
 }
 
-/// Ответ без понятной команды считается итогом: Совещание не должно зависнуть.
 pub(super) fn lead(text: &str, choice: &[&Person]) -> Lead {
     let text = text.trim();
     let bare = |line: &str| line.trim_matches(|sign: char| sign.is_whitespace() || "*#_:.«»`".contains(sign)).to_owned();
@@ -200,16 +201,18 @@ pub(super) fn lead(text: &str, choice: &[&Person]) -> Lead {
         said.push(&before);
         return Lead::Word(said.join("\n").trim().to_owned(), id);
     }
-    let rest = if summary {
-        text.split_once('\n').map_or("", |(_, rest)| rest)
-    } else {
-        let head = text.trim_start_matches(['*', '#', ' ']);
-        let marked = [SUMMARY, "Итог"].iter().find_map(|mark| head.strip_prefix(mark)).filter(|rest| rest.starts_with([':', '.', '*']));
-        marked.map_or(text, |rest| rest.trim_start_matches([':', '.', '*', ' ']))
+    let head = text.trim_start_matches(['*', '#', ' ']);
+    let marked = [SUMMARY, "Итог"].iter().find_map(|mark| head.strip_prefix(mark)).filter(|rest| rest.starts_with([':', '.', '*']));
+    let rest = match marked {
+        _ if summary => text.split_once('\n').map_or("", |(_, rest)| rest),
+        Some(rest) => rest.trim_start_matches([':', '.', '*', ' ']),
+        None => text,
     };
     // Команда к тому, кого в Совещании нет, человеку не видна.
     let shown: Vec<&str> = rest.lines().filter(|line| !line.contains(WORD)).collect();
-    Lead::Summary(shown.join("\n").trim().to_owned())
+    let shown = shown.join("\n").trim().to_owned();
+    // Поручения бывают только в итоге.
+    if summary || marked.is_some() || text.lines().any(approve::is_task_line) { Lead::Summary(shown) } else { Lead::Unclear(shown) }
 }
 
 /// Модель иногда подписывает реплику своим именем, а оно уже стоит над ней.

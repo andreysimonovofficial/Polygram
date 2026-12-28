@@ -166,6 +166,22 @@ fn the_chair_waits_for_a_person_whose_word_is_needed() {
 }
 
 #[test]
+fn a_forgotten_command_is_not_a_summary() {
+    let (mut app, directory) = company("meeting_unclear");
+    let id = meet(&mut app, &["2", "3"], AGENT_ROOT_ID);
+    app.say_in_meeting(&id, "Сколько заявок собрать?", None);
+    reply(&mut app, &id, "Двадцать.");
+    reply(&mut app, &id, "Пять уже есть.");
+    assert_eq!(reply(&mut app, &id, "Есть спор, входят ли пять в план.").1, Part::Lead);
+    assert!(app.sidebar.meetings[&id].proposal().is_none(), "утверждать ещё нечего");
+    let (_, part, asked) = reply(&mut app, &id, "Предлагаем собрать двадцать.\nЗАДАЧА: #3 | собрать | 2027-01-15");
+    assert!(part == Part::Sum && asked.contains("подведи итог"));
+    let proposal = app.sidebar.meetings[&id].proposal().unwrap();
+    assert_eq!((proposal.tasks.len(), app.sidebar.meetings[&id].round.is_none()), (1, true));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
 fn numbers_come_from_the_map_and_one_question_shows_its_addressee() {
     let (mut app, directory) = company("meeting_facts");
     let id = meet(&mut app, &["2", "3"], AGENT_ROOT_ID);
@@ -281,7 +297,7 @@ fn the_chair_is_understood_or_the_talk_ends() {
     assert_eq!(lead("Спор. СЛОВО: Маркетинг", &choice), word("Спор.", "2"));
     assert_eq!(lead("**ИТОГ**\nРешили.\n- Раз", &choice), Lead::Summary("Решили.\n- Раз".to_owned()));
     assert_eq!(lead("Итог: решили.", &choice), Lead::Summary("решили.".to_owned()));
-    assert_eq!(lead("Все согласны.\nСЛОВО: #99", &choice), Lead::Summary("Все согласны.".to_owned()));
+    assert_eq!(lead("Все согласны.\nСЛОВО: #99", &choice), Lead::Unclear("Все согласны.".to_owned()));
     assert_eq!(without_name("**Продажи:** Да", "Продажи"), "Да");
     assert_eq!(without_name("Продажи растут", "Продажи"), "Продажи растут");
 }

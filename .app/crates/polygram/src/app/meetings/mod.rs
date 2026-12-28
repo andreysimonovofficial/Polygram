@@ -538,7 +538,12 @@ impl PolygramApp {
                     }
                     (LineKind::Speech, said)
                 }
-                Lead::Word(said, _) | Lead::Summary(said) => (LineKind::Summary, said),
+                // Забытая команда не превращает реплику в итог: его попросят отдельно, и Совещание не зависнет.
+                Lead::Unclear(said) if turn.part == Part::Lead => {
+                    round.replies = MAX_REPLIES;
+                    (LineKind::Speech, said)
+                }
+                Lead::Word(said, _) | Lead::Summary(said) | Lead::Unclear(said) => (LineKind::Summary, said),
             },
         };
         let (text, tasks) = if kind == LineKind::Summary { approve::split(&text, &workers, &user) } else { (text, Vec::new()) };
