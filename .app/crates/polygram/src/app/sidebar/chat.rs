@@ -511,7 +511,7 @@ fn render_widget_content(
                         actions.push(action.clone());
                     }
                     if !more.is_empty() && matches!(action.kind, ChatActionKind::AnswerStep { allow: true, .. }) {
-                        ui.menu_button("Ещё ▾", |ui| {
+                        ui.menu_button("Ещё…", |ui| {
                             for action in &more {
                                 if ui.button(&action.label).clicked() {
                                     actions.push((*action).clone());

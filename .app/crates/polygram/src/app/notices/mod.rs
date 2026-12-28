@@ -101,7 +101,7 @@ impl PolygramApp {
             let mut last = last.filter(|message| message.session_id.as_deref() == Some(session.id.as_str()));
             let Some(message) = last.next().filter(|message| waits || message.role == MessageRole::Agent) else { continue };
             let title = match session.status {
-                SessionStatus::AwaitingHuman => "Ждёт тебя",
+                SessionStatus::AwaitingHuman => "Ждёт Вас",
                 SessionStatus::Error => "Не получилось",
                 _ => "Новый ответ",
             };
@@ -237,7 +237,7 @@ mod tests {
         finish(&mut app, "b", &task, "Сделано", SessionStatus::Done);
         assert!(app.news(false).is_empty());
         app.sidebar.finish_session("b", &task, SessionStatus::AwaitingHuman);
-        assert_eq!(app.news(false)[0].title, "Ждёт тебя: Касса");
+        assert_eq!(app.news(false)[0].title, "Ждёт Вас: Касса");
 
         // Открытый перед глазами чат не уведомляет.
         app.select_node("b");

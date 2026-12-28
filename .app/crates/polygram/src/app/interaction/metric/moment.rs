@@ -63,7 +63,7 @@ impl Moment {
             }
         }
         if self.words.trim().is_empty() || read_words(&self.words, now).is_some() {
-            note(ui, "Напиши словами или выбери ниже");
+            note(ui, "Напишите словами или выберите ниже");
         } else {
             note(ui, "Так пока не понимаю. Например: завтра в 9, в пятницу, 15 января");
         }

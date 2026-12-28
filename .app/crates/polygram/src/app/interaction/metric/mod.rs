@@ -94,7 +94,7 @@ impl PolygramApp {
         let draft = &dialog.draft;
         let (object, name) = (&dialog.object_id, draft.name.trim().to_owned());
         if name.is_empty() {
-            return Err("Введи название показателя".to_owned());
+            return Err("Введите название показателя".to_owned());
         }
         let formula = if draft.from == From::Formula && dialog.direction == Direction::Result {
             self.engine.read_formula(object, &draft.formula)?

@@ -298,7 +298,7 @@ fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
         let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
         style::paint_icon(ui, icon, "users", style::TEXT_SECONDARY);
         let dot = if state.meeting_waits(meeting) {
-            Some((style::LIVE_RED, "Ждёт тебя"))
+            Some((style::LIVE_RED, "Ждёт Вас"))
         } else {
             state.unread.contains(&meeting.id).then_some((Color32::WHITE, "Обсуждение закончено"))
         };
@@ -325,7 +325,7 @@ fn dot(state: &SidebarState, node: &SidebarNode, folded: bool) -> Option<(Color3
         test(&node.id) || folded && node.children.iter().any(|child| any(child, true, test))
     }
     if any(node, folded, &|id| state.waits_for_me(id)) {
-        return Some((style::LIVE_RED, "Ждёт тебя"));
+        return Some((style::LIVE_RED, "Ждёт Вас"));
     }
     any(node, folded, &|id| state.unread.contains(id)).then_some((Color32::WHITE, "Новый ответ"))
 }

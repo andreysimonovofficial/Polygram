@@ -432,11 +432,11 @@ impl Draft {
             self.formula = format!("{} {add}", self.formula.trim_end()).trim_start().to_owned();
         }
         if names.is_empty() {
-            note(ui, "Сначала добавь в этот процесс показатели с числами.");
+            note(ui, "Сначала добавьте в этот процесс показатели с числами.");
             return;
         }
         if self.formula.trim().is_empty() {
-            note(ui, "Выбери показатели и поставь между ними знак.");
+            note(ui, "Выберите показатели и поставьте между ними знак.");
             return;
         }
         match engine.read_formula(object, &self.formula) {

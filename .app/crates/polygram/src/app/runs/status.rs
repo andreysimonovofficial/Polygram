@@ -56,10 +56,10 @@ impl PolygramApp {
         let line = |state, text: String| Some(RunLine { text, state });
         if let Some(status) = self.sidebar.running_start(process_id) {
             let waits = status == SessionStatus::AwaitingHuman;
-            return line(RunState::Working, if waits { "Ждёт твоего ответа" } else { "Работает…" }.to_owned());
+            return line(RunState::Working, if waits { "Ждёт Вашего ответа" } else { "Работает…" }.to_owned());
         }
         if !self.has_result(process_id) {
-            return line(RunState::NoResult, "Не начнёт работу: укажи на карте его Результат".to_owned());
+            return line(RunState::NoResult, "Не начнёт работу: укажите на карте его Результат".to_owned());
         }
         if self.runs.data.paused.contains(process_id) {
             return line(RunState::Paused, "На паузе".to_owned());

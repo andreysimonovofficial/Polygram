@@ -19,7 +19,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
     let Some(source) = app.sources.registry().get(id).cloned() else { return };
     let wanted = super::pending_title(app);
     if let Some(name) = &wanted {
-        kit::note(ui, format!("Выбери значение для показателя «{name}»"));
+        kit::note(ui, format!("Выберите значение для показателя «{name}»"));
     } else {
         kit::note(ui, "Что показывать на карте?");
         choose_process(ui, app, &source.metrics);

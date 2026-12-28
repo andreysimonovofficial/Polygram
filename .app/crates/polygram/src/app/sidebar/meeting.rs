@@ -102,7 +102,7 @@ impl View {
         let Some(turn) = &round.turn else { return Some("Обсуждение начинается…".to_owned()) };
         let name = self.name(&turn.node);
         if self.question.is_some() {
-            return Some(format!("{name} ждёт Твоего разрешения"));
+            return Some(format!("{name} ждёт Вашего разрешения"));
         }
         let waits = self.activity.as_deref().filter(|activity| activity.contains("ждёт"));
         if let Some(waits) = waits {
@@ -391,7 +391,7 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
                         ui.add_space(10.0);
                     }
                     if view.meeting.messages.is_empty() {
-                        note(ui, "Напиши вопрос, участники обсудят его здесь.");
+                        note(ui, "Напишите вопрос, участники обсудят его здесь.");
                     }
                     for (index, line) in view.meeting.messages.iter().enumerate() {
                         render_line(ui, state, view, index, line, pressed);
@@ -609,6 +609,7 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
                     ui.add_sized(
                         Vec2::new(ui.available_width(), 44.0),
                         TextEdit::multiline(&mut state.composer)
+                                        .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
                             .id(input_id)
                             .frame(Frame::NONE)
                             .font(style::regular(12.5))
@@ -665,7 +666,7 @@ fn render_call(ui: &mut Ui, view: &View, pressed: &mut Pressed) {
                 let state = match call {
                     CallView { ready: false, .. } => "Соединяю…",
                     CallView { muted: true, .. } => "Микрофон выключен",
-                    CallView { hearing: true, .. } => "Слушаю Тебя",
+                    CallView { hearing: true, .. } => "Слушаю Вас",
                     CallView { speaker: None, .. } if view.meeting.round.is_some() => "Думают…",
                     CallView { speaker: None, .. } => "Говори",
                     _ => "",
@@ -727,7 +728,7 @@ fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
                 let about = TextEdit::multiline(&mut draft.description).hint_text("Что обсудить и что должно получиться");
                 ui.add(about.desired_rows(3).desired_width(f32::INFINITY));
                 ui.add_space(6.0);
-                note(ui, &format!("Участники: {}. Отметь их здесь или в древе.", names.len()));
+                note(ui, &format!("Участники: {}. Отметьте их здесь или в древе.", names.len()));
                 choose_members(ui, &mut draft, &nodes);
                 ui.add_space(6.0);
                 note(ui, "Порядок ведёт");

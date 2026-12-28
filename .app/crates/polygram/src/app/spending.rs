@@ -168,7 +168,7 @@ pub(crate) fn limit_field(ui: &mut Ui, id: &str, limit: &mut Option<u64>) -> boo
 /// Раздел в «Настройки → Агенты».
 pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
-    design::section_title(ui, &theme, "Расходы сегодня");
+    design::section_title(ui, &theme, "Расходы сегодня по ценам API");
     ui.add_space(6.0);
     let mut nodes: Vec<(String, u64)> = app.runs.spending().today().into_iter().collect();
     nodes.sort_by(|one, other| other.1.cmp(&one.1));
