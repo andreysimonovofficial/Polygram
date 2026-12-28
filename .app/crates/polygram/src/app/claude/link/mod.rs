@@ -29,7 +29,7 @@ use host::Host;
 use secure::Secret;
 pub(crate) use cloud::render_internet_backups;
 pub(crate) use drive::render_drive;
-pub(crate) use window::{render as render_devices, render_confirmation};
+pub(crate) use window::{render_account, render as render_devices, render_confirmation};
 
 use crate::app::{autostart, voice::key_store, PolygramApp};
 

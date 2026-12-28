@@ -6,19 +6,21 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuil
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
-use super::{autostart, backups_window, claude, design, history, map_settings, mcp, sidebar, spending, updates, PolygramApp};
+use super::{accounts, autostart, backups_window, claude, design, history, keys, map_settings, mcp, sidebar, sources, spending, updates, PolygramApp};
 
-const SIZE: Vec2 = Vec2::new(820.0, 580.0);
+const SIZE: Vec2 = Vec2::new(832.0, 624.0);
 const SCREEN_MARGIN: f32 = 24.0;
 const NAVIGATION_WIDTH: f32 = 208.0;
 
 /// Раздел настроек.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Section {
+    Accounts,
+    Connections,
+    Keys,
     Devices,
     Agents,
     Poly,
-    Sources,
     Map,
     History,
     Backups,
@@ -26,15 +28,37 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    const ALL: [Self; 8] =
-        [Self::Devices, Self::Agents, Self::Poly, Self::Sources, Self::Map, Self::History, Self::Backups, Self::Program];
+    const ALL: [Self; 10] = [
+        Self::Accounts,
+        Self::Connections,
+        Self::Keys,
+        Self::Devices,
+        Self::Agents,
+        Self::Poly,
+        Self::Map,
+        Self::History,
+        Self::Backups,
+        Self::Program,
+    ];
+
+    /// Пустые «Подключения» и «Ключи» не отвлекают нового человека.
+    fn visible(self, app: &PolygramApp, current: Self) -> bool {
+        self == current
+            || match self {
+                Self::Connections => !app.sources.registry().sources().is_empty(),
+                Self::Keys => app.has_keys(),
+                _ => true,
+            }
+    }
 
     fn title(self) -> &'static str {
         match self {
+            Self::Accounts => "Аккаунты",
+            Self::Connections => "Подключения",
+            Self::Keys => "Ключи",
             Self::Devices => "Устройства",
             Self::Agents => "Агенты",
             Self::Poly => "Поли",
-            Self::Sources => "Источники данных",
             Self::Map => "Карта",
             Self::History => "История",
             Self::Backups => "Резервные копии",
@@ -44,10 +68,12 @@ impl Section {
 
     fn icon(self) -> Lucide {
         match self {
+            Self::Accounts => Lucide::CircleUser,
+            Self::Connections => Lucide::Database,
+            Self::Keys => Lucide::KeyRound,
             Self::Devices => Lucide::MonitorSmartphone,
             Self::Agents => Lucide::Bot,
             Self::Poly => Lucide::AudioLines,
-            Self::Sources => Lucide::Database,
             Self::Map => Lucide::Palette,
             Self::History => Lucide::ClockArrowLeft,
             Self::Backups => Lucide::ArchiveRestore,
@@ -76,7 +102,7 @@ impl SettingsWindow {
 impl PolygramApp {
     /// Открывает окно настроек там, где его закрыли в прошлый раз.
     pub(crate) fn open_last_settings(&mut self) {
-        self.open_settings(self.settings_window.last.unwrap_or(Section::Devices));
+        self.open_settings(self.settings_window.last.unwrap_or(Section::Accounts));
     }
 
     /// Открывает раздел настроек со свежими сведениями.
@@ -86,19 +112,28 @@ impl PolygramApp {
         self.settings_window.notice.clear();
         match section {
             Section::Devices => self.claude.refresh_devices(),
-            Section::Agents => self.claude.refresh_login(),
+            Section::Accounts => {
+                self.accounts.show();
+                self.claude.refresh_login();
+                self.claude.refresh_devices();
+            }
+            Section::Connections => self.sources.ui = sources::SourcesUiState::default(),
+            Section::Keys => self.refresh_keys(),
             Section::Backups => self.refresh_backups(),
             Section::Program => {
                 self.settings_window.autostart = autostart::available().then(autostart::enabled);
             }
             Section::History => self.history.message.clear(),
-            Section::Poly | Section::Sources | Section::Map => {}
+            Section::Agents | Section::Poly | Section::Map => {}
         }
     }
 
     pub(crate) fn close_settings(&mut self) {
         self.settings_window.section = None;
         self.claude.forget_typed_secrets();
+        self.voice.forget_typed_keys();
+        self.keys = keys::Keys::default();
+        self.sources.ui = sources::SourcesUiState::default();
         self.voice.stop_choosing_hotkey();
     }
 }
@@ -124,7 +159,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             let (left, right) = rect.split_left_right_at_x(rect.left() + NAVIGATION_WIDTH);
             ui.painter().vline(left.right(), rect.y_range(), Stroke::new(1.0, theme.card_border));
             ui.scope_builder(UiBuilder::new().max_rect(left.shrink(12.0)), |ui| {
-                chosen = navigation(ui, &theme, section);
+                chosen = navigation(ui, &theme, app, section);
             });
             ui.scope_builder(UiBuilder::new().max_rect(right.shrink2(Vec2::new(24.0, 16.0))), |ui| {
                 ui.allocate_ui_with_layout(
@@ -138,7 +173,8 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                     },
                 );
                 ui.add_space(12.0);
-                egui::ScrollArea::vertical()
+                // Список ключей прокручивается сам: он рисует только видимые строки.
+                egui::ScrollArea::new([false, section != Section::Keys || app.keys.has_page()])
                     .id_salt(("settings_section", section as u8))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -159,7 +195,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     }
 }
 
-fn navigation(ui: &mut Ui, theme: &Theme, current: Section) -> Option<Section> {
+fn navigation(ui: &mut Ui, theme: &Theme, app: &PolygramApp, current: Section) -> Option<Section> {
     let mut chosen = None;
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -168,7 +204,7 @@ fn navigation(ui: &mut Ui, theme: &Theme, current: Section) -> Option<Section> {
     });
     ui.add_space(8.0);
     ui.spacing_mut().item_spacing.y = 2.0;
-    for section in Section::ALL {
+    for section in Section::ALL.into_iter().filter(|section| section.visible(app, current)) {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
         let selected = section == current;
         if selected || response.hovered() {
@@ -195,44 +231,20 @@ fn navigation(ui: &mut Ui, theme: &Theme, current: Section) -> Option<Section> {
 fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
     let theme = app.canvas.theme;
     match section {
+        Section::Accounts => accounts::render(app, ui),
+        Section::Connections => sources::window::section(app, ui),
+        Section::Keys => keys::render(app, ui),
         Section::Devices => claude::render_devices(app, ui),
         Section::Agents => {
-            claude::render_connect(app, ui);
-            ui.add_space(28.0);
             spending::render(app, ui);
             ui.add_space(28.0);
             mcp::agent::render(ui, &mut app.agent_access, &theme);
         }
         Section::Poly => sidebar::render_poly_settings(ui, app),
-        Section::Sources => render_sources(app, ui),
         Section::Map => map_settings::render(app, ui),
         Section::History => history::window::render(app, ui),
         Section::Backups => backups_window::render(app, ui),
         Section::Program => render_program(app, ui),
-    }
-}
-
-/// Сами источники настраивают в большом окне: там поля ответа и привязка к показателям.
-fn render_sources(app: &mut PolygramApp, ui: &mut Ui) {
-    let theme = app.canvas.theme;
-    design::label(ui, &theme, "Показатели карты могут брать значения из других программ и сайтов.");
-    ui.add_space(12.0);
-    for source in app.sources.registry().sources() {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-            design::paint_icon(ui, rect.shrink(1.0), design::source_icon(&source.icon), theme.text_dim);
-            design::label(ui, &theme, super::sources::window::source_name(source));
-        });
-        ui.add_space(4.0);
-    }
-    let empty = app.sources.registry().sources().is_empty();
-    if !empty {
-        ui.add_space(8.0);
-    }
-    let label = if empty { "Подключить" } else { "Открыть подключения" };
-    if design::primary_button(ui, &theme, label).clicked() {
-        app.close_settings();
-        app.sources.open();
     }
 }
 
@@ -291,6 +303,8 @@ mod tests {
     #[test]
     fn every_section_opens_by_click_and_the_window_returns_to_the_last_one() {
         let (mut app, directory) = test_app("settings_window");
+        app.voice.key_for_tests();
+        app.sources.registry_mut().add_source(sources::model::SourceConfig::new());
         app.open_last_settings();
         let context = egui::Context::default();
         for section in Section::ALL.into_iter().rev() {

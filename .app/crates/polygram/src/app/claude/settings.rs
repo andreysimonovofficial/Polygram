@@ -55,7 +55,7 @@ fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
             app.open_settings(Section::Devices);
         }
         if server.is_none() && design::secondary_button(ui, &theme, "Вход в Claude Code").clicked() {
-            app.open_settings(Section::Agents);
+            app.open_settings(Section::Accounts);
         }
     });
     ui.add_space(10.0);

@@ -55,6 +55,16 @@ impl Service {
         }
     }
 
+    pub fn by_code(code: &str) -> Self {
+        Self::ALL.into_iter().find(|service| service.code() == code).unwrap_or(Self::Other)
+    }
+
+    /// Подходит ли ключ одного сервиса другому: LinkedIn читается ключом Buffer.
+    pub fn shares_key(self, other: Self) -> bool {
+        let family = |service| if service == Self::LinkedIn { Self::Buffer } else { service };
+        family(self) == family(other)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::YouTube => "YouTube",
@@ -98,7 +108,19 @@ impl Service {
                 "Нажмите «Включить» (Enable).",
                 "Слева откройте «Учётные данные» (Credentials), затем «Создать учётные данные» и «Ключ API».",
                 "Если Google спросит, для каких API ключ, выберите YouTube Data API v3.",
-                "Скопируйте ключ и вставьте его в поле выше.",
+                "Скопируйте ключ и вставьте его в поле.",
+            ],
+            Self::LinkedIn | Self::Buffer => &[
+                "Откройте настройки Buffer, раздел API, и войдите.",
+                "На вкладке «Personal Access» нажмите «+ New Key». Создать ключ может только владелец организации.",
+                "Разрешите ключу только чтение, вместе с insightsRead: без него цифры не придут.",
+                "Скопируйте ключ и вставьте его в поле.",
+            ],
+            Self::Monobank => &[
+                "Откройте страницу Monobank и отсканируйте код приложением банка.",
+                "Нажмите «Активувати токен», затем «Скопіювати токен»: скопировать его можно только один раз.",
+                "Платежи для токена не включайте: Polygram только читает остаток.",
+                "Вставьте токен в поле.",
             ],
             _ => &[],
         }

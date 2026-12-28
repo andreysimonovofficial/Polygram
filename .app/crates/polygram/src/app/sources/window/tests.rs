@@ -90,3 +90,29 @@ fn service_that_needs_a_key_asks_for_it() {
     assert!(draft.error.unwrap().contains("просит ключ"));
     assert!(!draft.tested);
 }
+
+#[test]
+fn silent_source_turns_its_value_gray_and_an_answer_brings_it_back() {
+    let now = chrono::Utc::now();
+    let mut source = crate::app::sources::catalog::Service::YouTube.config();
+    assert!(!source.stale(now), "ещё ни разу не обновлялось: показывать нечего");
+    source.last_sync = Some(now - chrono::Duration::minutes(90));
+    assert!(!source.stale(now), "один пропуск — не сбой");
+    source.last_sync = Some(now - chrono::Duration::hours(3));
+    assert!(source.stale(now));
+    source.refresh_mode = crate::app::sources::model::RefreshMode::Manual;
+    assert!(!source.stale(now), "вручную обновляют, когда хотят");
+    source.last_error = Some("HTTP 401".to_owned());
+    assert!(source.stale(now));
+}
+
+#[test]
+fn ready_key_is_offered_only_to_its_own_service() {
+    use crate::app::sources::catalog::Service;
+    let mut registry = crate::app::sources::model::SourceRegistry::default();
+    registry.name_key("a", Service::Buffer);
+    registry.name_key("b", Service::Buffer);
+    registry.name_key("a", Service::Buffer);
+    assert_eq!(registry.keys().iter().map(|key| key.name.as_str()).collect::<Vec<_>>(), ["Ключ Buffer", "Ключ Buffer 2"]);
+    assert!(Service::Buffer.shares_key(Service::LinkedIn) && !Service::Buffer.shares_key(Service::YouTube));
+}

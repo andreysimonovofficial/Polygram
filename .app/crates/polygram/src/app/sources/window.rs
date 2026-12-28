@@ -28,18 +28,75 @@ pub enum Step {
     Remove(String),
 }
 
-pub fn render(app: &mut PolygramApp, ctx: &Context) {
-    if app.sources.ui.window.is_none() {
-        return;
-    }
+/// Текущий шаг; исчезнувшее подключение возвращает к списку.
+fn current(app: &mut PolygramApp) -> Option<Step> {
     connect::advance(app);
     let gone = |id: &String| app.sources.registry().get(id).is_none();
-    let step = match app.sources.ui.window.clone() {
-        Some(Step::Values(id) | Step::Remove(id)) if gone(&id) => Step::List,
-        Some(Step::Connect) if app.sources.ui.editor.is_none() => Step::List,
-        Some(step) => step,
-        None => return,
-    };
+    Some(match app.sources.ui.window.clone()? {
+        Step::Values(id) | Step::Remove(id) if gone(&id) => Step::List,
+        Step::Connect if app.sources.ui.editor.is_none() => Step::List,
+        step => step,
+    })
+}
+
+fn back(app: &PolygramApp, step: &Step) -> Option<Step> {
+    match step {
+        Step::List => None,
+        Step::Connect if app.sources.ui.editor.as_ref().is_some_and(|draft| draft.is_new) => Some(Step::New),
+        Step::New | Step::Connect | Step::Values(_) | Step::Remove(_) => Some(Step::List),
+    }
+}
+
+fn body(ui: &mut Ui, app: &mut PolygramApp, step: &Step, next: &mut Option<Step>) {
+    match step {
+        Step::List => list::render(ui, app, next),
+        Step::New => list::render_new(ui, app, next),
+        Step::Connect => connect::render(ui, app, next),
+        Step::Values(id) => values::render(ui, app, id, next),
+        Step::Remove(id) => list::render_remove(ui, app, id, next),
+    }
+}
+
+fn settle(app: &mut PolygramApp, step: &Step, next: Option<Step>) {
+    if next.as_ref() != Some(step) {
+        app.sources.ui.error = None;
+        app.sources.ui.search.clear();
+        if next != Some(Step::Connect) {
+            app.sources.ui.editor = None;
+        }
+    }
+    if next.is_none() {
+        app.sources.ui.pending_binding = None;
+        app.sources.ui.process = None;
+    }
+    app.sources.ui.window = next;
+}
+
+/// Раздел «Подключения» в настройках: те же шаги без отдельного окна.
+pub(crate) fn section(app: &mut PolygramApp, ui: &mut Ui) {
+    app.sources.ui.window.get_or_insert(Step::List);
+    let Some(step) = current(app) else { return };
+    let mut next = Some(step.clone());
+    ui.spacing_mut().item_spacing.y = 8.0;
+    if step != Step::List {
+        let back = back(app, &step);
+        ui.horizontal(|ui| {
+            if kit::icon_button(ui, Lucide::ArrowLeft, "Назад") {
+                next = back;
+            }
+            ui.add(egui::Label::new(egui::RichText::new(title(app, &step)).font(style::semibold(16.0)).color(MODAL_TEXT)).truncate());
+        });
+    }
+    body(ui, app, &step, &mut next);
+    // Привязка к показателю закончена: раздел остаётся открытым.
+    settle(app, &step, next.or(Some(Step::List)));
+}
+
+pub fn render(app: &mut PolygramApp, ctx: &Context) {
+    if app.settings_window.is_open() {
+        return;
+    }
+    let Some(step) = current(app) else { return };
     paint_overlay(ctx);
     let screen = ctx.viewport_rect();
     let width = WIDTH.min(screen.width() - 24.0);
@@ -55,11 +112,7 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
         .show(ctx, |ui| {
             ui.set_width(width - 40.0);
             ui.spacing_mut().item_spacing.y = 8.0;
-            let back = match &step {
-                Step::List => None,
-                Step::Connect if app.sources.ui.editor.as_ref().is_some_and(|draft| draft.is_new) => Some(Step::New),
-                Step::New | Step::Connect | Step::Values(_) | Step::Remove(_) => Some(Step::List),
-            };
+            let back = back(app, &step);
             ui.horizontal(|ui| {
                 if back.is_some() && kit::icon_button(ui, Lucide::ArrowLeft, "Назад") {
                     next = back;
@@ -74,30 +127,13 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
             let room = (screen.height() - 190.0).max(160.0);
             egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
                 ui.set_width(width - 40.0);
-                match &step {
-                    Step::List => list::render(ui, app, &mut next),
-                    Step::New => list::render_new(ui, app, &mut next),
-                    Step::Connect => connect::render(ui, app, &mut next),
-                    Step::Values(id) => values::render(ui, app, id, &mut next),
-                    Step::Remove(id) => list::render_remove(ui, app, id, &mut next),
-                }
+                body(ui, app, &step, &mut next);
             });
         });
     if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         next = None;
     }
-    if next.as_ref() != Some(&step) {
-        app.sources.ui.error = None;
-        app.sources.ui.search.clear();
-        if next != Some(Step::Connect) {
-            app.sources.ui.editor = None;
-        }
-    }
-    if next.is_none() {
-        app.sources.ui.pending_binding = None;
-        app.sources.ui.process = None;
-    }
-    app.sources.ui.window = next;
+    settle(app, &step, next);
 }
 
 fn title(app: &PolygramApp, step: &Step) -> String {

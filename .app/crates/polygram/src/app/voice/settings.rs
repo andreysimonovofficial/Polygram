@@ -1,6 +1,6 @@
 //! Раздел «Поли» окна настроек.
 
-use egui::{RichText, Ui};
+use egui::Ui;
 use polygram_canvas::Theme;
 
 use super::{
@@ -37,19 +37,127 @@ fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
     ui.add_space(24.0);
 }
 
+impl VoiceState {
+    /// Через что отвечает Поли; `None`, пока ей нечем думать.
+    pub(crate) fn poly_mind(&self) -> Option<&'static str> {
+        match self.provider(ModelCapability::Text) {
+            ModelProvider::Gemini => self.poly_key().map(|_| "Gemini"),
+            ModelProvider::LiteLlm => (!self.litellm_base_url.trim().is_empty()).then_some("LiteLLM"),
+        }
+    }
+
+    /// Есть ли ключ Gemini. Сам ключ на экран не выводится.
+    pub(crate) fn poly_key(&self) -> Option<()> {
+        (!self.gemini_key.trim().is_empty()).then_some(())
+    }
+
+    pub(crate) fn litellm_key_saved(&self) -> bool {
+        !self.litellm_key.trim().is_empty()
+    }
+
+    /// Введённый, но не сохранённый ключ не остаётся в закрытом окне.
+    pub(crate) fn forget_typed_keys(&mut self) {
+        for text in [&mut self.key_input, &mut self.key_notice, &mut self.litellm_key_input, &mut self.litellm_key_notice] {
+            text.clear();
+        }
+    }
+
+    /// Каталог моделей уже получен: проверка не обращается в Google.
+    #[cfg(test)]
+    pub(crate) fn key_for_tests(&mut self) {
+        self.gemini_key = "ключ".to_owned();
+        self.models.checked_for_tests();
+    }
+}
+
+/// Проверяет ключ Gemini и возвращает причину словами, если он не работает.
+pub(crate) fn check_gemini(ui: &mut Ui, state: &mut VoiceState) -> Option<String> {
+    if state.provider(ModelCapability::Text) != ModelProvider::Gemini {
+        return None;
+    }
+    let key = state.gemini_key.clone();
+    state.models.ensure(&key);
+    if state.models.is_loading() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        return None;
+    }
+    let error = state.models.error();
+    if error.is_empty() {
+        return None;
+    }
+    if *error == crate::app::paths::voice_missing() {
+        return Some(error.to_owned());
+    }
+    let refused = ["API_KEY_INVALID", "API key not valid", "PERMISSION_DENIED", "UNAUTHENTICATED"].iter().any(|part| error.contains(part));
+    Some(if refused { "Google не принял ключ. Нажмите «Изменить» и вставьте новый.".to_owned() } else { "Проверить ключ не получилось. Проверьте интернет.".to_owned() })
+}
+
+/// Поле ключа Gemini. Возвращает `true`, когда ключ сохранён или удалён.
+pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) -> bool {
+    let (mut save, mut delete) = (false, false);
+    let known = state.poly_key().is_some();
+    if state.active() {
+        design::muted(ui, theme, "Идёт разговор. Ключ можно сменить, когда он закончится.");
+    }
+    ui.add_enabled_ui(!state.active(), |ui| {
+        key_field(ui, &mut state.key_input, if known { "••••••••••••" } else { "Вставьте ключ" });
+        ui.horizontal(|ui| {
+            save = design::primary_button(ui, theme, if known { "Заменить" } else { "Подключить" }).clicked();
+            delete = state.key_origin == key_store::GeminiKeyOrigin::CredentialManager && design::secondary_button(ui, theme, "Удалить").clicked();
+        });
+    });
+    ui.add_space(8.0);
+    design::muted(ui, theme, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows.");
+    design::muted(
+        ui,
+        theme,
+        "Бесплатный ключ: Google использует запросы для улучшения своих продуктов, их могут читать люди. \
+         Для данных клиентов нужен платный ключ или Claude Code.",
+    );
+    let done = if save { state.save_gemini_key() } else { delete && state.delete_gemini_key() };
+    if !state.key_notice.is_empty() {
+        design::label(ui, theme, &state.key_notice);
+    }
+    done
+}
+
+/// Адрес и ключ LiteLLM. Возвращает `true`, когда сервер можно использовать.
+pub(crate) fn render_litellm(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) -> bool {
+    design::muted(ui, theme, "Адрес");
+    ui.add(egui::TextEdit::singleline(&mut state.litellm_base_url).hint_text("http://127.0.0.1:4000").desired_width(f32::INFINITY));
+    ui.add_space(8.0);
+    design::muted(ui, theme, "Ключ");
+    let known = state.litellm_key_saved();
+    key_field(ui, &mut state.litellm_key_input, if known { "••••••••••••" } else { "Если его требует сервер" });
+    let (mut save, mut delete) = (false, false);
+    ui.horizontal(|ui| {
+        save = design::primary_button(ui, theme, "Подключить").clicked();
+        delete = known && design::secondary_button(ui, theme, "Удалить ключ").clicked();
+    });
+    design::muted(ui, theme, "Ключ хранится только на этом компьютере. После подключения выберите модель в разделе «Поли».");
+    if delete {
+        state.delete_litellm_key();
+    }
+    let ready = save && !state.litellm_base_url.trim().is_empty() && (state.litellm_key_input.trim().is_empty() || state.save_litellm_key());
+    if !state.litellm_key_notice.is_empty() {
+        design::label(ui, theme, &state.litellm_key_notice);
+    }
+    ready
+}
+
+fn key_field(ui: &mut Ui, text: &mut String, hint: &str) {
+    ui.add(egui::TextEdit::singleline(text).password(true).hint_text(hint).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(10, 8)));
+    ui.add_space(8.0);
+}
+
 pub(crate) fn render_settings(
     ui: &mut Ui,
     state: &mut VoiceState,
     theme: &Theme,
     node_gemini: bool,
-    node_litellm: bool,
 ) {
     let mut selected_mode = state.mode;
     let gemini_key = state.gemini_key.clone();
-    let mut save_key = false;
-    let mut delete_key = false;
-    let mut save_litellm_key = false;
-    let mut delete_litellm_key = false;
     let mut refresh_models = false;
 
     render_hotkey(ui, state, theme);
@@ -80,95 +188,24 @@ pub(crate) fn render_settings(
     ]
     .iter()
     .any(|capability| state.provider(*capability) == ModelProvider::Gemini);
-    let any_litellm = [
-        ModelCapability::Text,
-        ModelCapability::Image,
-        ModelCapability::Video,
-        ModelCapability::Voice,
-    ]
-    .iter()
-    .any(|capability| state.provider(*capability) == ModelProvider::LiteLlm);
     let gemini_enabled = any_gemini || node_gemini;
-    let litellm_enabled = any_litellm || node_litellm;
     if gemini_enabled {
         state.models.ensure(&gemini_key);
     }
 
     if any_gemini {
-        design::section_title(ui, theme, "Ключ Gemini");
-        ui.add_enabled_ui(!state.active(), |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut state.key_input)
-                    .password(true)
-                    .hint_text(if state.gemini_key.is_empty() {
-                        "Вставьте ключ Gemini API"
-                    } else {
-                        "••••••••••••"
-                    })
-                    .desired_width(f32::INFINITY),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if design::primary_button(
-                    ui,
-                    theme,
-                    if state.gemini_key.is_empty() {
-                        "Сохранить ключ"
-                    } else {
-                        "Заменить ключ"
-                    },
-                )
-                .clicked()
-                {
-                    save_key = true;
-                }
-                if state.key_origin == key_store::GeminiKeyOrigin::CredentialManager
-                    && design::secondary_button(ui, theme, "Удалить").clicked()
-                {
-                    delete_key = true;
-                }
-            });
-        });
-        ui.add_space(8.0);
-        let origin = match state.key_origin {
-            key_store::GeminiKeyOrigin::CredentialManager => {
-                "Ключ сохранён в Windows, не в файлах Polygram."
-            }
-            key_store::GeminiKeyOrigin::Environment => {
-                "Используется ключ из переменной среды; можно сохранить другой в интерфейсе."
-            }
-            key_store::GeminiKeyOrigin::None => {
-                "Ключ хранится только в Windows, не в файлах Polygram."
-            }
-        };
-        design::muted(ui, theme, origin);
-        design::muted(
-            ui,
-            theme,
-            "Бесплатный ключ: Google использует запросы для улучшения своих продуктов, их могут читать люди. \
-             Для данных клиентов нужен платный ключ или Claude Code.",
-        );
-        if !state.key_notice.is_empty() {
-            design::muted(ui, theme, &state.key_notice);
-        }
         if state.models.is_loading() {
             design::muted(ui, theme, "Получаем актуальный список моделей…");
         }
         if !state.models.error().is_empty() {
             design::muted(ui, theme, state.models.error());
-            if design::secondary_button(ui, theme, "Повторить получение моделей").clicked()
-            {
+            if design::secondary_button(ui, theme, "Повторить получение моделей").clicked() {
                 refresh_models = true;
             }
         }
+        design::muted(ui, theme, "Ключ Gemini и сервер LiteLLM меняются в разделе «Аккаунты».");
     } else {
-        ui.add(
-            egui::Label::new(
-                RichText::new("Gemini не назначен ни для одной способности. Локальный голосовой режим работает без API key.")
-                    .color(theme.text_muted),
-            )
-            .wrap(),
-        );
+        design::muted(ui, theme, "Gemini не назначен ни для одной способности. Локальный голосовой режим работает без ключа.");
     }
 
     ui.add_space(24.0);
@@ -186,58 +223,6 @@ pub(crate) fn render_settings(
         ui.add_space(4.0);
     }
     ui.add_space(24.0);
-
-    if litellm_enabled {
-        design::section_title(ui, theme, "Сервер LiteLLM");
-        design::muted(ui, theme, "Адрес");
-        ui.add(
-            egui::TextEdit::singleline(&mut state.litellm_base_url)
-                .hint_text("http://127.0.0.1:4000")
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(8.0);
-        design::muted(ui, theme, "Ключ");
-        ui.add(
-            egui::TextEdit::singleline(&mut state.litellm_key_input)
-                .password(true)
-                .hint_text(if state.litellm_key.is_empty() {
-                    "Ключ, если требуется сервером"
-                } else {
-                    "••••••••••••"
-                })
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if design::primary_button(
-                ui,
-                theme,
-                if state.litellm_key.is_empty() {
-                    "Сохранить ключ"
-                } else {
-                    "Заменить ключ"
-                },
-            )
-            .clicked()
-            {
-                save_litellm_key = true;
-            }
-            if !state.litellm_key.is_empty()
-                && design::secondary_button(ui, theme, "Удалить").clicked()
-            {
-                delete_litellm_key = true;
-            }
-        });
-        design::muted(
-            ui,
-            theme,
-            "Ключ хранится только в Windows. Для сервера на этом компьютере он может быть пустым.",
-        );
-        if !state.litellm_key_notice.is_empty() {
-            design::muted(ui, theme, &state.litellm_key_notice);
-        }
-        ui.add_space(14.0);
-    }
 
     egui::CollapsingHeader::new("Модели узлов и контекст")
         .default_open(false)
@@ -272,18 +257,6 @@ pub(crate) fn render_settings(
         });
 
     state.set_mode(selected_mode);
-    if save_key {
-        state.save_gemini_key();
-    }
-    if delete_key {
-        state.delete_gemini_key();
-    }
-    if save_litellm_key {
-        state.save_litellm_key();
-    }
-    if delete_litellm_key {
-        state.delete_litellm_key();
-    }
     if refresh_models {
         state.models.refresh(&gemini_key);
     }

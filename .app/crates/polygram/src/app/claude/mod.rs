@@ -22,8 +22,8 @@ use approval::Decision;
 use run::{Event, Run};
 pub use approval::Approval;
 pub(crate) use approval::{render_autopilot, ASKED};
-pub(crate) use connect::render as render_connect;
-pub(crate) use link::{render_confirmation as render_device_link, render_devices, render_drive, render_internet_backups};
+pub(crate) use connect::{render as render_executor, render_key};
+pub(crate) use link::{render_confirmation as render_device_link, render_account, render_devices, render_drive, render_internet_backups};
 pub(crate) use settings::render as render_settings;
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
@@ -258,8 +258,18 @@ impl ClaudeState {
         !self.runs.is_empty() || self.queue.iter().any(|request| !request.server || ready) || self.links.working()
     }
 
+    pub(crate) fn has_key(&self) -> bool {
+        self.connect.has_key
+    }
+
     pub fn refresh_login(&mut self) {
         self.connect.show();
+    }
+
+    /// Проверки не запускают настоящий Claude Code.
+    #[cfg(test)]
+    pub(crate) fn executor_for_tests(&mut self, ready: bool) {
+        self.connect.login_for_tests(ready);
     }
 
     pub fn refresh_devices(&mut self) {

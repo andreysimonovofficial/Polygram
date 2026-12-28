@@ -363,6 +363,9 @@ pub struct SidebarSnapshot {
     /// Claude Code работает со своим ключом API; по умолчанию — с подпиской.
     #[serde(default)]
     pub claude_own_key: bool,
+    /// Человек выбрал исполнителем модель Поли, Claude Code ему не нужен.
+    #[serde(default)]
+    pub poly_executes: bool,
     /// Копии карты хранятся в интернете. Включает только человек.
     #[serde(default)]
     pub internet_backups: bool,
@@ -408,6 +411,7 @@ impl Default for SidebarSnapshot {
             poly_description: String::new(),
             todos: BTreeMap::new(),
             claude_own_key: false,
+            poly_executes: false,
             internet_backups: false,
             user_name: None,
             notes: NoteMap::new(),
@@ -451,6 +455,7 @@ pub struct SidebarState {
     pub poly_description: String,
     pub todos: BTreeMap<String, Vec<TodoItem>>,
     pub claude_own_key: bool,
+    pub poly_executes: bool,
     pub internet_backups: bool,
     /// Результаты, отмеченные исполнителем до конца ответа.
     pub pending_results: Vec<super::result_report::PendingResult>,
@@ -547,6 +552,7 @@ impl Default for SidebarState {
             poly_description: String::new(),
             todos: BTreeMap::new(),
             claude_own_key: false,
+            poly_executes: false,
             internet_backups: false,
             pending_results: Vec::new(),
             notes: Notes::default(),
@@ -1097,6 +1103,7 @@ impl SidebarState {
             todos: self.todos.clone(),
             poly_description: self.poly_description.clone(),
             claude_own_key: self.claude_own_key,
+            poly_executes: self.poly_executes,
             internet_backups: self.internet_backups,
             user_name: Some(self.user_name.trim().to_owned()),
             notes: self.notes.items().clone(),
@@ -1135,6 +1142,7 @@ impl SidebarState {
         self.node_configs = snapshot.node_configs;
         self.todos = snapshot.todos;
         self.claude_own_key = snapshot.claude_own_key;
+        self.poly_executes = snapshot.poly_executes;
         self.internet_backups = snapshot.internet_backups;
         self.notes.replace(snapshot.notes);
         self.metric_ids = snapshot.metric_ids;

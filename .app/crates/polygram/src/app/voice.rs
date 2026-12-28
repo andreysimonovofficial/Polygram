@@ -23,7 +23,7 @@ pub(crate) use dictation::DictationStep;
 pub(crate) use panel::VoicePanelData;
 pub(crate) use protocol::VoiceMessageEvent;
 pub use protocol::VoiceStatus;
-pub(crate) use settings::render_settings;
+pub(crate) use settings::{check_gemini, render_gemini_key, render_litellm, render_settings};
 pub use state::VoiceState;
 pub(crate) use text_request::{terminate_child, TextHistoryMessage};
 

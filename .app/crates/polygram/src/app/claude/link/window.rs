@@ -4,8 +4,9 @@ use egui::Ui;
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
-use super::{client::Newcomer, ClaudeLinks};
-use crate::app::{design, PolygramApp};
+use super::{client::Newcomer, drive::render_drive_row, ClaudeLinks};
+use crate::app::accounts::choice;
+use crate::app::{design, settings_window::Section, PolygramApp};
 
 pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
@@ -29,6 +30,40 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
             ui.add_space(8.0);
             design::label(ui, &theme, notice);
         }
+    }
+}
+
+/// Карточка раздела «Аккаунты»: вход через Google и отдельное разрешение на Диск.
+pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
+    let theme = app.canvas.theme;
+    design::section_title(ui, &theme, "Аккаунт Polygram");
+    ui.add_space(8.0);
+    let account = &mut app.claude.links.account;
+    if account.signed_in() {
+        let email = account.listing.as_ref().map_or("Вход выполнен", |listing| listing.email.as_str()).to_owned();
+        let mut devices = false;
+        choice(ui, &theme, &email, "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
+            devices = design::secondary_button(ui, &theme, "Устройства").clicked();
+        });
+        ui.add_space(12.0);
+        render_drive_row(app, ui);
+        if devices {
+            app.open_settings(Section::Devices);
+        }
+    } else if account.signing_in() {
+        render_sign_in(ui, &theme, &mut app.claude.links);
+    } else {
+        choice(ui, &theme, "Google", "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
+            if design::secondary_button(ui, &theme, "Войти через Google").clicked() {
+                account.sign_in();
+            }
+        });
+        design::muted(ui, &theme, "Можно позже: карта работает и без аккаунта.");
+    }
+    let notice = &app.claude.links.account.notice;
+    if !notice.is_empty() {
+        ui.add_space(8.0);
+        design::label(ui, &theme, notice);
     }
 }
 

@@ -175,7 +175,7 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
         design::muted(ui, &theme, "Карта восстановится, даже если пропадут все компьютеры. Сначала войдите через Google.");
         ui.add_space(6.0);
         if design::secondary_button(ui, &theme, "Войти").clicked() {
-            app.open_settings(Section::Devices);
+            app.open_settings(Section::Accounts);
         }
         return;
     }

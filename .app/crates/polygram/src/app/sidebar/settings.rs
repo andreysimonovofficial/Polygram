@@ -92,8 +92,7 @@ pub(crate) fn render_poly_settings(ui: &mut egui::Ui, app: &mut PolygramApp) {
     models.extend(app.sidebar.node_configs.values().map(|config| config.model.clone()));
     let models: Vec<&String> = models.iter().collect();
     let gemini = app.voice.provider_used_by_nodes(voice::ModelProvider::Gemini, &models);
-    let litellm = app.voice.provider_used_by_nodes(voice::ModelProvider::LiteLlm, &models);
-    voice::render_settings(ui, &mut app.voice, &app.canvas.theme, gemini, litellm);
+    voice::render_settings(ui, &mut app.voice, &app.canvas.theme, gemini);
     let theme = app.canvas.theme;
     ui.add_space(24.0);
     design::section_title(ui, &theme, "Автопилот Поли");

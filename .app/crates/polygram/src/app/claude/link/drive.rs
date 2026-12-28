@@ -15,6 +15,7 @@ use super::account::{background, ready};
 use super::api::{Api, Failure};
 use super::drive_files::{copy, Disk, Found, Local, State};
 use super::secure::random_id;
+use crate::app::accounts::choice;
 use crate::app::sidebar::{model::USER_ROOT_ID, notes};
 use crate::app::{design, persistence, settings_window::Section, PolygramApp};
 
@@ -64,6 +65,17 @@ impl Drive {
             }
             open(&api)
         }
+    }
+
+    /// Открывает страницу Google, где человек разрешает доступ.
+    fn link(&mut self, api: Api) {
+        self.start(move || {
+            let page = api.drive("start").and_then(|answer| {
+                let url = answer["url"].as_str().filter(|url| url.starts_with(super::api::ADDRESS)).map(str::to_owned);
+                url.ok_or_else(|| Failure::Other("Сервис аккаунта ответил непонятно.".to_owned()))
+            });
+            Answer::Page(page)
+        });
     }
 
     fn start(&mut self, work: impl FnOnce() -> Answer + Send + 'static) {
@@ -134,6 +146,31 @@ impl PolygramApp {
     }
 }
 
+/// Строка карточки аккаунта; подробности остаются в «Резервных копиях».
+pub(super) fn render_drive_row(app: &mut PolygramApp, ui: &mut Ui) {
+    let theme = app.canvas.theme;
+    let linked = app.drive_linked();
+    let (mut allow, mut open) = (false, false);
+    let about = if linked { "Копии заметок сохраняются сами" } else { "Копии заметок. Тот же аккаунт Google, отдельное разрешение" };
+    choice(ui, &theme, "Google Диск", about, false, |ui| {
+        if linked {
+            open = design::secondary_button(ui, &theme, "Копии").clicked();
+        } else {
+            allow = design::secondary_button(ui, &theme, "Разрешить").clicked();
+        }
+    });
+    let links = &mut app.claude.links;
+    if !links.drive.notice.is_empty() {
+        design::label(ui, &theme, &links.drive.notice);
+    }
+    if let Some(api) = links.account.api().filter(|_| allow && links.drive.waiting.is_none()) {
+        links.drive.link(api);
+    }
+    if open {
+        app.open_settings(Section::Backups);
+    }
+}
+
 /// Часть раздела «Резервные копии».
 pub(crate) fn render_drive(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
@@ -142,7 +179,7 @@ pub(crate) fn render_drive(app: &mut PolygramApp, ui: &mut Ui) {
         design::muted(ui, &theme, "Заметки не пропадут, даже если сломается компьютер. Сначала войдите через Google.");
         ui.add_space(6.0);
         if design::secondary_button(ui, &theme, "Войти").clicked() {
-            app.open_settings(Section::Devices);
+            app.open_settings(Section::Accounts);
         }
         return;
     }
@@ -168,13 +205,7 @@ pub(crate) fn render_drive(app: &mut PolygramApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         if !linked {
             if design::primary_button(ui, &theme, "Подключить Google Диск").clicked() && !busy {
-                drive.start(move || {
-                    let page = api.drive("start").and_then(|answer| {
-                        let url = answer["url"].as_str().filter(|url| url.starts_with(super::api::ADDRESS)).map(str::to_owned);
-                        url.ok_or_else(|| Failure::Other("Сервис аккаунта ответил непонятно.".to_owned()))
-                    });
-                    Answer::Page(page)
-                });
+                drive.link(api);
             }
             return;
         }

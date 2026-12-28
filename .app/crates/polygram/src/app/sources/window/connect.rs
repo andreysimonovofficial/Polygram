@@ -8,7 +8,7 @@ use crate::app::interaction::metric::kit;
 use crate::app::sidebar::style;
 use crate::app::sources::catalog::{explain, Service};
 use crate::app::sources::editor::SourceDraft;
-use crate::app::sources::model::{AuthMode, HttpMethod};
+use crate::app::sources::model::{AuthMode, HttpMethod, SourceKey};
 use crate::app::PolygramApp;
 
 /// Продолжает подключение, когда пришёл ответ сервиса или Google.
@@ -29,12 +29,14 @@ pub(super) fn advance(app: &mut PolygramApp) {
 
 pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
     let known_google = app.sources.google_client().is_some();
-    let Some(draft) = &mut app.sources.ui.editor else { return };
+    let Some(draft) = &app.sources.ui.editor else { return };
     let service = Service::of(&draft.config);
     let google = draft.config.auth_mode == AuthMode::OAuth2Refresh;
     let busy = draft.test_in_flight || draft.oauth_authorization_in_flight;
     let properties = app.sources.oauth_status.get(&draft.config.id).map(|status| status.properties.clone()).unwrap_or_default();
     let (mut go, mut login, mut property) = (false, false, None);
+    let ready: Vec<_> = app.sources.registry().keys().iter().filter(|key| Service::by_code(&key.service).shares_key(service)).cloned().collect();
+    let Some(draft) = &mut app.sources.ui.editor else { return };
 
     ui.label(egui::RichText::new(service.explanation()).font(style::regular(14.0)).color(MODAL_TEXT));
     ui.add_enabled_ui(!busy, |ui| {
@@ -55,9 +57,13 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
                 secret(ui, &mut draft.oauth_client_secret_input, "Client secret");
             }
         } else if draft.config.auth_mode != AuthMode::None {
+            if !ready.is_empty() {
+                kit::heading(ui, "Ключ уже есть. Взять готовый?");
+                choose_key(ui, draft, &ready);
+            }
             kit::heading(ui, "Ключ");
             let saved = !draft.config.auth_secret_ref.is_empty();
-            secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Вставьте новый, чтобы заменить" } else { "Ключ" });
+            secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Новый заменит его везде, где он используется" } else { "Ключ" });
             kit::note(ui, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows");
         }
         let steps = service.key_steps();
@@ -68,7 +74,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             }
         }
         if let Some(page) = service.key_page().filter(|_| !google || !known_google) {
-            let link = if steps.is_empty() { "Где взять ключ?" } else { "Открыть страницу Google" };
+            let link = if steps.is_empty() { "Где взять ключ?".to_owned() } else { format!("Открыть страницу {}", if google { "Google" } else { service.name() }) };
             if ui.link(egui::RichText::new(link).font(style::regular(13.0))).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(page));
             }
@@ -113,6 +119,27 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
         app.sources.login_google();
     } else if let Some(property) = property {
         app.sources.choose_property(&property);
+    }
+}
+
+/// Готовый ключ сервиса или новый. Тысячу ключей показывает список с прокруткой.
+fn choose_key(ui: &mut Ui, draft: &mut SourceDraft, ready: &[SourceKey]) {
+    let chosen = ready.iter().find(|key| key.id == draft.config.auth_secret_ref);
+    let before = draft.config.auth_secret_ref.clone();
+    let reference = &mut draft.config.auth_secret_ref;
+    egui::ComboBox::from_id_salt("source_ready_key")
+        .width(ui.available_width())
+        .selected_text(chosen.map_or("Новый ключ", |key| key.name.as_str()))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(reference, String::new(), "Новый ключ");
+            egui::ScrollArea::vertical().max_height(220.0).show_rows(ui, 20.0, ready.len(), |ui, range| {
+                for key in &ready[range] {
+                    ui.selectable_value(reference, key.id.clone(), &key.name);
+                }
+            });
+        });
+    if *reference != before {
+        draft.config.auth_token.clear();
     }
 }
 

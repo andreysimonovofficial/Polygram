@@ -11,6 +11,7 @@ use polygram_core::types::{ContainerDirection, Direction, NodeKind};
 use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
 mod acceptance;
+mod accounts;
 mod actions;
 mod application;
 mod autostart;
@@ -30,6 +31,7 @@ mod hit_test;
 mod icons;
 mod id;
 mod interaction;
+mod keys;
 mod log;
 mod log_panel;
 mod lost_map;
@@ -165,6 +167,8 @@ pub struct PolygramApp {
     backups_ui: backups_window::BackupsUi,
     updates: updates::UpdateState,
     settings_window: settings_window::SettingsWindow,
+    accounts: accounts::Accounts,
+    keys: keys::Keys,
 }
 
 impl PolygramApp {
@@ -237,6 +241,8 @@ impl PolygramApp {
             backups_ui: backups_window::BackupsUi::default(),
             updates: updates::UpdateState::default(),
             settings_window: settings_window::SettingsWindow::default(),
+            accounts: accounts::Accounts::default(),
+            keys: keys::Keys::default(),
         };
         app.sync_canvas_from_engine();
         let restored = saved_workspace.and_then(|snapshot| snapshot.map_or(Ok(()), |snapshot| persistence::restore(&mut app, snapshot)));
@@ -364,6 +370,18 @@ impl PolygramApp {
             metric_defs,
             camera_fit_requested: self.engine.camera_fit_requested(),
             auto_screenshot: self.engine.auto_screenshot(),
+        }
+    }
+
+    /// Отмечает показатели, чей внешний источник давно не отвечал.
+    fn mark_stale(&self, published: &mut Published) {
+        for binding in self.sources.stale_bindings() {
+            let Ok((_, entry)) = self.engine.find_entry(&binding.object, &binding.entry) else { continue };
+            let stale = &mut published.dynamic.stale;
+            stale.resize(published.dynamic.value.len(), false);
+            if let Some(stale) = stale.get_mut(entry.idx()) {
+                *stale = true;
+            }
         }
     }
 

@@ -315,6 +315,7 @@ impl Values {
             max: self.max.clone(),
             fact: self.fact.clone(),
             status: self.status.clone(),
+            stale: Vec::new(),
         }
     }
 }
@@ -364,6 +365,8 @@ pub struct DynamicState {
     pub max: Vec<Option<MetricValue>>,
     pub fact: Vec<MetricValue>,
     pub status: Vec<StatusCode>,
+    /// Показатели, чей внешний источник давно не отвечал. Заполняет приложение; пусто — все свежие.
+    pub stale: Vec<bool>,
 }
 
 impl PartialEq for DynamicState {
@@ -375,5 +378,6 @@ impl PartialEq for DynamicState {
             && self.max == other.max
             && self.fact == other.fact
             && self.status == other.status
+            && self.stale == other.stale
     }
 }

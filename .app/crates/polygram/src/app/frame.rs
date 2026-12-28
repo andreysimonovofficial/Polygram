@@ -86,7 +86,8 @@ impl eframe::App for PolygramApp {
         self.tick_notices(ui.ctx());
         self.tick_updates(ui.ctx());
         updates::window::render_notification(self, ui.ctx());
-        let published = self.published();
+        let mut published = self.published();
+        self.mark_stale(&mut published);
 
         sidebar::render(self, ui, &published);
         // Развёрнутый чат и «Сегодня» занимают место карты.

@@ -15,11 +15,11 @@ use crate::app::spending::{argument, from_dollars, REACHED};
 use crate::app::{id::unique_id, mcp::agent, paths};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
-pub(super) const CONNECT: &str = "разделе «Настройки → Агенты»";
+pub(super) const CONNECT: &str = "разделе «Настройки → Аккаунты»";
 const MISSING: &str =
-    "Claude Code на этом компьютере не найден. Как установить, написано в разделе «Настройки → Агенты».";
+    "Claude Code на этом компьютере не найден. Как установить, написано в разделе «Настройки → Аккаунты».";
 pub(super) const NO_KEY: &str =
-    "Ключ API не сохранён. Добавьте его в разделе «Настройки → Агенты» или выберите там подписку.";
+    "Ключ API не сохранён. Добавьте его в разделе «Настройки → Аккаунты» или выберите там подписку.";
 
 /// Claude Code удаляет старые сессии сам. Polygram начинает заново и передаёт переписку текстом.
 pub(super) const LOST: &str = "Сессия Claude Code не найдена.";
@@ -500,12 +500,12 @@ fn activity(tool: &str) -> &'static str {
 fn explain(error: &str) -> String {
     let folded = error.to_lowercase();
     if folded.contains("credit balance") {
-        "На балансе ключа API нет средств. Пополните его или войдите по подписке в разделе «Настройки → Агенты»."
+        "На балансе ключа API нет средств. Пополните его или войдите по подписке в разделе «Настройки → Аккаунты»."
             .to_owned()
     } else if folded.contains("invalid api key") || folded.contains("invalid x-api-key") {
-        "Ключ API не подошёл. Проверьте его в разделе «Настройки → Агенты».".to_owned()
+        "Ключ API не подошёл. Проверьте его в разделе «Настройки → Аккаунты».".to_owned()
     } else if folded.contains("/login") || folded.contains("not logged in") {
-        "Claude Code не вошёл в аккаунт. Как войти, написано в разделе «Настройки → Агенты».".to_owned()
+        "Claude Code не вошёл в аккаунт. Как войти, написано в разделе «Настройки → Аккаунты».".to_owned()
     } else if folded.contains("no conversation found") {
         LOST.to_owned()
     } else if error.is_empty() {

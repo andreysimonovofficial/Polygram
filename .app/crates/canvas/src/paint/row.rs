@@ -71,6 +71,8 @@ pub fn paint_metric_row(
         FontFamily::Name("jetbrains_mono_medium".into()),
     );
     let value_text = metric_value_text(entry, dynamic, dir);
+    // Внешний источник молчит: значение серое, чтобы его не приняли за сегодняшнее.
+    let value_color = if dynamic.stale.get(entry.ix as usize) == Some(&true) { NEUTRAL } else { TEXT };
     let value_width = painter
         .layout_no_wrap(value_text.clone(), value_font.clone(), TEXT)
         .size()
@@ -82,7 +84,7 @@ pub fn paint_metric_row(
         Align2::RIGHT_CENTER,
         value_text,
         value_font,
-        TEXT,
+        value_color,
     );
 
     let mut right_limit = value_left;

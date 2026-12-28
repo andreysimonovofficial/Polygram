@@ -5,6 +5,7 @@ use polygram_core::{MetricKind, MetricValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
+use super::catalog::{needs_key, Service};
 use crate::app::id::unique_id;
 
 fn default_auth_query() -> String {
@@ -266,6 +267,17 @@ impl SourceConfig {
         }
     }
 
+    /// Значения давно не обновлялись: на карте они серые.
+    pub fn stale(&self, now: DateTime<Utc>) -> bool {
+        if self.deleted || self.last_error.as_deref().is_some_and(needs_key) {
+            return true;
+        }
+        // Один пропуск бывает из-за перезапуска, поэтому ждём два срока и не меньше десяти минут.
+        let limit = (self.refresh_interval_secs.saturating_mul(2)).max(600);
+        self.refresh_mode == RefreshMode::Interval
+            && self.last_sync.is_some_and(|time| now.signed_duration_since(time).num_seconds() > i64::try_from(limit).unwrap_or(i64::MAX))
+    }
+
     pub(crate) fn apply_fetch(
         &mut self,
         fetched: &[FetchedMetric],
@@ -408,10 +420,21 @@ impl Default for SourceConfig {
     }
 }
 
+/// Ключ, который можно взять в несколько подключений.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceKey {
+    pub id: String,
+    pub name: String,
+    pub service: String,
+}
+
 /// Реестр источников. Содержит только сохраняемые данные, без сетевых worker-ов.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SourceRegistry {
     sources: Vec<SourceConfig>,
+    /// Названия ключей этого компьютера; сами ключи лежат в хранилище Windows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    keys: Vec<SourceKey>,
     #[serde(skip)]
     revision: u64,
 }
@@ -420,6 +443,40 @@ impl SourceRegistry {
     /// Подключения API в порядке их добавления, включая отключённые записи истории.
     pub fn sources(&self) -> &[SourceConfig] {
         &self.sources
+    }
+
+    pub fn keys(&self) -> &[SourceKey] {
+        &self.keys
+    }
+
+    /// Запоминает ключ под понятным названием. Известный ключ названия не меняет.
+    pub fn name_key(&mut self, id: &str, service: Service) {
+        if self.keys.iter().any(|key| key.id == id) {
+            return;
+        }
+        let same = self.keys.iter().filter(|key| key.service == service.code()).count();
+        let name = |number: usize| if number == 0 { format!("Ключ {}", service.name()) } else { format!("Ключ {} {}", service.name(), number + 1) };
+        let number = (same..).find(|number| self.keys.iter().all(|key| key.name != name(*number))).unwrap_or(same);
+        self.keys.push(SourceKey { id: id.to_owned(), name: name(number), service: service.code().to_owned() });
+        self.bump();
+    }
+
+    pub fn remove_key(&mut self, id: &str) {
+        self.keys.retain(|key| key.id != id);
+        self.bump();
+    }
+
+    fn references(&self) -> impl Iterator<Item = &String> {
+        let used = self.sources.iter().filter(|source| !matches!(source.auth_mode, AuthMode::None | AuthMode::OAuth2Refresh));
+        self.keys.iter().map(|key| &key.id).chain(used.map(|source| &source.auth_secret_ref)).filter(|reference| !reference.is_empty())
+    }
+
+    pub(crate) fn key_references(&self) -> std::collections::BTreeSet<String> {
+        self.references().cloned().collect()
+    }
+
+    pub(crate) fn has_key_references(&self) -> bool {
+        self.references().next().is_some()
     }
 
     pub(crate) fn migrate_legacy_secrets(&mut self) {

@@ -206,6 +206,11 @@ impl ModelCatalog {
     }
 
     #[cfg(test)]
+    pub fn checked_for_tests(&mut self) {
+        self.attempted = true;
+    }
+
+    #[cfg(test)]
     pub fn set_path_for_tests(&mut self, path: PathBuf) {
         self.path = path;
     }

@@ -89,7 +89,7 @@ impl PolygramApp {
                 Ok(())
             }
             ChatActionKind::ConnectClaude => {
-                self.open_settings(crate::app::settings_window::Section::Agents);
+                self.open_settings(crate::app::settings_window::Section::Accounts);
                 Ok(())
             }
             ChatActionKind::OpenTodo { target_id } => {

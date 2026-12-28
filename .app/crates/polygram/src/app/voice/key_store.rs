@@ -280,7 +280,7 @@ pub(crate) fn delete_source_secret(reference: &str) -> Result<(), String> {
 
 impl super::VoiceState {
     /// Сохранить введённый ключ только в системном менеджере учётных данных.
-    pub(super) fn save_gemini_key(&mut self) {
+    pub(super) fn save_gemini_key(&mut self) -> bool {
         let secret = self.key_input.trim().to_owned();
         match save(&secret) {
             Ok(()) => {
@@ -290,13 +290,17 @@ impl super::VoiceState {
                 self.key_notice = "Ключ сохранён в Диспетчере учётных данных Windows.".to_owned();
                 self.status.error.clear();
                 self.models.reset();
+                true
             }
-            Err(error) => self.key_notice = error,
+            Err(error) => {
+                self.key_notice = error;
+                false
+            }
         }
     }
 
     /// Удалить сохранённый ключ и запретить облачный запуск до нового ввода.
-    pub(super) fn delete_gemini_key(&mut self) {
+    pub(super) fn delete_gemini_key(&mut self) -> bool {
         match delete() {
             Ok(()) => {
                 self.gemini_key.clear();
@@ -304,20 +308,28 @@ impl super::VoiceState {
                 self.key_input.clear();
                 self.key_notice = "Сохранённый ключ удалён.".to_owned();
                 self.models.reset();
+                true
             }
-            Err(error) => self.key_notice = error,
+            Err(error) => {
+                self.key_notice = error;
+                false
+            }
         }
     }
 
-    pub(super) fn save_litellm_key(&mut self) {
+    pub(super) fn save_litellm_key(&mut self) -> bool {
         let secret = self.litellm_key_input.trim().to_owned();
         match save_litellm(&secret) {
             Ok(()) => {
                 self.litellm_key = secret;
                 self.litellm_key_input.clear();
                 self.litellm_key_notice = "Ключ LiteLLM сохранён в системном хранилище.".to_owned();
+                true
             }
-            Err(error) => self.litellm_key_notice = error,
+            Err(error) => {
+                self.litellm_key_notice = error;
+                false
+            }
         }
     }
 

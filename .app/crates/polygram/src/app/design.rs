@@ -70,12 +70,15 @@ pub fn mono(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Respon
 /// Белая основная кнопка с тёмным текстом.
 pub fn primary_button(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Response {
     ui.add(
-        egui::Button::new(
+        egui::Button::new((
+            egui::Atom::grow(),
             RichText::new(text)
                 .family(FontFamily::Name("inter_semibold".into()))
                 .size(13.0)
                 .color(theme.on_accent),
-        )
+            egui::Atom::grow(),
+        ))
+        .gap(0.0)
         .fill(theme.accent)
         .stroke(Stroke::new(1.0, theme.accent))
         .corner_radius(CornerRadius::same(4))
@@ -86,12 +89,15 @@ pub fn primary_button(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> eg
 /// Вторичная кнопка на тёмной поверхности.
 pub fn secondary_button(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Response {
     ui.add(
-        egui::Button::new(
+        egui::Button::new((
+            egui::Atom::grow(),
             RichText::new(text)
                 .family(FontFamily::Name("inter_medium".into()))
                 .size(12.0)
                 .color(theme.text_secondary),
-        )
+            egui::Atom::grow(),
+        ))
+        .gap(0.0)
         .fill(theme.input_bg)
         .stroke(Stroke::new(1.0, theme.card_border))
         .corner_radius(CornerRadius::same(4))

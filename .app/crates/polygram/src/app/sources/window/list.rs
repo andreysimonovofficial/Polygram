@@ -14,8 +14,8 @@ use crate::app::sources::model::{AuthMode, SourceConfig};
 use crate::app::PolygramApp;
 
 pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
-    kit::note(ui, "Отсюда показатели получают значения сами");
     let sources = app.sources.registry().sources().to_vec();
+    kit::note(ui, if sources.is_empty() { "Подключите сервис, и показатели будут получать значения сами: деньги, просмотры, подписчики." } else { "Отсюда показатели получают значения сами" });
     for source in &sources {
         let (text, trouble) = state(app, source);
         egui::Frame::new()

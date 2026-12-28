@@ -542,6 +542,9 @@ impl SourcesState {
                 self.ui.editor = Some(draft);
                 return Err(error);
             }
+            if draft.config.auth_mode != model::AuthMode::OAuth2Refresh {
+                self.registry.name_key(&secret_ref, Service::of(&draft.config));
+            }
             draft.config.auth_secret_ref = secret_ref;
             draft.config.auth_token.clear();
         }
@@ -589,6 +592,21 @@ impl SourcesState {
         if self.service.fetch(source, purpose) {
             self.registry.mark_attempt(source_id);
         }
+    }
+
+    /// Новый ключ сразу пробуют все подключения, которые им пользуются.
+    pub(crate) fn key_replaced(&mut self, reference: &str) {
+        let users: Vec<String> =
+            self.registry.sources().iter().filter(|source| source.auth_secret_ref == reference).map(|source| source.id.clone()).collect();
+        for id in users {
+            self.refresh_source(&id, false);
+        }
+    }
+
+    /// Показатели карты, значения которых давно не обновлялись.
+    pub(crate) fn stale_bindings(&self) -> impl Iterator<Item = &MetricBinding> {
+        let now = chrono::Utc::now();
+        self.registry.sources().iter().filter(move |source| source.stale(now)).flat_map(|source| &source.metrics).flat_map(|metric| &metric.bindings)
     }
 
     /// Убирает прежний источник показателя: два сервиса перебивали бы друг друга.
