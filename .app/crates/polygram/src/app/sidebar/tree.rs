@@ -6,7 +6,7 @@ use egui::{
 };
 use polygram_core::ObjectGeom;
 
-use crate::app::guide;
+use crate::app::{controls, guide};
 use super::{
     model::{SidebarNode, SidebarNodeKind, NOTES_ID, TASKS_ID, TODAY_ID, build_tree, flatten_visible},
     state::SidebarState,
@@ -245,7 +245,7 @@ fn check(state: &mut SidebarState, node: &SidebarNode) {
     }
 }
 
-/// Строка над древом: экран или действие, справа число либо клавиши.
+/// Строка над древом: экран и число тех, кто ждёт человека.
 fn line(ui: &mut Ui, state: &SidebarState, selected: bool, icon_name: &str, name: &str, right: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
     let active = selected || response.hovered();
@@ -261,25 +261,64 @@ fn line(ui: &mut Ui, state: &SidebarState, selected: bool, icon_name: &str, name
     text::paint_single_line(ui, label, name, style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
     if !right.is_empty() {
         let place = Rect::from_min_max(egui::pos2(rect.right() - 50.0, rect.top()), rect.max - Vec2::new(8.0, 0.0));
-        let number = right.bytes().all(|sign| sign.is_ascii_digit());
-        let (font, color) = if number { (style::semibold(12.0), style::TEXT) } else { (style::regular(11.0), style::TEXT_DIM) };
-        text::paint_single_line_right(ui, place, right, font, color);
+        text::paint_single_line_right(ui, place, right, style::semibold(12.0), style::TEXT);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     // Пока отмечают состав Совещания, древо занято галочками.
     response.on_hover_cursor(CursorIcon::PointingHand).clicked() && state.meeting_draft.is_none()
 }
 
-/// Группа «Совещания» над древом, новые сверху. Возвращает выбранное.
+/// Под этим именем древо помнит, что список Совещаний раскрыт.
+pub(super) const MEETINGS: &str = "meetings";
+
+/// Точка у Совещания: красная — ждёт человека, белая — обсуждение закончено.
+fn meeting_dot(state: &SidebarState, meeting: &crate::app::meetings::Meeting) -> Option<(Color32, &'static str)> {
+    if state.meeting_waits(meeting) {
+        return Some((style::LIVE_RED, "Ждёт Вас"));
+    }
+    state.unread.contains(&meeting.id).then_some((Color32::WHITE, "Обсуждение закончено"))
+}
+
+/// Список «Совещания» над древом, новые сверху. Свёрнут, пока его не раскроют. Возвращает выбранное.
 fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
-    let title = rect.with_min_x(rect.left() + 8.0);
-    text::paint_single_line(ui, title, "Совещания", style::medium(12.0), style::TEXT_MUTED);
-    let mut area = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
-    if area.add_enabled(state.meeting_draft.is_none(), egui::Button::new("Новое").small()).clicked() {
+    const PLUS: f32 = 24.0;
+    let query = state.query.trim().to_lowercase();
+    // Поиск раскрывает список, чтобы найденное было видно сразу.
+    let open = !query.is_empty() || state.expanded.contains(MEETINGS);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
+    let hovered = response.hovered();
+    if hovered {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), style::INPUT_BG);
+    }
+    let arrow = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
+    style::paint_icon(ui, arrow, if open { "chevron-down" } else { "chevron-right" }, style::TEXT_SECONDARY);
+    let title = Rect::from_min_max(egui::pos2(arrow.right() + 6.0, rect.top()), rect.max - Vec2::new(PLUS + 22.0, 0.0));
+    text::paint_single_line(ui, title, "Совещания", style::medium(13.0), if hovered { style::TEXT } else { style::TEXT_MUTED });
+    // Свёрнутый список показывает точку за все Совещания внутри.
+    let dots = || state.meetings.values().filter_map(|meeting| meeting_dot(state, meeting));
+    let inside = dots().find(|(color, _)| *color == style::LIVE_RED).or_else(|| dots().next()).filter(|_| !open);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Совещания"));
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if response.clicked() && !state.expanded.remove(MEETINGS) {
+        state.expanded.insert(MEETINGS.to_owned());
+    }
+    if let Some((color, hint)) = inside {
+        ui.painter().circle_filled(egui::pos2(rect.right() - PLUS - 11.0, rect.center().y), 3.0, color);
+        response.on_hover_text(hint);
+    }
+    let place = Rect::from_center_size(egui::pos2(rect.right() - 3.0 - PLUS / 2.0, rect.center().y), Vec2::splat(PLUS));
+    let mut area = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    let free = state.meeting_draft.is_none();
+    if area.add_enabled_ui(free, |ui| controls::square(ui, egui_lucide::Lucide::Plus, "Новое совещание", PLUS)).inner.clicked() {
         state.pick_meeting(None);
     }
-    let query = state.query.trim().to_lowercase();
+    if !open {
+        return None;
+    }
+    if state.meetings.is_empty() {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::hover());
+        text::paint_single_line(ui, rect.with_min_x(rect.left() + 28.0), "Совещаний пока нет", style::regular(12.0), style::TEXT_DIM);
+    }
     let mut opened = None;
     for meeting in state.meetings.values().rev().filter(|meeting| meeting.topic.to_lowercase().contains(&query)) {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
@@ -292,13 +331,9 @@ fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
         if selected {
             ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
         }
-        let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
+        let icon = Rect::from_center_size(egui::pos2(rect.left() + 35.0, rect.center().y), Vec2::splat(14.0));
         style::paint_icon(ui, icon, "users", style::TEXT_SECONDARY);
-        let dot = if state.meeting_waits(meeting) {
-            Some((style::LIVE_RED, "Ждёт Вас"))
-        } else {
-            state.unread.contains(&meeting.id).then_some((Color32::WHITE, "Обсуждение закончено"))
-        };
+        let dot = meeting_dot(state, meeting);
         let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if dot.is_some() { 20.0 } else { 8.0 }, 0.0));
         text::paint_single_line(ui, label, &meeting.topic, style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
         let name = meeting.topic.clone();

@@ -458,6 +458,23 @@ fn frame_text(app: &mut PolygramApp, context: &egui::Context, input: egui::RawIn
 }
 
 #[test]
+fn meetings_are_folded_until_opened_and_stay_open() {
+    let (mut app, directory) = crate::app::test_support::test_app("sidebar_meetings_fold");
+    let meeting = crate::app::meetings::Meeting { id: "meeting-1".to_owned(), topic: "Старт года".to_owned(), ..Default::default() };
+    app.sidebar.meetings.insert(meeting.id.clone(), meeting);
+    let context = egui::Context::default();
+    assert!(!frame_text(&mut app, &context, input()).contains("Старт года"));
+    app.sidebar.query = "старт".to_owned();
+    assert!(frame_text(&mut app, &context, input()).contains("Старт года"), "поиск раскрывает список");
+    app.sidebar.query.clear();
+    app.sidebar.expanded.insert(super::tree::MEETINGS.to_owned());
+    frame_text(&mut app, &context, input());
+    assert!(frame_text(&mut app, &context, input()).contains("Старт года"));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn every_chat_shows_the_sessions_bar_and_the_description_field() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_every_chat");
     add_test_objects(&mut app);
