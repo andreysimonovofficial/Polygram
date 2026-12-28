@@ -291,13 +291,17 @@ impl SidebarState {
         std::mem::replace(&mut session.approval, approval.map(Box::new)).map(|approval| *approval)
     }
 
-    /// Остановленная работа идёт дальше.
-    pub fn resume_session(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
+    pub fn reopen_session(&mut self, target_id: &str, session_id: &str) {
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.status = SessionStatus::Running;
             session.finished = None;
             session.archived = false;
         }
+    }
+
+    /// Остановленная работа идёт дальше.
+    pub fn resume_session(&mut self, target_id: &str, session_id: &str, cycle_id: &str) {
+        self.reopen_session(target_id, session_id);
         self.bind_cycle(target_id, session_id, cycle_id);
     }
 

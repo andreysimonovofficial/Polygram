@@ -9,6 +9,8 @@ use polygram_core::{NodeKind, ObjectGeom};
 pub const AGENT_ROOT_ID: &str = "agent-poly";
 /// «Я» — пользователь Polygram, вершина иерархии над Поли.
 pub const USER_ROOT_ID: &str = "user-me";
+/// Экран «Сегодня»: он не узел и в иерархию не входит.
+pub const TODAY_ID: &str = "today";
 const USER_DEFAULT_NAME: &str = "Я";
 
 /// Вершина иерархии и Поли всегда есть в древе, хотя на карте их нет.
@@ -128,6 +130,8 @@ pub enum SidebarNodeKind {
     Department,
     Process,
     Meeting,
+    /// Экран «Сегодня».
+    Today,
 }
 
 #[derive(Clone, Debug)]

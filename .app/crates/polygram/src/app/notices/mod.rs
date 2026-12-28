@@ -90,7 +90,7 @@ impl PolygramApp {
                 continue;
             }
             // За другого человека отвечает он сам, а свой ответ новостью не бывает.
-            if waits && !self.sidebar.waits_for_me(&node) || !waits && self.sidebar.node_entity(&node).is_person() {
+            if waits && !self.sidebar.asks_me(&node) || !waits && self.sidebar.node_entity(&node).is_person() {
                 continue;
             }
             // Ответ на поручение получит поручивший отдел, он и подведёт итог.

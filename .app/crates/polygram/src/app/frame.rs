@@ -86,8 +86,8 @@ impl eframe::App for PolygramApp {
         let published = self.published();
 
         sidebar::render(self, ui, &published);
-        // Развёрнутый чат занимает место карты.
-        if !self.sidebar.full {
+        // Развёрнутый чат и «Сегодня» занимают место карты.
+        if !self.sidebar.covers_map() {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.handle_canvas_panel(ui, &published);
             });

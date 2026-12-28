@@ -469,36 +469,7 @@ impl PolygramApp {
         let Some(paths) = rfd::FileDialog::new().pick_files() else {
             return;
         };
-        for path in paths {
-            let title = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("Вложение")
-                .to_owned();
-            let path_text = path.to_string_lossy().into_owned();
-            let is_image = path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    matches!(
-                        extension.to_ascii_lowercase().as_str(),
-                        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp"
-                    )
-                });
-            self.sidebar.pending_attachments.push(if is_image {
-                ChatWidget::Image {
-                    alt: title.clone(),
-                    title,
-                    path: path_text,
-                }
-            } else {
-                ChatWidget::File {
-                    title,
-                    path: path_text,
-                    open_label: "Открыть".to_owned(),
-                }
-            });
-        }
+        self.sidebar.pending_attachments.extend(paths.iter().map(|path| crate::app::chat_actions::attachment(path)));
     }
 
     /// Включает клавишу быстрого звонка.

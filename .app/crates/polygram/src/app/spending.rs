@@ -84,6 +84,18 @@ impl PolygramApp {
         std::iter::successors(Some(node), parent).take(self.canvas.objects.len() + 1)
     }
 
+    /// Потрачено сегодня верхними узлами, больше потратившие первыми, и предел компании.
+    pub(crate) fn spent_today(&self) -> (Vec<(String, u64)>, Option<u64>) {
+        let mut tops: BTreeMap<String, u64> = BTreeMap::new();
+        for (id, amount) in self.runs.spending().today() {
+            let top = self.lines_up(&id).last().unwrap_or(&id).to_owned();
+            *tops.entry(top).or_default() += amount;
+        }
+        let mut tops: Vec<(String, u64)> = tops.into_iter().collect();
+        tops.sort_by(|one, other| other.1.cmp(&one.1));
+        (tops, self.runs.spending().limit)
+    }
+
     /// Сколько ещё можно потратить сегодня: действует самый тесный предел — узла, отделов над ним или компании.
     pub(crate) fn budget(&self, node: &str) -> Option<u64> {
         let company = self.runs.spending().limit.map(|limit| limit.saturating_sub(self.runs.spending().today().values().sum()));

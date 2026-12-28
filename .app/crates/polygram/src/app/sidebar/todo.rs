@@ -245,8 +245,13 @@ impl SidebarState {
         self.todos.iter().filter(|(owner, _)| all || *owner == target_id).flat_map(|(_, items)| items).filter(|item| !item.done).count()
     }
 
-    /// Агент этого узла остановился и ждёт человека.
+    /// Узлу нужен человек: ответить агенту или принять результат.
     pub(crate) fn waits_for_me(&self, owner: &str) -> bool {
+        self.asks_me(owner) || self.open_cards(owner).next().is_some()
+    }
+
+    /// Агент этого узла остановился и ждёт человека.
+    pub(crate) fn asks_me(&self, owner: &str) -> bool {
         self.node_configs.get(owner).is_none_or(|config| config.entity != NodeEntityKind::Human)
             && self.sessions.get(owner).into_iter().flatten().any(|session| session.status == SessionStatus::AwaitingHuman)
     }
@@ -256,7 +261,7 @@ impl SidebarState {
         self.sessions
             .iter()
             .filter(|(owner, _)| target_id == USER_ROOT_ID || *owner == target_id)
-            .filter(|(owner, _)| self.waits_for_me(owner))
+            .filter(|(owner, _)| self.asks_me(owner))
             .filter_map(|(owner, sessions)| {
                 let session = sessions.iter().rev().find(|session| session.status == SessionStatus::AwaitingHuman)?;
                 Some((session.title.clone(), SessionLink { target_id: owner.clone(), session_id: session.id.clone() }))

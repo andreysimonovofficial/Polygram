@@ -46,6 +46,16 @@ pub struct Decision {
     pub(super) words: String,
 }
 
+impl Approval {
+    pub(crate) fn step(&self) -> &str {
+        &self.step
+    }
+
+    pub(crate) fn what(&self) -> &str {
+        &self.what
+    }
+}
+
 impl Step {
     pub(super) fn from_json(value: &JsonValue) -> Option<Self> {
         serde_json::from_value::<Self>(value.clone()).ok().filter(|step| !step.id.is_empty())
@@ -311,6 +321,9 @@ impl PolygramApp {
         config.claude.autopilot = on;
         self.sidebar.set_node_config(target_id, config);
         self.note_user(format!("Автопилот {}", if on { "включён" } else { "выключен" }), target_id);
+        if on {
+            self.accept_waiting();
+        }
         persistence::save_now(self);
     }
 }

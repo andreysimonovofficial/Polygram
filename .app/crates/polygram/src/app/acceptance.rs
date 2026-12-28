@@ -13,7 +13,7 @@ pub(crate) const NO_EVIDENCE: &str = "Нет доказательства. До�
 
 impl PolygramApp {
     /// Кто принимает работу Процесса без человека: ближайший Отдел на автопилоте, а выше всех — Поли.
-    /// Как принимать результат без автопилота, пока не решено: `None` ничего не останавливает.
+    /// `None` — автопилота нет, и результат ждёт человека.
     pub(crate) fn accepts_alone(&self, process_id: &str) -> Option<String> {
         let parent = |id: &str| self.canvas.objects.iter().find(|object| object.id == id).and_then(|object| object.parent.clone());
         let above = std::iter::successors(parent(process_id), |id| parent(id)).take(self.canvas.objects.len());
@@ -71,7 +71,7 @@ impl PolygramApp {
 }
 
 /// Первая настоящая ссылка в тексте.
-fn link(text: &str) -> Option<String> {
+pub(crate) fn link(text: &str) -> Option<String> {
     text.split(|letter: char| letter.is_whitespace() || "()<>[]`\"«»".contains(letter)).find_map(|word| {
         let address = word.strip_prefix("https://").or_else(|| word.strip_prefix("http://"))?;
         let host = address.split(['/', '?', '#']).next()?;

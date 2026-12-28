@@ -12,6 +12,7 @@ mod notes_view;
 pub(crate) mod model;
 mod process;
 pub(crate) mod branch;
+pub(crate) mod result_card;
 pub(crate) mod result_report;
 mod session_panel;
 pub(crate) mod sessions;
@@ -20,6 +21,7 @@ pub(crate) mod state;
 pub(crate) mod style;
 pub(crate) mod text;
 pub(crate) mod todo;
+mod today;
 mod tree;
 
 use std::collections::BTreeSet;
@@ -46,13 +48,14 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     app.sidebar
         .update_hover_previews(ctx.input(|input| input.pointer.hover_pos()));
 
+    app.sidebar.today_waiting = today::waiting(app).len();
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
         app.selected_container = None;
         app.select_node(&action.object_id);
     }
 
-    if meeting::show(app, ui) {
+    if meeting::show(app, ui) || today::show(app, ui) {
         return;
     }
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
@@ -75,6 +78,9 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     composer::show_dictated(&ctx, &mut app.sidebar, &target.id, app.voice.dictated_so_far(&target.id));
     if app.voice.dictating() {
         ctx.request_repaint_after(Duration::from_millis(100));
+    }
+    if std::mem::take(&mut app.sidebar.focus_composer) {
+        ctx.memory_mut(|memory| memory.request_focus(composer::input_id(&target.id)));
     }
     let voice_data = app
         .voice
@@ -298,7 +304,7 @@ impl PolygramApp {
         } else if id == model::AGENT_ROOT_ID {
             self.selected_objects.clear();
             self.sidebar.select_poly();
-        } else if self.sidebar.meetings.contains_key(id) {
+        } else if id == model::TODAY_ID || self.sidebar.meetings.contains_key(id) {
             self.selected_objects.clear();
             self.sidebar.select_target(id.to_owned());
         } else {
@@ -439,7 +445,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .sidebar
         .selected_tree
         .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
+        .is_some_and(|id| !model::is_root_id(id) && id != model::TODAY_ID && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
     {
         app.sidebar.select_poly();
     }

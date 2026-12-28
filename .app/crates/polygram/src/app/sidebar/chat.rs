@@ -7,7 +7,7 @@ use egui::{
 use egui_lucide::Lucide;
 
 use super::{
-    composer, markdown,
+    composer, markdown, result_card,
     model::{SidebarTarget, SidebarTargetKind},
     state::{ChatAction, ChatActionKind, ChatWidget, Grant, MessageRole, SidebarMessage, SidebarState},
     style, text,
@@ -133,9 +133,15 @@ fn render_message(
             Layout::left_to_right(Align::Min)
         };
         ui.with_layout(layout, |ui| {
-            ui.set_max_width(ui.available_width() * 0.86);
+            // Карточка результата занимает всю ширину, обычная реплика её часть.
+            let card = message.result.as_deref();
+            ui.set_max_width(ui.available_width() * if card.is_some() { 1.0 } else { 0.86 });
             let response = bubble(user).show(ui, |ui| {
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        if let Some(card) = card {
+                            ui.set_width(ui.available_width());
+                            result_card::render_head(ui, card);
+                        }
                         if let Some(source_name) = message.source_name.as_deref() {
                             ui.label(
                                 RichText::new(source_name)
@@ -157,6 +163,9 @@ fn render_message(
                             }
                         }
                         for (widget_index, widget) in message.widgets.iter().enumerate() {
+                            if card.is_some() && result_card::repeats_card(widget) {
+                                continue;
+                            }
                             let instance_id = widget_instance_id(
                                 target_id,
                                 message.event_id.as_deref(),
@@ -164,6 +173,9 @@ fn render_message(
                                 widget_index,
                             );
                             render_widget(ui, state, target_id, &instance_id, widget, actions);
+                        }
+                        if let Some(card) = card {
+                            result_card::render_foot(ui, target_id, message_index, card, actions);
                         }
                     });
                 });
@@ -635,6 +647,7 @@ mod tests {
             hop: 0,
             session_id: None,
             claude: None,
+            result: None,
             widgets: vec![ChatWidget::Actions {
                 actions: vec![
                     ChatAction {
@@ -736,6 +749,7 @@ mod tests {
             hop: 0,
             session_id: None,
             claude: None,
+            result: None,
         };
         for width in [260.0, 400.0, 640.0] {
             let context = egui::Context::default();

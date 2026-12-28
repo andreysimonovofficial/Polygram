@@ -70,6 +70,13 @@ impl Room {
         Err("Перемещать и удалять агент может только своих прямых детей.".to_owned())
     }
 
+    fn writes_result(&self, app: &PolygramApp, params: &JsonValue) -> bool {
+        let writes = ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()))
+            || params.get("clear").and_then(JsonValue::as_array).is_some_and(|names| names.iter().any(|name| name == "value" || name == "fact"));
+        let entry = text(params, "object_id").zip(text(params, "entry_id")).and_then(|(object, entry)| app.engine.find_entry(object, entry).ok());
+        writes && entry.is_some_and(|(_, entry)| app.engine.hierarchy().object_metric(entry).direction == polygram_core::Direction::Result)
+    }
+
     fn not_outside(&self, app: &PolygramApp) -> Result<(), String> {
         if app.sidebar.session(&self.node, &self.session).is_some_and(|session| session.outside) {
             return Err("Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned());
@@ -119,6 +126,10 @@ impl Room {
             "get_execution_status" if text(params, "object_id").is_none() => {
                 params["object_id"] = json!(self.node);
                 Ok(())
+            }
+            // Свою работу агент сдаёт отметкой: так её подтверждают доказательством и принимают.
+            "update_metric" if self.writes_result(app, params) => {
+                Err("Число в Результате появляется после приёма работы. Отметь ответ через mark_result и приложи доказательство.".to_owned())
             }
             "fix_task" | "get_execution_status" | "control_execution" | "set_description" | "focus_object" | "add_metric"
             | "update_metric" | "delete_metric" | "rename_object" | "set_object_icon" | "configure_node"

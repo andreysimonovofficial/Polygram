@@ -231,7 +231,7 @@ impl PolygramApp {
                 source = message.session_id.clone().map(|session_id| SessionLink { target_id: producer.clone(), session_id });
             }
         }
-        text.push_str("\n\nКогда закончишь, отметь результат и запиши, сколько сделано по каждому показателю Результата.");
+        text.push_str("\n\nКогда закончишь, отметь результат и запиши, сколько сделано по каждому показателю Результата. Приложи файл или ссылку: без них результат не засчитывается.");
         (text, widgets, source)
     }
 }

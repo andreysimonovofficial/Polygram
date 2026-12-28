@@ -4,9 +4,22 @@ use super::{open_path::open_path, runs::RunControl};
 use crate::app::{
     persistence,
     sidebar::branch::BranchDraft,
+    sidebar::result_report::Proof,
     sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole},
     PolygramApp,
 };
+
+/// Выбранный файл в сообщении: картинка видна сразу, остальное открывается кнопкой.
+pub(crate) fn attachment(path: &std::path::Path) -> ChatWidget {
+    let title = path.file_name().and_then(|name| name.to_str()).unwrap_or("Вложение").to_owned();
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let path = path.to_string_lossy().into_owned();
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp") {
+        ChatWidget::Image { alt: title.clone(), title, path }
+    } else {
+        ChatWidget::File { title, path, open_label: "Открыть".to_owned() }
+    }
+}
 
 impl PolygramApp {
     pub(crate) fn execute_chat_action(&mut self, action: ChatAction) {
@@ -98,6 +111,18 @@ impl PolygramApp {
             } => {
                 self.open_result_report(&process_id, message_index);
                 Ok(())
+            }
+            ChatActionKind::AcceptResult { process_id, message_index } => {
+                let user = self.user_shown();
+                self.accept_result(&process_id, message_index, &user)
+            }
+            ChatActionKind::ReturnResult { process_id, message_index } => self.return_result(&process_id, message_index),
+            ChatActionKind::AttachProof { process_id, message_index, link } => {
+                let picked = || rfd::FileDialog::new().set_title("Чем подтвердить результат").pick_file().map(Proof::File);
+                match link.map(Proof::Link).or_else(picked) {
+                    Some(proof) => self.attach_proof(&process_id, message_index, proof),
+                    None => Ok(()),
+                }
             }
         };
         if let Err(error) = result {

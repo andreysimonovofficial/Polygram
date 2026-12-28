@@ -7,7 +7,7 @@ use egui::{
 use polygram_core::ObjectGeom;
 
 use super::{
-    model::{SidebarNode, SidebarNodeKind, build_tree, flatten_visible},
+    model::{SidebarNode, SidebarNodeKind, TODAY_ID, build_tree, flatten_visible},
     state::SidebarState,
     style, text,
 };
@@ -19,7 +19,7 @@ pub struct TreeAction {
 }
 
 pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Option<TreeAction> {
-    if state.tree_hidden || !state.pinned && !state.tree_preview && !state.full {
+    if state.tree_hidden || !state.pinned && !state.tree_preview && !state.covers_map() {
         return None;
     }
     let panel_id = ui.scope_id().with_salt(egui::IdSalt::new("workspace_tree_sidebar"));
@@ -65,6 +65,10 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
+                            if render_today(ui, state) {
+                                action = Some(TreeAction { object_id: TODAY_ID.to_owned(), kind: SidebarNodeKind::Today });
+                            }
+                            ui.add_space(6.0);
                             // Совещания стоят над древом: они не входят в иерархию.
                             if let Some(id) = render_meetings(ui, state) {
                                 action = Some(TreeAction { object_id: id, kind: SidebarNodeKind::Meeting });
@@ -230,6 +234,30 @@ fn check(state: &mut SidebarState, node: &SidebarNode) {
     } else {
         draft.members.push(node.id.clone());
     }
+}
+
+/// Первая строка: экран, где собрано всё, что ждёт человека.
+fn render_today(ui: &mut Ui, state: &SidebarState) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
+    let selected = state.shows_today();
+    let active = selected || response.hovered();
+    if active {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), if selected { style::HOVER_BG } else { style::INPUT_BG });
+    }
+    if selected {
+        ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
+    }
+    let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
+    style::paint_icon(ui, icon, "sun", style::TEXT_SECONDARY);
+    let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(40.0, 0.0));
+    text::paint_single_line(ui, label, "Сегодня", style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
+    if state.today_waiting > 0 {
+        let count = Rect::from_min_max(egui::pos2(rect.right() - 40.0, rect.top()), rect.max - Vec2::new(8.0, 0.0));
+        text::paint_single_line_right(ui, count, &state.today_waiting.to_string(), style::semibold(12.0), style::TEXT);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сегодня"));
+    // Пока отмечают состав Совещания, древо занято галочками.
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked() && state.meeting_draft.is_none()
 }
 
 /// Группа «Совещания» над древом, новые сверху. Возвращает выбранное.

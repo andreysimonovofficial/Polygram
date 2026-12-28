@@ -179,6 +179,20 @@ pub enum ChatActionKind {
         process_id: String,
         message_index: usize,
     },
+    AcceptResult {
+        process_id: String,
+        message_index: usize,
+    },
+    ReturnResult {
+        process_id: String,
+        message_index: usize,
+    },
+    /// Доказательство в карточке: ссылка, а без неё файл, который выберет человек.
+    AttachProof {
+        process_id: String,
+        message_index: usize,
+        link: Option<String>,
+    },
 }
 
 /// Отдел или Процесс, который тянут из древа в разговор Совещания.
@@ -259,6 +273,9 @@ pub struct SidebarMessage {
     /// Шаг Claude Code, от которого можно начать новую ветку.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude: Option<ClaudeStep>,
+    /// Сообщение отмечено результатом и показано карточкой.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Box<super::result_card::ResultCard>>,
 }
 
 impl SidebarMessage {
@@ -274,6 +291,7 @@ impl SidebarMessage {
             hop: 0,
             session_id: Some(session_id.to_owned()),
             claude: None,
+            result: None,
         }
     }
 }
@@ -452,6 +470,10 @@ pub struct SidebarState {
     pub mention_closed: Option<usize>,
     /// Сообщение, для которого открыт выбор разрешённого получателя.
     pub forward_message: Option<(String, usize)>,
+    /// Курсор встанет в поле сообщения: человек пишет замечание к возвращённой работе.
+    pub focus_composer: bool,
+    /// Сколько дел ждут человека на экране «Сегодня».
+    pub today_waiting: usize,
     /// Сообщение Процесса, которое отмечают как результат.
     pub result_report: Option<super::result_report::ResultReport>,
     pub branch_draft: Option<super::branch::BranchDraft>,
@@ -511,6 +533,8 @@ impl Default for SidebarState {
             mention_index: 0,
             mention_closed: None,
             forward_message: None,
+            focus_composer: false,
+            today_waiting: 0,
             result_report: None,
             branch_draft: None,
             secret_inputs: BTreeMap::new(),
@@ -985,6 +1009,15 @@ impl SidebarState {
         self.pinned || self.process_preview || self.full
     }
 
+    /// Экран «Сегодня» или развёрнутый чат занимает место карты.
+    pub fn covers_map(&self) -> bool {
+        self.full || self.shows_today()
+    }
+
+    pub fn shows_today(&self) -> bool {
+        self.meeting_draft.is_none() && self.selected_tree.as_deref() == Some(super::model::TODAY_ID)
+    }
+
     /// Открыто окно, в котором мог остаться недописанный текст.
     pub fn editing_in_window(&self) -> bool {
         self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || !self.todo_input.trim().is_empty()
@@ -998,7 +1031,7 @@ impl SidebarState {
             tree_width: self.tree_width,
             process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
-            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id) && !is_meeting(id)),
+            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id) && !is_meeting(id) && id != super::model::TODAY_ID),
             expanded: self.expanded.clone(),
             execution_open: true,
             proof_open: true,
