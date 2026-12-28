@@ -294,7 +294,7 @@ pub fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
     }
 }
 
-fn resolve_confirmation(app: &mut PolygramApp, confirmed: bool) {
+pub(super) fn resolve_confirmation(app: &mut PolygramApp, confirmed: bool) {
     let Some(pending) = app.actions.pending.take() else {
         return;
     };

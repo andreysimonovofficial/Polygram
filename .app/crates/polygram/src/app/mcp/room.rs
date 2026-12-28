@@ -348,4 +348,52 @@ mod tests {
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }
+
+    /// Отдел сам строит себя: Отделы, Процессы, Показатели и Связи. Удаление подтверждает человек.
+    #[test]
+    fn a_department_builds_and_removes_what_is_inside() {
+        let (mut app, directory) = company("room_builds");
+        let confirm = |app: &mut PolygramApp, asked: JsonValue, yes: bool| {
+            assert_eq!(asked["status"], "pending", "{asked}");
+            crate::app::actions::resolve_confirmation(app, yes);
+            ask(app, "marketing", "get_action_result", json!({ "action_id": asked["action_id"] })).unwrap()["status"].clone()
+        };
+        let mut create = |app: &mut PolygramApp, name: &str, kind: &str| {
+            let params = json!({ "name": name, "kind": kind, "icon": "box", "description": "Проба" });
+            let made = ask(app, "marketing", "create_object", params).unwrap();
+            assert_eq!(made["parent_id"], "marketing");
+            made["id"].as_str().unwrap().to_owned()
+        };
+        let (section, from, to) = (create(&mut app, "Посты", "department"), create(&mut app, "Текст", "process"), create(&mut app, "Выпуск", "process"));
+        for (object, direction) in [(&from, "result"), (&to, "request")] {
+            let params = json!({ "object_id": object, "name": "Статья", "kind": "number", "direction": direction, "description": "Готовый текст" });
+            ask(&mut app, "marketing", "add_metric", params).unwrap();
+        }
+        let link = json!({ "from_object": from, "from_entry": "Статья", "to_object": to, "to_entry": "Статья" });
+        ask(&mut app, "marketing", "connect_metrics", link.clone()).unwrap();
+        let seen = ask(&mut app, "marketing", "get_workspace", json!({})).unwrap();
+        assert!(ids(&seen["objects"]).is_superset(&BTreeSet::from([section.as_str(), &from, &to])));
+        assert_eq!(seen["edges"].as_array().unwrap().len(), 1);
+
+        ask(&mut app, "marketing", "disconnect_metrics", link).unwrap();
+        assert!(ask(&mut app, "marketing", "get_workspace", json!({})).unwrap()["edges"].as_array().unwrap().is_empty());
+        let metric = json!({ "object_id": from, "entry_id": "Статья" });
+        let asked = ask(&mut app, "marketing", "delete_metric", metric.clone()).unwrap();
+        assert_eq!(confirm(&mut app, asked, false), "cancelled");
+        assert!(app.engine.find_entry(&from, "Статья").is_ok());
+        let asked = ask(&mut app, "marketing", "delete_metric", metric).unwrap();
+        assert_eq!(confirm(&mut app, asked, true), "completed");
+        assert!(app.engine.find_entry(&from, "Статья").is_err());
+        let asked = ask(&mut app, "marketing", "delete_objects", json!({ "object_ids": [section, from, to] })).unwrap();
+        assert_eq!(confirm(&mut app, asked, true), "completed");
+        let seen = ask(&mut app, "marketing", "get_workspace", json!({})).unwrap();
+        assert_eq!(ids(&seen["objects"]), BTreeSet::from(["marketing", "youtube", "ads"]));
+
+        // Процесс узлов не создаёт, а чужое Отдел не строит и не удаляет.
+        let new = json!({ "name": "Новый", "kind": "process", "icon": "box", "description": "Проба" });
+        assert!(ask(&mut app, "youtube", "create_object", new).is_err());
+        assert!(ask(&mut app, "marketing", "delete_metric", json!({ "object_id": "app", "entry_id": "Статья" })).is_err());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
