@@ -1,9 +1,10 @@
 """Проверка пути голосовой модели для пользователей с кириллицей в имени."""
 
 import os
+import tempfile
 import unittest
 
-from vosk_model import model_argument
+from vosk_model import model_argument, short_name
 
 
 class ModelArgumentTest(unittest.TestCase):
@@ -17,6 +18,17 @@ class ModelArgumentTest(unittest.TestCase):
         argument = model_argument(model, os.path.join(home, "Polygram", "Данные"))
         self.assertTrue(argument.isascii(), argument)
         self.assertEqual(argument, os.path.join("..", "..", "AppData", "voice", "model"))
+
+    @unittest.skipUnless(os.name == "nt", "короткие имена есть только в Windows")
+    def test_cyrillic_program_folder_gets_a_short_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            model = os.path.join(folder, "Программа", "модель")
+            os.makedirs(model)
+            short = short_name(model)
+            if not short:
+                self.skipTest("Windows не ведёт короткие имена на этом диске")
+            self.assertTrue(os.path.samefile(model_argument(model, os.path.join(folder, "Карта")), model))
+            self.assertTrue(short.isascii(), short)
 
 
 if __name__ == "__main__":
