@@ -99,6 +99,7 @@ pub(super) fn render_main_menu(
                 let item_rect =
                     egui::Rect::from_min_size(cursor.min, egui::vec2(max_width, item_height));
                 item_rects.push(item_rect);
+                crate::app::guide::mark(ui, &format!("menu:{item}"), item_rect);
 
                 let is_hovered = hover_pos.map_or(false, |position| item_rect.contains(position));
                 let bg = if is_hovered {

@@ -7,6 +7,7 @@ use egui::{
 
 use polygram_canvas::Theme;
 
+use crate::app::guide;
 use super::{
     chat, composer, evidence,
     model::{SidebarTarget, SidebarTargetKind},
@@ -88,7 +89,13 @@ pub fn show(
             let entity = state.chat_entity(target);
             let mut measure = ui.new_child(egui::UiBuilder::new().max_rect(column_rect(ui, COLUMN)));
             let composer_height = composer::composer_height(&mut measure, state, voice_data, entity.reply_label());
-            let messages_height = (ui.available_height() - composer_height).max(0.0);
+            let poly = target.kind == SidebarTargetKind::Poly;
+            let questions = if poly && !working && !list_open { std::mem::take(&mut state.guide_questions) } else { Vec::new() };
+            let questions_height = guide::chips::height(&measure, &questions);
+            let messages_height = (ui.available_height() - composer_height - questions_height).max(0.0);
+            if poly {
+                guide::mark(ui, "chat", ui.max_rect());
+            }
             ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt((
@@ -112,6 +119,9 @@ pub fn show(
                                 if list_open {
                                     session_panel::render_list(ui, state, &target.id, paused);
                                     return;
+                                }
+                                if poly && !questions.is_empty() && shown.is_none() {
+                                    chat::render_partial(ui, guide::chips::HELLO);
                                 }
                                 action.widget_actions =
                                     chat::render_messages(
@@ -171,6 +181,7 @@ pub fn show(
                     }));
             });
             action.widget_actions.extend(autopilot_off.into_iter().chain(run_action));
+            action.widget_actions.extend(column(ui, COLUMN, |ui| guide::chips::show(ui, &questions)));
             let composer_action = column(ui, COLUMN, |ui| composer::render_composer(ui, state, target, recipients, voice_data));
             action.send = composer_action.send;
             action.attach_files = composer_action.attach_files;
@@ -378,6 +389,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                     style::TEXT_DIM
                 },
             );
+            guide::mark(ui, &format!("gear:{}", target.id), settings_rect);
             if settings.clicked() {
                 state.open_settings(target.id.clone());
             }

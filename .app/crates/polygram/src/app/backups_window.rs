@@ -3,6 +3,7 @@
 use egui::Margin;
 
 use crate::app::backups::{BackupEntry, BackupKind};
+use crate::app::guide;
 use crate::app::log::LogCategory;
 use crate::app::{design, persistence, PolygramApp};
 
@@ -93,6 +94,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     ui.add_space(24.0);
     crate::app::claude::render_drive(app, ui);
     ui.add_space(24.0);
+    let top = ui.next_widget_position();
     design::section_title(ui, &theme, "Копии на этом компьютере");
     ui.add_space(6.0);
     let (mut make_backup, mut open_folder) = (false, false);
@@ -119,6 +121,8 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
         });
         ui.separator();
     }
+    let bottom = ui.next_widget_position().y.min(top.y + 200.0);
+    guide::mark(ui, "backups", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)));
     if open_folder {
         let dir = app.persistence.backups.dir().to_path_buf();
         let _ = std::fs::create_dir_all(&dir);

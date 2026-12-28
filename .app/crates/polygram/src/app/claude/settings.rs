@@ -3,6 +3,7 @@
 use egui::Ui;
 
 use super::{approval::render_access, connections, ClaudeLink};
+use crate::app::guide;
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::spending::{dollars, limit_field};
 use crate::app::{design, settings_window::Section, PolygramApp};
@@ -15,7 +16,8 @@ pub(crate) fn render(
     config: &mut NodeAgentConfig,
 ) -> bool {
     let before = config.claude.clone();
-    ui.checkbox(&mut config.claude.enabled, "Отвечает Claude Code");
+    let choice = ui.checkbox(&mut config.claude.enabled, "Отвечает Claude Code");
+    guide::mark_response(ui, "setting:claude", &choice);
     if !config.claude.enabled {
         return config.claude != before;
     }

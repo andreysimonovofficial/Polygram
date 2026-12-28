@@ -14,6 +14,7 @@ use serde_json::json;
 use super::account::{background, ready};
 use super::api::{Api, Failure};
 use super::secure::random_id;
+use crate::app::guide;
 use crate::app::shared_map::{self, hash};
 use crate::app::{design, persistence, settings_window::Section, PolygramApp};
 
@@ -53,7 +54,7 @@ enum Answer {
 pub(super) struct Cloud {
     copies: Vec<Copy>,
     waiting: Option<Receiver<Answer>>,
-    next: Option<Instant>,
+    pub(super) next: Option<Instant>,
     confirm: Option<Copy>,
     confirm_clear: bool,
     show_all: bool,
@@ -179,7 +180,9 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
         }
         return;
     }
-    if ui.checkbox(&mut app.sidebar.internet_backups, "Хранить копии карты в интернете").changed() {
+    let choice = ui.checkbox(&mut app.sidebar.internet_backups, "Хранить копии карты в интернете");
+    guide::mark_response(ui, "setting:internet_backups", &choice);
+    if choice.changed() {
         app.claude.links.cloud.next = None;
     }
     design::muted(

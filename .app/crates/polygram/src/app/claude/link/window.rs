@@ -6,6 +6,7 @@ use polygram_canvas::Theme;
 
 use super::{account::Account, client::Newcomer, drive::render_drive_row, ClaudeLinks};
 use crate::app::accounts::choice;
+use crate::app::guide;
 use crate::app::{design, settings_window::Section, PolygramApp};
 
 pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
@@ -180,6 +181,7 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     ui.add_space(24.0);
     design::section_title(ui, theme, "Где работают агенты");
     let chosen = links.work_server();
+    let top = ui.next_widget_position();
     let mut place = None;
     for device in &servers {
         let here = chosen.as_ref().is_some_and(|server| server.id == device.id);
@@ -190,6 +192,7 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     if ui.radio(chosen.is_none(), "На этом компьютере").clicked() {
         place = Some(None);
     }
+    guide::mark(ui, "setting:workplace", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
     if let Some(server) = &chosen {
         ui.add_space(4.0);
         if !server.online {

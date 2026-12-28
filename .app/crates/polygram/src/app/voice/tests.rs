@@ -123,9 +123,9 @@ fn voice_turn_becomes_user_and_agent_messages_once() {
 }
 
 #[test]
-fn poly_submit_adds_real_request_not_pending_stub() {
+fn poly_without_a_key_answers_herself_and_offers_to_connect() {
     let (mut app, directory) = crate::app::test_support::test_app("voice_poly_submit");
-    app.sidebar.composer = "Создай процесс Публикации".to_owned();
+    app.sidebar.composer = "Напиши три идеи для блога".to_owned();
     app.voice.gemini_key.clear();
     app.submit_poly_text();
     assert!(app.sidebar.composer.is_empty());
@@ -133,11 +133,8 @@ fn poly_submit_adds_real_request_not_pending_stub() {
     assert!(!app.voice.text_request_active());
     let messages = &app.sidebar.chats["agent-poly"];
     assert_eq!(messages.len(), 2);
-    assert!(messages[0]
-        .event_id
-        .as_deref()
-        .is_some_and(|id| id.ends_with(":user")));
-    assert!(messages[1].text.contains("Не удалось выполнить поручение"));
+    assert_eq!(messages[0].text, "Напиши три идеи для блога");
+    assert!(messages[1].text.contains("нужно подключение"), "{}", messages[1].text);
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly submit test directory");
 }

@@ -6,6 +6,7 @@ use egui::{
 };
 use polygram_core::ObjectGeom;
 
+use crate::app::guide;
 use super::{
     model::{SidebarNode, SidebarNodeKind, NOTES_ID, TASKS_ID, TODAY_ID, build_tree, flatten_visible},
     state::SidebarState,
@@ -337,6 +338,7 @@ fn render_row(
     let width = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, style::ROW_HEIGHT), Sense::click_and_drag());
+    guide::mark(ui, &format!("row:{}", row.node.id), rect);
     // В открытое Совещание Отдел или Процесс можно перетащить.
     let in_meeting = state.meeting_draft.is_none() && state.selected_tree.as_ref().is_some_and(|id| state.meetings.contains_key(id));
     if in_meeting && invited(row.node) && response.dragged() {

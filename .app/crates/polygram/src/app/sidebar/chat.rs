@@ -6,6 +6,7 @@ use egui::{
 };
 use egui_lucide::Lucide;
 
+use crate::app::guide;
 use super::{
     composer, markdown, result_card,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID},
@@ -30,7 +31,7 @@ pub fn render_messages(
         .shown_session(target_id)
         .map(|session| session.id.clone());
     // Номер остаётся номером в полной ленте: по нему работает «Передать».
-    let messages: Vec<(usize, SidebarMessage)> = state
+    let mut messages: Vec<(usize, SidebarMessage)> = state
         .chats
         .get(target_id)
         .into_iter()
@@ -39,7 +40,12 @@ pub fn render_messages(
         .filter(|(_, message)| message.session_id == shown)
         .map(|(index, message)| (index, message.clone()))
         .collect();
-    for (message_index, message) in &messages {
+    let last = messages.last().map(|(index, _)| *index);
+    for (message_index, message) in &mut messages {
+        // Готовые ответы Поли относятся только к её последним словам.
+        if Some(*message_index) != last {
+            message.widgets.retain(|widget| !is_guide_reply(widget));
+        }
         render_message(
             ui,
             state,
@@ -488,6 +494,7 @@ fn render_widget_content(
                 });
             }
         }
+        ChatWidget::Change(change) => guide::chips::render_change(ui, change, state.stale_changes.contains(&change.id), actions),
         ChatWidget::Actions {
             actions: widget_actions,
         } => {
@@ -517,6 +524,10 @@ fn render_widget_content(
             });
         }
     }
+}
+
+fn is_guide_reply(widget: &ChatWidget) -> bool {
+    matches!(widget, ChatWidget::Actions { actions } if actions.iter().any(|action| matches!(action.kind, ChatActionKind::Guide(_))))
 }
 
 /// Файл одной строкой; полный путь виден при наведении на название.

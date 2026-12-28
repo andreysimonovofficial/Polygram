@@ -257,7 +257,7 @@ fn apply(app: &mut PolygramApp, ui: &Ui, id: &str, pressed: Pressed) {
     }
 }
 
-pub(super) fn plain_button(ui: &mut Ui, label: &str) -> bool {
+pub(crate) fn plain_button(ui: &mut Ui, label: &str) -> bool {
     let text = RichText::new(label).font(style::medium(12.0)).color(style::TEXT_SECONDARY);
     let button = Button::new(text).fill(style::PAUSE_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(4.0);
     ui.add(button.min_size(Vec2::new(0.0, 28.0))).clicked()
@@ -271,7 +271,7 @@ fn icon_button(ui: &mut Ui, icon: Lucide, label: &str) -> bool {
     ui.add(button.min_size(Vec2::new(0.0, 28.0))).clicked()
 }
 
-pub(super) fn main_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+pub(crate) fn main_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let text = RichText::new(label).font(style::semibold(12.0)).color(DARK);
     ui.add_enabled(enabled, Button::new(text).fill(Color32::WHITE).corner_radius(4.0).min_size(Vec2::new(0.0, 28.0))).clicked()
 }

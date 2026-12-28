@@ -186,6 +186,23 @@ pub struct CreateImageArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ShowPlaceArgs {
+    /// start, create_process, backups, autopilot, access, key, devices или имя настройки из change_setting.
+    pub place: String,
+    /// Отдел, Процесс или agent-poly: для autopilot, access и настроек узла.
+    pub object_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ChangeSettingArgs {
+    /// map_background (#1a1a1a или default), old_lines (on/off), call_key (ctrl, alt, shift, win, off), node_voice (имя голоса), accepts_calls (on/off), user_name, autostart, auto_update, internet_backups (on/off), model (gemini:название или litellm:название), voice_mode (gemini/local), executor (me, human, agent, claude), workplace (here/server).
+    pub setting: String,
+    pub value: String,
+    /// Узел с карты; для model ещё departments, processes, text, image, video, voice.
+    pub object_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ConfigureModelArgs {
     /// text, image, video или voice.
     pub capability: String,
@@ -420,6 +437,29 @@ impl PolygramMcp {
     ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call(
             "control_execution",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Только для Поли: подсветить человеку нужную кнопку в Polygram, когда он спрашивает, где что находится или как что-то сделать. Нажимает он сам."
+    )]
+    fn show_place(
+        &self,
+        Parameters(args): Parameters<ShowPlaceArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("show_place", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
+        description = "Только для Поли: поменять настройку Polygram по прямой просьбе человека. Простое меняется сразу, важное ждёт его «Да» в чате: пока waits_for_person=true, не говори, что сделано. Автопилот, доступы, ключи и вход меняет только человек: для них show_place."
+    )]
+    fn change_setting(
+        &self,
+        Parameters(args): Parameters<ChangeSettingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "change_setting",
             serde_json::to_value(args).unwrap_or_default(),
         ))
     }

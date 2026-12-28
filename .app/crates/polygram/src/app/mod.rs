@@ -26,6 +26,7 @@ mod design;
 mod dialogs;
 mod drag;
 mod frame;
+mod guide;
 mod history;
 mod hit_test;
 mod icons;
@@ -170,6 +171,7 @@ pub struct PolygramApp {
     settings_window: settings_window::SettingsWindow,
     accounts: accounts::Accounts,
     keys: keys::Keys,
+    guide: guide::Guide,
 }
 
 impl PolygramApp {
@@ -244,6 +246,7 @@ impl PolygramApp {
             settings_window: settings_window::SettingsWindow::default(),
             accounts: accounts::Accounts::default(),
             keys: keys::Keys::default(),
+            guide: guide::Guide::default(),
         };
         app.sync_canvas_from_engine();
         let restored = saved_workspace.and_then(|snapshot| snapshot.map_or(Ok(()), |snapshot| persistence::restore(&mut app, snapshot)));

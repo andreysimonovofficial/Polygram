@@ -66,6 +66,9 @@ impl PolygramApp {
                 }
             }
             ChatActionKind::OpenPath { path } => open_path(&path),
+            ChatActionKind::Guide(ask) => self.guide_action(ask),
+            ChatActionKind::AnswerChange { id, yes } => self.answer_change(&id, yes),
+            ChatActionKind::UndoChange { id } => self.undo_change(&id),
             ChatActionKind::ForwardMessage {
                 source_id,
                 message_index,
@@ -149,7 +152,7 @@ impl PolygramApp {
         persistence::save_now(self);
     }
 
-    fn reveal_chat(&mut self) {
+    pub(crate) fn reveal_chat(&mut self) {
         self.sidebar.tab = crate::app::sidebar::state::Tab::Chat;
         if !self.sidebar.pinned && !self.sidebar.full {
             self.sidebar.pinned = true;

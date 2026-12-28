@@ -251,15 +251,17 @@ impl QuickCall {
 
     /// Возвращает двойной Ctrl.
     pub(crate) fn reset(&mut self) {
-        self.choose(false);
-        self.set(Hotkey::default());
-        keyboard::set(Hotkey::default());
+        self.change(Hotkey::default());
     }
 
     pub(crate) fn turn_off(&mut self) {
+        self.change(Hotkey::Off);
+    }
+
+    pub(crate) fn change(&mut self, hotkey: Hotkey) {
         self.choose(false);
-        self.set(Hotkey::Off);
-        keyboard::set(Hotkey::Off);
+        self.set(hotkey.clone());
+        keyboard::set(hotkey);
     }
 
     fn set(&mut self, hotkey: Hotkey) {

@@ -6,6 +6,7 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuil
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
+use crate::app::guide;
 use super::{accounts, autostart, backups_window, claude, design, history, keys, map_settings, mcp, sidebar, sources, spending, updates, PolygramApp};
 
 const SIZE: Vec2 = Vec2::new(832.0, 624.0);
@@ -51,7 +52,7 @@ impl Section {
             }
     }
 
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Accounts => "Аккаунты",
             Self::Connections => "Подключения",
@@ -94,6 +95,10 @@ pub(crate) struct SettingsWindow {
 }
 
 impl SettingsWindow {
+    pub(crate) fn shows(&self, section: Section) -> bool {
+        self.section == Some(section)
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.section.is_some()
     }
@@ -156,6 +161,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(design::window_frame(&theme))
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            guide::mark(ui, "window", rect);
             let (left, right) = rect.split_left_right_at_x(rect.left() + NAVIGATION_WIDTH);
             ui.painter().vline(left.right(), rect.y_range(), Stroke::new(1.0, theme.card_border));
             ui.scope_builder(UiBuilder::new().max_rect(left.shrink(12.0)), |ui| {
@@ -168,7 +174,9 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                     |ui| {
                         design::window_title(ui, &theme, section.title());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            close = design::icon_button(ui, &theme, Lucide::X, "Закрыть").clicked();
+                            let button = design::icon_button(ui, &theme, Lucide::X, "Закрыть");
+                            guide::mark_response(ui, "close", &button);
+                            close = button.clicked();
                         });
                     },
                 );
@@ -206,6 +214,7 @@ fn navigation(ui: &mut Ui, theme: &Theme, app: &PolygramApp, current: Section) -
     ui.spacing_mut().item_spacing.y = 2.0;
     for section in Section::ALL.into_iter().filter(|section| section.visible(app, current)) {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+        guide::mark(ui, &format!("section:{}", section.title()), rect);
         let selected = section == current;
         if selected || response.hovered() {
             let fill = if selected { theme.selected_bg } else { theme.hover_bg };
@@ -234,7 +243,11 @@ fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
         Section::Accounts => accounts::render(app, ui),
         Section::Connections => sources::window::section(app, ui),
         Section::Keys => keys::render(app, ui),
-        Section::Devices => claude::render_devices(app, ui),
+        Section::Devices => {
+            let top = ui.next_widget_position();
+            claude::render_devices(app, ui);
+            guide::mark(ui, "devices", Rect::from_min_size(top, Vec2::new(ui.available_width(), 160.0)));
+        }
         Section::Agents => {
             spending::render(app, ui);
             ui.add_space(28.0);
@@ -253,9 +266,12 @@ fn render_program(app: &mut PolygramApp, ui: &mut Ui) {
     updates::window::render(app, ui);
     if let Some(mut enabled) = app.settings_window.autostart {
         ui.add_space(8.0);
-        if ui.checkbox(&mut enabled, "Открывать вместе с Windows").changed() {
+        let choice = ui.checkbox(&mut enabled, "Открывать вместе с Windows");
+        guide::mark_response(ui, "setting:autostart", &choice);
+        if choice.changed() {
             app.settings_window.notice = autostart::set(enabled).err().unwrap_or_default();
             app.settings_window.autostart = Some(autostart::enabled());
+            app.forget_autostart();
         }
         design::muted(ui, &theme, "После перезагрузки компьютер сам выйдет на связь с Вашими устройствами.");
     }

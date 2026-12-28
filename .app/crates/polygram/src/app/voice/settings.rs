@@ -7,12 +7,13 @@ use super::{
     hotkey::Hotkey, key_store, models::GeminiModel, ModelCapability, ModelProvider, VoiceMode, VoiceState,
     DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
+use crate::app::guide;
 use crate::app::design;
 
 fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
     let quick = &mut state.quick;
     design::section_title(ui, theme, "Клавиша быстрого звонка");
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         let title = if quick.choosing { "Нажмите клавиши…".to_owned() } else { quick.hotkey.title() };
         if design::secondary_button(ui, theme, &title).clicked() {
             quick.choose(!quick.choosing);
@@ -24,6 +25,7 @@ fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
             quick.reset();
         }
     });
+    guide::mark_response(ui, "setting:call_key", &row.response);
     ui.add_space(6.0);
     let hint = if quick.choosing {
         "Дважды нажмите Ctrl, Alt, Shift или Win, либо сочетание, например Ctrl + Alt + P. Esc — отмена."
@@ -100,11 +102,13 @@ pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &The
         design::muted(ui, theme, "Идёт разговор. Ключ можно сменить, когда он закончится.");
     }
     ui.add_enabled_ui(!state.active(), |ui| {
+        let top = ui.next_widget_position();
         key_field(ui, &mut state.key_input, if known { "••••••••••••" } else { "Вставьте ключ" });
         ui.horizontal(|ui| {
             save = design::primary_button(ui, theme, if known { "Заменить" } else { "Подключить" }).clicked();
             delete = state.key_origin == key_store::GeminiKeyOrigin::CredentialManager && design::secondary_button(ui, theme, "Удалить").clicked();
         });
+        guide::mark(ui, "key:field", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
     });
     ui.add_space(8.0);
     design::muted(ui, theme, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows.");
@@ -162,7 +166,7 @@ pub(crate) fn render_settings(
 
     render_hotkey(ui, state, theme);
     design::section_title(ui, theme, "Режим голосового разговора");
-    ui.add_enabled_ui(!state.active(), |ui| {
+    let mode = ui.add_enabled_ui(!state.active(), |ui| {
         egui::ComboBox::from_id_salt("voice_mode_selector")
             .selected_text(selected_mode.title())
             .show_ui(ui, |ui| {
@@ -178,6 +182,7 @@ pub(crate) fn render_settings(
                 );
             });
     });
+    guide::mark_response(ui, "setting:voice_mode", &mode.response);
     ui.add_space(24.0);
 
     let any_gemini = [
@@ -209,6 +214,7 @@ pub(crate) fn render_settings(
     }
 
     ui.add_space(24.0);
+    let top = ui.next_widget_position();
     design::section_title(ui, theme, "Модели по способностям");
     ui.add_space(4.0);
     let text_free = !state.text_request_active();
@@ -222,6 +228,7 @@ pub(crate) fn render_settings(
         render_capability(ui, state, theme, capability, label, enabled);
         ui.add_space(4.0);
     }
+    guide::mark(ui, "setting:model", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
     ui.add_space(24.0);
 
     egui::CollapsingHeader::new("Модели узлов и контекст")

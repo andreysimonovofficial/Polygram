@@ -8,6 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::claude::{ClaudeLink, ClaudeStep};
+use crate::app::guide;
 use crate::app::meetings::{is_meeting, Draft, Meeting};
 
 use super::{
@@ -153,6 +154,16 @@ pub enum ChatActionKind {
         target_id: String,
     },
     ConnectClaude,
+    /// Готовый ответ в помощи Поли.
+    Guide(guide::Ask),
+    /// «Да» или «Не надо» в карточке настройки.
+    AnswerChange {
+        id: String,
+        yes: bool,
+    },
+    UndoChange {
+        id: String,
+    },
     /// Ответ на вопрос агента перед важным шагом.
     AnswerStep {
         target_id: String,
@@ -264,6 +275,8 @@ pub enum ChatWidget {
     Actions {
         actions: Vec<ChatAction>,
     },
+    /// Настройка, которую поменяла Поли или просит поменять.
+    Change(Box<guide::Change>),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -528,6 +541,10 @@ pub struct SidebarState {
     pub secret_inputs: BTreeMap<String, String>,
     pub image_cache: super::chat_image::ImageCache,
     pub settings_target: Option<String>,
+    /// Готовые вопросы Поли и отметка, что их уже задавали.
+    pub guide_questions: Vec<(String, bool)>,
+    /// Карточки настроек, которые потом поменяли в другом месте.
+    pub stale_changes: BTreeSet<String>,
     evidence: BTreeMap<String, Vec<Evidence>>,
     pending_replies: VecDeque<PendingReply>,
 }
@@ -600,6 +617,8 @@ impl Default for SidebarState {
             secret_inputs: BTreeMap::new(),
             image_cache: super::chat_image::ImageCache::default(),
             settings_target: None,
+            guide_questions: Vec::new(),
+            stale_changes: BTreeSet::new(),
             evidence: BTreeMap::new(),
             pending_replies: VecDeque::new(),
         }

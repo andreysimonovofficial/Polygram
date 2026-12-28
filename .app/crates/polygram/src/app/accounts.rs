@@ -6,6 +6,7 @@
 use egui::{Align, CornerRadius, Layout, Margin, RichText, Stroke, Ui};
 use polygram_canvas::Theme;
 
+use crate::app::guide;
 use super::settings_window::Section;
 use super::voice::{self, ModelCapability, ModelProvider};
 use super::{claude, design, persistence, PolygramApp};
@@ -150,8 +151,9 @@ fn render_poly(app: &mut PolygramApp, ui: &mut Ui) {
         ui.add_space(8.0);
     }
     choice(ui, &theme, "Gemini API", "Голос, текст и картинки по ключу Google", true, |ui| {
-        let clicked = if mind.is_none() { design::primary_button(ui, &theme, "Подключить") } else { design::secondary_button(ui, &theme, "Ключ") }.clicked();
-        if clicked {
+        let button = if mind.is_none() { design::primary_button(ui, &theme, "Подключить") } else { design::secondary_button(ui, &theme, "Ключ") };
+        guide::mark_response(ui, "connect:poly", &button);
+        if button.clicked() {
             app.accounts.page = Some(Page::Gemini);
         }
     });

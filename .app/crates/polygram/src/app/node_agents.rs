@@ -592,7 +592,7 @@ pub(crate) fn message_attachment_lines(widgets: &[ChatWidget]) -> Vec<String> {
                 let whole = if quote { String::new() } else { format!(" (note_id {id}; целиком: read_note)") };
                 format!("{what} «{title}»{whole}:\n{fence}markdown\n{text}\n{fence}")
             }
-            ChatWidget::Secret { .. } | ChatWidget::Actions { .. } => unreachable!(),
+            ChatWidget::Secret { .. } | ChatWidget::Actions { .. } | ChatWidget::Change(_) => unreachable!(),
         })
         .collect()
 }

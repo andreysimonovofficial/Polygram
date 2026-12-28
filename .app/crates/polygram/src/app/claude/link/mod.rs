@@ -294,6 +294,39 @@ impl super::ClaudeState {
             Some(Listing { me: "НОУТБУК".to_owned(), devices: vec![device("НОУТБУК", false), device("СЕРВЕР", true)], ..Default::default() });
     }
 
+    pub(crate) fn signed_in(&self) -> bool {
+        self.links.account.signed_in()
+    }
+
+    pub(crate) fn works_on_server(&self) -> bool {
+        self.links.work_server().is_some()
+    }
+
+    fn other_server(&self) -> Option<Newcomer> {
+        let known = self.links.server().map(|server| Newcomer { id: server.id, name: server.name });
+        let listing = self.links.account.listing.as_ref()?;
+        let first = || listing.devices.iter().find(|device| device.server && device.id != listing.me);
+        known.or_else(|| first().map(|device| Newcomer { id: device.id.clone(), name: device.name.clone() }))
+    }
+
+    /// Сервер, на который можно отдать работу агентов.
+    pub(crate) fn first_server(&self) -> Option<String> {
+        self.other_server().map(|server| server.name)
+    }
+
+    pub(crate) fn work_on_server(&mut self, on: bool) -> Result<(), String> {
+        let server = self.other_server();
+        if on && server.is_none() {
+            return Err("ни один компьютер не отмечен сервером".to_owned());
+        }
+        self.links.choose(server.filter(|_| on));
+        Ok(())
+    }
+
+    pub(crate) fn check_internet_backups(&mut self) {
+        self.links.cloud.next = None;
+    }
+
     pub(crate) fn tick_link(&mut self, ctx: &egui::Context) {
         self.links.tick(ctx);
     }

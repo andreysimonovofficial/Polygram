@@ -47,6 +47,12 @@ _SOURCE_FIELDS = {
     "icon": {"type": "STRING"},
 }
 
+_PLACES = ["start", "create_process", "backups", "autopilot", "access", "key", "devices"]
+_SETTINGS = [
+    "map_background", "old_lines", "call_key", "node_voice", "accepts_calls", "user_name", "autostart",
+    "auto_update", "model", "voice_mode", "executor", "workplace", "internet_backups",
+]
+
 _DECLARATIONS = [
     _tool(
         "fix_task",
@@ -98,6 +104,21 @@ _DECLARATIONS = [
         "Создать изображение по описанию или изменить готовое (input_path) из папки агента. Возвращает путь к готовому файлу.",
         {"prompt": {"type": "STRING"}, "input_path": {"type": "STRING"}, "name": {"type": "STRING", "description": "Короткое имя файла."}},
         ["prompt"],
+    ),
+    _tool(
+        "show_place",
+        "Подсветить человеку нужную кнопку в самом Polygram, когда он спрашивает, где что находится или как что-то сделать. Нажимает человек сам, следующая кнопка подсветится после его нажатия. place: start — подключить Поли и исполнителей, create_process — создать Процесс, backups — резервные копии, autopilot — автопилот, access — что разрешено агенту, key — поле для ключа, devices — устройства или любая настройка из change_setting. Для autopilot, access и настроек узла нужен object_id.",
+        {"place": {"type": "STRING", "enum": _PLACES + _SETTINGS}, "object_id": {"type": "STRING", "description": "ID из get_workspace; agent-poly — сама Поли."}},
+        ["place"],
+    ),
+    _tool(
+        "change_setting",
+        "Поменять настройку Polygram по прямой просьбе человека. Простое меняется сразу, важное ждёт его кнопку «Да» в чате: пока waits_for_person=true, не говори, что сделано. "
+        "map_background — цвет #1a1a1a или default; old_lines — on/off; call_key — ctrl, alt, shift, win или off; node_voice — имя голоса (object_id); accepts_calls — on/off (object_id); user_name — как обращаться к человеку; "
+        "autostart, auto_update, internet_backups — on/off; model — gemini:название или litellm:название, object_id — узел, departments, processes, text, image, video, voice; voice_mode — gemini или local; "
+        "executor — me, human, agent или claude (object_id); workplace — here или server. Автопилот, доступы, ключи и вход меняет только человек: для них show_place.",
+        {"setting": {"type": "STRING", "enum": _SETTINGS}, "value": {"type": "STRING"}, "object_id": {"type": "STRING", "description": "Чья настройка, если она не общая."}},
+        ["setting", "value"],
     ),
     _tool(
         "configure_model",
@@ -317,8 +338,8 @@ def has_tool_error(response):
     return isinstance(response, dict) and "error" in response
 
 
-class RoomBridge:
-    """Подписывает команды узлом агента: приложение не выпускает его из своей комнаты."""
+class SignedBridge:
+    """Подписывает команды тем, кто их дал: агента приложение не выпускает из своей комнаты."""
 
     def __init__(self, bridge, node_id):
         self.bridge = bridge
@@ -333,7 +354,7 @@ class GeminiToolExecutor:
 
     def __init__(self, bridge, status, source_node_id=None, hop=0):
         self.source_node_id = source_node_id or "agent-poly"
-        self.bridge = bridge if self.source_node_id == "agent-poly" else RoomBridge(bridge, self.source_node_id)
+        self.bridge = SignedBridge(bridge, self.source_node_id)
         self.status = status
         self.hop = int(hop or 0)
         self.tour_steps = []
@@ -343,6 +364,8 @@ class GeminiToolExecutor:
         # Сеанс со звуком подставляет ожидание конца речи; False — человек перебил.
         self.speech_finished = None
         self.allowed = {declaration["name"] for declaration in _DECLARATIONS}
+        if self.source_node_id != "agent-poly":
+            self.allowed -= {"show_place", "change_setting"}
 
     async def execute(self, name, args):
         """Возвращает объект FunctionResponse с результатом либо понятной ошибкой."""

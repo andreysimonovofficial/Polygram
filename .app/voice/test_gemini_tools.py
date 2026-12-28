@@ -99,7 +99,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["result"]["id"], "process-1")
         self.assertEqual(
             self.bridge.calls,
-            [("create_object", args)],
+            [("create_object", {**args, "agent_node": "agent-poly"})],
         )
 
     async def test_set_description_is_forwarded_with_direction(self):
@@ -111,7 +111,14 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         }
         result = await self.executor.execute("set_description", args)
         self.assertEqual(result["result"]["description"], args["description"])
-        self.assertEqual(self.bridge.calls, [("set_description", args)])
+        self.assertEqual(self.bridge.calls, [("set_description", {**args, "agent_node": "agent-poly"})])
+
+    async def test_only_poly_shows_places_and_changes_settings(self):
+        self.assertEqual((await self.executor.execute("show_place", {"place": "backups"})).get("error"), None)
+        self.assertEqual(self.bridge.calls, [("show_place", {"place": "backups", "agent_node": "agent-poly"})])
+        worker = GeminiToolExecutor(self.bridge, FakeStatus(), source_node_id="205")
+        for name in ("show_place", "change_setting"):
+            self.assertIn("не разрешён", (await worker.execute(name, {}))["error"])
 
     async def test_unknown_tool_and_bridge_error_are_returned_to_model(self):
         rejected = await self.executor.execute("delete_everything", {})
@@ -140,7 +147,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["result"]["secret_ref"], "source_secret-1")
         self.assertEqual(
             bridge.calls[0],
-            ("request_secret", {"title": "Google API", "target_id": "agent-poly"}),
+            ("request_secret", {"title": "Google API", "target_id": "agent-poly", "agent_node": "agent-poly"}),
         )
         self.assertEqual(bridge.polls, 2)
 

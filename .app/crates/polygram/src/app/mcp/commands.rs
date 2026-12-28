@@ -20,9 +20,9 @@ pub fn execute(
     mut params: JsonValue,
 ) -> Result<JsonValue, String> {
     let who = author(app, &params);
+    let poly = params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID;
     if method == "mark_result" {
         // Внешний помощник не человек: доказательство нужно и ему.
-        let poly = params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID;
         params["source_id"] = json!(if poly { crate::app::sidebar::model::AGENT_ROOT_ID } else { OUTSIDE });
     }
     let room = Room::of(app, &mut params)?;
@@ -30,7 +30,10 @@ pub fn execute(
         room.check(app, method, &mut params)?;
     }
     app.record_user();
-    let result = run(app, method, params);
+    let result = match poly.then(|| by_poly(app, method, &params)).flatten() {
+        Some(result) => result,
+        None => run(app, method, params),
+    };
     // Команда могла изменить карту и до своей ошибки.
     app.record(&who, "");
     let mut result = result?;
@@ -38,6 +41,52 @@ pub fn execute(
         room.trim(app, method, &mut result);
     }
     Ok(result)
+}
+
+/// Настройки Поли меняет карточкой в чате: важное ждёт «Да» человека.
+fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Result<JsonValue, String>> {
+    let text = |name: &str| params.get(name).and_then(JsonValue::as_str);
+    let node = text("object_id").unwrap_or_default();
+    let mut changes: Vec<(&str, &str, String)> = Vec::new();
+    match method {
+        "show_place" => return Some(required_str(params, "place").and_then(|place| app.show_by_poly(place, node))),
+        "change_setting" => match required_str(params, "setting") {
+            Ok(setting) => changes.push((setting, node, text("value").unwrap_or_default().to_owned())),
+            Err(error) => return Some(Err(error)),
+        },
+        "configure_model" => {
+            if text("base_url").is_some_and(|url| !url.trim().is_empty()) {
+                return Some(Err("Адрес LiteLLM вписывает человек: настройки, «Аккаунты».".to_owned()));
+            }
+            let named = |name| text(name).unwrap_or_default();
+            changes.push(("model", text("capability").unwrap_or("text"), format!("{}:{}", named("provider"), named("model"))));
+        }
+        "configure_node" => {
+            changes.extend(text("entity").map(|entity| ("executor", node, entity.to_owned())));
+            changes.extend(text("model").map(|model| ("model", node, model.trim().to_owned())));
+            let calls = params.get("accepts_calls").and_then(JsonValue::as_bool);
+            changes.extend(calls.map(|on| ("accepts_calls", node, if on { "on" } else { "off" }.to_owned())));
+        }
+        "configure_node_models" => {
+            for (name, kind) in [("department_model", "departments"), ("process_model", "processes")] {
+                changes.extend(text(name).map(|model| ("model", kind, model.trim().to_owned())));
+            }
+        }
+        _ => return None,
+    }
+    if changes.is_empty() {
+        return Some(Err("Не указано, что поменять.".to_owned()));
+    }
+    // Одна неудача не прячет от Поли то, что уже сделано.
+    let mut results: Vec<JsonValue> = changes
+        .into_iter()
+        .map(|(setting, node, value)| app.change_by_poly(setting, node, &value).unwrap_or_else(|error| json!({ "setting": setting, "changed": false, "error": error })))
+        .collect();
+    Some(match (results.len(), results[0].get("error").and_then(JsonValue::as_str)) {
+        (1, Some(error)) => Err(error.to_owned()),
+        (1, None) => Ok(results.remove(0)),
+        _ => Ok(json!({ "changes": results })),
+    })
 }
 
 /// Помощник человека вне Polygram.

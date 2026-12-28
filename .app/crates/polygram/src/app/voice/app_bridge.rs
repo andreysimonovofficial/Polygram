@@ -265,6 +265,13 @@ impl PolygramApp {
         }
         let target_id = target.id.clone();
         self.sidebar.composer.clear();
+        if target.kind == SidebarTargetKind::Poly && self.sidebar.outgoing_target.is_none() {
+            let plain = self.sidebar.pending_attachments.is_empty();
+            if self.hide_key(&text) || plain && self.answer_here(&text) {
+                persistence::save_now(self);
+                return;
+            }
+        }
 
         // В режиме супервайзера тот же composer отправляет сообщение от Отдела ребёнку.
         if let Some(child_id) = self.sidebar.outgoing_target.take() {

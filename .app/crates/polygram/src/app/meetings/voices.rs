@@ -37,7 +37,17 @@ const VOICES: [(&str, &str); 29] = [
 /// Поли говорит своим голосом, у отделов и процессов его не бывает.
 const POLY: (&str, &str) = ("Sulafat", "женский, тёплый");
 
-fn title(voice: &str) -> &'static str {
+/// Голос по имени Gemini или по описанию.
+pub(crate) fn find(voice: &str) -> Option<&'static str> {
+    let voice = voice.trim().to_lowercase();
+    VOICES.iter().find(|(id, title)| id.to_lowercase() == voice || *title == voice).map(|(id, _)| *id)
+}
+
+pub(crate) fn list() -> String {
+    VOICES.map(|(id, title)| format!("{id} ({title})")).join(", ")
+}
+
+pub(crate) fn title(voice: &str) -> &'static str {
     VOICES.iter().chain([&POLY]).find(|(id, _)| *id == voice).map_or("", |(_, title)| title)
 }
 
@@ -67,10 +77,11 @@ impl PolygramApp {
 pub(crate) fn render_choice(ui: &mut egui::Ui, target_id: &str, voice: &mut String) -> bool {
     let before = voice.clone();
     let shown = if voice.is_empty() { "Подберётся при первом звонке" } else { title(voice) };
-    egui::ComboBox::from_id_salt(("node_voice", target_id)).selected_text(shown).show_ui(ui, |ui| {
+    let list = egui::ComboBox::from_id_salt(("node_voice", target_id)).selected_text(shown).show_ui(ui, |ui| {
         for (id, title) in VOICES {
             ui.selectable_value(voice, id.to_owned(), title);
         }
     });
+    crate::app::guide::mark_response(ui, "setting:voice", &list.response);
     *voice != before
 }

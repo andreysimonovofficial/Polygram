@@ -20,6 +20,7 @@ use super::run::{program, stop};
 use install::Install;
 use sign_in::{SignIn, Step};
 use crate::app::accounts::{choice, Page, CLAUDE};
+use crate::app::guide;
 use crate::app::{design, paths, persistence, voice, PolygramApp};
 
 const SIGN_IN: &str = "claude auth login";
@@ -288,6 +289,23 @@ fn sign_in_command() -> String {
     }
 }
 
+impl super::ClaudeState {
+    #[cfg(test)]
+    pub(crate) fn signed_out_for_tests(&mut self) {
+        (self.connect.login, self.connect.check) = (Some(Login::SignedOut), None);
+    }
+
+    /// Claude Code ещё не установлен.
+    pub(crate) fn connect_missing(&self) -> bool {
+        self.connect.login == Some(Login::Missing)
+    }
+
+    /// Идёт установка или вход: человек занят ими.
+    pub(crate) fn connecting(&self) -> bool {
+        self.connect.install.is_some() || self.connect.sign_in.is_some()
+    }
+}
+
 impl PolygramApp {
     /// Есть кому поручать работу: Claude Code подключён или выбрана модель Поли.
     pub(crate) fn executor_ready(&self) -> bool {
@@ -366,7 +384,9 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
             if ready && !own_key {
                 connect.leaving = design::secondary_button(ui, &theme, "Выйти").clicked();
             } else {
-                subscription = design::primary_button(ui, &theme, label).clicked();
+                let button = design::primary_button(ui, &theme, label);
+                guide::mark_response(ui, "connect:workers", &button);
+                subscription = button.clicked();
             }
         });
     }
@@ -430,12 +450,13 @@ pub(crate) fn render_key(app: &mut PolygramApp, ui: &mut Ui) -> bool {
     design::section_title(ui, &theme, "Ключ Claude Console");
     ui.add_space(8.0);
     CLAUDE.render(ui, &theme);
-    ui.add(
+    let field = ui.add(
         egui::TextEdit::singleline(&mut connect.key_input)
             .password(true)
             .hint_text(if connect.has_key { "••••••••••••" } else { "Вставьте ключ" })
             .desired_width(f32::INFINITY),
     );
+    guide::mark(ui, "key:field", field.rect);
     ui.add_space(8.0);
     let mut own_key = None;
     ui.horizontal(|ui| {

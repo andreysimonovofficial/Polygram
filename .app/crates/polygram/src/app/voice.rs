@@ -4,7 +4,7 @@
 mod app_bridge;
 mod config;
 mod dictation;
-mod hotkey;
+pub(crate) mod hotkey;
 mod inbox;
 pub(crate) mod key_store;
 mod models;

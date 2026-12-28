@@ -33,8 +33,8 @@ const DOWNLOAD_DIR: &str = "updates";
 /// Настройки обновления; хранятся отдельно от карты.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-struct Settings {
-    automatic: bool,
+pub(crate) struct Settings {
+    pub(crate) automatic: bool,
     /// Версия, которую уже ставили без кнопки. Вторая попытка — только по кнопке,
     /// иначе неудачная установка перезапускала бы Polygram по кругу.
     attempted: Option<String>,
@@ -69,8 +69,8 @@ enum Event {
 
 /// Состояние автообновления.
 pub struct UpdateState {
-    enabled: bool,
-    settings: Settings,
+    pub(crate) enabled: bool,
+    pub(crate) settings: Settings,
     settings_path: PathBuf,
     directory: PathBuf,
     stage: Stage,
@@ -121,7 +121,7 @@ impl UpdateState {
         }
     }
 
-    fn set_automatic(&mut self, automatic: bool) {
+    pub(crate) fn set_automatic(&mut self, automatic: bool) {
         self.settings.automatic = automatic;
         self.save_settings();
     }
@@ -148,7 +148,7 @@ impl UpdateState {
     }
 
     /// Просит проверить новую версию при ближайшем кадре.
-    fn check_now(&mut self) {
+    pub(crate) fn check_now(&mut self) {
         self.next_check = Instant::now();
         self.error = None;
     }

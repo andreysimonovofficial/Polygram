@@ -3,6 +3,7 @@
 use egui::Margin;
 
 use super::{Stage, CURRENT_VERSION};
+use crate::app::guide;
 use crate::app::{design, PolygramApp};
 
 /// Уведомление в правом верхнем углу окна.
@@ -73,7 +74,9 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     }
     ui.add_space(12.0);
     let mut automatic = app.updates.settings.automatic;
-    if ui.checkbox(&mut automatic, "Обновлять автоматически").changed() {
+    let choice = ui.checkbox(&mut automatic, "Обновлять автоматически");
+    guide::mark_response(ui, "setting:update", &choice);
+    if choice.changed() {
         app.updates.set_automatic(automatic);
         if automatic {
             app.updates.check_now();

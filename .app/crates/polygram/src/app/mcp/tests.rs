@@ -567,6 +567,48 @@ fn model_provider_and_capability_are_configured_explicitly() {
 }
 
 #[test]
+fn poly_changes_settings_with_a_card_and_cannot_answer_for_the_person() {
+    use crate::app::guide::{Setting, Stage};
+    use crate::app::sidebar::state::ChatWidget;
+
+    let (mut app, directory) = test_app("mcp_poly_settings");
+    let node = call(&mut app, "create_object", json!({ "name": "Сайт", "kind": "process", "icon": "globe", "description": "Сайт" }))["id"].as_str().unwrap().to_owned();
+    let cards = |app: &PolygramApp| -> Vec<(Setting, Stage)> {
+        let messages = app.sidebar.chats.get("agent-poly").into_iter().flatten();
+        messages.flat_map(|message| &message.widgets).filter_map(|widget| match widget {
+            ChatWidget::Change(change) => Some((change.setting, change.stage)),
+            _ => None,
+        }).collect()
+    };
+    let poly = |app: &mut PolygramApp, method: &str, mut params: JsonValue| {
+        params["agent_node"] = json!("agent-poly");
+        commands::execute(app, method, params)
+    };
+    let done = poly(&mut app, "change_setting", json!({ "setting": "map_background", "value": "#1a1a1a" })).unwrap();
+    assert_eq!(done["changed"], true);
+    let model = app.voice.selected_model(crate::app::voice::ModelCapability::Text).to_owned();
+    let asked = poly(&mut app, "configure_model", json!({ "capability": "text", "provider": "gemini", "model": "gemini-other" })).unwrap();
+    assert_eq!(asked["waits_for_person"], true);
+    assert_eq!(app.voice.selected_model(crate::app::voice::ModelCapability::Text), model, "до «Да» ничего не меняется");
+    let both = poly(&mut app, "configure_node", json!({ "object_id": node, "entity": "agent", "accepts_calls": false })).unwrap();
+    assert_eq!(both["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(app.sidebar.node_config(&node).entity, crate::app::sidebar::state::NodeEntityKind::Me);
+    assert!(app.sidebar.node_config(&node).calls_off);
+    assert_eq!(cards(&app), [(Setting::MapBackground, Stage::Done), (Setting::Model, Stage::Asked), (Setting::Executor, Stage::Asked), (Setting::AcceptsCalls, Stage::Done)]);
+    for (setting, value) in [("autopilot", "on"), ("access", "commands"), ("key", "x")] {
+        assert!(poly(&mut app, "change_setting", json!({ "setting": setting, "object_id": node, "value": value })).is_err(), "{setting} меняет только человек");
+    }
+    assert_eq!(poly(&mut app, "show_place", json!({ "place": "backups" })).unwrap()["shown"], true);
+    // Чужим помощникам и агентам узлов показ и настройки недоступны.
+    for params in [json!({ "place": "backups" }), json!({ "place": "backups", "agent_node": node })] {
+        assert!(commands::execute(&mut app, "show_place", params).is_err());
+    }
+    assert!(commands::execute(&mut app, "change_setting", json!({ "setting": "autostart", "value": "on" })).is_err());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn poly_configures_node_entities_models_and_routes_messages() {
     let (mut app, directory) = test_app("mcp_node_agents");
     call(

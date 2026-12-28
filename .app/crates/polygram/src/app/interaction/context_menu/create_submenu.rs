@@ -65,6 +65,7 @@ pub(super) fn render_create_submenu(
                     cursor.min,
                     egui::vec2(sub_max_width, sub_item_height),
                 );
+                crate::app::guide::mark(ui, &format!("menu:{item}"), item_rect);
                 let is_hovered = hover_pos.map_or(false, |position| item_rect.contains(position));
                 let bg = if is_hovered {
                     hovered_bg_fill

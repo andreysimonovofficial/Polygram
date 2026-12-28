@@ -52,7 +52,7 @@ pub struct VoiceState {
     /// Помощник, загруженный заранее для следующего поручения.
     pub(super) helper: Option<text_request::Helper>,
     pub(super) helper_started: Option<Instant>,
-    pub(super) quick: QuickCall,
+    pub(crate) quick: QuickCall,
     pub(super) dictation: Option<Dictation>,
     /// Чат, в котором нажали «Диктовать», пока распознаются слова для другого.
     pub(super) next_dictation: Option<String>,

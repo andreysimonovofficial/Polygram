@@ -1,10 +1,11 @@
 //! Раздел настроек «Карта»: цвет фона и построение линий.
 
+use crate::app::guide;
 use super::{design, persistence, PolygramApp};
 
 pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     let theme = app.canvas.theme;
-    ui.horizontal(|ui| {
+    let color_row = ui.horizontal(|ui| {
         let bg = app.canvas.theme.bg;
         let mut color = [bg.r(), bg.g(), bg.b()];
         // Пока цвет подбирают, карта сохраняется обычным автосохранением.
@@ -16,9 +17,12 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
             app.canvas.set_background(None);
         }
     });
+    guide::mark_response(ui, "setting:background", &color_row.response);
     ui.add_space(16.0);
     let mut old_lines = app.canvas.old_lines();
-    if ui.checkbox(&mut old_lines, "Старое построение линий связи").changed() {
+    let choice = ui.checkbox(&mut old_lines, "Старое построение линий связи");
+    guide::mark_response(ui, "setting:lines", &choice);
+    if choice.changed() {
         app.canvas.set_old_lines(old_lines);
         persistence::save_now(app);
     }

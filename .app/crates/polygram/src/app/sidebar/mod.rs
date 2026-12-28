@@ -7,7 +7,7 @@ mod chat_image;
 mod composer;
 mod evidence;
 pub(crate) mod markdown;
-mod meeting;
+pub(crate) mod meeting;
 mod mention;
 pub(crate) mod note_files;
 pub(crate) mod note_history;
@@ -94,6 +94,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     );
     if target.kind == model::SidebarTargetKind::Poly {
         target.description.clone_from(&app.sidebar.poly_description);
+        app.refresh_guide();
     }
     if let Some(text) = app.voice.take_dictated(&target.id) {
         composer::insert_dictated(&ctx, &mut app.sidebar, &target.id, &text);

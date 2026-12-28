@@ -35,6 +35,14 @@ impl PolygramApp {
     }
 }
 
+#[cfg(test)]
+impl PolygramApp {
+    /// Один кадр окна без настоящей программы вокруг.
+    pub(crate) fn draw_for_tests(&mut self, ui: &mut egui::Ui) {
+        self.draw(ui);
+    }
+}
+
 impl eframe::App for PolygramApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.update_native_window(ctx);
@@ -68,6 +76,12 @@ impl eframe::App for PolygramApp {
             return;
         }
 
+        self.draw(ui);
+    }
+}
+
+impl PolygramApp {
+    fn draw(&mut self, ui: &mut egui::Ui) {
         self.tick_mcp();
         self.agent_access.tick(ui.ctx());
         self.tick_sources();
@@ -85,6 +99,7 @@ impl eframe::App for PolygramApp {
         self.tick_runs(ui.ctx());
         self.tick_notices(ui.ctx());
         self.tick_updates(ui.ctx());
+        self.guide_keys(ui.ctx());
         updates::window::render_notification(self, ui.ctx());
         let mut published = self.published();
         self.mark_stale(&mut published);
@@ -94,6 +109,7 @@ impl eframe::App for PolygramApp {
         if !self.sidebar.covers_map() {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.handle_canvas_panel(ui, &published);
+                self.mark_map(ui);
             });
         }
         log_panel::render_log_panel(self, ui);
@@ -113,6 +129,7 @@ impl eframe::App for PolygramApp {
         claude::render_device_link(self, ui.ctx());
         claude::render_autopilot(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
+        self.render_guide(ui.ctx());
         self.tick_notes(ui.ctx());
         self.record_user();
         persistence::autosave(self);

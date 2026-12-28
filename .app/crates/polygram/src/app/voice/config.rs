@@ -102,7 +102,7 @@ impl VoiceMode {
     }
 
     /// Понятное название режима в панели Поли.
-    pub(super) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Local => "Локально",
             Self::GeminiLive => "Gemini Live",
