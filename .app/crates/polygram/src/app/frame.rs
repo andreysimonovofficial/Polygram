@@ -128,6 +128,31 @@ impl eframe::App for PolygramApp {
 mod tests {
     use crate::app::test_support::test_app;
 
+    /// Непрерывная перерисовка занимала целое ядро процессора, пока курсор не над картой.
+    #[test]
+    fn idle_map_is_not_redrawn_without_a_reason() {
+        let (mut app, directory) = test_app("idle_map");
+        let context = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&context);
+        let mut delay = std::time::Duration::ZERO;
+        for frame in 0..20 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+                time: Some(f64::from(frame) * 0.1),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                let published = app.published();
+                egui::CentralPanel::default().show(ui, |ui| app.handle_canvas_panel(ui, &published));
+            });
+            output.textures_delta.clear();
+            delay = output.viewport_output.values().map(|viewport| viewport.repaint_delay).min().unwrap();
+        }
+        assert!(delay > std::time::Duration::from_millis(100), "{delay:?}: {:?}", context.repaint_causes());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     #[test]
     fn commands_are_answered_while_the_window_is_minimized() {
         let (mut app, directory) = test_app("hidden_commands");

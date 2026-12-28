@@ -181,11 +181,11 @@ mod tests {
         };
         assert_eq!(
             metric_value_text(&entry, &dynamic, Direction::Request),
-            "12.5 / 20.25 шт"
+            "12,5 / 20,25 шт"
         );
         assert_eq!(
             metric_value_text(&entry, &dynamic, Direction::Result),
-            "12.5 / 20.25 шт"
+            "12,5 / 20,25 шт"
         );
     }
 }

@@ -211,7 +211,6 @@ impl PolygramApp {
                 };
             super::interaction::context_menu(self, ui.ctx(), published, self.canvas.theme, &screen_bounds);
             super::interaction::rename_dialog(self, ui.ctx());
-            ui.ctx().request_repaint();
             return;
         }
 
