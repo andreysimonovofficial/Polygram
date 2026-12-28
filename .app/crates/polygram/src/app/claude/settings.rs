@@ -16,7 +16,7 @@ pub(crate) fn render(
     config: &mut NodeAgentConfig,
 ) -> bool {
     let before = config.claude.clone();
-    let choice = ui.checkbox(&mut config.claude.enabled, "Отвечает Claude Code");
+    let choice = crate::app::controls::checkbox(ui, &mut config.claude.enabled, "Отвечает Claude Code");
     guide::mark_response(ui, "setting:claude", &choice);
     if !config.claude.enabled {
         return config.claude != before;
@@ -66,6 +66,7 @@ fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
     if server.is_some() {
         ui.add(
             egui::TextEdit::singleline(folder)
+                .margin(crate::app::controls::FIELD)
                 .hint_text("Своя папка этого узла на сервере")
                 .desired_width(f32::INFINITY),
         );

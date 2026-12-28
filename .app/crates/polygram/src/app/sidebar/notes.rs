@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{mpsc::Receiver, Arc},
+    sync::Arc,
 };
 
 use chrono::{DateTime, Utc};
@@ -49,7 +49,6 @@ pub type NoteMap = BTreeMap<String, Arc<Note>>;
 
 /// О чём экран просит приложение.
 pub enum Asked {
-    Import { owner: String },
     Attach { note: String },
     /// Нажатая отметка отдела, процесса или показателя.
     Mark(String),
@@ -104,11 +103,10 @@ pub struct Notes {
     pub files: PathBuf,
     more_files: Vec<PathBuf>,
     pub disk: NoteFiles,
-    pub importing: Option<Receiver<(String, Result<Imported, String>)>>,
     pub asked: Option<Asked>,
 }
 
-/// Прочитанная папка Obsidian.
+/// Прочитанная папка с заметками.
 #[derive(Debug, Default)]
 pub struct Imported {
     notes: Vec<Note>,
@@ -474,7 +472,7 @@ impl Notes {
     }
 }
 
-/// Читает папку Obsidian и копирует вложения, на которые ссылаются заметки. Саму папку не меняет.
+/// Читает папку с файлами Markdown и копирует вложения, на которые ссылаются заметки. Саму папку не меняет.
 pub fn read_folder(root: &Path, files: &Path) -> Result<Imported, String> {
     let mut result = Imported::default();
     let mut others: HashMap<String, PathBuf> = HashMap::new();
@@ -589,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn obsidian_folder_is_loaded_once_with_used_attachments() {
+    fn folder_is_loaded_once_with_used_attachments() {
         let root = std::env::temp_dir().join(unique_id("polygram_vault"));
         let (vault, files) = (root.join("vault"), root.join("files"));
         std::fs::create_dir_all(vault.join("Эфир")).unwrap();

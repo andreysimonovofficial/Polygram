@@ -128,7 +128,7 @@ pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &The
 /// Адрес и ключ LiteLLM. Возвращает `true`, когда сервер можно использовать.
 pub(crate) fn render_litellm(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) -> bool {
     design::muted(ui, theme, "Адрес");
-    ui.add(egui::TextEdit::singleline(&mut state.litellm_base_url).hint_text("http://127.0.0.1:4000").desired_width(f32::INFINITY));
+    ui.add(egui::TextEdit::singleline(&mut state.litellm_base_url).margin(crate::app::controls::FIELD).hint_text("http://127.0.0.1:4000").desired_width(f32::INFINITY));
     ui.add_space(8.0);
     design::muted(ui, theme, "Ключ");
     let known = state.litellm_key_saved();
@@ -167,7 +167,7 @@ pub(crate) fn render_settings(
     render_hotkey(ui, state, theme);
     design::section_title(ui, theme, "Режим голосового разговора");
     let mode = ui.add_enabled_ui(!state.active(), |ui| {
-        egui::ComboBox::from_id_salt("voice_mode_selector")
+        crate::app::controls::choice("voice_mode_selector")
             .selected_text(selected_mode.title())
             .show_ui(ui, |ui| {
                 ui.selectable_value(
@@ -231,7 +231,7 @@ pub(crate) fn render_settings(
     guide::mark(ui, "setting:model", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
     ui.add_space(24.0);
 
-    egui::CollapsingHeader::new("Модели узлов и контекст")
+    egui::CollapsingHeader::new("Модели узлов и контекст").icon(crate::app::controls::fold)
         .default_open(false)
         .show(ui, |ui| {
             for (target, label) in [
@@ -248,6 +248,7 @@ pub(crate) fn render_settings(
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut model)
+                            .margin(crate::app::controls::FIELD)
                             .hint_text(format!("{label}: пусто = модель приложения"))
                             .desired_width(f32::INFINITY),
                     )
@@ -279,12 +280,12 @@ fn render_capability(
 ) {
     // Одна строка на способность: название, поставщик, модель.
     ui.add_enabled_ui(enabled, |ui| ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(92.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(92.0, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_min_width(92.0);
             design::label(ui, theme, label);
         });
         let mut provider = state.provider(capability);
-        egui::ComboBox::from_id_salt(format!("provider_{label}"))
+        crate::app::controls::choice(format!("provider_{label}"))
             .selected_text(provider.title())
             .show_ui(ui, |ui| {
                 ui.selectable_value(
@@ -354,6 +355,7 @@ fn render_capability(
             ModelProvider::LiteLlm => {
                 ui.add(
                     egui::TextEdit::singleline(&mut current)
+                        .margin(crate::app::controls::FIELD)
                         .hint_text(hint)
                         .desired_width(f32::INFINITY),
                 );
@@ -381,7 +383,7 @@ fn render_model_selector(
             model_label(current, options)
         };
         let mut selected_model = current.clone();
-        egui::ComboBox::from_id_salt(id_salt)
+        crate::app::controls::choice(id_salt)
             .selected_text(selected)
             .show_ui(ui, |ui| {
                 ui.selectable_value(manual, true, "Ввести имя");
@@ -395,6 +397,7 @@ fn render_model_selector(
         if *manual {
             ui.add(
                 egui::TextEdit::singleline(current)
+                    .margin(crate::app::controls::FIELD)
                     .hint_text(default_model)
                     .desired_width(f32::INFINITY),
             );

@@ -20,7 +20,7 @@ pub fn render_menu(app: &mut PolygramApp, ctx: &egui::Context) {
     ];
     let style = ctx.style_of(egui::Theme::Dark);
     let font_id = egui::TextStyle::Button.resolve(&style);
-    let button_padding = style.spacing.button_padding;
+    let button_padding = crate::app::design::MENU_PADDING;
     let max_text_width = ctx.fonts_mut(|fonts| {
         items
             .iter()

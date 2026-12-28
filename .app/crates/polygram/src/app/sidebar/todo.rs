@@ -13,7 +13,8 @@ use super::{
     state::{NodeEntityKind, SidebarState},
     style,
 };
-use crate::app::{id::unique_id, interaction::metric::kit::note, interaction::metric::moment::{show_date, show_time, Moment}};
+use egui_lucide::Lucide;
+use crate::app::{controls, id::unique_id, interaction::metric::kit::note, interaction::metric::moment::{show_date, show_time, Moment}};
 
 /// Уже этой ширины срок и состояние уходят под название.
 const WIDE_ROW: f32 = 560.0;
@@ -380,7 +381,7 @@ fn waiting_row(ui: &mut Ui, title: &str, owner: Option<&str>) -> bool {
             let place = owner.map_or_else(|| "Ответ в чате".to_owned(), |owner| format!("Ответ в чате: {owner}"));
             ui.add(egui::Label::new(RichText::new(place).font(style::regular(11.5)).color(style::TEXT_MUTED)).truncate());
         });
-        clicked = ui.small_button("Открыть").clicked();
+        clicked = controls::low_button(ui, "Открыть");
     });
     ui.add_space(4.0);
     clicked
@@ -610,7 +611,7 @@ pub(super) fn render_column(ui: &mut Ui, state: &mut SidebarState, stage: Stage)
             ui.add_space(6.0);
         });
     }
-    if all > shown && ui.button(format!("Показать ещё: {}", all - shown)).clicked() {
+    if all > shown && controls::plain_button(ui, &format!("Показать ещё: {}", all - shown)) {
         ui.data_mut(|data| data.insert_temp(limit, shown + SHOWN));
     }
     if let Some(id) = removed {
@@ -677,7 +678,7 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
                 .on_hover_and_drag_cursor(CursorIcon::Grab);
         }
         let was_done = item.done;
-        ui.checkbox(&mut item.done, "");
+        controls::checkbox(ui, &mut item.done, "");
         let wide = ui.available_width() > WIDE_ROW;
         let width = (ui.available_width() - if wide { 268.0 } else { 28.0 }).max(80.0);
         ui.vertical(|ui| {
@@ -714,6 +715,7 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
             }
             if let Some(owner) = owner {
                 ui.label(RichText::new(owner).font(style::regular(11.5)).color(style::TEXT_MUTED));
+                ui.add_space(4.0);
             }
             if !wide && !was_done {
                 ui.horizontal(|ui| {
@@ -758,11 +760,11 @@ fn small(text: &str, color: egui::Color32) -> RichText {
 
 fn state_button(ui: &mut Ui, item: &mut TodoItem) {
     let color = if item.state == TodoState::Open { style::TEXT_DIM } else { style::TEXT_SECONDARY };
-    ui.menu_button(small(item.state.title(), color), |ui| {
+    controls::menu(ui, None, small(item.state.title(), color), true, |ui| {
+        ui.set_width(180.0);
         for state in TodoState::ALL {
-            if ui.selectable_label(item.state == state, state.title()).clicked() {
+            if controls::menu_item(ui, None, state.title(), item.state == state) {
                 item.state = state;
-                ui.close();
             }
         }
     });
@@ -776,7 +778,7 @@ fn due_button(ui: &mut Ui, item: &mut TodoItem, now: NaiveDateTime) {
     } else {
         style::TEXT_DIM
     };
-    let button = ui.button(small(&item.due_text(now), color));
+    let button = controls::low(ui, Lucide::Calendar, small(&item.due_text(now), color));
     egui::Popup::from_toggle_button_response(&button)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
@@ -792,7 +794,7 @@ fn due_button(ui: &mut Ui, item: &mut TodoItem, now: NaiveDateTime) {
             if item.due != moment.value() {
                 item.set_due(moment.value(), now);
             }
-            if item.due.is_some() && ui.button("Убрать срок").clicked() {
+            if item.due.is_some() && controls::plain_button(ui, "Убрать срок") {
                 item.set_due(None, now);
                 moment = Moment::default();
             }

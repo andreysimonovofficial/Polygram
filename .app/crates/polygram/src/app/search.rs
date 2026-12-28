@@ -2,7 +2,7 @@
 
 use polygram_core::{NodeKind, ObjectGeom};
 
-use super::{design, sidebar::catalog::TargetKind, PolygramApp};
+use super::{controls, design, sidebar::catalog::TargetKind, PolygramApp};
 
 /// Временное состояние окна поиска; запрос не сохраняется между запусками.
 #[derive(Default)]
@@ -64,6 +64,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 ui.add_space(14.0);
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut app.search.query)
+                        .margin(controls::FIELD)
                         .hint_text("Название или ID, например #284")
                         .desired_width(f32::INFINITY),
                 );
@@ -88,23 +89,16 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                             NodeKind::Process => "Процесс",
                             _ => "Объект",
                         };
-                        let response = ui.selectable_label(
-                            false,
-                            egui::RichText::new(format!("{kind} · {} · #{}", object.name, object.id))
-                                .size(13.0)
-                                .color(theme.text),
-                        );
-                        if response.clicked() {
+                        let text = format!("{kind} · {} · #{}", object.name, object.id);
+                        if controls::list_item(ui, None, &text, false).clicked() {
                             selected = Some(object.id.clone());
                         }
-                        ui.add_space(4.0);
                     }
                     for metric in metrics.into_iter().take(100) {
-                        let text = egui::RichText::new(format!("Показатель · {} · #{}", metric.name, metric.id)).size(13.0).color(theme.text);
-                        if ui.selectable_label(false, text).on_hover_text(catalog.place(metric)).clicked() {
+                        let text = format!("Показатель · {} · #{}", metric.name, metric.id);
+                        if controls::list_item(ui, None, &text, false).on_hover_text(catalog.place(metric)).clicked() {
                             selected = catalog.owner(&metric.id).map(|owner| owner.id.clone());
                         }
-                        ui.add_space(4.0);
                     }
                 });
             });

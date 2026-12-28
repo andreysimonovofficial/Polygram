@@ -13,11 +13,14 @@ use super::{
     state::{ChatAction, NodeEntityKind, SidebarState},
     style, text,
 };
+use egui_lucide::Lucide;
+
+use crate::app::controls;
 use crate::app::voice::{DictationStep, VoicePanelData};
 
 /// Высота с одной строкой кнопок, без строк получателя и вложений.
 const BASE_HEIGHT: f32 = 132.0;
-const EXTRA_ROW: f32 = 20.0;
+const EXTRA_ROW: f32 = 24.0;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ComposerAction {
@@ -108,7 +111,8 @@ pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool
         DictationStep::Writing => ("Пишу…", false),
         _ => ("Диктовать", !voice_data.dictation_busy),
     };
-    ui.add_enabled(enabled, egui::Button::new(label).small())
+    ui.add_enabled_ui(enabled, |ui| controls::button(ui, Some(Lucide::Mic), label))
+        .inner
         .on_hover_text("Сказать сообщение голосом: слова появятся в поле, отправишь сам")
         .on_disabled_hover_text("Идёт звонок, микрофон занят. Завершите звонок, чтобы диктовать")
         .clicked()
@@ -157,7 +161,7 @@ pub fn insert_text(ctx: &Context, state: &mut SidebarState, target_id: &str, tex
 pub(super) fn extra_row(ui: &mut Ui, label: &str, action: &str) -> bool {
     let size = Vec2::new(ui.available_width(), EXTRA_ROW);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
-        let clicked = ui.small_button(action).clicked();
+        let clicked = controls::low_button(ui, action);
         let (rect, _) = ui.allocate_exact_size(
             Vec2::new(ui.available_width().max(0.0), EXTRA_ROW),
             Sense::hover(),

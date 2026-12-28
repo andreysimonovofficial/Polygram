@@ -118,7 +118,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) 
         let mut on = link.connections.contains(&connection.name);
         let title = title(&connection.name);
         let label = if connection.ready { title.to_owned() } else { format!("{title}: нужен вход в Claude") };
-        if ui.checkbox(&mut on, label).changed() {
+        if crate::app::controls::checkbox(ui, &mut on, label).changed() {
             link.connections.retain(|name| *name != connection.name);
             if on {
                 link.connections.push(connection.name.clone());

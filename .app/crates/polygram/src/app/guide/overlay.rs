@@ -6,7 +6,7 @@ use egui::{pos2, Color32, Context, CornerRadius, Frame, Id, LayerId, Margin, Ord
 
 use super::steps::{Step, CANVAS, PROCESS_MENU};
 use super::{marks, replies, reply, Ask, Place};
-use crate::app::sidebar::meeting::{main_button, plain_button};
+use crate::app::controls::{main_button, plain_button};
 use crate::app::sidebar::style;
 use crate::app::PolygramApp;
 

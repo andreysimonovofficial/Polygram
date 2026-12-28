@@ -6,7 +6,7 @@ use egui::{
 };
 use egui_lucide::Lucide;
 
-use crate::app::guide;
+use crate::app::{controls, guide};
 use super::{
     composer, markdown, result_card,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID},
@@ -61,11 +61,11 @@ pub fn render_messages(
     let plan = messages.last().filter(|(_, message)| target_id == AGENT_ROOT_ID && message.role == MessageRole::Agent && message.text.trim_end().ends_with(PLAN));
     if let Some(event) = plan.and_then(|(_, message)| message.event_id.as_ref()).filter(|event| !state.declined_plans.contains(*event)) {
         ui.horizontal(|ui| {
-            if super::meeting::main_button(ui, "Добавить на карту", true) {
+            if controls::main_button(ui, "Добавить на карту", true) {
                 let kind = ChatActionKind::Reply { target_id: target_id.to_owned(), text: PLAN_YES.to_owned() };
                 actions.push(ChatAction { id: format!("plan:{event}"), label: "Добавить на карту".to_owned(), kind });
             }
-            if super::meeting::plain_button(ui, "Не сейчас") {
+            if controls::plain_button(ui, "Не сейчас") {
                 state.declined_plans.insert(event.clone());
             }
         });
@@ -470,6 +470,7 @@ fn render_widget_content(
             let input = state.secret_inputs.entry(input_id.clone()).or_default();
             ui.add(
                 egui::TextEdit::singleline(input)
+                    .margin(controls::FIELD)
                     .password(true)
                     .hint_text(if *configured {
                         "••••••••••••"
@@ -511,11 +512,11 @@ fn render_widget_content(
                         actions.push(action.clone());
                     }
                     if !more.is_empty() && matches!(action.kind, ChatActionKind::AnswerStep { allow: true, .. }) {
-                        ui.menu_button("Ещё…", |ui| {
+                        controls::menu(ui, None, RichText::new("Ещё").font(style::medium(12.0)), false, |ui| {
+                            ui.set_width(300.0);
                             for action in &more {
-                                if ui.button(&action.label).clicked() {
+                                if controls::menu_item(ui, None, &action.label, false) {
                                     actions.push((*action).clone());
-                                    ui.close();
                                 }
                             }
                         });
@@ -541,7 +542,7 @@ fn render_file(
     ui.add_space(6.0);
     let size = Vec2::new(ui.available_width(), 26.0);
     let row = ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
-        if ui.small_button(open_label).clicked() {
+        if controls::low_button(ui, open_label) {
             actions.push(ChatAction {
                 id: format!("open:{path}"),
                 label: open_label.to_owned(),

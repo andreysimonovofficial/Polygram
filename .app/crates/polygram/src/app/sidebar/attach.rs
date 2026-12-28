@@ -5,8 +5,10 @@ use std::{collections::BTreeSet, path::PathBuf};
 use egui::{Align, Layout, RichText, ScrollArea, TextEdit, Ui, Vec2};
 use polygram_canvas::modal;
 
+use egui_lucide::Lucide;
+
+use crate::app::controls::{self, main_button, plain_button};
 use super::{
-    meeting::{main_button, plain_button},
     notes_view::row,
     state::{ChatWidget, SidebarState},
     style,
@@ -25,21 +27,18 @@ pub enum Attach {
 /// Кнопка «+». Возвращает `true`, если выбирают файлы.
 pub(super) fn plus(ui: &mut Ui, state: &mut SidebarState, files: bool) -> bool {
     let mut pick = false;
-    let icon = egui_lucide::Lucide::Plus.color(style::TEXT_SECONDARY).size(13.0).image();
-    let button = egui::containers::menu::MenuButton::from_button(egui::Button::image(icon).small());
-    let (button, _) = button.ui(ui, |ui| {
-        ui.set_min_width(200.0);
-        if ui.button("Заметка").clicked() {
+    controls::plus_menu(ui, "Приложить заметку или файл", |ui| {
+        ui.set_width(240.0);
+        if controls::menu_item(ui, Some(Lucide::NotebookPen), "Заметка", false) {
             state.attach = Some(Attach::Notes { query: String::new(), open: None, checked: BTreeSet::new() });
         }
         if files {
-            pick = ui.button("Файл").clicked();
-            if ui.button("Путь к файлу или папке").clicked() {
+            pick = controls::menu_item(ui, Some(Lucide::File), "Файл", false);
+            if controls::menu_item(ui, Some(Lucide::Folder), "Путь к файлу или папке", false) {
                 state.attach = Some(Attach::Path { text: String::new(), error: String::new() });
             }
         }
     });
-    button.on_hover_text("Приложить заметку или файл");
     pick
 }
 
@@ -61,8 +60,7 @@ pub(super) fn chips(ui: &mut Ui, state: &mut SidebarState, height: f32) {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for (index, widget) in state.pending_attachments.iter().enumerate() {
                     let label: String = title(widget).chars().take(40).collect();
-                    let text = RichText::new(format!("{label}  ×")).font(style::regular(11.5)).color(style::TEXT_SECONDARY);
-                    if ui.add(egui::Button::new(text).small().fill(style::PAUSE_BG)).on_hover_text("Убрать").clicked() {
+                    if controls::chip(ui, &label).on_hover_text("Убрать").clicked() {
                         removed = Some(index);
                     }
                 }
@@ -120,7 +118,7 @@ fn show_notes(ui: &mut Ui, app: &mut PolygramApp, query: &mut String, open: &mut
                     let Some(note) = notes.get(id) else { continue };
                     ui.horizontal(|ui| {
                         let mut on = checked.contains(id);
-                        if ui.checkbox(&mut on, "").changed() {
+                        if controls::checkbox(ui, &mut on, "").changed() {
                             if on { checked.insert(id.clone()) } else { checked.remove(id) };
                         }
                         let owner = app.sidebar.catalog.get(&note.owner).map(|owner| owner.name.clone()).unwrap_or_default();

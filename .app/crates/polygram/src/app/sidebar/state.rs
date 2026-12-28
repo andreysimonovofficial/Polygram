@@ -479,7 +479,6 @@ pub struct SidebarState {
     pub catalog: std::sync::Arc<Catalog>,
     /// Карту или номера заменили целиком.
     pub catalog_stale: bool,
-    pub quick_note: Option<super::notes_screen::Quick>,
     pub note_history: Option<super::note_history::History>,
     /// Новая задача на экране «Задачи» и кому она.
     pub task_input: String,
@@ -576,7 +575,6 @@ impl Default for SidebarState {
             metric_ids: BTreeMap::new(),
             catalog: std::sync::Arc::default(),
             catalog_stale: false,
-            quick_note: None,
             note_history: None,
             task_input: String::new(),
             task_owner: None,
@@ -1099,7 +1097,7 @@ impl SidebarState {
 
     /// Открыто окно, в котором мог остаться недописанный текст.
     pub fn editing_in_window(&self) -> bool {
-        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || self.quick_note.is_some() || !self.todo_input.trim().is_empty() || !self.task_input.trim().is_empty()
+        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || !self.todo_input.trim().is_empty() || !self.task_input.trim().is_empty()
     }
 
     pub fn snapshot(&self) -> SidebarSnapshot {

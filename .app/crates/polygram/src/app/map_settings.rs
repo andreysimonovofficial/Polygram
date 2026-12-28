@@ -20,7 +20,7 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     guide::mark_response(ui, "setting:background", &color_row.response);
     ui.add_space(16.0);
     let mut old_lines = app.canvas.old_lines();
-    let choice = ui.checkbox(&mut old_lines, "Старое построение линий связи");
+    let choice = crate::app::controls::checkbox(ui, &mut old_lines, "Старое построение линий связи");
     guide::mark_response(ui, "setting:lines", &choice);
     if choice.changed() {
         app.canvas.set_old_lines(old_lines);

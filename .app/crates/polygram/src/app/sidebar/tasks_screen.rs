@@ -3,14 +3,14 @@
 use chrono::Local;
 use egui::{RichText, ScrollArea, Ui};
 
+use crate::app::controls::{self, main_button};
 use super::{
     catalog::TargetKind,
-    meeting::main_button,
     model::{TASKS_ID, USER_ROOT_ID},
     state::SidebarState,
     style,
     today::{page, press, render_items, section, waiting, working},
-    todo::{render_column, text_field, Leave, Stage},
+    todo::{render_column, search_field, text_field, Leave, Stage},
 };
 use crate::app::PolygramApp;
 
@@ -18,18 +18,17 @@ fn recipient(ui: &mut Ui, state: &mut SidebarState) {
     let catalog = state.catalog.clone();
     let now = state.task_owner.as_deref().and_then(|id| catalog.get(id));
     let name = now.map_or_else(|| "Мне".to_owned(), |target| if target.id == USER_ROOT_ID { "Мне".to_owned() } else { target.name.clone() });
-    let button = egui::containers::menu::MenuButton::new(format!("Кому: {name}"))
-        .config(egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside));
-    button.ui(ui, |ui| {
-        ui.set_min_width(260.0);
-        ui.add(egui::TextEdit::singleline(&mut state.task_owner_query).hint_text("Название или ID").desired_width(f32::INFINITY));
+    let label = RichText::new(format!("Кому: {name}")).font(style::medium(12.0));
+    controls::menu(ui, None, label, false, |ui| {
+        ui.set_width(300.0);
+        search_field(ui, &mut state.task_owner_query, "Название или ID");
+        ui.add_space(4.0);
         ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for kind in [TargetKind::Person, TargetKind::Department, TargetKind::Process] {
                 for target in catalog.find(&state.task_owner_query, kind).into_iter().take(60) {
-                    if ui.selectable_label(state.task_owner.as_ref() == Some(&target.id), target.label()).clicked() {
+                    if controls::menu_item(ui, None, &target.label(), state.task_owner.as_ref() == Some(&target.id)) {
                         state.task_owner = Some(target.id.clone());
                         state.task_owner_query.clear();
-                        ui.close();
                     }
                 }
             }

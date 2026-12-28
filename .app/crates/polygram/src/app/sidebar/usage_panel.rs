@@ -5,6 +5,7 @@ use egui::{Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, Sense,
 
 use super::{sessions::ChatSession, style};
 use crate::app::claude::PlanLimit;
+use crate::app::controls::plain_button;
 use crate::app::spending::{dollars, Day};
 use crate::app::usage::{short, SessionUsage, Usage};
 
@@ -185,7 +186,7 @@ fn details(ui: &mut Ui, session: &ChatSession, meter: &Meter, pressed: &mut Opti
         row(ui, "Из них сегодня", format!("{}{money}", short(today.tokens())));
         note(ui, "Перед каждым ответом агент перечитывает разговор. Для нового дела дешевле новая сессия.");
         ui.add_space(4.0);
-        if ui.button("Новая сессия").clicked() {
+        if plain_button(ui, "Новая сессия") {
             *pressed = Some(Press::NewSession);
         }
     }
@@ -219,10 +220,10 @@ fn details(ui: &mut Ui, session: &ChatSession, meter: &Meter, pressed: &mut Opti
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Открыть «Сегодня»").clicked() {
+            if plain_button(ui, "Открыть «Сегодня»") {
                 *pressed = Some(Press::Today);
             }
-            if near.is_some() && ui.button("Изменить предел").clicked() {
+            if near.is_some() && plain_button(ui, "Изменить предел") {
                 *pressed = Some(Press::Limit);
             }
         });

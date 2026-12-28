@@ -12,7 +12,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     design::label(ui, &theme, "Кто, что и когда изменил. Изменение карты можно вернуть.");
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        let search = egui::TextEdit::singleline(&mut app.history.search).hint_text("Найти человека, агента или процесс");
+        let search = egui::TextEdit::singleline(&mut app.history.search).margin(crate::app::controls::FIELD).hint_text("Найти человека, агента или процесс");
         ui.add(search.desired_width((ui.available_width() - 160.0).max(120.0)));
         if design::secondary_button(ui, &theme, "Сохранить в таблицу").clicked() {
             app.history.message = save_table(app);

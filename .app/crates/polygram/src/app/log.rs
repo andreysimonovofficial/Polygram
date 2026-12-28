@@ -210,7 +210,7 @@ impl LogState {
 
             // Флаг «Активировать лог».
             let mut enabled = self.enabled;
-            if ui.checkbox(&mut enabled, "Активировать лог").changed() {
+            if crate::app::controls::checkbox(ui, &mut enabled, "Активировать лог").changed() {
                 self.enabled = enabled;
                 if enabled {
                     self.log(

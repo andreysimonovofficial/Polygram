@@ -180,7 +180,7 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
         }
         return;
     }
-    let choice = ui.checkbox(&mut app.sidebar.internet_backups, "Хранить копии карты в интернете");
+    let choice = crate::app::controls::checkbox(ui, &mut app.sidebar.internet_backups, "Хранить копии карты в интернете");
     guide::mark_response(ui, "setting:internet_backups", &choice);
     if choice.changed() {
         app.claude.links.cloud.next = None;

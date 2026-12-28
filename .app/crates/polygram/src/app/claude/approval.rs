@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 use super::{ClaudeAccess, Request};
+use crate::app::controls;
 use crate::app::guide;
 use crate::app::sidebar::sessions::SessionStatus;
 use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, Grant};
@@ -223,7 +224,9 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
     design::muted(ui, &theme, "Что разрешено");
     let levels = ui.add_enabled_ui(!*autopilot, |ui| {
         for level in ClaudeAccess::ALL {
-            ui.radio_value(access, level, level.title());
+            if controls::radio(ui, *access == level, level.title()) {
+                *access = level;
+            }
         }
     });
     guide::mark_response(ui, "setting:access", &levels.response);
@@ -234,7 +237,7 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
         allowed.retain(|rule| {
             ui.horizontal(|ui| {
                 ui.label(similar::title(rule));
-                !ui.small_button("Спрашивать снова").clicked()
+                !controls::low_button(ui, "Спрашивать снова")
             })
             .inner
         });
@@ -242,7 +245,7 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
     ui.add_space(10.0);
     design::muted(ui, &theme, "Автопилот");
     let mut on = *autopilot;
-    let choice = ui.checkbox(&mut on, "Полный доступ без вопросов");
+    let choice = controls::checkbox(ui, &mut on, "Полный доступ без вопросов");
     guide::mark_response(ui, "setting:autopilot", &choice);
     if choice.changed() {
         if on {

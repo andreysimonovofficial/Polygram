@@ -77,7 +77,7 @@ impl PolygramApp {
 pub(crate) fn render_choice(ui: &mut egui::Ui, target_id: &str, voice: &mut String) -> bool {
     let before = voice.clone();
     let shown = if voice.is_empty() { "Подберётся при первом звонке" } else { title(voice) };
-    let list = egui::ComboBox::from_id_salt(("node_voice", target_id)).selected_text(shown).show_ui(ui, |ui| {
+    let list = crate::app::controls::choice(("node_voice", target_id)).selected_text(shown).show_ui(ui, |ui| {
         for (id, title) in VOICES {
             ui.selectable_value(voice, id.to_owned(), title);
         }

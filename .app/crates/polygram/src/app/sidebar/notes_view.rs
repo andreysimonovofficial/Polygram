@@ -4,9 +4,11 @@ use std::{collections::HashMap, path::Path};
 
 use egui::{CornerRadius, CursorIcon, Frame, Label, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
 
+use egui_lucide::Lucide;
+
+use crate::app::controls::{self, main_button, plain_button};
 use super::{
     markdown::Link,
-    meeting::{main_button, plain_button},
     model::USER_ROOT_ID,
     note_editor,
     note_mention::Marks,
@@ -64,30 +66,19 @@ pub(super) fn notice(ui: &mut Ui, notes: &mut Notes) {
     }
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(&notes.notice).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
-        if ui.small_button("Закрыть").clicked() {
+        if controls::low_button(ui, "Закрыть") {
             notes.notice.clear();
         }
     });
     ui.add_space(6.0);
 }
 
-pub(super) fn import_button(ui: &mut Ui, notes: &mut Notes, owner: &str) {
-    if notes.importing.is_some() {
-        ui.label(RichText::new("Загружаю папку…").font(style::regular(12.5)).color(style::TEXT_MUTED));
-    } else if ui.button("Загрузить из Obsidian").clicked() {
-        notes.asked = Some(Asked::Import { owner: owner.to_owned() });
-    }
-}
-
 fn toolbar(ui: &mut Ui, notes: &mut Notes, target_id: &str) {
     super::todo::search_field(ui, &mut notes.query, "Найти в заметках");
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("Новая заметка").clicked() {
-            notes.new_note(target_id, "");
-        }
-        import_button(ui, notes, target_id);
-    });
+    if controls::button(ui, Some(Lucide::Plus), "Новая заметка").clicked() {
+        notes.new_note(target_id, "");
+    }
     ui.add_space(8.0);
 }
 
@@ -192,25 +183,25 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
         return;
     };
     ui.horizontal_wrapped(|ui| {
-        if back.is_some_and(|label| ui.button(label).clicked()) {
+        if back.is_some_and(|label| controls::button(ui, Some(Lucide::ArrowLeft), label).clicked()) {
             notes.open = None;
         }
-        if ui.button("Отметить").on_hover_text("Отдел, процесс или показатель. То же самое делает знак «@»").clicked() {
+        if controls::button(ui, Some(Lucide::AtSign), "Отметить").on_hover_text("Отдел, процесс или показатель. То же самое делает знак «@»").clicked() {
             let mut text = note.text.clone();
             note_editor::begin_mention(ui.ctx(), text_id(&id), &mut text);
             notes.write(&id, text);
         }
-        if ui.button("Вложение").clicked() {
+        if controls::button(ui, Some(Lucide::Paperclip), "Вложение").clicked() {
             notes.asked = Some(Asked::Attach { note: id.clone() });
         }
-        if ui.button("Версии").on_hover_text("Прежний текст этой заметки и возврат к нему").clicked() {
+        if controls::button(ui, Some(Lucide::ClockArrowLeft), "Версии").on_hover_text("Прежний текст этой заметки и возврат к нему").clicked() {
             notes.asked = Some(Asked::History { note: Some(id.clone()) });
         }
         if !notes.confirm_delete {
-            notes.confirm_delete = ui.button("Удалить").clicked();
-        } else if ui.button("Точно удалить").clicked() {
+            notes.confirm_delete = controls::button(ui, Some(Lucide::Trash), "Удалить").clicked();
+        } else if controls::button(ui, Some(Lucide::Trash), "Точно удалить").clicked() {
             notes.delete(&id);
-        } else if ui.button("Оставить").clicked() {
+        } else if plain_button(ui, "Оставить") {
             notes.confirm_delete = false;
         }
     });

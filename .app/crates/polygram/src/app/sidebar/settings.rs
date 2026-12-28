@@ -100,7 +100,7 @@ pub(crate) fn render_poly_settings(ui: &mut egui::Ui, app: &mut PolygramApp) {
     design::section_title(ui, &theme, "Автопилот Поли");
     ui.add_space(6.0);
     let mut on = app.poly_autopilot();
-    let choice = ui.checkbox(&mut on, "Принимать всю работу без меня");
+    let choice = crate::app::controls::checkbox(ui, &mut on, "Принимать всю работу без меня");
     guide::mark_response(ui, "setting:autopilot", &choice);
     if choice.changed() {
         if on {
@@ -117,6 +117,7 @@ fn render_user_settings(ui: &mut egui::Ui, app: &mut PolygramApp) -> bool {
     design::muted(ui, &app.canvas.theme, "Имя");
     let field = ui.add(
         egui::TextEdit::singleline(&mut app.sidebar.user_name)
+            .margin(crate::app::controls::FIELD)
             .hint_text("Я")
             .desired_width(f32::INFINITY),
     );
@@ -129,7 +130,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     let mut config = app.sidebar.node_config(&target.id);
     design::muted(ui, &theme, "Исполнитель и модель");
     let mut entity = config.entity;
-    let executor = egui::ComboBox::from_id_salt(("node_entity", &target.id))
+    let executor = crate::app::controls::choice(("node_entity", &target.id))
         .selected_text(entity.title())
         .show_ui(ui, |ui| {
             for kind in [
@@ -145,6 +146,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     design::muted(ui, &theme, "Собственная модель");
     let model_response = ui.add(
         egui::TextEdit::singleline(&mut config.model)
+            .margin(crate::app::controls::FIELD)
             .hint_text("Пусто = наследовать; gemini:… или litellm:…")
             .desired_width(f32::INFINITY),
     );
@@ -153,7 +155,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     config.entity = entity;
     ui.add_space(10.0);
     let mut accepts_calls = !config.calls_off;
-    let calls = ui.checkbox(&mut accepts_calls, "Принимает звонки");
+    let calls = crate::app::controls::checkbox(ui, &mut accepts_calls, "Принимает звонки");
     guide::mark_response(ui, "setting:calls", &calls);
     let calls_changed = calls.changed();
     config.calls_off = !accepts_calls;

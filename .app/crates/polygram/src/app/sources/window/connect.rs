@@ -90,7 +90,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             });
         }
         if matches!(service, Service::Other | Service::Analytics) {
-            egui::CollapsingHeader::new(egui::RichText::new("Для разработчика").font(style::regular(13.0)))
+            egui::CollapsingHeader::new(egui::RichText::new("Для разработчика").font(style::regular(13.0))).icon(crate::app::controls::fold)
                 .id_salt("source_developer")
                 .show(ui, |ui| developer(ui, draft));
         }
@@ -127,7 +127,7 @@ fn choose_key(ui: &mut Ui, draft: &mut SourceDraft, ready: &[SourceKey]) {
     let chosen = ready.iter().find(|key| key.id == draft.config.auth_secret_ref);
     let before = draft.config.auth_secret_ref.clone();
     let reference = &mut draft.config.auth_secret_ref;
-    egui::ComboBox::from_id_salt("source_ready_key")
+    crate::app::controls::choice("source_ready_key")
         .width(ui.available_width())
         .selected_text(chosen.map_or("Новый ключ", |key| key.name.as_str()))
         .show_ui(ui, |ui| {
@@ -169,6 +169,7 @@ fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
         kit::heading(ui, "Тело запроса, JSON");
         ui.add(
             egui::TextEdit::multiline(&mut config.body)
+                .margin(crate::app::controls::FIELD)
                 .font(egui::TextStyle::Monospace)
                 .desired_rows(4)
                 .desired_width(ui.available_width()),

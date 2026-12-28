@@ -61,7 +61,6 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     app.sidebar
         .update_hover_previews(ctx.input(|input| input.pointer.hover_pos()));
 
-    notes_screen::quick_key(app, &ctx);
     app.settle_todos();
     app.sidebar.today_waiting = today::waiting(app).len();
     app.sidebar.tasks_waiting = app.sidebar.stage_count(todo::Stage::Waiting);
@@ -71,7 +70,6 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.select_node(&action.object_id);
     }
 
-    notes_screen::render_quick(app, &ctx);
     note_history::render(app, &ctx);
     attach::render(app, &ctx);
     if notes_screen::show(app, ui) {
@@ -282,31 +280,7 @@ impl PolygramApp {
     /// Выполняет то, о чём попросили заметки и ссылки: диалоги, загрузку, переходы.
     fn serve_notes(&mut self, ctx: &egui::Context, node: &str) {
         let notes = &mut self.sidebar.notes;
-        match notes.importing.as_ref().map(|import| import.try_recv()) {
-            Some(Ok((owner, Ok(imported)))) => {
-                notes.importing = None;
-                notes.adopt(&owner, imported);
-            }
-            Some(Ok((_, Err(error)))) => {
-                notes.importing = None;
-                notes.notice = error;
-            }
-            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
-            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-                notes.importing = None;
-                notes.notice = "Загрузка прервалась. Попробуйте ещё раз.".to_owned();
-            }
-            None => {}
-        }
         match notes.asked.take() {
-            Some(notes::Asked::Import { owner }) => {
-                if let Some(folder) = rfd::FileDialog::new().set_title("Папка с заметками Obsidian").pick_folder() {
-                    let (sender, receiver) = std::sync::mpsc::channel();
-                    let files = notes.files.clone();
-                    std::thread::spawn(move || sender.send((owner, notes::read_folder(&folder, &files))));
-                    notes.importing = Some(receiver);
-                }
-            }
             Some(notes::Asked::Attach { note }) => {
                 for path in rfd::FileDialog::new().pick_files().into_iter().flatten() {
                     if let Err(error) = notes.attach(&note, &path) {

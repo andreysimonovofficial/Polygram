@@ -1,20 +1,20 @@
-//! Экран «Заметки» и быстрая заметка поверх любого окна.
+//! Экран «Заметки»: список по дням, открытая заметка и её поручения.
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use egui::{Align2, Frame, Key, Margin, Modifiers, Rect, RichText, ScrollArea, Ui, Vec2};
+use egui::{Align2, Rect, RichText, ScrollArea, Ui, Vec2};
+use egui_lucide::Lucide;
 
 use super::{
-    meeting::{main_button, plain_button},
     model::{NOTES_ID, USER_ROOT_ID},
     note_orders,
     notes::{Asked, Notes},
-    notes_view::{article, import_button, notice, orders_panel, part, row},
+    notes_view::{article, notice, orders_panel, part, row},
     state::SidebarState,
     style,
     today::{day_line, page},
     todo::{search_field, Stage},
 };
-use crate::app::PolygramApp;
+use crate::app::{controls, PolygramApp};
 
 const ROW: f32 = 46.0;
 const LIST: f32 = 270.0;
@@ -22,15 +22,6 @@ const ORDERS: f32 = 300.0;
 const GAP: f32 = 28.0;
 /// Длиннее строку трудно читать.
 const TEXT: f32 = 760.0;
-
-/// Заметка, которую записывают, не уходя с карты.
-#[derive(Default)]
-pub struct Quick {
-    /// Заметка появляется с первым знаком: пустые не копятся.
-    id: Option<String>,
-    text: String,
-    shown: bool,
-}
 
 enum Line {
     Day(NaiveDate),
@@ -62,16 +53,17 @@ fn below(state: &SidebarState, text: &str) -> String {
 }
 
 fn filter(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
-    let now = notes.filter.as_ref().and_then(|mark| state.catalog.get(mark)).map_or("Все отметки".to_owned(), |target| target.label());
-    let mut picked = None;
-    ui.menu_button(now, |ui| {
-        ui.set_min_width(220.0);
-        if ui.selectable_label(notes.filter.is_none(), "Все отметки").clicked() {
+    const ALL: &str = "Все отметки";
+    let now = notes.filter.as_ref().and_then(|mark| state.catalog.get(mark)).map_or(ALL.to_owned(), |target| target.name.chars().take(14).collect());
+    let (current, mut picked) = (notes.filter.clone(), None);
+    controls::menu(ui, Some(Lucide::AtSign), RichText::new(now).font(style::medium(12.0)), false, |ui| {
+        ui.set_width(260.0);
+        if controls::menu_item(ui, None, ALL, current.is_none()) {
             picked = Some(None);
         }
         ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
             for mark in notes.marked().keys().filter_map(|mark| state.catalog.get(mark)) {
-                if ui.selectable_label(false, mark.label()).clicked() {
+                if controls::menu_item(ui, None, &mark.label(), current.as_ref() == Some(&mark.id)) {
                     picked = Some(Some(mark.id.clone()));
                 }
             }
@@ -79,12 +71,11 @@ fn filter(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     });
     if let Some(mark) = picked {
         notes.filter = mark;
-        ui.close();
     }
 }
 
 fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
-    if main_button(ui, "Новая заметка", true) {
+    if controls::main_with(ui, Some(Lucide::Plus), "Новая заметка", true, ui.available_width()) {
         notes.new_note(USER_ROOT_ID, "");
     }
     ui.add_space(4.0);
@@ -92,8 +83,7 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         filter(ui, state, notes);
-        import_button(ui, notes, USER_ROOT_ID);
-        if ui.button("Удалённые").on_hover_text("Удалённые заметки можно вернуть").clicked() {
+        if controls::button(ui, Some(Lucide::Trash), "Удалённые").on_hover_text("Удалённые заметки можно вернуть").clicked() {
             notes.asked = Some(Asked::History { note: None });
         }
     });
@@ -183,87 +173,6 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
         state.notes = notes;
     });
     true
-}
-
-/// Открывает быструю заметку клавишами Alt+N.
-pub fn quick_key(app: &mut PolygramApp, ctx: &egui::Context) {
-    let pressed = ctx.input_mut(|input| {
-        let pressed = input.consume_key(Modifiers::ALT, Key::N);
-        if pressed {
-            // Та же клавиша не печатает букву в открытом поле.
-            input.events.retain(|event| !matches!(event, egui::Event::Text(_)));
-        }
-        pressed
-    });
-    if pressed && app.sidebar.quick_note.is_none() {
-        app.sidebar.quick_note = Some(Quick::default());
-    }
-}
-
-pub fn render_quick(app: &mut PolygramApp, ctx: &egui::Context) {
-    let Some(mut quick) = app.sidebar.quick_note.take() else { return };
-    let state = &mut app.sidebar;
-    let mut notes = std::mem::take(&mut state.notes);
-    let screen = ctx.content_rect();
-    let size = Vec2::new(560.0_f32.min(screen.width() - 32.0), 320.0_f32.min(screen.height() - 64.0));
-    let (mut done, mut open) = (false, false);
-    egui::Area::new(egui::Id::new("quick_note")).order(egui::Order::Middle).default_pos(screen.center() - size / 2.0).movable(true).constrain(true).show(ctx, |ui| {
-        polygram_canvas::modal::modal_frame().inner_margin(Margin::same(18)).show(ui, |ui| {
-            ui.set_width(size.x - 36.0);
-            ui.label(RichText::new("Быстрая заметка").font(style::semibold(16.0)).color(style::TEXT));
-            ui.add_space(8.0);
-            Frame::new().fill(style::INPUT_BG).corner_radius(6.0).inner_margin(Margin::same(12)).show(ui, |ui| {
-                ScrollArea::vertical().id_salt("quick_note_text").max_height(size.y - 140.0).min_scrolled_height(size.y - 140.0).auto_shrink([false, false]).show(ui, |ui| {
-                    // Поле не меняет имени, когда заметка записывается: курсор остаётся на месте.
-                    let focus = !std::mem::replace(&mut quick.shown, true);
-                    let hint = "Просто пишите. «@» отмечает отдел, процесс или показатель.";
-                    if let Some(text) = super::notes_view::text_field(ui, state, &mut notes, "quick", &quick.text, focus, hint) {
-                        quick.text = text;
-                        match quick.id.clone().filter(|id| notes.get(id).is_some()) {
-                            Some(id) => notes.write(&id, quick.text.clone()),
-                            None if !quick.text.trim().is_empty() => quick.id = Some(notes.add(USER_ROOT_ID, "", &quick.text)),
-                            None => {}
-                        }
-                    }
-                });
-            });
-            if notes.writing_now.as_deref() == Some("quick") {
-                notes.writing_now.clone_from(&quick.id);
-            }
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                done = main_button(ui, "Готово", true);
-                open = plain_button(ui, "Открыть заметку");
-            });
-        });
-    });
-    // Список «@» забирает первое нажатие Esc себе.
-    let escaped = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-    let left = notes.asked.is_some();
-    if done || open || escaped || left {
-        if quick.text.trim().is_empty() {
-            if let Some(id) = &quick.id {
-                let opened = notes.open.clone();
-                notes.delete(id);
-                notes.open = opened.filter(|opened| opened != id);
-            }
-            quick.id = None;
-        }
-        if open {
-            match &quick.id {
-                Some(id) => notes.show(id),
-                None => notes.new_note(USER_ROOT_ID, ""),
-            }
-        }
-        state.notes = notes;
-        if open {
-            app.select_node(NOTES_ID);
-        }
-        app.serve_notes(ctx, USER_ROOT_ID);
-        return;
-    }
-    state.notes = notes;
-    state.quick_note = Some(quick);
 }
 
 #[cfg(test)]
@@ -400,17 +309,6 @@ mod tests {
             found = texts.collect();
         }
         assert!(found.iter().any(|(text, _)| text.starts_with("Отделы")), "список не открылся: {found:?}");
-        drop(app);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn quick_note_is_kept_only_when_something_is_written() {
-        let (mut app, directory) = app("quick_note");
-        app.sidebar.quick_note = Some(Quick::default());
-        let shown = drawn(&mut app, 420.0, |app, ui| render_quick(app, ui.ctx()));
-        assert!(shown.contains("Быстрая заметка") && app.sidebar.quick_note.is_some());
-        assert!(app.sidebar.notes.items().is_empty());
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

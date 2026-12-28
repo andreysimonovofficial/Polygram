@@ -37,7 +37,7 @@ pub(super) fn render_create_submenu(
         .show(ctx, |ui| {
             let style = ui.style();
             let font_id = egui::TextStyle::Button.resolve(style);
-            let button_padding = style.spacing.button_padding;
+            let button_padding = crate::app::design::MENU_PADDING;
             let item_rounding = theme.menu_item_rounding;
             let item_bg_fill = theme.menu_item_bg_fill;
             let hovered_bg_fill = egui::Color32::from_rgb(52, 52, 52);

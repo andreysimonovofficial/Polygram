@@ -150,7 +150,7 @@ fn render_list(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
 
 fn render_server(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     let mut server = links.host.settings.server;
-    if ui.checkbox(&mut server, "Этот компьютер — сервер").changed() {
+    if crate::app::controls::checkbox(ui, &mut server, "Этот компьютер — сервер").changed() {
         links.set_server(server);
     }
     design::muted(
@@ -185,11 +185,11 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     let mut place = None;
     for device in &servers {
         let here = chosen.as_ref().is_some_and(|server| server.id == device.id);
-        if ui.radio(here, format!("На сервере {}", device.name)).clicked() {
+        if crate::app::controls::radio(ui, here, format!("На сервере {}", device.name)) {
             place = Some(Some(Newcomer { id: device.id.clone(), name: device.name.clone() }));
         }
     }
-    if ui.radio(chosen.is_none(), "На этом компьютере").clicked() {
+    if crate::app::controls::radio(ui, chosen.is_none(), "На этом компьютере") {
         place = Some(None);
     }
     guide::mark(ui, "setting:workplace", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));

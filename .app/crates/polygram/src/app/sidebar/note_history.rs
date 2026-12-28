@@ -4,8 +4,8 @@ use chrono::{Local, NaiveDateTime};
 use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Ui, Vec2};
 use polygram_canvas::modal;
 
+use crate::app::controls::main_button;
 use super::{
-    meeting::main_button,
     note_files::{Deleted, Version},
     note_orders, style,
     notes_view::row,

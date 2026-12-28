@@ -42,7 +42,7 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     crate::app::design::muted(ui, &theme, format!("Отдел: {target}"));
                     ui.add_space(12.0);
-                    ui.add(egui::TextEdit::singleline(&mut app.rename_input).desired_width(f32::INFINITY));
+                    ui.add(egui::TextEdit::singleline(&mut app.rename_input).margin(crate::app::controls::FIELD).desired_width(f32::INFINITY));
                     ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::app::design::primary_button(ui, &theme, "Сохранить").clicked() {

@@ -539,7 +539,7 @@ fn render_menu(ui: &Ui, id: Id, menu: &mut Menu) -> (Option<Command>, bool) {
     let theme = polygram_canvas::Theme::dark();
     let screen = ui.ctx().content_rect();
     let button = egui::TextStyle::Button.resolve(ui.style());
-    let padding = ui.style().spacing.button_padding;
+    let padding = crate::app::design::MENU_PADDING;
     let height = (button.size + 2.0 * padding.y) * 1.5;
     let width = |names: &mut dyn Iterator<Item = &'static str>| {
         let widest = names.map(|name| ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), button.clone(), Color32::WHITE).size().x)).fold(0.0, f32::max);

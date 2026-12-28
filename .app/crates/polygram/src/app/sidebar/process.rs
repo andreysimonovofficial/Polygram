@@ -144,7 +144,7 @@ pub fn show(
                                             .on_hover_text(&voice_data.status_title);
                                     } else if let Some(activity) = claude_activity {
                                         render_live_line(ui, activity);
-                                        if waits_for_server && ui.small_button("Выполнить здесь").clicked() {
+                                        if waits_for_server && crate::app::controls::low_button(ui, "Выполнить здесь") {
                                             action.widget_actions.push(ChatAction {
                                                 id: format!("run-claude-here:{}", target.id),
                                                 label: "Выполнить здесь".to_owned(),
@@ -153,7 +153,7 @@ pub fn show(
                                                 },
                                             });
                                         }
-                                        if ui.small_button("Остановить").clicked() {
+                                        if crate::app::controls::low_button(ui, "Остановить") {
                                             action.widget_actions.push(ChatAction {
                                                 id: format!("stop-claude:{}", target.id),
                                                 label: "Остановить".to_owned(),
@@ -322,7 +322,7 @@ fn render_autopilot(ui: &mut Ui, state: &SidebarState, target_id: &str) -> Optio
         ui.horizontal_wrapped(|ui| {
             let text = "Автопилот включён, разрешений не спрашивает";
             ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
-            off = ui.small_button("Выключить").clicked();
+            off = crate::app::controls::low_button(ui, "Выключить");
         });
     });
     off.then(|| ChatAction {
@@ -348,7 +348,7 @@ fn render_run_line(ui: &mut Ui, line: &RunLine, target_id: &str) -> Option<ChatA
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(&line.text).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
             for (label, kind) in buttons {
-                if ui.small_button(&label).clicked() {
+                if crate::app::controls::low_button(ui, &label) {
                     pressed = Some(ChatAction { id: format!("run:{target_id}:{label}"), label, kind });
                 }
             }

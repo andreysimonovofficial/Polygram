@@ -3,7 +3,10 @@
 use egui::{
     Align, Color32, CursorIcon, Frame, Layout, Margin, Rect, RichText, Sense, TextEdit, Ui, Vec2,
 };
+use egui_lucide::Lucide;
 use polygram_canvas::Theme;
+
+use crate::app::controls;
 
 use super::{
     model::AGENT_ROOT_ID,
@@ -77,7 +80,7 @@ pub fn render_bar(
             ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
                 // Человеку новая сессия не нужна: каждое сообщение ему и так начинает свою.
                 let agent = target_id == AGENT_ROOT_ID || !state.node_entity(target_id).is_person();
-                if agent && ui.small_button(NEW_TITLE).clicked() {
+                if agent && controls::button(ui, Some(Lucide::Plus), NEW_TITLE).clicked() {
                     state.start_session(target_id);
                 }
                 if let Some(session) = session.as_ref().filter(|_| agent) {
@@ -220,7 +223,7 @@ pub fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str, pause
     }
     if !archived.is_empty() {
         // Поиск раскрывает архив, чтобы найденное было видно сразу.
-        egui::CollapsingHeader::new(format!("Архив: {}", archived.len()))
+        egui::CollapsingHeader::new(format!("Архив: {}", archived.len())).icon(controls::fold)
             .id_salt(("session_archive", target_id))
             .open((!query.is_empty()).then_some(true))
             .show(ui, |ui| {
@@ -229,7 +232,7 @@ pub fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str, pause
                     let size = Vec2::new(ui.available_width(), ROW_HEIGHT);
                     let layout = Layout::right_to_left(Align::Center);
                     ui.allocate_ui_with_layout(size, layout, |ui| {
-                        if ui.small_button("Вернуть").clicked() {
+                        if controls::low_button(ui, "Вернуть") {
                             restore = Some(session.id.clone());
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

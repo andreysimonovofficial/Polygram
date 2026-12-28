@@ -266,7 +266,7 @@ fn render_program(app: &mut PolygramApp, ui: &mut Ui) {
     updates::window::render(app, ui);
     if let Some(mut enabled) = app.settings_window.autostart {
         ui.add_space(8.0);
-        let choice = ui.checkbox(&mut enabled, "Открывать вместе с Windows");
+        let choice = crate::app::controls::checkbox(ui, &mut enabled, "Открывать вместе с Windows");
         guide::mark_response(ui, "setting:autostart", &choice);
         if choice.changed() {
             app.settings_window.notice = autostart::set(enabled).err().unwrap_or_default();

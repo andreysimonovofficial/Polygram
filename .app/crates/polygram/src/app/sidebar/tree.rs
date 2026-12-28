@@ -66,9 +66,6 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            if line(ui, state, false, "square-pen", "Быстрая заметка", "Alt+N") && state.quick_note.is_none() {
-                                state.quick_note = Some(Default::default());
-                            }
                             // Число показывает, сколько ждёт человека.
                             let count = |count: usize| if count > 0 { count.to_string() } else { String::new() };
                             for (id, icon, name, waits) in [

@@ -95,7 +95,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let style = ctx.style_of(egui::Theme::Dark);
     let font_id = egui::TextStyle::Button.resolve(&style);
-    let padding = style.spacing.button_padding;
+    let padding = crate::app::design::MENU_PADDING;
     let text_width = ctx.fonts_mut(|fonts| {
         list.processes
             .iter()

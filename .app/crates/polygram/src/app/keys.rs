@@ -161,7 +161,7 @@ fn render_list(app: &mut PolygramApp, ui: &mut Ui) {
     let troubles = keys.rows.iter().filter(|row| row.trouble.is_some()).count();
     ui.horizontal(|ui| {
         for (only, text) in [(false, format!("Все: {}", keys.rows.len())), (true, format!("Требуют внимания: {troubles}"))] {
-            if (!only || troubles > 0) && ui.selectable_label(keys.only_trouble == only, text).clicked() {
+            if (!only || troubles > 0) && crate::app::controls::tab(ui, &text, keys.only_trouble == only) {
                 keys.only_trouble = only;
             }
         }
@@ -178,13 +178,13 @@ fn render_list(app: &mut PolygramApp, ui: &mut Ui) {
             let mut services: Vec<&'static str> = keys.rows.iter().map(|row| row.service).collect();
             services.sort_unstable();
             services.dedup();
-            egui::ComboBox::from_id_salt("keys_service").selected_text(keys.service.unwrap_or("Все сервисы")).show_ui(ui, |ui| {
+            crate::app::controls::choice("keys_service").selected_text(keys.service.unwrap_or("Все сервисы")).show_ui(ui, |ui| {
                 ui.selectable_value(&mut keys.service, None, "Все сервисы");
                 for service in services {
                     ui.selectable_value(&mut keys.service, Some(service), service);
                 }
             });
-            ui.add(egui::TextEdit::singleline(&mut keys.search).hint_text("Найти ключ").desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut keys.search).margin(crate::app::controls::FIELD).hint_text("Найти ключ").desired_width(f32::INFINITY));
         });
     }
     ui.add_space(8.0);
@@ -252,7 +252,7 @@ fn render_row(ui: &mut Ui, theme: &Theme, row: &Row) -> bool {
 }
 
 fn secret(ui: &mut Ui, text: &mut String, hint: &str) {
-    ui.add(egui::TextEdit::singleline(text).password(true).hint_text(hint).desired_width(f32::INFINITY));
+    ui.add(egui::TextEdit::singleline(text).margin(crate::app::controls::FIELD).password(true).hint_text(hint).desired_width(f32::INFINITY));
     ui.add_space(8.0);
 }
 

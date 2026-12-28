@@ -3,7 +3,7 @@
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 use super::{color, reply, Ask, Change, Setting, Stage};
-use crate::app::sidebar::meeting::{main_button, plain_button};
+use crate::app::controls::{main_button, plain_button};
 use crate::app::sidebar::state::{ChatAction, ChatActionKind};
 use crate::app::sidebar::style;
 

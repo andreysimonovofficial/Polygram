@@ -74,7 +74,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     }
     ui.add_space(12.0);
     let mut automatic = app.updates.settings.automatic;
-    let choice = ui.checkbox(&mut automatic, "Обновлять автоматически");
+    let choice = crate::app::controls::checkbox(ui, &mut automatic, "Обновлять автоматически");
     guide::mark_response(ui, "setting:update", &choice);
     if choice.changed() {
         app.updates.set_automatic(automatic);

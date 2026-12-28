@@ -400,7 +400,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     show_notice(ui, &theme, connect);
     if connect.failed {
         ui.add_space(6.0);
-        egui::CollapsingHeader::new("Сделать это вручную").show(ui, |ui| {
+        egui::CollapsingHeader::new("Сделать это вручную").icon(crate::app::controls::fold).show(ui, |ui| {
             design::muted(ui, &theme, "Выполните команду в PowerShell, затем нажмите «Проверить»:");
             command_line(ui, &theme, if missing { install::COMMAND } else { &connect.sign_in_command });
             if design::secondary_button(ui, &theme, "Проверить").clicked() {
@@ -452,6 +452,7 @@ pub(crate) fn render_key(app: &mut PolygramApp, ui: &mut Ui) -> bool {
     CLAUDE.render(ui, &theme);
     let field = ui.add(
         egui::TextEdit::singleline(&mut connect.key_input)
+            .margin(crate::app::controls::FIELD)
             .password(true)
             .hint_text(if connect.has_key { "••••••••••••" } else { "Вставьте ключ" })
             .desired_width(f32::INFINITY),

@@ -236,6 +236,8 @@ impl Theme {
 
         let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         style.visuals = visuals;
+        // Кнопка, поле и список одной высоты: 28 px.
+        style.spacing.button_padding = egui::vec2(12.0, 6.0);
         style.spacing.scroll = ScrollStyle {
             floating: true,
             bar_width: 8.0,

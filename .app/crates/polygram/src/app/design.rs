@@ -11,6 +11,9 @@ use polygram_canvas::Theme;
 
 use crate::app::icons::paint_lucide_image;
 
+/// Отступы строк в меню карты. Их высота от вида кнопок не зависит.
+pub const MENU_PADDING: Vec2 = Vec2::new(8.0, 2.0);
+
 /// Внешняя поверхность окна: #1E1E1E, тонкий контур и радиус 8 px.
 pub fn window_frame(theme: &Theme) -> Frame {
     Frame::new()
@@ -82,7 +85,7 @@ pub fn primary_button(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> eg
         .fill(theme.accent)
         .stroke(Stroke::new(1.0, theme.accent))
         .corner_radius(CornerRadius::same(4))
-        .min_size(Vec2::new(88.0, 32.0)),
+        .min_size(Vec2::new(88.0, 30.0)),
     )
 }
 
@@ -169,7 +172,7 @@ pub fn context_menu_item(
 
     let style = ui.style().clone();
     let font_id = egui::TextStyle::Button.resolve(&style);
-    let button_padding = style.spacing.button_padding;
+    let button_padding = MENU_PADDING;
     let icon_size = 16.0;
     let icon_gap = 8.0;
     let icon_rect = Rect::from_min_size(

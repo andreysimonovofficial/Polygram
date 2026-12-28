@@ -90,7 +90,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     ui.add_sized(
                         Vec2::new(400.0, 96.0),
-                        egui::TextEdit::multiline(&mut draft.text).hint_text(draft.prompt),
+                        egui::TextEdit::multiline(&mut draft.text).margin(crate::app::controls::FIELD).hint_text(draft.prompt),
                     );
                 });
             confirm = modal::footer(ui);

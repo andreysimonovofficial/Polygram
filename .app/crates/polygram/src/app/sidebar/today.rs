@@ -3,9 +3,9 @@
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
 use egui::{Align, CornerRadius, CursorIcon, Frame, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 
+use crate::app::controls::{main_button, plain_button};
 use super::{
     chat::short_time,
-    meeting::{main_button, plain_button},
     model::TODAY_ID,
     process::header_button,
     result_card::CardState,

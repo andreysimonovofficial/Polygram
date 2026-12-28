@@ -138,7 +138,7 @@ fn choose_process(ui: &mut Ui, app: &mut PolygramApp, metrics: &[ExternalMetric]
         ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
         let width = ui.available_width();
         let name = egui::RichText::new(name).font(style::regular(14.0));
-        egui::ComboBox::from_id_salt("source_process").width(width).truncate().selected_text(name).show_ui(ui, |ui| {
+        crate::app::controls::choice("source_process").width(width).truncate().selected_text(name).show_ui(ui, |ui| {
             for (id, name) in &processes {
                 ui.selectable_value(chosen, Some(id.clone()), name);
             }

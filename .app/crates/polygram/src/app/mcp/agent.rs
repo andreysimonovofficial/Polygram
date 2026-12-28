@@ -112,7 +112,7 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
     }
     ui.add_space(10.0);
     let mut enabled = access.enabled;
-    if ui.checkbox(&mut enabled, "Доступ через интернет, например с телефона").changed() {
+    if crate::app::controls::checkbox(ui, &mut enabled, "Доступ через интернет, например с телефона").changed() {
         if enabled {
             access.turn_on(&ui.ctx().clone());
         } else {

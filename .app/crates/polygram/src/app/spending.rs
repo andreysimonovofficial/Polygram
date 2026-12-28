@@ -145,7 +145,7 @@ pub(crate) fn limit_field(ui: &mut Ui, id: &str, limit: &mut Option<u64>) -> boo
     let key = egui::Id::new(("daily_limit", id));
     let shown = limit.map(|limit| dollars(limit).trim_end_matches(" $").trim_end_matches(",00").to_owned()).unwrap_or_default();
     let mut text = ui.data(|data| data.get_temp::<String>(key)).unwrap_or_else(|| shown.clone());
-    let field = ui.add(egui::TextEdit::singleline(&mut text).hint_text("Без предела").desired_width(110.0));
+    let field = ui.add(egui::TextEdit::singleline(&mut text).margin(crate::app::controls::FIELD).hint_text("Без предела").desired_width(110.0));
     if field.has_focus() {
         ui.data_mut(|data| data.insert_temp(key, text));
         return false;

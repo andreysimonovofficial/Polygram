@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use egui::{RichText, TextEdit, Ui, Vec2};
 use serde::{Deserialize, Serialize};
 
+use crate::app::controls::{main_button, plain_button};
 use super::{
-    meeting::{main_button, plain_button},
     sessions::SessionStatus,
     state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage, SidebarState},
     style,
@@ -169,7 +169,7 @@ pub(super) fn render_foot(ui: &mut Ui, target_id: &str, index: usize, card: &Res
                 if main_button(ui, "Прикрепить файл", true) {
                     press("Прикрепить файл", ChatActionKind::AttachProof { process_id: process_id(), message_index: index, link: None });
                 }
-                let field = ui.add(TextEdit::singleline(&mut typed).hint_text("или вставьте ссылку").desired_width(220.0).min_size(Vec2::new(0.0, 28.0)));
+                let field = ui.add(TextEdit::singleline(&mut typed).margin(crate::app::controls::FIELD).hint_text("или вставьте ссылку").desired_width(220.0).min_size(Vec2::new(0.0, 28.0)));
                 attach = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if !typed.trim().is_empty() {
                     attach |= plain_button(ui, "Приложить ссылку");

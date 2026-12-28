@@ -20,6 +20,7 @@ mod backups;
 mod backups_window;
 mod chat_actions;
 mod claude;
+mod controls;
 mod conversation;
 mod departments;
 mod design;
