@@ -117,7 +117,14 @@ fn select(ctx: &egui::Context, id: Id, text: &str, range: &Range<usize>) {
 /// Ставит курсор в конец заметки.
 pub(super) fn focus_end(ctx: &egui::Context, id: Id, text: &str) {
     select(ctx, id, text, &(text.len()..text.len()));
-    ctx.memory_mut(|memory| memory.request_focus(id));
+    focus_later(ctx, id);
+}
+
+/// Кнопка рисуется раньше текста: нажатие мимо текста в том же кадре отняло бы у него курсор.
+fn focus_later(ctx: &egui::Context, id: Id) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(id.with("focus"), frame));
+    ctx.request_repaint();
 }
 
 /// Кнопка «Отметить»: ставит «@» у курсора, и список открывается сам.
@@ -125,7 +132,7 @@ pub(super) fn begin_mention(ctx: &egui::Context, id: Id, text: &mut String) {
     let at = selection(ctx, id, text).map_or(text.len(), |range| range.end);
     let at = note_mention::begin(text, at);
     select(ctx, id, text, &(at..at));
-    ctx.memory_mut(|memory| memory.request_focus(id));
+    focus_later(ctx, id);
 }
 
 fn font(look: Look, block: &Block, size: f32) -> FontId {
@@ -258,6 +265,11 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     let ctx = ui.ctx().clone();
     let menu_id = id.with("menu");
     let mut menu = ctx.data(|data| data.get_temp::<Menu>(menu_id));
+    let asked = id.with("focus");
+    if ctx.data(|data| data.get_temp::<u64>(asked)).is_some_and(|frame| frame < ctx.cumulative_frame_nr()) {
+        ctx.data_mut(|data| data.remove::<u64>(asked));
+        ctx.memory_mut(|memory| memory.request_focus(id));
+    }
     let focused = ctx.memory(|memory| memory.has_focus(id));
     if focused && menu.is_none() {
         if let Some(range) = selection(&ctx, id, text) {

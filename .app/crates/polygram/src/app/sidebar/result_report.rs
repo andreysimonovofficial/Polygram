@@ -565,7 +565,8 @@ fn card_lines(changes: &[(&ResultMetric, MetricValue)]) -> Vec<CardLine> {
         title: metric.title.clone(),
         was: metric.shown(&metric.fact),
         now: metric.shown(fact),
-        goal: if metric.goal.is_null() { String::new() } else { metric.shown(&metric.goal) },
+        // Ноль получается, когда никто ничего не запросил: «5 из 0» ничего не говорит.
+        goal: if metric.goal.is_null() || metric.goal.as_f64() == Some(0.0) { String::new() } else { metric.shown(&metric.goal) },
     };
     changes.iter().map(line).collect()
 }

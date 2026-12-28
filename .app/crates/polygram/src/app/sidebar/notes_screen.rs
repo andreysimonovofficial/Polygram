@@ -377,6 +377,34 @@ mod tests {
     }
 
     #[test]
+    fn mention_button_opens_the_list() {
+        let (mut app, directory) = app("notes_mention");
+        app.sidebar.notes.open = Some(app.sidebar.notes.add(USER_ROOT_ID, "", "Идея"));
+        app.select_node(NOTES_ID);
+        let context = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&context);
+        let mut found: Vec<(String, egui::Pos2)> = Vec::new();
+        for frame in 0..8 {
+            let mut input = crate::app::test_support::viewport_input(false, false, [0.0, 0.0], [1600.0, 900.0]);
+            input.time = Some(f64::from(frame) * 0.05);
+            if let (3 | 4, Some((_, pos))) = (frame, found.iter().find(|(text, _)| text == "Отметить")) {
+                let button = egui::PointerButton::Primary;
+                input.events = vec![egui::Event::PointerMoved(*pos), egui::Event::PointerButton { pos: *pos, button, pressed: frame == 3, modifiers: Default::default() }];
+            }
+            let mut output = context.run_ui(input, |ui| assert!(show(&mut app, ui)));
+            output.textures_delta.clear();
+            let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos + text.galley.size() * 0.5)),
+                _ => None,
+            });
+            found = texts.collect();
+        }
+        assert!(found.iter().any(|(text, _)| text.starts_with("Отделы")), "список не открылся: {found:?}");
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn quick_note_is_kept_only_when_something_is_written() {
         let (mut app, directory) = app("quick_note");
         app.sidebar.quick_note = Some(Quick::default());

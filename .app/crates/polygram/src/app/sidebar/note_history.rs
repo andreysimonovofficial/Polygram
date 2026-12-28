@@ -89,6 +89,9 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             None => ("Удалённые заметки", "Заметку можно вернуть в любой момент"),
         };
         close = modal::header(ui, title, hint, None);
+        let place = ui.available_rect_before_wrap();
+        let place = egui::Rect::from_min_max(place.min + Vec2::new(20.0, 4.0), place.max - Vec2::splat(20.0));
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::top_down(Align::Min)));
         if history.len() == 0 {
             let text = if history.note.is_some() { "Прежних версий пока нет. Они появляются сами, пока Вы пишете." } else { "Удалённых заметок нет." };
             ui.add_space(12.0);
@@ -97,7 +100,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         }
         let height = ui.available_height();
         let wide = size.x >= 560.0;
-        let list = if wide { Vec2::new(260.0, height) } else { Vec2::new(ui.available_width(), height * 0.35) };
+        let list = if wide { Vec2::new(250.0, height) } else { Vec2::new(ui.available_width(), height * 0.35) };
         let layout = if wide { Layout::left_to_right(Align::Min) } else { Layout::top_down(Align::Min) };
         ui.with_layout(layout, |ui| {
             ui.allocate_ui_with_layout(list, Layout::top_down(Align::Min), |ui| {
