@@ -33,6 +33,8 @@ pub struct ComposerAction {
     pub widget_actions: Vec<ChatAction>,
     /// Переход в исходную сессию другого чата.
     pub open_session: Option<super::sessions::SessionLink>,
+    /// Кнопка в расходе сессии.
+    pub usage: Option<super::usage_panel::Press>,
 }
 
 /// Возвращает высоту composer с полными кнопками, перенесёнными по строкам,

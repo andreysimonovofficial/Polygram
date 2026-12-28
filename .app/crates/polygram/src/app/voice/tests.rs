@@ -548,6 +548,7 @@ fn queued_answers_stay_in_one_conversation() {
             response: "Ответ".to_owned(),
             error: error.to_owned(),
             call: false,
+            usage: Default::default(),
             path: std::path::PathBuf::new(),
         });
     }

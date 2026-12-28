@@ -17,8 +17,10 @@ use serde::{Deserialize, Serialize};
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
 use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
+use super::usage::Usage;
 use super::{persistence, shared_map, PolygramApp};
 use approval::Decision;
+pub(crate) use run::PlanLimit;
 use run::{Event, Run};
 pub use approval::Approval;
 pub(crate) use approval::{render_autopilot, ASKED};
@@ -150,6 +152,9 @@ pub struct ClaudeStep {
     #[serde(default)]
     pub folder: String,
     pub message: String,
+    /// Весь расход сессии Claude Code на этом шаге: следующий запуск назовёт его снова.
+    #[serde(default)]
+    pub total: Usage,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -198,6 +203,9 @@ pub struct Request {
     /// Сколько ещё можно потратить; решается перед самым запуском.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     budget: Option<u64>,
+    /// Расход продолжаемой сессии до запуска; `None` — сессия новая.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    before: Option<Usage>,
     /// Имя собственной папки узла в обычной папке агентов.
     #[serde(default)]
     own_folder: String,
@@ -245,6 +253,8 @@ pub struct ClaudeState {
     connect: connect::Connect,
     connections: connections::Connections,
     links: link::ClaudeLinks,
+    /// Подписка подходит к пределу; после обновления предупреждение гаснет.
+    plan_limit: Option<PlanLimit>,
     /// Узел, для которого человек включает автопилот.
     ask_autopilot: Option<String>,
     /// Сессия и шаг, который будет разрешён вместе с автопилотом.
@@ -256,6 +266,15 @@ impl ClaudeState {
     pub fn working(&self) -> bool {
         let ready = self.links.ready();
         !self.runs.is_empty() || self.queue.iter().any(|request| !request.server || ready) || self.links.working()
+    }
+
+    pub(crate) fn plan_limit(&self) -> Option<PlanLimit> {
+        self.plan_limit.filter(|limit| limit.resets > chrono::Local::now().timestamp())
+    }
+
+    /// Расход ещё не законченного ответа.
+    pub(crate) fn live_usage(&self, target_id: &str, session: &str) -> Usage {
+        self.runs.iter().find(|run| run.request.in_session(target_id, session)).map(|run| run.live).unwrap_or_default()
     }
 
     pub(crate) fn has_key(&self) -> bool {
@@ -371,6 +390,7 @@ impl PolygramApp {
             server,
             hop,
             budget: None,
+            before: None,
             own_folder: self.own_folder(&target.id),
             started: false,
             again: false,
@@ -490,8 +510,12 @@ impl PolygramApp {
         let mut spent = Vec::new();
         for run in &mut self.claude.runs {
             while let Some(event) = run.poll() {
+                if let Event::Limit(limit) = event {
+                    self.claude.plan_limit = Some(limit);
+                    continue;
+                }
                 if let Event::Session(session) = &event {
-                    let step = ClaudeStep { session: session.clone(), folder: run.request.place(), message: String::new() };
+                    let step = ClaudeStep { session: session.clone(), folder: run.request.place(), message: String::new(), total: run.request.before.unwrap_or_default() };
                     opened.push((run.request.target_id.clone(), run.request.chat_session.clone(), step));
                 }
                 if let Event::Finished { result, session, asked } = event {
@@ -499,8 +523,10 @@ impl PolygramApp {
                         session,
                         folder: run.request.place(),
                         message: run.last_message.clone(),
+                        total: run.total,
                     });
-                    spent.push((run.request.target_id.clone(), run.spent));
+                    let used = Usage::of_run(run.total, run.request.before, run.own);
+                    spent.push((run.request.target_id.clone(), run.request.chat_session.clone(), used, run.plan));
                     finished.push((run.request.clone(), result, step, asked));
                     break;
                 }
@@ -513,8 +539,9 @@ impl PolygramApp {
             }
             persistence::save_now(self);
         }
-        for (node, amount) in spent {
-            self.spend(&node, amount);
+        for (node, session, usage, plan) in spent {
+            self.spend(&node, usage, plan);
+            self.sidebar.add_usage(&node, &session, usage, plan, false, 0);
         }
         for (mut request, result, step, asked) in finished {
             let index = self.claude.runs.iter().position(|run| run.request.request_id == request.request_id);
@@ -602,6 +629,11 @@ impl PolygramApp {
                 request.prompt.clear();
             }
             request.system = self.node_rules(&target).unwrap_or_default();
+            asked.before = match &start {
+                Start::New => None,
+                Start::Continue(_) => Some(session.and_then(|session| session.claude.as_ref()).map(|step| step.total).unwrap_or_default()),
+                Start::Branch(step) => Some(step.total),
+            };
             let resumed = match &start {
                 Start::New => None,
                 Start::Continue(session) => Some(session.clone()),

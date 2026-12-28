@@ -25,7 +25,7 @@ def write_json_atomic(path, payload):
             time.sleep(0.02)
 
 
-def write_voice_event(event_id, last_heard, response, interrupted=False):
+def write_voice_event(event_id, last_heard, response, interrupted=False, usage=None):
     """Сохраняет финальный turn для дедуплицированного чата в Rust."""
     default = Path(__file__).resolve().parents[1] / "logs" / "poly-events"
     directory = Path(os.environ.get("POLYGRAM_VOICE_EVENTS", default))
@@ -39,6 +39,7 @@ def write_voice_event(event_id, last_heard, response, interrupted=False):
         "last_heard": last_heard,
         "response": response,
         "interrupted": interrupted,
+        "usage": usage or {},
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
     # Без собеседника событие относится к Поли, как и раньше.

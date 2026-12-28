@@ -12,6 +12,7 @@ from bridge import PolygramBridge
 from gemini_live import SYSTEM_INSTRUCTION, poly_instruction, safe_error
 from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from status import VoiceStatus, write_json_atomic
+import token_count
 
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
 # Чаще окно всё равно не перерисовывается.
@@ -79,7 +80,10 @@ async def _stream_answer(models, status, visible, **request):
     parts = []
     text = ""
     shown_at = 0.0
+    used = None
     async for chunk in await models.generate_content_stream(**request):
+        # Каждая часть называет расход с начала ответа: верна последняя.
+        used = getattr(chunk, "usage_metadata", None) or used
         for candidate in (chunk.candidates or [])[:1]:
             for part in (candidate.content and candidate.content.parts) or []:
                 parts.append(part)
@@ -88,6 +92,8 @@ async def _stream_answer(models, status, visible, **request):
         if visible and text.strip() and time.monotonic() - shown_at >= SHOW_EVERY:
             shown_at = time.monotonic()
             status.update(state="speaking", response=text)
+    if used is not None:
+        token_count.add(status, token_count.of_gemini(used))
     return parts, text.strip()
 
 
@@ -203,6 +209,7 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         except Exception as exc:
             raise RuntimeError(f"LiteLLM недоступен или вернул ошибку: {safe_error(exc)}") from exc
         response = json.loads(raw.decode("utf-8"))
+        token_count.add(status, token_count.of_openai(response.get("usage")))
         message = response.get("choices", [{}])[0].get("message", {})
         messages.append(message)
         calls = message.get("tool_calls") or []
@@ -269,6 +276,7 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
     request_id = request_path.stem
     target_id = "agent-poly"
     status_path = result_path.with_suffix(".status.json")
+    status = None
     try:
         request = json.loads(request_path.read_text(encoding="utf-8"))
         request_id = str(request.get("request_id") or request_id)
@@ -322,6 +330,7 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
             "error": safe_error(exc),
         }
         code = 1
+    payload["usage"] = getattr(status, "tokens", None) or {}
     payload["pid"] = os.getpid()
     payload["updated_at"] = datetime.now(timezone.utc).isoformat()
     write_json_atomic(result_path, payload)

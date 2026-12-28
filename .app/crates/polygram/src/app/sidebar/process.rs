@@ -40,6 +40,7 @@ pub fn show(
     waits_for_server: bool,
     paused: bool,
     run_line: Option<&RunLine>,
+    meter: &super::usage_panel::Meter,
 ) -> composer::ComposerAction {
     let agent_active = state.agent_is_active(&target.id)
         || target_text_active
@@ -57,7 +58,7 @@ pub fn show(
                 return;
             }
             action.description_save = render_description(ui, state, target);
-            action.open_session = session_panel::render_bar(ui, state, &target.id, paused);
+            (action.open_session, action.usage) = session_panel::render_bar(ui, state, &target.id, paused, meter);
             render_waiting(ui, supervisor_children);
             let run_action = run_line.and_then(|line| render_run_line(ui, line, &target.id));
             let autopilot_off = render_autopilot(ui, state, &target.id);
@@ -677,7 +678,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(available, 800.0), |ui| {
                         measured_available = ui.available_width();
-                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, None, false, false, None);
+                        let _ = show(ui, &mut state, &target, &voice_data, &[], &[], false, None, None, false, false, None, &Default::default());
                     });
                 });
             });

@@ -219,6 +219,7 @@ impl VoiceState {
                     response: String::new(),
                     error: format!("Не удалось выполнить поручение: {error}"),
                     call: false,
+                    usage: Default::default(),
                     path: PathBuf::new(),
                 }),
             }

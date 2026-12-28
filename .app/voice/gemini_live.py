@@ -10,6 +10,7 @@ from live_audio import LiveAudio
 from audio import refresh_devices
 from bridge import PolygramBridge
 from status import VoiceStatus, write_voice_event
+import token_count
 
 
 MODEL = "gemini-4-live"
@@ -261,6 +262,7 @@ class GeminiLiveSession:
         self.creation_completed = False
         self.tool_failed = False
         self.tour_task = None
+        self.used = None
 
     async def run_once(self, client):
         """Передаёт звук в обе стороны до закрытия текущего WebSocket."""
@@ -365,7 +367,9 @@ class GeminiLiveSession:
                     heard,
                     response,
                     interrupted=interrupted,
+                    usage=token_count.of_gemini(self.used) if self.used is not None else None,
                 )
+                self.used = None
             except OSError as exc:
                 print(f"Не удалось сохранить сообщение Поли: {exc}", flush=True)
         self.turn_emitted = True
@@ -389,6 +393,9 @@ class GeminiLiveSession:
         go_away = getattr(response, "go_away", None)
         if go_away is not None:
             self.status.update(state="reconnecting")
+
+        # Gemini присылает расход несколько раз за реплику: в счёт идёт последнее число.
+        self.used = getattr(response, "usage_metadata", None) or self.used
 
         content = getattr(response, "server_content", None)
         if content is not None:

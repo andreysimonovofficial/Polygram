@@ -14,6 +14,7 @@ use crate::app::claude::approval::Decision;
 use crate::app::claude::connections::{ask_here, Connections};
 use crate::app::claude::run::{in_use, Event, Run};
 use crate::app::claude::{own_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
+use crate::app::usage::Usage;
 
 const SETTINGS: &str = "claude-server.json";
 /// Готовые ответы, которые ещё не забрали. Они переживают перезапуск сервера.
@@ -257,7 +258,8 @@ impl Host {
                         Err(text) => (text, true),
                     };
                     job.finished = Some(json!({
-                        "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked, "spent": run.spent,
+                        "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked, "spent": run.total.cost,
+                        "usage": run.total, "own": run.own, "plan": run.plan,
                     }));
                     break;
                 }
@@ -392,6 +394,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         meeting: false,
         decision,
         budget: command["budget"].as_u64(),
+        before: None,
         own_folder: String::new(),
         map: on_map,
         server: false,
@@ -415,6 +418,7 @@ fn checked_start(start: &JsonValue, request: &Request) -> Result<Start, String> 
             session: number("session")?,
             folder: request.folder.clone(),
             message: number("message")?,
+            total: Usage::default(),
         }),
         _ => return Err("Неизвестное начало работы.".to_owned()),
     })

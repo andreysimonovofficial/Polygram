@@ -119,7 +119,7 @@ fn folders_runs_and_sessions_stay_with_their_computer() {
     config.claude.folder = "C:\\Ноутбук".to_owned();
     one.sidebar.set_node_config("001", config.clone());
     let id = one.sidebar.sessions["001"][0].id.clone();
-    let here = crate::app::claude::ClaudeStep { session: "s".to_owned(), folder: "C:\\Ноутбук".to_owned(), message: "m".to_owned() };
+    let here = crate::app::claude::ClaudeStep { session: "s".to_owned(), folder: "C:\\Ноутбук".to_owned(), message: "m".to_owned(), total: Default::default() };
     one.sidebar.set_claude_step("001", &id, here);
     let step = |app: &PolygramApp| app.sidebar.sessions["001"][0].claude.clone().unwrap();
     let doc = capture_on(&one, "НОУТБУК");

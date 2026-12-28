@@ -59,6 +59,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         meeting: false,
         decision: None,
         budget: None,
+        before: None,
         own_folder: String::new(),
     }
 }
@@ -140,6 +141,7 @@ fn answer_returns_to_its_chat_session_with_files_and_branch_point() {
         session: "new".to_owned(),
         folder: request.folder.clone(),
         message: "m1".to_owned(),
+        total: Usage::default(),
     };
     app.finish_claude(
         &request,
@@ -243,7 +245,7 @@ fn interrupted_work_continues_once_in_its_own_session() {
     let (mut app, directory) = app_with_claude("claude_interrupted", ClaudeAccess::Edit);
     let request = say(&mut app, "Сделай");
     app.claude.queue.clear();
-    let step = ClaudeStep { session: "s1".to_owned(), folder: request.folder.clone(), message: String::new() };
+    let step = ClaudeStep { session: "s1".to_owned(), folder: request.folder.clone(), message: String::new(), total: Usage::default() };
     app.sidebar.set_claude_step("205", &request.chat_session, step);
     app.claude.runs = vec![Run::idle(request.clone())];
     let saved: Vec<Request> = serde_json::from_value(serde_json::to_value(app.claude.unfinished()).unwrap()).unwrap();
@@ -271,7 +273,7 @@ fn an_important_step_waits_for_the_person_and_continues_from_the_same_place() {
     let session = request.chat_session.clone();
     let ask = |app: &mut PolygramApp, request: &Request| {
         app.claude.queue.clear();
-        let known = ClaudeStep { session: "s1".to_owned(), folder: request.folder.clone(), message: String::new() };
+        let known = ClaudeStep { session: "s1".to_owned(), folder: request.folder.clone(), message: String::new(), total: Usage::default() };
         app.sidebar.set_claude_step("205", &session, known);
         app.ask_person(request, &step);
     };
@@ -438,6 +440,7 @@ fn answer(app: &mut PolygramApp, request: &Request, session: &str) {
         session: session.to_owned(),
         folder: request.folder.clone(),
         message: format!("{session}-answer"),
+        total: Usage::default(),
     };
     app.finish_claude(request, Ok(format!("Ответ {session}")), Some(step));
 }

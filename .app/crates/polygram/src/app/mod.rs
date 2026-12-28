@@ -56,6 +56,7 @@ mod sources;
 mod spending;
 mod ui_event;
 mod updates;
+mod usage;
 mod voice;
 
 #[cfg(test)]

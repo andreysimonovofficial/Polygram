@@ -68,6 +68,7 @@ impl PolygramApp {
             let mut changed = false;
             let mut answered = Vec::new();
             for event in &events {
+                let others = std::mem::take(&mut changed);
                 if event.target_id == AGENT_ROOT_ID {
                     let mut recorded = self.voice.consume_notes_change();
                     if event.error.is_empty() && !recorded {
@@ -142,6 +143,11 @@ impl PolygramApp {
                         ),
                     };
                 }
+                // Уже записанный ответ второй раз в счёт не идёт.
+                if changed {
+                    self.count_answer(event);
+                }
+                changed |= others;
             }
             if changed {
                 match persistence::save_now_result(self) {
@@ -165,6 +171,14 @@ impl PolygramApp {
         // Только теперь ответ предыдущего запроса виден следующему в истории.
         self.refresh_queued_text_requests();
         self.voice.pump_text_requests();
+    }
+
+    /// Цену Gemini не называет, поэтому в счёт идут только токены.
+    fn count_answer(&mut self, event: &super::protocol::VoiceMessageEvent) {
+        let ids = [event.event_id.clone(), format!("{}:agent", event.event_id), format!("{}:user", event.event_id)];
+        if let Some(session) = ids.iter().find_map(|id| self.sidebar.session_of_event(&event.target_id, id)) {
+            self.sidebar.add_usage(&event.target_id, &session, event.usage, false, event.call, 1);
+        }
     }
 
     /// Обновляет отложенные запросы после записи новых ответов, сохраняя их исходный trigger.

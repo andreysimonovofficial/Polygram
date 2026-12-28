@@ -127,6 +127,7 @@ impl VoiceState {
                 response: event.response,
                 error: String::new(),
                 call: true,
+                usage: event.usage,
                 path,
             });
         }
@@ -161,6 +162,7 @@ impl VoiceState {
                 response: result.response,
                 error,
                 call: false,
+                usage: result.usage,
                 path,
             });
         }

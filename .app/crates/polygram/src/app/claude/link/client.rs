@@ -13,6 +13,7 @@ use crate::app::claude::approval::Step;
 use crate::app::claude::connections::Connection;
 use crate::app::claude::run::Event;
 use crate::app::claude::{Request, Start};
+use crate::app::usage::Usage;
 
 const POLL: Duration = Duration::from_millis(1500);
 /// Сколько ждать связи, чтобы начать работу. Начатая ждёт ответа, пока её не остановят.
@@ -207,7 +208,11 @@ impl Remote {
                 Err(format!("Сервер: {}", text("text")))
             };
             let asked = Step::from_json(&finished["asked"]);
-            let _ = events.send(Event::Spent(finished["spent"].as_u64().unwrap_or_default()));
+            // Прежние версии сервера называют только цену.
+            let usage = |name: &str| serde_json::from_value::<Usage>(finished[name].clone()).unwrap_or_default();
+            let total = Usage { cost: finished["spent"].as_u64().unwrap_or_default(), ..usage("usage") };
+            let _ = events.send(Event::Plan(finished["plan"] == true));
+            let _ = events.send(Event::Spent { total, own: usage("own") });
             let _ = events.send(Event::Finished { result, session: text("session"), asked });
             return Ok(());
         }

@@ -14,7 +14,7 @@ use super::{
     style,
     todo::{Stage, TodoState},
 };
-use crate::app::{claude::ASKED, meetings::LineKind, settings_window::Section, spending::dollars, PolygramApp};
+use crate::app::{claude::ASKED, meetings::LineKind, settings_window::Section, spending::dollars, usage::short, PolygramApp};
 
 const TIME: &str = "%d.%m.%Y %H:%M";
 /// Старые неутверждённые итоги остаются в своих Совещаниях и сюда не попадают.
@@ -276,21 +276,27 @@ pub(super) fn render_items(ui: &mut Ui, items: Vec<Item>, empty: &str, pressed: 
 }
 
 fn render_spending(ui: &mut Ui, app: &PolygramApp) -> bool {
-    let (nodes, limit) = app.spent_today();
-    let total: u64 = nodes.iter().map(|(_, amount)| amount).sum();
+    let day = app.spent_today();
+    let (total, limit) = (day.money(), day.limit);
     ui.label(RichText::new(dollars(total)).font(style::semibold(28.0)).color(style::TEXT));
     if let Some(limit) = limit {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
         ui.painter().rect_filled(rect, 4.0, style::BORDER);
-        let part = if limit == 0 { 1.0 } else { (total as f64 / limit as f64).min(1.0) as f32 };
+        let part = if limit == 0 { 1.0 } else { (day.counted as f64 / limit as f64).min(1.0) as f32 };
         ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(rect.width() * part, 8.0)), 4.0, style::TEXT);
         small(ui, format!("из {} на день", dollars(limit)));
+        if day.counted > total {
+            small(ui, format!("Вместе с подпиской в пределе занято {} по ценам API", dollars(day.counted)));
+        }
     } else {
         small(ui, "Предел на день не задан");
     }
     ui.add_space(6.0);
-    for (id, amount) in nodes {
+    for (id, amount) in day.nodes {
         small(ui, format!("{}: {}", name(app, &id), dollars(amount)));
+    }
+    if day.plan_tokens > 0 {
+        small(ui, format!("По подписке: {} токенов, без доплаты", short(day.plan_tokens)));
     }
     ui.add_space(6.0);
     plain_button(ui, if limit.is_some() { "Изменить предел" } else { "Задать предел" })

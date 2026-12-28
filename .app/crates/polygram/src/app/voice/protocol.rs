@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::app::usage::Usage;
+
 /// Диагностика, которую локальный посредник атомарно пишет в JSON.
 /// Поля сохраняют полный Python-протокол, даже когда кадр использует только состояние.
 #[allow(dead_code)]
@@ -28,6 +30,7 @@ pub(crate) struct VoiceMessageEvent {
     pub error: String,
     /// Реплика голосового звонка, а не ответ на текстовое поручение.
     pub call: bool,
+    pub usage: Usage,
     pub path: PathBuf,
 }
 
@@ -56,6 +59,8 @@ pub(super) struct VoiceEventFile {
     pub(super) last_heard: String,
     #[serde(default)]
     pub(super) response: String,
+    #[serde(default)]
+    pub(super) usage: Usage,
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,6 +71,8 @@ pub(super) struct TextResultFile {
     pub(super) state: String,
     #[serde(default)]
     pub(super) response: String,
+    #[serde(default)]
+    pub(super) usage: Usage,
     #[serde(default)]
     pub(super) error: String,
 }

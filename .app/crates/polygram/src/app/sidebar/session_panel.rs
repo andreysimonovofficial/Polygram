@@ -9,7 +9,7 @@ use super::{
     model::AGENT_ROOT_ID,
     sessions::{ChatSession, SessionLink, SessionStatus, NEW_TITLE},
     state::SidebarState,
-    style, text,
+    style, text, usage_panel,
 };
 
 const NO_SESSIONS: &str = "Сессий пока нет";
@@ -61,9 +61,10 @@ pub fn render_bar(
     state: &mut SidebarState,
     target_id: &str,
     paused: bool,
-) -> Option<SessionLink> {
+    meter: &usage_panel::Meter,
+) -> (Option<SessionLink>, Option<usage_panel::Press>) {
     let session = state.shown_session(target_id).cloned();
-    let mut open_source = None;
+    let (mut open_source, mut usage) = (None, None);
     Frame::new()
         .inner_margin(Margin {
             left: 8,
@@ -78,6 +79,9 @@ pub fn render_bar(
                 let agent = target_id == AGENT_ROOT_ID || !state.node_entity(target_id).is_person();
                 if agent && ui.small_button(NEW_TITLE).clicked() {
                     state.start_session(target_id);
+                }
+                if let Some(session) = session.as_ref().filter(|_| agent) {
+                    usage = usage_panel::render(ui, session, meter, state.answers(target_id, &session.id) > 0);
                 }
                 let size = Vec2::new(ui.available_width().max(0.0), BAR_HEIGHT);
                 let Some(session) = &session else {
@@ -107,7 +111,7 @@ pub fn render_bar(
                 }
             });
         });
-    open_source
+    (open_source, usage)
 }
 
 /// Подсказка строки: запрос, кто и когда начал, откуда пришла задача.
@@ -142,6 +146,15 @@ fn paint_session(
         let center = egui::pos2(rest.left() + 4.0, rest.center().y);
         ui.painter().circle_filled(center, 4.0, color);
         rest.min.x += 16.0;
+    }
+    if with_title {
+        let figure = usage_panel::in_list(session);
+        let font = style::regular(12.0);
+        let size = ui.fonts_mut(|fonts| fonts.layout_no_wrap(figure.clone(), font.clone(), color).size());
+        if rest.width() > size.x + 180.0 {
+            ui.painter().text(rest.right_center(), egui::Align2::RIGHT_CENTER, figure, font, style::TEXT_DIM);
+            rest.max.x -= size.x + 12.0;
+        }
     }
     let label = session.label();
     let font = style::regular(12.5);

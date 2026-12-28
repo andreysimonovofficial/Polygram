@@ -34,6 +34,7 @@ pub(crate) mod text;
 pub(crate) mod todo;
 pub(crate) mod today;
 mod tree;
+pub(crate) mod usage_panel;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -124,6 +125,12 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     }
     let paused = app.is_object_paused(&target.id);
     let run_line = app.run_line(&target.id);
+    let meter = usage_panel::Meter {
+        live: app.claude.live_usage(&target.id, &shown),
+        left: app.budget(&target.id),
+        day: app.spent_today(),
+        plan_limit: app.claude.plan_limit(),
+    };
     let action = process::show(
         ui,
         &mut app.sidebar,
@@ -137,6 +144,7 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         waits_for_server,
         paused,
         run_line.as_ref(),
+        &meter,
     );
     let writes_to_model = !app.sidebar.composer.trim().is_empty()
         && !app.sidebar.chat_entity(&target).is_person()
@@ -153,6 +161,15 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if action.pause {
         let (Ok(text) | Err(text)) = app.control_run(&target.id, RunControl::PauseToggle);
         app.append_agent_chat(&target.id, text, "pause", Vec::new());
+    }
+    match action.usage {
+        Some(usage_panel::Press::Today) => {
+            app.select_node(model::TODAY_ID);
+            app.sidebar.pinned = true;
+        }
+        Some(usage_panel::Press::Limit) => app.open_settings(super::settings_window::Section::Agents),
+        Some(usage_panel::Press::NewSession) => app.sidebar.start_session(&target.id),
+        None => {}
     }
     if action.attach_files {
         app.pick_sidebar_attachments();

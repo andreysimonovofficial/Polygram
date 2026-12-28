@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 
+use super::usage::{today, Usage};
 use super::{design, persistence, PolygramApp};
 
 /// Миллионные доли доллара: целые числа не теряют копейки при сложении.
@@ -27,10 +28,26 @@ pub(crate) struct Spending {
     /// День → «компьютер/узел» → потрачено. Свой ключ у каждого компьютера, чтобы суммы не затирали друг друга.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     days: BTreeMap<String, BTreeMap<String, u64>>,
+    /// Из этого по подписке: те же ключи, а цена здесь только для предела.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    plan: BTreeMap<String, BTreeMap<String, Usage>>,
 }
 
-fn today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+/// Расход за сегодня.
+#[derive(Default)]
+pub(crate) struct Day {
+    /// Деньги верхних узлов, больше потратившие первыми.
+    pub(crate) nodes: Vec<(String, u64)>,
+    pub(crate) plan_tokens: u64,
+    /// Сумма вместе с подпиской: с ней сравнивается предел.
+    pub(crate) counted: u64,
+    pub(crate) limit: Option<u64>,
+}
+
+impl Day {
+    pub(crate) fn money(&self) -> u64 {
+        self.nodes.iter().map(|(_, amount)| amount).sum()
+    }
 }
 
 pub(crate) fn from_dollars(dollars: f64) -> u64 {
@@ -49,11 +66,24 @@ pub(crate) fn argument(amount: u64) -> String {
 }
 
 impl Spending {
-    fn add(&mut self, node: &str, amount: u64) {
-        let computer = std::env::var("COMPUTERNAME").unwrap_or_default();
-        *self.days.entry(today()).or_default().entry(format!("{computer}/{node}")).or_default() += amount;
+    fn add(&mut self, node: &str, usage: Usage, plan: bool) {
+        let key = format!("{}/{node}", std::env::var("COMPUTERNAME").unwrap_or_default());
+        if plan {
+            self.plan.entry(today()).or_default().entry(key.clone()).or_default().add(usage);
+        }
+        *self.days.entry(today()).or_default().entry(key).or_default() += usage.cost;
         let oldest = (chrono::Local::now() - chrono::Duration::days(KEPT_DAYS)).format("%Y-%m-%d").to_string();
         self.days.retain(|day, _| *day >= oldest);
+        self.plan.retain(|day, _| *day >= oldest);
+    }
+
+    /// Сегодня по подписке: токены и цена каждого узла.
+    fn plan_today(&self) -> BTreeMap<&str, Usage> {
+        let mut nodes: BTreeMap<&str, Usage> = BTreeMap::new();
+        for (key, usage) in self.plan.get(&today()).into_iter().flatten() {
+            nodes.entry(key.split_once('/').map_or(key.as_str(), |(_, node)| node)).or_default().add(*usage);
+        }
+        nodes
     }
 
     /// Потрачено сегодня каждым узлом на всех компьютерах.
@@ -68,9 +98,9 @@ impl Spending {
 }
 
 impl PolygramApp {
-    pub(crate) fn spend(&mut self, node: &str, amount: u64) {
-        if amount > 0 {
-            self.runs.spending_mut().add(node, amount);
+    pub(crate) fn spend(&mut self, node: &str, usage: Usage, plan: bool) {
+        if usage.cost > 0 || plan {
+            self.runs.spending_mut().add(node, usage, plan);
         }
     }
 
@@ -84,16 +114,22 @@ impl PolygramApp {
         std::iter::successors(Some(node), parent).take(self.canvas.objects.len() + 1)
     }
 
-    /// Потрачено сегодня верхними узлами, больше потратившие первыми, и предел компании.
-    pub(crate) fn spent_today(&self) -> (Vec<(String, u64)>, Option<u64>) {
+    pub(crate) fn spent_today(&self) -> Day {
+        let spending = self.runs.spending();
+        let (all, plan) = (spending.today(), spending.plan_today());
+        let counted = all.values().sum();
         let mut tops: BTreeMap<String, u64> = BTreeMap::new();
-        for (id, amount) in self.runs.spending().today() {
+        for (id, amount) in all {
+            let amount = amount.saturating_sub(plan.get(id.as_str()).map_or(0, |usage| usage.cost));
+            if amount == 0 {
+                continue;
+            }
             let top = self.lines_up(&id).last().unwrap_or(&id).to_owned();
             *tops.entry(top).or_default() += amount;
         }
         let mut tops: Vec<(String, u64)> = tops.into_iter().collect();
         tops.sort_by(|one, other| other.1.cmp(&one.1));
-        (tops, self.runs.spending().limit)
+        Day { nodes: tops, plan_tokens: plan.values().map(Usage::tokens).sum(), counted, limit: spending.limit }
     }
 
     /// Сколько ещё можно потратить сегодня: действует самый тесный предел — узла, отделов над ним или компании.
@@ -163,6 +199,10 @@ mod tests {
     use crate::app::test_support::test_app;
     use polygram_core::{Command, NodeKind};
 
+    fn cost(dollars: f64) -> Usage {
+        Usage { read: 1000, cost: from_dollars(dollars), ..Default::default() }
+    }
+
     #[test]
     fn the_tightest_limit_above_the_node_works() {
         let (mut app, directory) = test_app("spending");
@@ -172,15 +212,18 @@ mod tests {
                 icon: None, description: None, direction: None,
             });
         }
-        app.spend("p", from_dollars(1.25));
-        app.spend("q", from_dollars(2.0));
+        app.spend("p", cost(1.25), false);
+        app.spend("q", cost(2.0), false);
         assert_eq!((app.budget("p"), app.spent_by("d")), (None, from_dollars(1.25)));
         app.runs.spending_mut().limit = Some(from_dollars(10.0));
         let mut config = app.sidebar.node_config("d");
         config.claude.daily_limit = Some(from_dollars(1.5));
         app.sidebar.set_node_config("d", config);
         assert_eq!((app.budget("p"), app.budget("q")), (Some(from_dollars(0.25)), Some(from_dollars(6.75))));
-        app.spend("p", from_dollars(5.0));
+        app.spend("p", cost(5.0), true);
+        // Работа по подписке денег не стоит, но предел её останавливает.
+        let day = app.spent_today();
+        assert_eq!((day.money(), day.plan_tokens, day.counted), (from_dollars(3.25), 1000, from_dollars(8.25)));
         assert_eq!(app.budget("p"), Some(0));
         assert_eq!((dollars(from_dollars(3.2)), argument(from_dollars(0.25))), ("3,20 $".to_owned(), "0.250000".to_owned()));
         assert_eq!((from_dollars(-1.0), from_dollars(f64::NAN)), (0, 0));

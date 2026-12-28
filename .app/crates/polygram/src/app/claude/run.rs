@@ -12,7 +12,7 @@ use serde_json::{json, Value as JsonValue};
 
 use super::{approval::Step, connect::own_account, connections, default_folder, link::Remote, ClaudeAccess, Request, Start};
 use crate::app::spending::{argument, from_dollars, REACHED};
-use crate::app::{id::unique_id, mcp::agent, paths};
+use crate::app::{id::unique_id, mcp::agent, paths, usage::Usage};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
 pub(super) const CONNECT: &str = "разделе «Настройки → Аккаунты»";
@@ -61,6 +61,21 @@ pub(super) fn in_use(start: &Start) -> bool {
 /// Папки у узлов свои, но готовый файл соседа агент прочитать может.
 const SHARED_RESULTS: &str = "Read(~/Polygram/Проекты/**)";
 
+/// Сколько подписки израсходовано и когда она обновится.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PlanLimit {
+    pub(crate) percent: u8,
+    pub(crate) resets: i64,
+}
+
+impl PlanLimit {
+    /// Claude Code предупреждает, только когда предел близко.
+    fn read(info: &JsonValue) -> Option<Self> {
+        let used = info["utilization"].as_f64().filter(|_| info["status"] != "allowed")?;
+        Some(Self { percent: (used * 100.0).round() as u8, resets: info["resetsAt"].as_i64()? })
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Event {
     /// Номер сессии известен с первого события: после обрыва работа продолжится в ней.
@@ -72,8 +87,14 @@ pub(super) enum Event {
     Text { fresh: bool, text: String },
     /// Очередной ответ модели: от него можно начать ветку.
     Message(String),
-    /// Стоимость этого запуска в миллионных долях доллара.
-    Spent(u64),
+    /// Итог сессии вместе с прежними запусками и токены только этого запуска.
+    Spent { total: Usage, own: Usage },
+    /// Работа идёт по подписке, а не за деньги.
+    Plan(bool),
+    /// Очередной ответ модели: пока работа идёт, расход примерный.
+    Live(String, Usage),
+    /// Подписка подходит к пределу.
+    Limit(PlanLimit),
     Finished {
         result: Result<String, String>,
         session: String,
@@ -87,7 +108,11 @@ pub(super) struct Run {
     pub(super) activity: String,
     pub(super) partial: String,
     pub(super) last_message: String,
-    pub(super) spent: u64,
+    pub(super) total: Usage,
+    pub(super) own: Usage,
+    pub(super) plan: bool,
+    pub(super) live: Usage,
+    live_message: String,
     /// Сессия Claude Code, от которой начат запуск.
     pub(super) resumed: Option<String>,
     /// Отпечаток состояния узла, переданного этому запуску.
@@ -118,7 +143,11 @@ impl Run {
             activity: "думает".to_owned(),
             partial: String::new(),
             last_message: String::new(),
-            spent: 0,
+            total: Usage::default(),
+            own: Usage::default(),
+            plan: false,
+            live: Usage::default(),
+            live_message: String::new(),
             resumed: None,
             seen_state: String::new(),
             session: String::new(),
@@ -209,7 +238,11 @@ impl Run {
             activity: "думает".to_owned(),
             partial: String::new(),
             last_message: String::new(),
-            spent: 0,
+            total: Usage::default(),
+            own: Usage::default(),
+            plan: false,
+            live: Usage::default(),
+            live_message: String::new(),
             resumed: None,
             seen_state: String::new(),
             session: String::new(),
@@ -250,7 +283,16 @@ impl Run {
             }
             Event::Message(id) => self.last_message.clone_from(id),
             // Итогов бывает два подряд, и каждый называет всю сумму.
-            Event::Spent(amount) => self.spent = *amount,
+            Event::Spent { total, own } => (self.total, self.own) = (*total, *own),
+            Event::Plan(plan) => self.plan = *plan,
+            Event::Live(message, usage) => {
+                // Один ответ приходит частями с одним и тем же расходом.
+                if self.live_message != *message {
+                    self.live_message.clone_from(message);
+                    self.live.add(*usage);
+                }
+            }
+            Event::Limit(_) => {}
             Event::Finished { .. } => {}
         }
         Some(event)
@@ -266,7 +308,11 @@ impl Run {
             activity: String::new(),
             partial: String::new(),
             last_message: String::new(),
-            spent: 0,
+            total: Usage::default(),
+            own: Usage::default(),
+            plan: false,
+            live: Usage::default(),
+            live_message: String::new(),
             resumed: None,
             seen_state: request_id.clone(),
             session: request_id,
@@ -421,11 +467,15 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
             if !version.is_empty() && numbers.as_slice() < OLDEST.as_slice() {
                 return vec![Event::Finished { result: Err(OLD.to_owned()), session: String::new(), asked: None }];
             }
-            vec![Event::Session(text("session_id"))]
+            vec![Event::Session(text("session_id")), Event::Plan(event["apiKeySource"] == "none")]
         }
         // Помощники внутри Claude Code отвечают ему, а не чату.
         Some("assistant") if event["parent_tool_use_id"].is_null() => {
+            let answer = &event["message"];
             let mut events = vec![Event::Message(text("uuid"))];
+            if let Some(id) = answer["id"].as_str() {
+                events.push(Event::Live(id.to_owned(), Usage::of_answer(&answer["usage"])));
+            }
             for block in event["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_use" {
                     let name = block["name"].as_str().unwrap_or_default();
@@ -437,6 +487,7 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
             }
             events
         }
+        Some("rate_limit_event") => PlanLimit::read(&event["rate_limit_info"]).map(Event::Limit).into_iter().collect(),
         Some("stream_event") if event["parent_tool_use_id"].is_null() => {
             let step = &event["event"];
             let written = |fresh, text: &JsonValue| {
@@ -472,7 +523,10 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
             } else {
                 Ok(answer)
             };
-            let spent = event["total_cost_usd"].as_f64().map(|cost| Event::Spent(from_dollars(cost)));
+            let spent = event["total_cost_usd"].as_f64().map(|cost| Event::Spent {
+                total: Usage { cost: from_dollars(cost), ..Usage::of_models(&event["modelUsage"]) },
+                own: Usage::of_answer(&event["usage"]),
+            });
             let finished = Event::Finished {
                 result,
                 session: text("session_id"),

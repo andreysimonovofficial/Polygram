@@ -107,6 +107,17 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tool_response.id, "call-1")
         self.assertTrue(tool_response.response["result"]["saved"])
 
+    async def test_last_token_count_of_a_turn_goes_with_the_turn(self):
+        self.live.input_text = "Привет"
+        self.live.output_text = "Здравствуйте"
+        for read in (100, 120):
+            used = SimpleNamespace(prompt_token_count=read, response_token_count=8)
+            await self.live.handle_response(self.session, self.audio, SimpleNamespace(usage_metadata=used))
+        with patch("gemini_live.write_voice_event") as write_event:
+            self.live.emit_turn()
+        self.assertEqual(write_event.call_args.kwargs["usage"], {"read": 120, "reread": 0, "written": 8})
+        self.assertIsNone(self.live.used)
+
     async def test_barge_in_clears_audio_and_turn_completion_restores_listening(self):
         interrupted = SimpleNamespace(
             session_resumption_update=None,
@@ -147,6 +158,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             "Создай процесс",
             "Процесс создан",
             interrupted=False,
+            usage=None,
         )
 
     async def test_successful_creation_turn_is_saved_with_short_reply(self):
@@ -173,6 +185,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             "Создай процесс Маркетинг",
             "Готово.",
             interrupted=False,
+            usage=None,
         )
         self.assertEqual(self.status.response, "Готово.")
 

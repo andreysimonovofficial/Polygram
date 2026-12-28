@@ -12,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::paths;
+use crate::app::{paths, usage::Usage};
 
 use super::{protocol::VoiceStatus, MediaConfig, ModelProvider, VoiceMessageEvent};
 
@@ -69,6 +69,8 @@ struct TextResult {
     response: String,
     #[serde(default)]
     error: String,
+    #[serde(default)]
+    usage: Usage,
 }
 
 /// Загруженный помощник, который ждёт одно поручение.
@@ -277,7 +279,7 @@ impl TextRequest {
                         } else {
                             result.error
                         };
-                        self.event(result.response, error)
+                        VoiceMessageEvent { usage: result.usage, ..self.event(result.response, error) }
                     }
                     Ok(_) => self.event(
                         String::new(),
@@ -339,6 +341,7 @@ impl TextRequest {
             response,
             error,
             call: false,
+            usage: Usage::default(),
             path: self.result_path.clone(),
         }
     }

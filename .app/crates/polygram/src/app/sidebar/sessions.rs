@@ -16,7 +16,7 @@ use super::{
         ChatWidget, MessageRole, SidebarMessage, SidebarSnapshot, SidebarState,
     },
 };
-use crate::app::{claude::{Approval, ClaudeStep}, id::unique_id};
+use crate::app::{claude::{Approval, ClaudeStep}, id::unique_id, usage::{SessionUsage, Usage}};
 
 const TITLE_LIMIT: usize = 60;
 /// Сколько прошлых работ видит агент и сколько знаков ответа каждой.
@@ -122,6 +122,9 @@ pub struct ChatSession {
     /// Последний шаг Claude Code: следующее сообщение этой сессии продолжит его.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude: Option<ClaudeStep>,
+    /// Сколько токенов ушло на ответы; `None` — счёта ещё нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<SessionUsage>,
     /// Отпечаток состояния узла, которое Claude Code уже видел: без изменений оно не повторяется.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub seen_state: String,
@@ -284,6 +287,21 @@ impl SidebarState {
         if let Some(session) = self.session_mut(target_id, session_id) {
             session.claude = Some(step);
         }
+    }
+
+    /// Прибавляет расход ответа. `known` — сколько ответов этого счёта уже записано: лишние старше счётчика.
+    pub fn add_usage(&mut self, target_id: &str, session_id: &str, usage: Usage, plan: bool, about: bool, known: usize) {
+        if usage.tokens() == 0 {
+            return;
+        }
+        let partial = self.answers(target_id, session_id) > known;
+        if let Some(session) = self.session_mut(target_id, session_id) {
+            session.usage.get_or_insert_with(|| SessionUsage { partial, ..Default::default() }).add(usage, plan, about);
+        }
+    }
+
+    pub fn answers(&self, target_id: &str, session_id: &str) -> usize {
+        self.chats.get(target_id).into_iter().flatten().filter(|message| message.role == MessageRole::Agent && message.session_id.as_deref() == Some(session_id)).count()
     }
 
     /// Записывает или снимает вопрос человеку и возвращает прежний.
@@ -580,6 +598,7 @@ impl SidebarState {
             source: None,
             branch: None,
             claude: None,
+            usage: None,
             seen_state: String::new(),
             approval: None,
             outside: false,
@@ -826,6 +845,7 @@ impl SidebarState {
                         source: None,
             branch: None,
             claude: None,
+            usage: None,
             seen_state: String::new(),
             approval: None,
             outside: false,
