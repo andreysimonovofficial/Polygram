@@ -30,6 +30,8 @@ pub(super) struct Account {
     browser: Option<String>,
     /// Список устарел: запросить, как только закончится текущий запрос.
     stale: bool,
+    /// Спрашиваем, точно ли выйти.
+    pub(super) leaving: bool,
     pub(super) notice: String,
     #[cfg(test)]
     pub(super) api: Option<Api>,
@@ -116,6 +118,7 @@ impl Account {
 
     pub(super) fn forget(&mut self) {
         self.cancel_sign_in();
+        self.leaving = false;
         self.bridge.stop();
         self.key = None;
         self.listing = None;

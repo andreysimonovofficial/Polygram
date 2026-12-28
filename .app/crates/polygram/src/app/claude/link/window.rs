@@ -4,7 +4,7 @@ use egui::Ui;
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
-use super::{client::Newcomer, drive::render_drive_row, ClaudeLinks};
+use super::{account::Account, client::Newcomer, drive::render_drive_row, ClaudeLinks};
 use crate::app::accounts::choice;
 use crate::app::{design, settings_window::Section, PolygramApp};
 
@@ -44,7 +44,13 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
         let mut devices = false;
         choice(ui, &theme, &email, "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
             devices = design::secondary_button(ui, &theme, "Устройства").clicked();
+            if account.listing.is_some() && !account.leaving && design::secondary_button(ui, &theme, "Выйти").clicked() {
+                account.leaving = true;
+            }
         });
+        if account.leaving {
+            render_leaving(ui, &theme, account);
+        }
         ui.add_space(12.0);
         render_drive_row(app, ui);
         if devices {
@@ -65,6 +71,23 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
         ui.add_space(8.0);
         design::label(ui, &theme, notice);
     }
+}
+
+fn render_leaving(ui: &mut Ui, theme: &Theme, account: &mut Account) {
+    ui.add_space(8.0);
+    design::label(ui, theme, "Выйти на этом компьютере? Карта и заметки останутся здесь, но перестанут сверяться с другими Вашими компьютерами.");
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if design::primary_button(ui, theme, "Остаться").clicked() {
+            account.leaving = false;
+        }
+        let free = !account.busy();
+        if ui.add_enabled_ui(free, |ui| design::secondary_button(ui, theme, "Выйти")).inner.clicked() {
+            if let Some(me) = account.listing.as_ref().map(|listing| listing.me.clone()) {
+                account.change(move |api| api.remove(&me));
+            }
+        }
+    });
 }
 
 fn render_sign_in(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {

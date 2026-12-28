@@ -348,3 +348,21 @@ fn the_laptop_and_the_server_keep_one_map() {
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn owner_leaves_the_account_only_after_a_question() {
+    use crate::app::{claude::render_account, test_support::{drawn, test_app}};
+    let service = Service::new();
+    let (mut app, directory) = test_app("leave_account");
+    app.claude.links = service.enter("1");
+    assert!(drawn(&mut app, 560.0, render_account).contains("Выйти"));
+    app.claude.links.account.leaving = true;
+    let asked = drawn(&mut app, 560.0, render_account);
+    assert!(asked.contains("Остаться") && asked.contains("останутся здесь"), "{asked}");
+    app.claude.links.account.change(|api| api.remove("1"));
+    settle(&mut app.claude.links);
+    assert!(app.claude.links.account.listing.is_none() && !app.claude.links.account.leaving);
+    assert!(!service.devices.lock().unwrap().iter().any(|device| device.id == "1"));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
