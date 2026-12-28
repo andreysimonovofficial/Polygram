@@ -114,7 +114,7 @@ _DECLARATIONS = [
     _tool(
         "change_setting",
         "Поменять настройку Polygram по прямой просьбе человека. Простое меняется сразу, важное ждёт его кнопку «Да» в чате: пока waits_for_person=true, не говори, что сделано. "
-        "map_background — цвет #1a1a1a или default; old_lines — on/off; call_key — ctrl, alt, shift, win или off; node_voice — имя голоса (object_id); accepts_calls — on/off (object_id); user_name — как обращаться к человеку; "
+        "map_background — lighter, darker, точный цвет #1a1a1a или default; old_lines — on/off; call_key — ctrl, alt, shift, win или off; node_voice — имя голоса (object_id); accepts_calls — on/off (object_id); user_name — как обращаться к человеку; "
         "autostart, auto_update, internet_backups — on/off; model — gemini:название или litellm:название, object_id — узел, departments, processes, text, image, video, voice; voice_mode — gemini или local; "
         "executor — me, human, agent или claude (object_id); workplace — here или server. Автопилот, доступы, ключи и вход меняет только человек: для них show_place.",
         {"setting": {"type": "STRING", "enum": _SETTINGS}, "value": {"type": "STRING"}, "object_id": {"type": "STRING", "description": "Чья настройка, если она не общая."}},

@@ -8,7 +8,7 @@ use crate::app::sidebar::sessions::SessionStatus;
 use crate::app::sidebar::state::{ChatWidget, MessageRole};
 use crate::app::{autostart, persistence, PolygramApp};
 
-pub(super) const HELLO: &str = "Здравствуйте, Я Поли. Помогу освоиться: покажу нужную кнопку или поменяю настройку.";
+pub(super) const HELLO: &str = "Здравствуйте! Я Поли. Помогу освоиться: покажу нужную кнопку или поменяю настройку.";
 const HIDDEN: &str = "Ключ скрыт";
 /// Короче ключи не бывают.
 const KEY_LENGTH: usize = 24;

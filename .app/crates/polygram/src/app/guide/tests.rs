@@ -164,7 +164,7 @@ fn first_process_is_created_with_the_right_button() {
 #[test]
 fn newcomer_connects_poly_and_then_workers() {
     let mut screen = Screen::new("guide_start");
-    assert!(screen.shows("Здравствуйте, Я Поли."), "{:?}", screen.texts);
+    assert!(screen.shows("Здравствуйте! Я Поли."), "{:?}", screen.texts);
     screen.click_text("С чего начать?");
     assert!(screen.shows("Шаг 1 из 4"), "{:?}", screen.texts);
     screen.click(&format!("gear:{AGENT_ROOT_ID}"));
@@ -201,6 +201,17 @@ fn background_changes_at_once_and_returns() {
     assert!(screen.shows("Потом значение изменили в настройках.") && !screen.shows("Вернуть"), "{:?}", screen.texts);
     screen.write("Верните как было");
     assert_eq!(screen.app.canvas.background(), Some([40, 40, 40]), "чужое изменение не отменяется");
+    screen.end();
+}
+
+/// Просьба своими словами: оттенок считается от нынешнего фона, а не угадывается моделью.
+#[test]
+fn poly_makes_the_background_lighter_step_by_step() {
+    let mut screen = Screen::new("guide_shade");
+    for (wish, seen) in [("lighter", Some([26; 3])), ("lighter", Some([46; 3])), ("darker", Some([26; 3]))] {
+        screen.app.change_by_poly("map_background", "", wish).unwrap();
+        assert_eq!(screen.app.canvas.background(), seen);
+    }
     screen.end();
 }
 

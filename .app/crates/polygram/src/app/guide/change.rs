@@ -205,8 +205,14 @@ impl PolygramApp {
         let value = value.trim();
         Ok(match setting {
             Setting::MapBackground if value.is_empty() || value == "default" => String::new(),
+            // Модель не знает, какой фон сейчас, поэтому оттенок считает приложение.
+            Setting::MapBackground if matches!(value, "lighter" | "darker") => {
+                let shade = |part: u8| if value == "lighter" { part.saturating_add(20) } else { part.saturating_sub(20) };
+                let [red, green, blue, _] = self.canvas.theme.bg.to_array().map(shade);
+                format!("#{red:02x}{green:02x}{blue:02x}")
+            }
             Setting::MapBackground => {
-                color(value).ok_or("Цвет нужен в виде #1a1a1a, обычный фон — default.")?;
+                color(value).ok_or("Цвет нужен в виде #1a1a1a, светлее — lighter, темнее — darker, обычный фон — default.")?;
                 value.to_lowercase()
             }
             Setting::CallKey => serde_json::to_string(&hotkey(value)?).map_err(|error| error.to_string())?,
@@ -434,7 +440,7 @@ impl PolygramApp {
     pub(crate) fn change_by_poly(&mut self, code: &str, node: &str, value: &str) -> Result<serde_json::Value, String> {
         let setting = Setting::from_code(code)?;
         let Some(change) = self.propose_change(setting, node, value)? else {
-            return Ok(serde_json::json!({ "changed": false, "message": "Так уже стоит, менять нечего." }));
+            return Ok(serde_json::json!({ "changed": false, "message": "Именно это значение уже стоит, ничего не изменено. Если просили другое, передайте другое значение." }));
         };
         let asked = change.stage == Stage::Asked;
         self.show_change(change);
