@@ -9,8 +9,14 @@ use crate::app::{persistence, PolygramApp};
 
 /// Узлы, чьи заметки видны. Список ставит комната агента, его собственный она заменяет.
 pub(super) const VISIBLE: &str = "visible_nodes";
+/// Заметки, приложенные к сообщению агента: их он тоже читает.
+pub(super) const ATTACHED: &str = "attached_notes";
 const SHOWN: usize = 30;
 const AROUND: usize = 80;
+
+fn attached(params: &JsonValue, id: &str) -> bool {
+    params.get(ATTACHED).and_then(JsonValue::as_array).is_some_and(|notes| notes.iter().any(|note| note == id))
+}
 
 fn visible(params: &JsonValue, note: &Note) -> bool {
     params.get(VISIBLE).and_then(JsonValue::as_array).is_none_or(|nodes| nodes.iter().any(|node| node == note.owner.as_str()))
@@ -49,7 +55,7 @@ fn pick(app: &mut PolygramApp, params: &JsonValue) -> Result<String, String> {
         None => {
             let title = required_str(params, "title")?.trim().to_lowercase();
             let notes = &app.sidebar.notes;
-            let same = notes.items().iter().filter(|(_, note)| visible(params, note) && note.title.to_lowercase() == title);
+            let same = notes.items().iter().filter(|(id, note)| (visible(params, note) || attached(params, id)) && note.title.to_lowercase() == title);
             let same: Vec<&String> = same.map(|(id, _)| id).collect();
             if same.len() > 1 {
                 return Err("Заметок с таким названием несколько. Найди нужную через find_notes и передай note_id.".to_owned());
@@ -58,7 +64,7 @@ fn pick(app: &mut PolygramApp, params: &JsonValue) -> Result<String, String> {
         }
     };
     // Чужая заметка и отсутствующая отвечают одинаково.
-    id.filter(|id| app.sidebar.notes.get(id).is_some_and(|note| visible(params, note))).ok_or_else(|| "Такой заметки нет.".to_owned())
+    id.filter(|id| app.sidebar.notes.get(id).is_some_and(|note| visible(params, note) || attached(params, id))).ok_or_else(|| "Такой заметки нет.".to_owned())
 }
 
 pub(super) fn read(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {

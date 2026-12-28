@@ -11,7 +11,14 @@ pub const AGENT_ROOT_ID: &str = "agent-poly";
 pub const USER_ROOT_ID: &str = "user-me";
 /// Экран «Сегодня»: он не узел и в иерархию не входит.
 pub const TODAY_ID: &str = "today";
+pub const NOTES_ID: &str = "notes";
+pub const TASKS_ID: &str = "tasks";
 const USER_DEFAULT_NAME: &str = "Я";
+
+/// Экраны открываются вместо карты и в иерархию не входят.
+pub fn is_screen_id(id: &str) -> bool {
+    [TODAY_ID, NOTES_ID, TASKS_ID].contains(&id)
+}
 
 /// Вершина иерархии и Поли всегда есть в древе, хотя на карте их нет.
 pub fn is_root_id(id: &str) -> bool {
@@ -130,8 +137,8 @@ pub enum SidebarNodeKind {
     Department,
     Process,
     Meeting,
-    /// Экран «Сегодня».
-    Today,
+    /// «Сегодня», «Заметки» или «Задачи».
+    Screen,
 }
 
 #[derive(Clone, Debug)]

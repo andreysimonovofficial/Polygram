@@ -8,7 +8,8 @@ use egui_lucide::Lucide;
 
 use super::{
     composer, markdown, result_card,
-    model::{SidebarTarget, SidebarTargetKind},
+    model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID},
+    note_send::{PLAN, PLAN_YES},
     state::{ChatAction, ChatActionKind, ChatWidget, Grant, MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
@@ -50,6 +51,19 @@ pub fn render_messages(
             *message_index,
             &mut actions,
         );
+    }
+    let plan = messages.last().filter(|(_, message)| target_id == AGENT_ROOT_ID && message.role == MessageRole::Agent && message.text.trim_end().ends_with(PLAN));
+    if let Some(event) = plan.and_then(|(_, message)| message.event_id.as_ref()).filter(|event| !state.declined_plans.contains(*event)) {
+        ui.horizontal(|ui| {
+            if super::meeting::main_button(ui, "Добавить на карту", true) {
+                let kind = ChatActionKind::Reply { target_id: target_id.to_owned(), text: PLAN_YES.to_owned() };
+                actions.push(ChatAction { id: format!("plan:{event}"), label: "Добавить на карту".to_owned(), kind });
+            }
+            if super::meeting::plain_button(ui, "Не сейчас") {
+                state.declined_plans.insert(event.clone());
+            }
+        });
+        ui.add_space(10.0);
     }
     actions
 }
@@ -424,6 +438,16 @@ fn render_widget_content(
             open_label,
         } => {
             render_file(ui, title, path, open_label, actions);
+        }
+        ChatWidget::Note { id, title, text, quote } => {
+            ui.add_space(6.0);
+            let label = if *quote { format!("Цитата из заметки «{title}»") } else { format!("Заметка «{title}»") };
+            if chat_action_button(ui, &label).clicked() {
+                actions.push(ChatAction { id: format!("note:{id}"), label, kind: ChatActionKind::OpenNote { note_id: id.clone() } });
+            }
+            if *quote {
+                ui.add(egui::Label::new(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
+            }
         }
         ChatWidget::Secret {
             title,

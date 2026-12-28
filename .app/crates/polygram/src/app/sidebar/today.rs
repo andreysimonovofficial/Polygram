@@ -1,18 +1,18 @@
 //! «Сегодня»: что ждёт человека, что сейчас делается, что принято и сколько потрачено.
 
-use chrono::{Datelike, Local, NaiveDateTime};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
 use egui::{Align, CornerRadius, CursorIcon, Frame, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 
 use super::{
     chat::short_time,
     meeting::{main_button, plain_button},
+    model::TODAY_ID,
     process::header_button,
     result_card::CardState,
-
     sessions::{SessionLink, SessionStatus},
     state::{ChatAction, ChatActionKind, Grant, MessageRole, Tab},
     style,
-    todo::TodoState,
+    todo::{Stage, TodoState},
 };
 use crate::app::{claude::ASKED, meetings::LineKind, settings_window::Section, spending::dollars, PolygramApp};
 
@@ -23,7 +23,9 @@ const MEETING_DAYS: i64 = 7;
 const STEP_SHOWN: usize = 400;
 
 #[derive(Clone, Debug)]
-enum Press {
+pub(super) enum Press {
+    /// Принять работу по задаче.
+    Accept(String),
     Do(ChatActionKind),
     Session(SessionLink),
     Node(String),
@@ -43,11 +45,23 @@ fn moment(label: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(label, TIME).ok()
 }
 
+const MONTHS: [&str; 12] =
+    ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
 fn date_line(now: NaiveDateTime) -> String {
-    const MONTHS: [&str; 12] =
-        ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
     const DAYS: [&str; 7] = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
     format!("{} {}, {}", now.day(), MONTHS[now.month0() as usize], DAYS[now.weekday().num_days_from_monday() as usize])
+}
+
+/// «Сегодня, 28 декабря», «Вчера, 27 декабря», «3 марта», «3 марта 2025».
+pub(super) fn day_line(date: NaiveDate, today: NaiveDate) -> String {
+    let day = format!("{} {}", date.day(), MONTHS[date.month0() as usize]);
+    match (today - date).num_days() {
+        0 => format!("Сегодня, {day}"),
+        1 => format!("Вчера, {day}"),
+        _ if date.year() == today.year() => day,
+        _ => format!("{day} {}", date.year()),
+    }
 }
 
 fn duration(from: NaiveDateTime, now: NaiveDateTime) -> String {
@@ -131,12 +145,31 @@ pub(super) fn waiting(app: &PolygramApp) -> Vec<Item> {
             let note = format!("Задача · {}", name(app, owner));
             items.push(Item { title: todo.title.clone(), note, details: String::new(), buttons: vec![("Открыть", open.clone())], open });
         }
+        // Работа по задаче закончена, и её ещё не приняли.
+        for todo in todos.iter().filter(|todo| todo.state != TodoState::Waiting && state.stage(todo) == Stage::Waiting) {
+            let Some(work) = &todo.work else { continue };
+            let session = state.session(&work.target_id, &work.session_id);
+            let shown = session.is_some_and(|session| session.status == SessionStatus::AwaitingHuman && state.asks_me(&work.target_id))
+                || state.open_cards(&work.target_id).any(|(_, message, _)| message.session_id.as_ref() == Some(&work.session_id));
+            if shown {
+                continue;
+            }
+            let failed = session.is_some_and(|session| session.status == SessionStatus::Error);
+            let note = format!("{} · {}", name(app, owner), if failed { "не получилось" } else { "есть ответ" });
+            let open = Press::Session(work.clone());
+            let mut buttons = vec![("Открыть", open.clone())];
+            if !failed {
+                buttons.insert(0, ("Принять", Press::Accept(todo.id.clone())));
+            }
+            items.push(Item { title: todo.title.clone(), note, details: String::new(), buttons, open });
+        }
     }
     items
 }
 
-fn working(app: &PolygramApp, now: NaiveDateTime) -> Vec<Item> {
+pub(super) fn working(app: &PolygramApp, now: NaiveDateTime) -> Vec<Item> {
     let state = &app.sidebar;
+    let todos = || state.todos.iter().flat_map(|(owner, items)| items.iter().map(move |item| (owner.as_str(), item)));
     let mut items = Vec::new();
     for (id, sessions) in &state.sessions {
         for session in sessions.iter().filter(|session| session.status == SessionStatus::Running) {
@@ -153,7 +186,19 @@ fn working(app: &PolygramApp, now: NaiveDateTime) -> Vec<Item> {
             if !session.device.is_empty() {
                 parts.push(format!("на компьютере {}", session.device));
             }
-            items.push(Item { title: name(app, id), note: parts.join(" · "), details: String::new(), open: Press::Session(link), buttons });
+            let task = todos().find(|(_, todo)| todo.work.as_ref() == Some(&link) && !todo.done);
+            let title = task.map_or_else(|| name(app, id), |(_, todo)| {
+                parts.insert(0, name(app, id));
+                todo.title.clone()
+            });
+            items.push(Item { title, note: parts.join(" · "), details: String::new(), open: Press::Session(link), buttons });
+        }
+    }
+    for (owner, todo) in todos().filter(|(_, todo)| state.stage(todo) == Stage::Working) {
+        let Some(work) = &todo.work else { continue };
+        if state.session(&work.target_id, &work.session_id).is_some_and(|session| session.status != SessionStatus::Running) {
+            let note = format!("{} · передано исполнителям", name(app, owner));
+            items.push(Item { title: todo.title.clone(), note, details: String::new(), open: Press::Session(work.clone()), buttons: Vec::new() });
         }
     }
     items
@@ -182,7 +227,7 @@ fn small(ui: &mut Ui, text: impl Into<String>) {
     ui.add(Label::new(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_MUTED)).wrap());
 }
 
-fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
+pub(super) fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
     Frame::new().fill(style::INPUT_BG).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(16)).show(ui, |ui| {
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             ui.set_width(ui.available_width());
@@ -195,7 +240,7 @@ fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
     ui.add_space(14.0);
 }
 
-fn render_items(ui: &mut Ui, items: Vec<Item>, empty: &str, pressed: &mut Option<Press>) {
+pub(super) fn render_items(ui: &mut Ui, items: Vec<Item>, empty: &str, pressed: &mut Option<Press>) {
     if items.is_empty() {
         small(ui, empty);
     }
@@ -251,14 +296,9 @@ fn render_spending(ui: &mut Ui, app: &PolygramApp) -> bool {
     plain_button(ui, if limit.is_some() { "Изменить предел" } else { "Задать предел" })
 }
 
-/// Рисует экран вместо карты. `false` — открыто что-то другое.
-pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
-    if !app.sidebar.shows_today() {
-        return false;
-    }
-    let now = Local::now().naive_local();
-    let mut pressed = None;
-    let (mut limit, mut tree, mut map) = (false, false, false);
+/// Общий вид экранов над картой: кнопки, название, подпись и содержимое.
+pub(super) fn page(app: &mut PolygramApp, ui: &mut Ui, title: &str, below: &str, contents: impl FnOnce(&mut PolygramApp, &mut Ui)) {
+    let (mut tree, mut map) = (false, false);
     egui::CentralPanel::default().frame(Frame::new().fill(style::BG)).show(ui, |ui| {
         Frame::new().inner_margin(Margin { left: 24, top: 16, right: 24, bottom: 0 }).show(ui, |ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
@@ -266,55 +306,74 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
             tree = header_button(ui, rect.left_top(), hint.0, hint.1, false).1;
             map = header_button(ui, egui::pos2(rect.right() - 26.0, rect.top()), "minimize-2", "Вернуть карту", false).1;
             ui.add_space(10.0);
-            ui.label(RichText::new("Сегодня").font(style::semibold(26.0)).color(style::TEXT));
-            small(ui, date_line(now));
+            ui.label(RichText::new(title).font(style::semibold(26.0)).color(style::TEXT));
+            small(ui, below);
             ui.add_space(16.0);
-            ScrollArea::vertical().id_salt("today_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                let columns = match ui.available_width() {
-                    width if width >= 1100.0 => 4,
-                    width if width >= 640.0 => 2,
-                    _ => 1,
-                };
-                let (waits, works, done) = (waiting(app), working(app, now), accepted(app, now));
-                let titles = [format!("Ждут Вас: {}", waits.len()), format!("Работают: {}", works.len()), format!("Принято: {}", done.len())];
-                let mut lists = [Some((waits, "Всё разобрано.")), Some((works, "Сейчас никто не работает.")), Some((done, "Сегодня ещё ничего не принято."))];
-                ui.columns(columns, |columns| {
-                    let count = columns.len();
-                    for index in 0..4 {
-                        let ui = &mut columns[index % count];
-                        ui.push_id(index, |ui| match lists.get_mut(index).and_then(Option::take) {
-                            Some((items, empty)) => section(ui, &titles[index], |ui| render_items(ui, items, empty, &mut pressed)),
-                            None => section(ui, "Потрачено сегодня", |ui| limit = render_spending(ui, app)),
-                        });
-                    }
-                });
-            });
+            contents(app, ui);
         });
     });
-    // Минуты работы и расходы меняются сами.
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
     app.sidebar.tree_hidden ^= tree;
     if map {
         app.sidebar.full = false;
         app.sidebar.pinned = true;
         app.sidebar.select_poly();
     }
-    if limit {
-        app.open_settings(Section::Agents);
-    }
+}
+
+pub(super) fn press(app: &mut PolygramApp, pressed: Press) {
     match pressed {
-        Some(Press::Do(kind)) => app.execute_chat_action(ChatAction { id: "today".to_owned(), label: String::new(), kind }),
-        Some(Press::Session(link)) => {
+        Press::Accept(todo) => app.accept_todo(&todo),
+        Press::Do(kind) => app.execute_chat_action(ChatAction { id: "today".to_owned(), label: String::new(), kind }),
+        Press::Session(link) => {
             app.open_session(&link);
             app.sidebar.pinned = true;
         }
-        Some(Press::Node(id)) => {
+        Press::Node(id) => {
             app.select_node(&id);
             app.sidebar.tab = Tab::Chat;
             app.sidebar.pinned = true;
         }
-        Some(Press::Stop(link)) => app.stop_claude_session(&link.target_id, &link.session_id),
-        None => {}
+        Press::Stop(link) => app.stop_claude_session(&link.target_id, &link.session_id),
+    }
+}
+
+/// Рисует экран вместо карты. `false` — открыто что-то другое.
+pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
+    if !app.sidebar.shows(TODAY_ID) {
+        return false;
+    }
+    let now = Local::now().naive_local();
+    let mut pressed = None;
+    let mut limit = false;
+    page(app, ui, "Сегодня", &date_line(now), |app, ui| {
+        ScrollArea::vertical().id_salt("today_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            let columns = match ui.available_width() {
+                width if width >= 1100.0 => 4,
+                width if width >= 640.0 => 2,
+                _ => 1,
+            };
+            let (waits, works, done) = (waiting(app), working(app, now), accepted(app, now));
+            let titles = [format!("Ждут Вас: {}", waits.len()), format!("Работают: {}", works.len()), format!("Принято: {}", done.len())];
+            let mut lists = [Some((waits, "Всё разобрано.")), Some((works, "Сейчас никто не работает.")), Some((done, "Сегодня ещё ничего не принято."))];
+            ui.columns(columns, |columns| {
+                let count = columns.len();
+                for index in 0..4 {
+                    let ui = &mut columns[index % count];
+                    ui.push_id(index, |ui| match lists.get_mut(index).and_then(Option::take) {
+                        Some((items, empty)) => section(ui, &titles[index], |ui| render_items(ui, items, empty, &mut pressed)),
+                        None => section(ui, "Потрачено сегодня", |ui| limit = render_spending(ui, app)),
+                    });
+                }
+            });
+        });
+    });
+    // Минуты работы и расходы меняются сами.
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    if limit {
+        app.open_settings(Section::Agents);
+    }
+    if let Some(pressed) = pressed {
+        press(app, pressed);
     }
     true
 }
@@ -322,37 +381,19 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::sidebar::model::TODAY_ID;
     use crate::app::sidebar::result_report::{tests::app_with_consumer, Outcome, ResultReport};
     use crate::app::conversation::Marker;
-    use crate::app::test_support::viewport_input;
+    use crate::app::test_support::drawn;
 
     fn screen(app: &mut PolygramApp, width: f32) -> String {
-        let context = egui::Context::default();
-        polygram_canvas::register_inter_fonts(&context);
-        let mut shown = String::new();
-        for _ in 0..3 {
-            let mut input = viewport_input(false, false, [0.0, 0.0], [width, 900.0]);
-            input.screen_rect = Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 900.0)));
-            let mut output = context.run_ui(input, |ui| assert!(show(app, ui)));
-            output.textures_delta.clear();
-            shown.clear();
-            for clipped in &output.shapes {
-                if let egui::Shape::Text(text) = &clipped.shape {
-                    let right = text.pos.x + text.galley.rect.right();
-                    assert!(right <= width + 1.0, "{} вышел за край окна {width}", text.galley.text());
-                    shown += &format!("{}\n", text.galley.text());
-                }
-            }
-        }
-        shown
+        drawn(app, width, |app, ui| assert!(show(app, ui)))
     }
 
     #[test]
     fn waiting_result_moves_to_accepted() {
         let (mut app, directory) = app_with_consumer("today");
         app.select_node(TODAY_ID);
-        assert!(app.sidebar.shows_today() && app.sidebar.covers_map());
+        assert!(app.sidebar.shows(TODAY_ID) && app.sidebar.covers_map());
         assert!(screen(&mut app, 1600.0).contains("Всё разобрано."));
 
         app.sidebar.chats.get_mut("205").unwrap()[0].text += ": https://polygram.id/leads";
@@ -373,7 +414,7 @@ mod tests {
 
         // Экран не узел: сверка с картой его не сбрасывает.
         app.sidebar.selected_tree = Some(TODAY_ID.to_owned());
-        assert!(app.sidebar.shows_today());
+        assert!(app.sidebar.shows(TODAY_ID));
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove today directory");
     }

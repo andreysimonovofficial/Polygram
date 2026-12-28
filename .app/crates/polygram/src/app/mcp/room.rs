@@ -8,6 +8,7 @@ use polygram_core::NodeKind;
 use serde_json::{json, Value as JsonValue};
 
 use crate::app::sidebar::model::{AGENT_ROOT_ID, USER_ROOT_ID};
+use crate::app::sidebar::state::{ChatWidget, MessageRole};
 use crate::app::PolygramApp;
 
 /// Узел подписывает приложение: модель этих полей не видит и подменить не может.
@@ -77,6 +78,16 @@ impl Room {
         writes && entry.is_some_and(|(_, entry)| app.engine.hierarchy().object_metric(entry).direction == polygram_core::Direction::Result)
     }
 
+    fn attached_notes(&self, app: &PolygramApp) -> Vec<String> {
+        let messages = app.sidebar.chats.get(&self.node).into_iter().flatten();
+        let asked = messages.filter(|message| message.role == MessageRole::User && message.session_id.as_ref() == Some(&self.session));
+        let notes = asked.flat_map(|message| &message.widgets).filter_map(|widget| match widget {
+            ChatWidget::Note { id, quote: false, .. } => Some(id.clone()),
+            _ => None,
+        });
+        notes.collect()
+    }
+
     fn not_outside(&self, app: &PolygramApp) -> Result<(), String> {
         if app.sidebar.session(&self.node, &self.session).is_some_and(|session| session.outside) {
             return Err("Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned());
@@ -108,6 +119,8 @@ impl Room {
             }
             "find_notes" | "read_note" | "write_note" => {
                 params[super::notes::VISIBLE] = self.children.iter().chain([&self.node]).cloned().collect();
+                // Заметку, приложенную к сообщению, агент читает, но не меняет.
+                params[super::notes::ATTACHED] = json!(if method == "read_note" { self.attached_notes(app) } else { Vec::new() });
                 if method == "write_note" {
                     self.not_outside(app)?;
                     if text(params, "object_id").is_none() {

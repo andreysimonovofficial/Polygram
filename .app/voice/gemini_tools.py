@@ -125,7 +125,7 @@ _DECLARATIONS = [
     _tool(
         "send_message",
         "Передать текст от текущего узла в разрешённый чат другого узла. Получатель должен быть ребёнком/родителем либо потребителем Результата; приложение проверяет маршрут и запускает ответ Агента.",
-        {"target_id": {"type": "STRING"}, "text": {"type": "STRING"}, "event_id": {"type": "STRING"}},
+        {"target_id": {"type": "STRING"}, "text": {"type": "STRING"}, "event_id": {"type": "STRING"}, "todo_id": {"type": "STRING", "description": "Задача из заметки, которую получатель будет выполнять."}},
         ["target_id", "text"],
     ),
     _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),

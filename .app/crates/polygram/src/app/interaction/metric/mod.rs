@@ -198,7 +198,9 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
             ui.set_width(width - 40.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
-                kit::note(ui, format!("{side} процесса «{owner}»"));
+                let code = dialog.entry_id.as_ref().and_then(|entry| app.metric_code(&dialog.object_id, entry));
+                let code = code.map(|code| format!(" · ID {code}")).unwrap_or_default();
+                kit::note(ui, format!("{side} процесса «{owner}»{code}"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| close = close_button(ui));
             });
             let name = kit::field(ui, &mut dialog.draft.name, "Название показателя", style::semibold(18.0));

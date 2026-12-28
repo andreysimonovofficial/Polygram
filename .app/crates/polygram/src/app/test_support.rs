@@ -55,3 +55,25 @@ pub(crate) fn run_ui(
     output.textures_delta.clear();
     output
 }
+
+/// Рисует экран в окне заданной ширины и возвращает видимый текст. Текст за правым краем — ошибка.
+pub fn drawn(app: &mut PolygramApp, width: f32, mut draw: impl FnMut(&mut PolygramApp, &mut egui::Ui)) -> String {
+    let context = egui::Context::default();
+    polygram_canvas::register_inter_fonts(&context);
+    let mut shown = String::new();
+    for _ in 0..3 {
+        let mut input = viewport_input(false, false, [0.0, 0.0], [width, 900.0]);
+        input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, 900.0)));
+        let mut output = context.run_ui(input, |ui| draw(app, ui));
+        output.textures_delta.clear();
+        shown.clear();
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let right = text.pos.x + text.galley.rect.right();
+                assert!(right <= width + 1.0, "{} вышел за край окна {width}", text.galley.text());
+                shown += &format!("{}\n", text.galley.text());
+            }
+        }
+    }
+    shown
+}

@@ -104,6 +104,8 @@ pub struct SendMessageArgs {
     /// Получатель из списка recipients инструмента get_workspace.
     pub target_id: String,
     pub text: String,
+    /// Задача из заметки, которую этот получатель будет выполнять.
+    pub todo_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

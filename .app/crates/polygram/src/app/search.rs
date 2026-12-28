@@ -2,7 +2,7 @@
 
 use polygram_core::{NodeKind, ObjectGeom};
 
-use super::{design, PolygramApp};
+use super::{design, sidebar::catalog::TargetKind, PolygramApp};
 
 /// Временное состояние окна поиска; запрос не сохраняется между запусками.
 #[derive(Default)]
@@ -74,7 +74,11 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                 design::muted(ui, theme, "Нажмите на результат, чтобы центрировать камеру.");
                 ui.add_space(10.0);
                 let results = matching_objects(&app.canvas.objects, &app.search.query);
-                if results.is_empty() {
+                let catalog = app.sidebar.catalog.clone();
+                // Показателей много: они появляются, когда их ищут.
+                let query = app.search.query.trim();
+                let metrics = if query.is_empty() { Vec::new() } else { catalog.find(query, TargetKind::Metric) };
+                if results.is_empty() && metrics.is_empty() {
                     design::empty_state(ui, theme, "Ничего не найдено");
                 }
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -92,6 +96,13 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                         );
                         if response.clicked() {
                             selected = Some(object.id.clone());
+                        }
+                        ui.add_space(4.0);
+                    }
+                    for metric in metrics.into_iter().take(100) {
+                        let text = egui::RichText::new(format!("Показатель · {} · #{}", metric.name, metric.id)).size(13.0).color(theme.text);
+                        if ui.selectable_label(false, text).on_hover_text(catalog.place(metric)).clicked() {
+                            selected = catalog.owner(&metric.id).map(|owner| owner.id.clone());
                         }
                         ui.add_space(4.0);
                     }

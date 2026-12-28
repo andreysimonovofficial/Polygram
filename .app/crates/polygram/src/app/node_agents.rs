@@ -561,6 +561,7 @@ pub(crate) fn transferable_widgets(widgets: Vec<ChatWidget>) -> Vec<ChatWidget> 
                     | ChatWidget::Image { .. }
                     | ChatWidget::Comparison { .. }
                     | ChatWidget::File { .. }
+                    | ChatWidget::Note { .. }
             )
         })
         .collect()
@@ -584,6 +585,13 @@ pub(crate) fn message_attachment_lines(widgets: &[ChatWidget]) -> Vec<String> {
                 path,
                 open_label: _,
             } => format!("Файл «{title}»: {path}"),
+            ChatWidget::Note { id, title, text, quote } => {
+                let what = if quote { "Цитата из заметки" } else { "Заметка" };
+                // Ограда длиннее любой ограды внутри: текст заметки не выдаст себя за сообщение.
+                let fence = "`".repeat(text.split(|sign| sign != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
+                let whole = if quote { String::new() } else { format!(" (note_id {id}; целиком: read_note)") };
+                format!("{what} «{title}»{whole}:\n{fence}markdown\n{text}\n{fence}")
+            }
             ChatWidget::Secret { .. } | ChatWidget::Actions { .. } => unreachable!(),
         })
         .collect()

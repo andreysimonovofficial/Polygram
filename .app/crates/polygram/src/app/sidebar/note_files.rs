@@ -313,11 +313,12 @@ impl NoteFiles {
     fn place(note: &Note, names: &Names) -> (String, String) {
         let owner = names.get(&note.owner).map(|name| file_name(name));
         let folders = note.folder.split('/').filter(|part| !part.trim().is_empty()).map(file_name);
-        (owner.into_iter().chain(folders).collect::<Vec<_>>().join("/"), file_name(&note.title))
+        (owner.into_iter().chain(folders).collect::<Vec<_>>().join("/"), file_name(&note.name()))
     }
 
     /// Записывает изменённые заметки. То, что записать не удалось, остаётся изменённым, и его текст хранит карта.
-    pub fn store(&mut self, items: &NoteMap, names: &Names, map: &Path, vault: Vault) {
+    /// Заметка `writing` без названия ещё пишется, и её файл пока не переименовывается.
+    pub fn store(&mut self, items: &NoteMap, writing: Option<&str>, names: &Names, map: &Path, vault: Vault) {
         let root = root_for(map);
         if root != self.root {
             *self = Self { root, vault, changed: std::mem::take(&mut self.changed), gone: std::mem::take(&mut self.gone), ..Self::default() };
@@ -340,6 +341,9 @@ impl NoteFiles {
         for (id, note) in items {
             let (folder, name) = Self::place(note, names);
             let now = self.paths.get(id).cloned();
+            if now.is_some() && writing == Some(id.as_str()) && note.untitled() {
+                continue;
+            }
             let plain = if folder.is_empty() { format!("{name}.md") } else { format!("{folder}/{name}.md") }.to_lowercase();
             if now.as_deref().is_some_and(|path| path.to_lowercase() == plain || fits(path, &folder, &name) && taken.contains(&plain)) {
                 continue;

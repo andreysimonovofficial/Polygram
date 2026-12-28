@@ -10,9 +10,11 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{markdown::Link, model::USER_ROOT_ID, note_files::{Names, NoteFiles, Vault, ATTACHMENTS}};
+use super::{markdown::Link, model::USER_ROOT_ID, note_files::{Names, NoteFiles, Vault, ATTACHMENTS}, note_orders, sessions::SessionLink};
 use crate::app::id::unique_id;
 
+/// Заметка, которой не дали названия, показывается по первой строке.
+pub const UNTITLED: &str = "Без названия";
 /// Больше бывают только случайно попавшие в папку данные.
 pub(super) const MAX_NOTE: u64 = 2 * 1024 * 1024;
 const MAX_FILE: u64 = 200 * 1024 * 1024;
@@ -31,6 +33,17 @@ pub struct Note {
     pub changed: DateTime<Utc>,
 }
 
+impl Note {
+    pub fn untitled(&self) -> bool {
+        self.title == UNTITLED
+    }
+
+    /// Название для человека.
+    pub fn name(&self) -> String {
+        self.untitled().then(|| note_orders::first_line(&self.text)).flatten().unwrap_or_else(|| self.title.clone())
+    }
+}
+
 /// Заметки лежат в `Arc`: сохранение и сверка карты не копируют их текст.
 pub type NoteMap = BTreeMap<String, Arc<Note>>;
 
@@ -38,6 +51,16 @@ pub type NoteMap = BTreeMap<String, Arc<Note>>;
 pub enum Asked {
     Import { owner: String },
     Attach { note: String },
+    /// Нажатая отметка отдела, процесса или показателя.
+    Mark(String),
+    /// Версии заметки, а без неё удалённые заметки.
+    History { note: Option<String> },
+    /// Передать Поли одно поручение или все новые.
+    Send { note: String, only: Option<Range<usize>> },
+    /// Принять работу по задаче.
+    Accept(String),
+    /// Открыть чат, где выполняют задачу; `answer` — сразу писать ответ.
+    Work { link: SessionLink, answer: bool },
     Follow { link: Link, note: Option<String> },
 }
 
@@ -46,6 +69,15 @@ struct Index {
     revision: Option<u64>,
     titles: HashMap<String, Vec<String>>,
     linked_from: HashMap<String, Vec<String>>,
+    /// Заметки, где отмечен этот узел или показатель.
+    marked: BTreeMap<String, Vec<String>>,
+}
+
+/// Отметки одной заметки. Разбор текста дорог, поэтому при наборе читается только изменившаяся заметка.
+struct Marks {
+    changed: DateTime<Utc>,
+    size: usize,
+    marks: Vec<String>,
 }
 
 #[derive(Default)]
@@ -53,12 +85,18 @@ pub struct Notes {
     items: NoteMap,
     revision: u64,
     index: Index,
-    found: Option<((u64, String, String), Vec<String>)>,
+    marks: HashMap<String, Marks>,
+    found: Option<((u64, String, String, Vec<String>), Vec<String>)>,
     pub(super) open: Option<String>,
     pub(super) query: String,
+    /// Показать только заметки с этой отметкой.
+    pub(super) filter: Option<String>,
     /// Поставить курсор в текст открытой заметки.
     pub(super) focus: bool,
     pub(super) title_input: String,
+    /// Заметка, которую сейчас набирают; `writing_now` ставит редактор в каждом кадре.
+    writing: Option<String>,
+    pub(super) writing_now: Option<String>,
     pub(super) confirm_delete: bool,
     /// Итог загрузки или ошибка вложения.
     pub notice: String,
@@ -80,7 +118,7 @@ pub struct Imported {
 
 pub(super) fn clean_title(title: &str) -> String {
     let title = title.replace(['[', ']', '|', '\n', '\r'], " ");
-    if title.trim().is_empty() { "Без названия".to_owned() } else { title.trim().to_owned() }
+    if title.trim().is_empty() { UNTITLED.to_owned() } else { title.trim().to_owned() }
 }
 
 /// Содержимое каждой ссылки `[[…]]`.
@@ -133,7 +171,7 @@ impl Notes {
     }
 
     pub fn store(&mut self, names: &Names, map: &Path, vault: Vault) {
-        self.disk.store(&self.items, names, map, vault);
+        self.disk.store(&self.items, self.writing.as_deref(), names, map, vault);
         self.files = self.disk.root().join(ATTACHMENTS);
         if !self.disk.error.is_empty() {
             self.notice.clone_from(&self.disk.error);
@@ -147,9 +185,17 @@ impl Notes {
     }
 
     pub fn tick(&mut self, ctx: &egui::Context, names: &Names, beside_map: &Path) {
+        // Файл заметки без названия называется по первой строке, но только когда её дописали.
+        let now = self.writing_now.take();
+        if self.writing != now {
+            let before = std::mem::replace(&mut self.writing, now);
+            if let Some(id) = before.filter(|id| self.get(id).is_some_and(Note::untitled)) {
+                self.disk.changed.entry(id).or_insert(false);
+            }
+        }
         for (id, note) in self.disk.outside(ctx, &self.items, names) {
             if self.open.as_ref() == Some(&id) {
-                self.title_input.clone_from(&note.title);
+                self.title_input = if note.untitled() { String::new() } else { note.title.clone() };
             }
             self.set(id, Some(Arc::new(note)));
         }
@@ -202,7 +248,7 @@ impl Notes {
     }
 
     pub fn show(&mut self, id: &str) {
-        self.title_input = self.get(id).map(|note| note.title.clone()).unwrap_or_default();
+        self.title_input = self.get(id).filter(|note| !note.untitled()).map(|note| note.title.clone()).unwrap_or_default();
         self.open = Some(id.to_owned());
         self.focus = false;
         self.confirm_delete = false;
@@ -229,7 +275,7 @@ impl Notes {
         for (id, note) in &self.items {
             titles.entry(note.title.to_lowercase()).or_default().push(id.clone());
         }
-        self.index = Index { revision: Some(self.revision), titles, linked_from: HashMap::new() };
+        self.index = Index { revision: Some(self.revision), titles, ..Index::default() };
         let mut linked_from: HashMap<String, Vec<String>> = HashMap::new();
         for (id, note) in &self.items {
             let targets: HashSet<String> =
@@ -239,6 +285,32 @@ impl Notes {
             }
         }
         self.index.linked_from = linked_from;
+        self.marks.retain(|id, _| self.items.contains_key(id));
+        for (id, note) in &self.items {
+            let read = || Marks { changed: note.changed, size: note.text.len(), marks: note_orders::marked(&note.text) };
+            let known = self.marks.entry(id.clone()).or_insert_with(read);
+            if known.changed != note.changed || known.size != note.text.len() {
+                *known = read();
+            }
+            for mark in &known.marks {
+                self.index.marked.entry(mark.clone()).or_default().push(id.clone());
+            }
+        }
+    }
+
+    /// Отметки, которые есть в заметках, и сами заметки.
+    pub fn marked(&mut self) -> &BTreeMap<String, Vec<String>> {
+        self.refresh();
+        &self.index.marked
+    }
+
+    /// Узел или показатель переименовали: в заметках его отметка называется так же.
+    pub fn rename_mentions(&mut self, mark: &str, name: &str) {
+        for id in self.marked().get(mark).cloned().unwrap_or_default() {
+            if let Some(text) = self.get(&id).and_then(|note| note_orders::rename(&note.text, mark, name)) {
+                self.write(&id, text);
+            }
+        }
     }
 
     /// Из одноимённых заметок ближе та, чья папка указана в ссылке, затем заметка того же узла и папки.
@@ -297,22 +369,29 @@ impl Notes {
         }
     }
 
-    /// Заметки узла, у «Я» — всей карты: сначала совпавшие названием, затем недавно изменённые.
-    pub(super) fn list(&mut self, owner: &str) -> &[String] {
-        let key = (self.revision, owner.to_owned(), self.query.trim().to_lowercase());
+    /// Заметки узла и те, где он отмечен; у «Я» — всей карты: сначала совпавшие названием, затем недавно изменённые.
+    /// `marks` — номера, под которыми отмечают узел.
+    pub(super) fn list(&mut self, owner: &str, marks: &[String]) -> &[String] {
+        let key = (self.revision, owner.to_owned(), self.query.trim().to_lowercase(), marks.to_vec());
         if self.found.as_ref().is_none_or(|(known, _)| *known != key) {
-            let ids = self.search(&key.2, |note| owner == USER_ROOT_ID || note.owner == owner);
+            let index = self.marked();
+            let marked: HashSet<String> = marks.iter().filter_map(|mark| index.get(mark)).flatten().cloned().collect();
+            let ids = self.search_by(&key.2, |id, note| owner == USER_ROOT_ID || note.owner == owner || marked.contains(id));
             self.found = Some((key, ids));
         }
         self.found.as_ref().map_or(&[], |(_, ids)| ids)
     }
 
     pub fn search(&self, query: &str, allowed: impl Fn(&Note) -> bool) -> Vec<String> {
+        self.search_by(query, |_, note| allowed(note))
+    }
+
+    fn search_by(&self, query: &str, allowed: impl Fn(&str, &Note) -> bool) -> Vec<String> {
         let query = query.trim().to_lowercase();
         let mut found: Vec<_> = self
             .items
             .iter()
-            .filter(|(_, note)| allowed(note))
+            .filter(|(id, note)| allowed(id, note))
             .filter_map(|(id, note)| {
                 let by_title = note.title.to_lowercase().contains(&query);
                 (by_title || note.text.to_lowercase().contains(&query)).then_some((by_title, note.changed, id))
@@ -486,7 +565,7 @@ mod tests {
         notes.add("b", "Цены соседа", "");
         notes.query = "цены".to_owned();
         let titles = |notes: &mut Notes, owner: &str| -> Vec<String> {
-            let ids = notes.list(owner).to_vec();
+            let ids = notes.list(owner, &[]).to_vec();
             ids.iter().map(|id| notes.get(id).unwrap().title.clone()).collect()
         };
         assert_eq!(titles(&mut notes, "a"), ["Цены", "Склад"]);

@@ -355,9 +355,12 @@ impl PolygramApp {
             return Ok(false);
         }
         let history = self.node_text_history(target_id, true);
-        let text = message_text(&incoming);
+        let mut text = message_text(&incoming);
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
+        if target_id == AGENT_ROOT_ID {
+            text += &self.note_orders_context(&session_id);
+        }
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         // В звонке отвечает быстрая модель: собеседники не ждут запуска Claude Code.
         if self.sidebar.node_config(target_id).claude.enabled && !self.speaks_in_call(target_id, &session_id) {

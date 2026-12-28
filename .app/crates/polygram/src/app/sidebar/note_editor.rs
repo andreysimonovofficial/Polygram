@@ -12,8 +12,10 @@ use egui_lucide::Lucide;
 
 use super::{
     markdown::Link,
+    note_mention::{self, Marks},
     note_text::{self, Block, Insert, Line, Look, Paragraph, Role},
     style,
+    todo::Stage,
 };
 use crate::app::design::context_menu_item;
 
@@ -26,6 +28,7 @@ pub(super) type Picture = Option<(egui::TextureId, Vec2)>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Command {
+    Mention,
     Wrap(&'static str),
     Clear,
     Paragraph(Paragraph),
@@ -68,6 +71,7 @@ const INSERT: [Item; 6] = [
 ];
 const GROUPS: [(&str, Lucide, &[Item]); 3] =
     [("Форматирование", Lucide::Type, &FORMAT), ("Абзац", Lucide::Pilcrow, &PARAGRAPH), ("Вставка", Lucide::Plus, &INSERT)];
+const MENTION: &str = "Отметить отдел, процесс, показатель";
 const PLAIN: [Item; 4] = [
     ("Вырезать", Lucide::Scissors, Command::Cut),
     ("Копировать", Lucide::Copy, Command::Copy),
@@ -113,6 +117,14 @@ fn select(ctx: &egui::Context, id: Id, text: &str, range: &Range<usize>) {
 /// Ставит курсор в конец заметки.
 pub(super) fn focus_end(ctx: &egui::Context, id: Id, text: &str) {
     select(ctx, id, text, &(text.len()..text.len()));
+    ctx.memory_mut(|memory| memory.request_focus(id));
+}
+
+/// Кнопка «Отметить»: ставит «@» у курсора, и список открывается сам.
+pub(super) fn begin_mention(ctx: &egui::Context, id: Id, text: &mut String) {
+    let at = selection(ctx, id, text).map_or(text.len(), |range| range.end);
+    let at = note_mention::begin(text, at);
+    select(ctx, id, text, &(at..at));
     ctx.memory_mut(|memory| memory.request_focus(id));
 }
 
@@ -171,7 +183,7 @@ fn format(look: Look, role: &Role, block: &Block, size: f32) -> TextFormat {
 }
 
 /// Раскладка всего текста. Знаки разметки видны только в строках `active`.
-fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, size: f32, width: f32, picture: &dyn Fn(&str) -> Picture) -> LayoutJob {
+fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, size: f32, width: f32, picture: &dyn Fn(&str) -> Picture, done: &dyn Fn(&str) -> bool) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     job.break_on_newline = true;
@@ -180,6 +192,9 @@ fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, size: f32, 
         let mut end = format(Look::default(), &Role::Text, &line.block, size);
         for piece in &line.pieces {
             let mut format = format(piece.look, &piece.role, &line.block, size);
+            if matches!(&piece.role, Role::Mention(mark) if done(mark)) {
+                format.color = style::TEXT_MUTED;
+            }
             let hidden = piece.role == Role::Hidden || piece.role == Role::Mark && !shown;
             if piece.role == Role::Lead {
                 format.color = Color32::TRANSPARENT;
@@ -238,7 +253,7 @@ fn keys(ui: &Ui, text: &mut String, range: &Range<usize>) -> Option<Range<usize>
     Some(new)
 }
 
-pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str, find: &mut dyn FnMut(&str) -> Picture) -> Output {
+pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str, find: &mut dyn FnMut(&str) -> Picture, marks: Marks<'_>) -> Output {
     let mut result = Output::default();
     let ctx = ui.ctx().clone();
     let menu_id = id.with("menu");
@@ -246,7 +261,8 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     let focused = ctx.memory(|memory| memory.has_focus(id));
     if focused && menu.is_none() {
         if let Some(range) = selection(&ctx, id, text) {
-            if let Some(new) = keys(ui, text, &range) {
+            let named = note_mention::keys(ui, id, text, &range, marks.catalog).map(|at| at..at);
+            if let Some(new) = named.or_else(|| keys(ui, text, &range)) {
                 select(&ctx, id, text, &new);
                 result.changed = true;
             }
@@ -269,7 +285,7 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         if known.0 != buffer.as_str() {
             *known = (buffer.as_str().to_owned(), note_text::parse(buffer.as_str()));
         }
-        let job = layout(&known.0, &known.1, active.as_ref(), size, width, &picture);
+        let job = layout(&known.0, &known.1, active.as_ref(), size, width, &picture, &|mark| marks.stage(mark) == Some(Stage::Done));
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     let output = TextEdit::multiline(text)
@@ -394,6 +410,29 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         let inside = local.y >= from.top() && local.y <= to.bottom() && (from.top() != to.top() || (from.left()..=to.right()).contains(&local.x));
         (inside && (open || matches!(piece.role, Role::Mention(_)))).then(|| piece.role.clone())
     });
+    // У отметки видно, что с поручением: ждёт человека или уже сделано.
+    for (index, line) in known.iter().enumerate() {
+        for piece in &line.pieces {
+            let Role::Mention(mark) = &piece.role else { continue };
+            if marks.stage(mark) == Some(Stage::Waiting) {
+                let end = place(starts[index] + text[line.range.start..piece.range.end].chars().count());
+                if end.bottom() >= clip.top() && end.top() <= clip.bottom() {
+                    painter.circle_filled(egui::pos2(end.left() + 2.0, end.center().y - size * 0.6), 3.5, style::LIVE_RED);
+                }
+            }
+        }
+    }
+
+    if menu.is_none() {
+        let caret = after.as_ref().map_or(Rect::NOTHING, |range| place(text[..range.start].chars().count()));
+        if let Some(at) = note_mention::show(ui, id, text, after.as_ref(), response.has_focus(), caret, marks.catalog) {
+            select(&ctx, id, text, &(at..at));
+            ctx.memory_mut(|memory| memory.request_focus(id));
+            result.changed = true;
+            return result;
+        }
+    }
+
     if let Some(role) = pressed {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
         let target = match &role {
@@ -453,6 +492,10 @@ fn run(ctx: &egui::Context, id: Id, text: &mut String, range: Range<usize>, comm
     }
     let was = text.clone();
     let new = match command {
+        Command::Mention => {
+            let at = note_mention::begin(text, range.end);
+            at..at
+        }
         Command::Wrap(marker) => note_text::toggle(text, range, marker),
         Command::Clear => note_text::clear(text, range),
         Command::Paragraph(kind) => note_text::paragraph(text, range, kind),
@@ -500,13 +543,20 @@ fn render_menu(ui: &Ui, id: Id, menu: &mut Menu) -> (Option<Command>, bool) {
     };
     let margin = theme.menu_frame_margin.sum() + Vec2::splat(2.0 * theme.menu_frame_stroke_width);
     let mut picked = None;
-    let main_width = width(&mut GROUPS.iter().map(|group| group.0).chain(PLAIN.iter().map(|item| item.0))) + 20.0;
-    let main_size = Vec2::new(main_width, height * (GROUPS.len() + PLAIN.len()) as f32) + margin;
+    let main_width = width(&mut GROUPS.iter().map(|group| group.0).chain(PLAIN.iter().map(|item| item.0)).chain([MENTION])) + 20.0;
+    let main_size = Vec2::new(main_width, height * (1 + GROUPS.len() + PLAIN.len()) as f32) + margin;
     let pos = menu.pos.min(screen.max - main_size).max(screen.min);
     let mut rows = Vec::new();
     let main = egui::Area::new(id.with("main")).order(egui::Order::Foreground).fixed_pos(pos).constrain(false).show(ui.ctx(), |ui| {
         frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let mention = context_menu_item(ui, &theme, MENTION, Lucide::AtSign, main_width, height);
+            if mention.hovered() {
+                menu.group = None;
+            }
+            if mention.clicked() {
+                picked = Some(Command::Mention);
+            }
             for (index, (name, icon, _)) in GROUPS.iter().enumerate() {
                 let row = context_menu_item(ui, &theme, name, *icon, main_width, height);
                 ui.painter().text(row.rect.right_center() - Vec2::new(padding.x, 0.0), egui::Align2::RIGHT_CENTER, ">", button.clone(), Color32::WHITE);
@@ -565,6 +615,7 @@ pub(super) fn load(ctx: &egui::Context, cache: &mut super::state::SidebarState, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::sidebar::catalog::Catalog;
 
     struct Page {
         ctx: egui::Context,
@@ -588,7 +639,7 @@ mod tests {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 700.0))), events, ..Default::default() };
             let (text, output, found) = (&mut self.text, &mut self.output, &mut self.found);
             let mut full = self.ctx.run_ui(input, |ui| {
-                *output = show(ui, Id::new("note"), text, 14.0, "", &mut |_| None);
+                *output = show(ui, Id::new("note"), text, 14.0, "", &mut |_| None, Marks { catalog: &Catalog::default(), stages: &Default::default() });
             });
             found.clear();
             for shape in &full.shapes {
@@ -645,7 +696,7 @@ mod tests {
         let text = "## Цель\n**важно** и [@Склад](polygram:370)";
         let lines = note_text::parse(text);
         let widths = |active: Option<Range<usize>>| {
-            let job = layout(text, &lines, active.as_ref(), 14.0, 900.0, &|_| None);
+            let job = layout(text, &lines, active.as_ref(), 14.0, 900.0, &|_| None, &|_| false);
             let galley = page.ctx.fonts_mut(|fonts| fonts.layout_job(job));
             assert_eq!(galley.job.text, text);
             galley.rows.iter().map(|row| row.rect().size()).collect::<Vec<_>>()
@@ -667,7 +718,7 @@ mod tests {
             assert!(page.found.iter().any(|text| text == name), "{name}: {:?}", page.found);
         }
         let height = 12.0 + 10.0;
-        page.frame(vec![Event::PointerMoved(egui::pos2(60.0, height + 30.0))]);
+        page.frame(vec![Event::PointerMoved(egui::pos2(60.0, height + 60.0))]);
         page.frame(Vec::new());
         page.frame(Vec::new());
         assert!(page.found.iter().any(|text| text == "Заголовок 2"), "{:?}", page.found);

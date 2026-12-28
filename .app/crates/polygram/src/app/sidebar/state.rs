@@ -11,6 +11,7 @@ use crate::app::claude::{ClaudeLink, ClaudeStep};
 use crate::app::meetings::{is_meeting, Draft, Meeting};
 
 use super::{
+    catalog::Catalog,
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, ChatSession, SessionInitiator, SessionLink, SessionStatus, NEW_TITLE},
@@ -171,6 +172,14 @@ pub enum ChatActionKind {
     OpenTodo {
         target_id: String,
     },
+    OpenNote {
+        note_id: String,
+    },
+    /// Ответить агенту одной кнопкой.
+    Reply {
+        target_id: String,
+        text: String,
+    },
     RepeatInBranch {
         target_id: String,
         event_id: String,
@@ -239,6 +248,13 @@ pub enum ChatWidget {
         title: String,
         path: String,
         open_label: String,
+    },
+    /// Заметка или цитата из неё. Текст виден агенту сразу, целиком он читает её по `id`.
+    Note {
+        id: String,
+        title: String,
+        text: String,
+        quote: bool,
     },
     Secret {
         title: String,
@@ -359,6 +375,7 @@ pub struct SidebarSnapshot {
     pub note_root: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub note_files: BTreeMap<String, String>,
+    pub metric_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unread: BTreeSet<String>,
     /// Чат развёрнут на весь экран, древо скрыто.
@@ -396,6 +413,7 @@ impl Default for SidebarSnapshot {
             notes: NoteMap::new(),
             note_root: String::new(),
             note_files: BTreeMap::new(),
+            metric_ids: BTreeMap::new(),
             unread: BTreeSet::new(),
             full: false,
             tree_hidden: false,
@@ -437,6 +455,21 @@ pub struct SidebarState {
     /// Результаты, отмеченные исполнителем до конца ответа.
     pub pending_results: Vec<super::result_report::PendingResult>,
     pub notes: Notes,
+    /// Видимые номера показателей по их внутреннему имени.
+    pub metric_ids: BTreeMap<String, String>,
+    /// Отделы, процессы и показатели, которые можно отметить знаком «@».
+    pub catalog: std::sync::Arc<Catalog>,
+    /// Карту или номера заменили целиком.
+    pub catalog_stale: bool,
+    pub quick_note: Option<super::notes_screen::Quick>,
+    pub note_history: Option<super::note_history::History>,
+    /// Новая задача на экране «Задачи» и кому она.
+    pub task_input: String,
+    pub task_owner: Option<String>,
+    pub task_owner_query: String,
+    pub frozen_open: bool,
+    /// Планы Поли, на которые человек ответил «Не сейчас».
+    pub declined_plans: BTreeSet<String>,
     /// Чаты с непрочитанным ответом: белая точка в древе.
     pub unread: BTreeSet<String>,
     /// Нажатая в чате ссылка.
@@ -469,6 +502,7 @@ pub struct SidebarState {
     pub composer: String,
     /// Локальные файлы, выбранные для следующего сообщения.
     pub pending_attachments: Vec<ChatWidget>,
+    pub attach: Option<super::attach::Attach>,
     /// Если задано, composer отправляет сообщение от текущего узла разрешённому получателю.
     pub outgoing_target: Option<String>,
     /// Выделенная строка списка получателей под «@».
@@ -481,6 +515,7 @@ pub struct SidebarState {
     pub focus_composer: bool,
     /// Сколько дел ждут человека на экране «Сегодня».
     pub today_waiting: usize,
+    pub tasks_waiting: usize,
     /// Сообщение Процесса, которое отмечают как результат.
     pub result_report: Option<super::result_report::ResultReport>,
     pub branch_draft: Option<super::branch::BranchDraft>,
@@ -515,6 +550,16 @@ impl Default for SidebarState {
             internet_backups: false,
             pending_results: Vec::new(),
             notes: Notes::default(),
+            metric_ids: BTreeMap::new(),
+            catalog: std::sync::Arc::default(),
+            catalog_stale: false,
+            quick_note: None,
+            note_history: None,
+            task_input: String::new(),
+            task_owner: None,
+            task_owner_query: String::new(),
+            frozen_open: false,
+            declined_plans: BTreeSet::new(),
             unread: BTreeSet::new(),
             follow: None,
             full: false,
@@ -536,12 +581,14 @@ impl Default for SidebarState {
             description_input: String::new(),
             composer: String::new(),
             pending_attachments: Vec::new(),
+            attach: None,
             outgoing_target: None,
             mention_index: 0,
             mention_closed: None,
             forward_message: None,
             focus_composer: false,
             today_waiting: 0,
+            tasks_waiting: 0,
             result_report: None,
             branch_draft: None,
             secret_inputs: BTreeMap::new(),
@@ -1016,18 +1063,18 @@ impl SidebarState {
         self.pinned || self.process_preview || self.full
     }
 
-    /// Экран «Сегодня» или развёрнутый чат занимает место карты.
+    /// Экран вроде «Сегодня» или развёрнутый чат занимает место карты.
     pub fn covers_map(&self) -> bool {
-        self.full || self.shows_today()
+        self.full || self.meeting_draft.is_none() && self.selected_tree.as_deref().is_some_and(super::model::is_screen_id)
     }
 
-    pub fn shows_today(&self) -> bool {
-        self.meeting_draft.is_none() && self.selected_tree.as_deref() == Some(super::model::TODAY_ID)
+    pub fn shows(&self, screen: &str) -> bool {
+        self.meeting_draft.is_none() && self.selected_tree.as_deref() == Some(screen)
     }
 
     /// Открыто окно, в котором мог остаться недописанный текст.
     pub fn editing_in_window(&self) -> bool {
-        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || !self.todo_input.trim().is_empty()
+        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || self.quick_note.is_some() || !self.todo_input.trim().is_empty() || !self.task_input.trim().is_empty()
     }
 
     pub fn snapshot(&self) -> SidebarSnapshot {
@@ -1038,7 +1085,7 @@ impl SidebarState {
             tree_width: self.tree_width,
             process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
-            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id) && !is_meeting(id) && id != super::model::TODAY_ID),
+            selected_process: self.selected_tree.clone().filter(|id| !super::model::is_root_id(id) && !is_meeting(id) && !super::model::is_screen_id(id)),
             expanded: self.expanded.clone(),
             execution_open: true,
             proof_open: true,
@@ -1055,6 +1102,7 @@ impl SidebarState {
             notes: self.notes.items().clone(),
             note_root: self.notes.disk.root().to_string_lossy().into_owned(),
             note_files: self.notes.disk.paths().clone(),
+            metric_ids: self.metric_ids.clone(),
             unread: self.unread.clone(),
             full: self.full,
             tree_hidden: self.tree_hidden,
@@ -1089,6 +1137,8 @@ impl SidebarState {
         self.claude_own_key = snapshot.claude_own_key;
         self.internet_backups = snapshot.internet_backups;
         self.notes.replace(snapshot.notes);
+        self.metric_ids = snapshot.metric_ids;
+        self.catalog = std::sync::Arc::default();
         self.unread = snapshot.unread;
         self.full = snapshot.full;
         self.tree_hidden = snapshot.tree_hidden;

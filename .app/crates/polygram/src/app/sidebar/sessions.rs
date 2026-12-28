@@ -163,6 +163,7 @@ fn session_title(text: &str, widgets: &[ChatWidget]) -> String {
             .find_map(|widget| match widget {
                 ChatWidget::Image { title, .. }
                 | ChatWidget::Comparison { title, .. }
+                | ChatWidget::Note { title, .. }
                 | ChatWidget::File { title, .. } => Some(title.clone()),
                 _ => None,
             })

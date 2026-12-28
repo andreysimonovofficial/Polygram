@@ -7,7 +7,7 @@ use egui::{
 use polygram_core::ObjectGeom;
 
 use super::{
-    model::{SidebarNode, SidebarNodeKind, TODAY_ID, build_tree, flatten_visible},
+    model::{SidebarNode, SidebarNodeKind, NOTES_ID, TASKS_ID, TODAY_ID, build_tree, flatten_visible},
     state::SidebarState,
     style, text,
 };
@@ -65,8 +65,19 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            if render_today(ui, state) {
-                                action = Some(TreeAction { object_id: TODAY_ID.to_owned(), kind: SidebarNodeKind::Today });
+                            if line(ui, state, false, "square-pen", "Быстрая заметка", "Alt+N") && state.quick_note.is_none() {
+                                state.quick_note = Some(Default::default());
+                            }
+                            // Число показывает, сколько ждёт человека.
+                            let count = |count: usize| if count > 0 { count.to_string() } else { String::new() };
+                            for (id, icon, name, waits) in [
+                                (TODAY_ID, "sun", "Сегодня", count(state.today_waiting)),
+                                (NOTES_ID, "notebook-pen", "Заметки", String::new()),
+                                (TASKS_ID, "list-checks", "Задачи", count(state.tasks_waiting)),
+                            ] {
+                                if line(ui, state, state.shows(id), icon, name, &waits) {
+                                    action = Some(TreeAction { object_id: id.to_owned(), kind: SidebarNodeKind::Screen });
+                                }
                             }
                             ui.add_space(6.0);
                             // Совещания стоят над древом: они не входят в иерархию.
@@ -236,10 +247,9 @@ fn check(state: &mut SidebarState, node: &SidebarNode) {
     }
 }
 
-/// Первая строка: экран, где собрано всё, что ждёт человека.
-fn render_today(ui: &mut Ui, state: &SidebarState) -> bool {
+/// Строка над древом: экран или действие, справа число либо клавиши.
+fn line(ui: &mut Ui, state: &SidebarState, selected: bool, icon_name: &str, name: &str, right: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
-    let selected = state.shows_today();
     let active = selected || response.hovered();
     if active {
         ui.painter().rect_filled(rect, CornerRadius::same(4), if selected { style::HOVER_BG } else { style::INPUT_BG });
@@ -248,14 +258,16 @@ fn render_today(ui: &mut Ui, state: &SidebarState) -> bool {
         ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
     }
     let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
-    style::paint_icon(ui, icon, "sun", style::TEXT_SECONDARY);
-    let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(40.0, 0.0));
-    text::paint_single_line(ui, label, "Сегодня", style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
-    if state.today_waiting > 0 {
-        let count = Rect::from_min_max(egui::pos2(rect.right() - 40.0, rect.top()), rect.max - Vec2::new(8.0, 0.0));
-        text::paint_single_line_right(ui, count, &state.today_waiting.to_string(), style::semibold(12.0), style::TEXT);
+    style::paint_icon(ui, icon, icon_name, style::TEXT_SECONDARY);
+    let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if right.is_empty() { 8.0 } else { 50.0 }, 0.0));
+    text::paint_single_line(ui, label, name, style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
+    if !right.is_empty() {
+        let place = Rect::from_min_max(egui::pos2(rect.right() - 50.0, rect.top()), rect.max - Vec2::new(8.0, 0.0));
+        let number = right.bytes().all(|sign| sign.is_ascii_digit());
+        let (font, color) = if number { (style::semibold(12.0), style::TEXT) } else { (style::regular(11.0), style::TEXT_DIM) };
+        text::paint_single_line_right(ui, place, right, font, color);
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сегодня"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     // Пока отмечают состав Совещания, древо занято галочками.
     response.on_hover_cursor(CursorIcon::PointingHand).clicked() && state.meeting_draft.is_none()
 }

@@ -69,6 +69,44 @@ pub struct TodoItem {
     pub remind: Option<NaiveDateTime>,
     #[serde(skip_serializing_if = "TodoState::is_open")]
     pub state: TodoState,
+    /// Заметка, поручение из которой стало этой задачей.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Чат, где задачу выполняют.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<SessionLink>,
+}
+
+/// На каком шаге задача. Кроме отметок самой задачи, видно, что происходит в её чате.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Stage {
+    Waiting,
+    Working,
+    Next,
+    Frozen,
+    Done,
+}
+
+impl Stage {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Waiting => "Ждёт Вас",
+            Self::Working => "В работе",
+            Self::Next => "Дальше",
+            Self::Frozen => "Заморожено",
+            Self::Done => "Выполнено",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Waiting => "bell",
+            Self::Working => "loader",
+            Self::Next => "circle",
+            Self::Frozen => "snowflake",
+            Self::Done => "check",
+        }
+    }
 }
 
 /// Раздел общего списка.
@@ -155,6 +193,39 @@ fn move_todo(items: &mut Vec<TodoItem>, id: &str, before: Option<&str>) {
 }
 
 impl SidebarState {
+    pub fn stage(&self, item: &TodoItem) -> Stage {
+        match item.state {
+            _ if item.done => return Stage::Done,
+            TodoState::Frozen => return Stage::Frozen,
+            TodoState::Waiting => return Stage::Waiting,
+            TodoState::Open => {}
+        }
+        let Some((work, session)) = item.work.as_ref().and_then(|work| Some((work, self.session(&work.target_id, &work.session_id)?))) else {
+            return Stage::Next;
+        };
+        match session.status {
+            SessionStatus::Running => Stage::Working,
+            SessionStatus::AwaitingHuman | SessionStatus::Error => Stage::Waiting,
+            // Поли раздала работу и закончила ход: задача идёт у исполнителей.
+            SessionStatus::Done => {
+                let mut handed = self.sessions.values().flatten().filter(|session| session.source.as_ref() == Some(work));
+                if handed.any(|session| session.status == SessionStatus::Running) { Stage::Working } else { Stage::Waiting }
+            }
+        }
+    }
+
+    pub(super) fn stage_count(&self, stage: Stage) -> usize {
+        self.todos.values().flatten().filter(|item| self.stage(item) == stage).count()
+    }
+
+    pub fn todo(&self, id: &str) -> Option<(&str, &TodoItem)> {
+        self.todos.iter().find_map(|(owner, items)| Some((owner.as_str(), items.iter().find(|item| item.id == id)?)))
+    }
+
+    pub fn todo_mut(&mut self, id: &str) -> Option<&mut TodoItem> {
+        self.todos.values_mut().flatten().find(|item| item.id == id)
+    }
+
     /// Набранное и не добавленное остаётся в том списке, где его печатали.
     fn own_todo_input(&mut self, target_id: &str) {
         if self.todo_owner != target_id {
@@ -366,7 +437,7 @@ fn matches(item: &TodoItem, query: &str) -> bool {
     item.title.to_lowercase().contains(query) || item.details.to_lowercase().contains(query)
 }
 
-fn text_field(
+pub(super) fn text_field(
     ui: &mut Ui,
     text: &mut String,
     hint: &str,
@@ -481,6 +552,73 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Optio
     }
     state.node_names = names;
     opened
+}
+
+/// Куда ведёт строка задачи.
+pub(super) enum Leave {
+    Note(String),
+    Chat(SessionLink),
+}
+
+/// Сколько задач рисуется сразу: у компании их могут быть тысячи.
+const SHOWN: usize = 100;
+
+/// Задачи всей карты на одном шаге. Их можно править, отмечать и удалять прямо здесь.
+pub(super) fn render_column(ui: &mut Ui, state: &mut SidebarState, stage: Stage) -> Option<Leave> {
+    let now = chrono::Local::now().naive_local();
+    let mut rows: Vec<(Option<NaiveDateTime>, String, usize)> = Vec::new();
+    for (owner, items) in &state.todos {
+        for (index, item) in items.iter().enumerate().filter(|(_, item)| state.stage(item) == stage) {
+            rows.push((item.due.filter(|_| stage != Stage::Done), owner.clone(), index));
+        }
+    }
+    if rows.is_empty() {
+        let text = if stage == Stage::Done { "Пока ничего не выполнено." } else { "Новых задач нет." };
+        ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_MUTED));
+        return None;
+    }
+    if stage == Stage::Done {
+        rows.reverse();
+    } else {
+        // Со сроком раньше, ближайшие первыми.
+        rows.sort_by_key(|(due, _, _)| (due.is_none(), *due));
+    }
+    let limit = ui.scope_id().with(("shown", stage.title()));
+    let shown: usize = ui.data(|data| data.get_temp(limit)).unwrap_or(SHOWN);
+    let (mut leave, mut removed) = (None, None);
+    let all = rows.len();
+    for (_, owner, index) in rows.into_iter().take(shown) {
+        let name = state.catalog.get(&owner).filter(|_| owner != USER_ROOT_ID).map(|target| target.name.clone());
+        let Some(item) = state.todos.get_mut(&owner).and_then(|items| items.get_mut(index)) else { continue };
+        let (id, note, work) = (item.id.clone(), item.note.clone(), item.work.clone());
+        ui.push_id(&id, |ui| {
+            if render_item(ui, item, name.as_deref(), false, now).0 {
+                removed = Some(id.clone());
+            }
+            let note = note.and_then(|id| Some((format!("Из заметки «{}»", state.notes.get(&id)?.name()), Leave::Note(id))));
+            let chat = work.map(|work| ("Открыть чат".to_owned(), Leave::Chat(work)));
+            for (label, target) in note.into_iter().chain(chat) {
+                let text = RichText::new(label).font(style::regular(11.5)).color(style::TEXT_MUTED);
+                ui.horizontal(|ui| {
+                    ui.add_space(30.0);
+                    let link = egui::Label::new(text).truncate().selectable(false).sense(Sense::click());
+                    if ui.add(link).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        leave = Some(target);
+                    }
+                });
+            }
+            ui.add_space(6.0);
+        });
+    }
+    if all > shown && ui.button(format!("Показать ещё: {}", all - shown)).clicked() {
+        ui.data_mut(|data| data.insert_temp(limit, shown + SHOWN));
+    }
+    if let Some(id) = removed {
+        for items in state.todos.values_mut() {
+            items.retain(|item| item.id != id);
+        }
+    }
+    leave
 }
 
 /// Показывает линией место перетаскиваемой задачи среди `rows` и возвращает задачи ниже него, когда её отпустили.

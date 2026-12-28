@@ -97,6 +97,19 @@ impl PolygramApp {
                 self.sidebar.tab = crate::app::sidebar::state::Tab::Tasks;
                 Ok(())
             }
+            ChatActionKind::OpenNote { note_id } => {
+                if self.sidebar.notes.get(&note_id).is_some() {
+                    self.open_note(&note_id);
+                    Ok(())
+                } else {
+                    Err("этой заметки больше нет".to_owned())
+                }
+            }
+            ChatActionKind::Reply { target_id, text } => {
+                let event = crate::app::id::unique_id("reply");
+                self.sidebar.append_widget_message_once(&target_id, MessageRole::User, text, event, Vec::new());
+                self.queue_node_agent_reply(&target_id, 0).map(|_| ())
+            }
             ChatActionKind::RepeatInBranch {
                 target_id,
                 event_id,

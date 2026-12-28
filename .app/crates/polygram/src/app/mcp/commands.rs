@@ -6,6 +6,7 @@ use super::{descriptions, metrics, notes, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
+use crate::app::sidebar::state::ChatWidget;
 use crate::app::sidebar::todo::TodoState;
 use crate::app::sources::catalog::Service;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
@@ -74,11 +75,13 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
                 .and_then(JsonValue::as_str)
                 .map(str::to_owned);
             if let Some(source_id) = params.get("source_id").and_then(JsonValue::as_str) {
-                let widgets = match params.get("widgets") {
+                let mut widgets: Vec<ChatWidget> = match params.get("widgets") {
                     None | Some(JsonValue::Null) => Vec::new(),
                     Some(value) => serde_json::from_value(value.clone())
                         .map_err(|error| format!("Invalid widgets: {error}"))?,
                 };
+                // Заметку прикладывает только человек: вложение открывает её получателю.
+                widgets.retain(|widget| !matches!(widget, ChatWidget::Note { .. }));
                 let hop = params.get("hop").and_then(JsonValue::as_u64).unwrap_or(0);
                 let hop = u8::try_from(hop).map_err(|_| "hop is too large".to_owned())?;
                 let session = params.get("source_session").and_then(JsonValue::as_str).filter(|id| !id.is_empty());
@@ -86,6 +89,9 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
                 app.outside_message = params.get("source_session").is_none();
                 let routed =
                     app.route_node_message(source_id, session, target_id, text, widgets, hop, event_id)?;
+                if let Some(todo) = optional_str(&params, "todo_id")? {
+                    app.hand_todo(&todo, &routed.target_id, &routed.event_id);
+                }
                 return Ok(json!({
                     "source_id": source_id,
                     "target_id": routed.target_id,

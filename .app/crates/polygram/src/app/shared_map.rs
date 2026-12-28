@@ -26,6 +26,8 @@ const SESSIONS: &str = "sessions/";
 const NODE: &str = "node/";
 const TODO: &str = "todo/";
 const NOTE: &str = "note/";
+/// Видимые номера показателей.
+const METRIC_IDS: &str = "metric_ids";
 const MEETING: &str = "meeting/";
 const SOURCE: &str = "source/";
 /// История одного дня одного компьютера: `history/2027-01-01/КОМПЬЮТЕР`.
@@ -150,6 +152,9 @@ pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
     for (id, note) in sidebar.notes.items() {
         doc.insert(format!("{NOTE}{id}"), value(note));
     }
+    if !sidebar.metric_ids.is_empty() {
+        doc.insert(METRIC_IDS.to_owned(), value(&sidebar.metric_ids));
+    }
     for (id, meeting) in &sidebar.meetings {
         let mut section = value(meeting);
         // Очередь слова ведёт один компьютер, остальные видят только его имя.
@@ -203,6 +208,7 @@ fn apply_on(app: &mut PolygramApp, changes: Doc, computer: &str) -> Result<(), S
     for change in ready {
         change(app);
     }
+    app.sidebar.catalog_stale = true;
     app.sync_canvas_from_engine();
     persistence::save_now_result(app)
 }
@@ -223,6 +229,10 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
     if name == ORIGINS {
         let origins = if gone { BTreeMap::new() } else { read(name, section)? };
         return Ok(Box::new(move |app| app.history.adopt_origins(origins)));
+    }
+    if name == METRIC_IDS {
+        let ids = if gone { BTreeMap::new() } else { read(name, section)? };
+        return Ok(Box::new(move |app| app.sidebar.metric_ids = ids));
     }
     if name == PROFILE {
         let text = |field: &str| section[field].as_str().unwrap_or_default().to_owned();

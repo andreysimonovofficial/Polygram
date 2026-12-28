@@ -341,11 +341,7 @@ pub fn render_composer(
                         }
                     }
                     if !state.pending_attachments.is_empty() {
-                        let label = format!("Вложений: {}", state.pending_attachments.len());
-                        if extra_row(ui, &label, "Очистить") {
-                            state.pending_attachments.clear();
-                            ui.ctx().request_repaint();
-                        }
+                        super::attach::chips(ui, state, EXTRA_ROW);
                     }
                     if !voice_data.dictation_notice.is_empty() {
                         close_dictation_notice = extra_row(ui, &voice_data.dictation_notice, "Закрыть");
@@ -366,9 +362,9 @@ pub fn render_composer(
                             Vec2::new(ui.available_width(), 44.0),
                             Layout::right_to_left(Align::Min),
                             |ui| {
-                                if target.kind != SidebarTargetKind::Poly {
-                                    attach_files = ui.small_button("Файл").clicked();
-                                }
+                                // Поли на Gemini файлов не открывает, а текст заметки получает вместе с сообщением.
+                                let files = target.kind != SidebarTargetKind::Poly || state.node_config(&target.id).claude.enabled;
+                                attach_files = super::attach::plus(ui, state, files);
                                 dictate = dictation_button(ui, voice_data);
                                 ui.add_sized(
                                     Vec2::new(ui.available_width(), 44.0),

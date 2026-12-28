@@ -8,8 +8,16 @@
 //! Первый созданный объект может получить любой ID из диапазона, например `#715` (хранится как `"715"`),
 //! а `#7` хранится как `"007"`.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::RwLock};
+
 use rand::Rng;
+
+/// Номера показателей: новый Отдел или Процесс их не получает, поэтому один номер находит одно.
+static RESERVED: RwLock<Option<HashSet<String>>> = RwLock::new(None);
+
+pub fn reserve(ids: HashSet<String>) {
+    *RESERVED.write().unwrap_or_else(|error| error.into_inner()) = Some(ids);
+}
 
 /// Первая ширина диапазона ID: 3 цифры (0..=999).
 const START_WIDTH: u32 = 3;
@@ -28,7 +36,8 @@ fn range_min(width: u32) -> u32 {
 /// Выделить уникальный числовой ID, незанятый ни одним из `existing`.
 /// ID возвращается в виде строки с ведущими нулями длиной `width` (например `"007"`, `"1000"`).
 pub fn allocate_id(existing: &[String]) -> String {
-    let used: HashSet<String> = existing.iter().cloned().collect();
+    let mut used: HashSet<String> = existing.iter().cloned().collect();
+    used.extend(RESERVED.read().unwrap_or_else(|error| error.into_inner()).iter().flatten().cloned());
     let mut width: u32 = START_WIDTH;
     loop {
         let min = range_min(width);

@@ -1,5 +1,7 @@
 //! Единый Sidebar: древо карты, чат выбранной цели и голосовая Поли.
 
+pub(crate) mod attach;
+pub(crate) mod catalog;
 mod chat;
 mod chat_image;
 mod composer;
@@ -8,10 +10,16 @@ pub(crate) mod markdown;
 mod meeting;
 mod mention;
 pub(crate) mod note_files;
+pub(crate) mod note_history;
+pub(crate) mod note_send;
 pub(crate) mod notes;
 mod note_editor;
+pub(crate) mod note_mention;
+pub(crate) mod note_orders;
 mod note_text;
+pub(crate) mod notes_screen;
 mod notes_view;
+mod tasks_screen;
 pub(crate) mod model;
 mod process;
 pub(crate) mod branch;
@@ -42,6 +50,7 @@ use crate::app::{persistence, runs::RunControl, PolygramApp};
 pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     let ctx = ui.ctx().clone();
     sync_with_live_map(app, published);
+    app.refresh_catalog(published);
     if app.sidebar.tick_pending_replies() {
         ctx.request_repaint();
     }
@@ -51,14 +60,24 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     app.sidebar
         .update_hover_previews(ctx.input(|input| input.pointer.hover_pos()));
 
+    notes_screen::quick_key(app, &ctx);
+    app.settle_todos();
     app.sidebar.today_waiting = today::waiting(app).len();
+    app.sidebar.tasks_waiting = app.sidebar.stage_count(todo::Stage::Waiting);
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
         app.selected_container = None;
         app.select_node(&action.object_id);
     }
 
-    if meeting::show(app, ui) || today::show(app, ui) {
+    notes_screen::render_quick(app, &ctx);
+    note_history::render(app, &ctx);
+    attach::render(app, &ctx);
+    if notes_screen::show(app, ui) {
+        app.serve_notes(&ctx, model::USER_ROOT_ID);
+        return;
+    }
+    if meeting::show(app, ui) || today::show(app, ui) || tasks_screen::show(app, ui) {
         return;
     }
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
@@ -205,6 +224,34 @@ impl PolygramApp {
         self.sidebar.notes.store(&names, &map, vault);
     }
 
+    /// Номера показателей и список того, что можно отметить в заметке, следуют за картой.
+    fn refresh_catalog(&mut self, published: &Published) {
+        let user = model::user_display_name(&self.sidebar.user_name).to_owned();
+        if !std::mem::take(&mut self.sidebar.catalog_stale) && self.sidebar.catalog.is_fresh(published.rev, &user) {
+            return;
+        }
+        let numbered = catalog::number_metrics(published, &mut self.sidebar.metric_ids);
+        polygram_core::id_allocator::reserve(self.sidebar.metric_ids.values().cloned().collect());
+        let fresh = catalog::Catalog::new(published, self.engine.hierarchy(), &self.sidebar.metric_ids, &user);
+        let renamed = fresh.renamed(&self.sidebar.catalog);
+        self.sidebar.catalog = std::sync::Arc::new(fresh);
+        for (id, name) in renamed {
+            self.sidebar.notes.rename_mentions(&id, &name);
+        }
+        if numbered {
+            persistence::save_now(self);
+        }
+    }
+
+    /// Видимый номер показателя, который стоит у Процесса.
+    pub(crate) fn metric_code(&self, object: &str, entry: &str) -> Option<String> {
+        let object = self.canvas.objects.iter().find(|known| known.id == object)?;
+        let entry = object.requests.iter().chain(&object.results).find(|known| known.name == entry)?;
+        let hierarchy = self.engine.hierarchy();
+        let definition = hierarchy.metric_def(hierarchy.object_metric(polygram_core::EntryIx(entry.ix)).metric_def);
+        self.sidebar.metric_ids.get(&definition.ext_id).cloned()
+    }
+
     /// Правки заметок из других программ и копии вложений.
     pub(crate) fn tick_notes(&mut self, ctx: &egui::Context) {
         if super::persistence::is_frozen(self) {
@@ -248,6 +295,20 @@ impl PolygramApp {
                         notes.notice = error;
                     }
                 }
+            }
+            Some(notes::Asked::Mark(mark)) => {
+                if let Some(id) = self.sidebar.catalog.owner(&mark).map(|target| target.id.clone()) {
+                    self.select_node(&id);
+                    self.sidebar.pinned = true;
+                }
+            }
+            Some(notes::Asked::History { note }) => self.open_note_history(note),
+            Some(notes::Asked::Send { note, only }) => self.send_note_to_poly(&note, only),
+            Some(notes::Asked::Accept(todo)) => self.accept_todo(&todo),
+            Some(notes::Asked::Work { link, answer }) => {
+                self.open_session(&link);
+                self.sidebar.pinned = true;
+                self.sidebar.focus_composer = answer;
             }
             Some(notes::Asked::Follow { link, note }) => self.follow_link(ctx, link, node, note.as_deref()),
             None => {}
@@ -306,15 +367,14 @@ impl PolygramApp {
         }
     }
 
-    fn open_note(&mut self, id: &str) {
+    /// Открывает заметку там, где человек уже читает заметки, а из других мест — на своём экране.
+    pub(crate) fn open_note(&mut self, id: &str) {
         let Some(owner) = self.sidebar.notes.get(id).map(|note| note.owner.clone()) else { return };
         let selected = self.sidebar.selected_tree.as_deref();
-        if selected != Some(model::USER_ROOT_ID) && selected != Some(owner.as_str()) {
-            // Заметки удалённого узла остались у «Я».
-            let known = self.canvas.objects.iter().any(|object| object.id == owner);
-            self.select_node(if known { &owner } else { model::USER_ROOT_ID });
+        let here = self.sidebar.tab == state::Tab::Notes && (selected == Some(model::USER_ROOT_ID) || selected == Some(owner.as_str()));
+        if !here {
+            self.select_node(model::NOTES_ID);
         }
-        self.sidebar.tab = state::Tab::Notes;
         self.sidebar.notes.show(id);
     }
 
@@ -326,7 +386,7 @@ impl PolygramApp {
         } else if id == model::AGENT_ROOT_ID {
             self.selected_objects.clear();
             self.sidebar.select_poly();
-        } else if id == model::TODAY_ID || self.sidebar.meetings.contains_key(id) {
+        } else if model::is_screen_id(id) || self.sidebar.meetings.contains_key(id) {
             self.selected_objects.clear();
             self.sidebar.select_target(id.to_owned());
         } else {
@@ -467,7 +527,7 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .sidebar
         .selected_tree
         .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && id != model::TODAY_ID && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
+        .is_some_and(|id| !model::is_root_id(id) && !model::is_screen_id(id) && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
     {
         app.sidebar.select_poly();
     }
