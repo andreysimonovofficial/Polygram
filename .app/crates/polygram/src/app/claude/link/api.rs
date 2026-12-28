@@ -105,6 +105,6 @@ pub(super) fn post(path: &str, key: Option<&str>, body: &JsonValue) -> Result<Js
         Err(ureq::Error::Status(503, _)) => Err(Failure::Other("Это устройство не в сети. Откройте на нём Polygram.".to_owned())),
         Err(ureq::Error::Status(409, _)) => Err(Failure::Other("В аккаунте уже 20 устройств. Отключите ненужное.".to_owned())),
         Err(ureq::Error::Status(status, _)) => Err(Failure::Other(format!("Сервис аккаунта не принял запрос, код {status}."))),
-        Err(ureq::Error::Transport(_)) => Err(Failure::Other("Нет связи с account.polygram.id. Проверьте интернет.".to_owned())),
+        Err(ureq::Error::Transport(_)) => Err(Failure::Other("Соединение прервано. Проверьте интернет.".to_owned())),
     }
 }

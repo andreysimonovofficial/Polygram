@@ -119,6 +119,11 @@ impl ClaudeLinks {
         !self.map.shared_id().is_empty()
     }
 
+    /// Аккаунт потерял связь с интернетом.
+    pub(crate) fn lost(&self) -> bool {
+        self.account.lost()
+    }
+
     /// Сервер на связи и узнал этот компьютер.
     pub(super) fn ready(&self) -> bool {
         self.info.is_some() && self.remote().is_some()

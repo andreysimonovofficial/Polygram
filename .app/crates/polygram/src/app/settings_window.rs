@@ -246,7 +246,8 @@ fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
         Section::Devices => {
             let top = ui.next_widget_position();
             claude::render_devices(app, ui);
-            guide::mark(ui, "devices", Rect::from_min_size(top, Vec2::new(ui.available_width(), 160.0)));
+            let bottom = ui.next_widget_position().y;
+            guide::mark(ui, "devices", Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)));
         }
         Section::Agents => {
             spending::render(app, ui);

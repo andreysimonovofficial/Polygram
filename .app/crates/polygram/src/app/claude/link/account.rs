@@ -96,6 +96,11 @@ impl Account {
         cfg!(test) || self.bridge.link() == Link::Connected
     }
 
+    /// Связь была нужна и пропала: без входа в аккаунт терять нечего.
+    pub(super) fn lost(&self) -> bool {
+        self.key.is_some() && self.bridge.link() == Link::Offline
+    }
+
     pub(super) fn sign_in(&mut self) {
         let started = match sign_in::SignIn::new() {
             Ok(started) => started,

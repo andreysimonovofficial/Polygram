@@ -128,6 +128,7 @@ impl PolygramApp {
         claude::render_device_link(self, ui.ctx());
         claude::render_autopilot(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
+        self.render_connection(ui.ctx());
         self.render_guide(ui.ctx());
         self.tick_notes(ui.ctx());
         self.record_user();

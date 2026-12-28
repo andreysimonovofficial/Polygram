@@ -20,6 +20,7 @@ mod backups;
 mod backups_window;
 mod chat_actions;
 mod claude;
+mod connection;
 mod controls;
 mod conversation;
 mod departments;
@@ -155,6 +156,7 @@ pub struct PolygramApp {
     persistence: persistence::PersistenceState,
     mcp: Option<mcp::McpState>,
     agent_access: mcp::agent::AgentAccess,
+    connection: connection::Connection,
     voice: voice::VoiceState,
     claude: claude::ClaudeState,
     /// Следующее сообщение узлу пришло от внешнего помощника, а не от агента Polygram.
@@ -231,6 +233,7 @@ impl PolygramApp {
             persistence: persistence::PersistenceState::new(),
             mcp: None,
             agent_access: mcp::agent::AgentAccess::default(),
+            connection: connection::Connection::default(),
             voice: voice::VoiceState::default(),
             claude: claude::ClaudeState::default(),
             outside_message: false,

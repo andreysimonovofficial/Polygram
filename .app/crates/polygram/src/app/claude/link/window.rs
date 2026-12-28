@@ -169,7 +169,9 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     }
     if let Some(server) = links.server() {
         ui.add_space(12.0);
-        let state = if !server.online {
+        let state = if links.account.lost() {
+            "Соединение прервано. Работайте как обычно: правки карты отправятся сами."
+        } else if !server.online {
             "Сервер не в сети. Работайте как обычно: правки карты отправятся сами."
         } else if links.map.synced {
             "Карта одна на всех Ваших компьютерах и сейчас совпадает."
@@ -195,7 +197,9 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     guide::mark(ui, "setting:workplace", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
     if let Some(server) = &chosen {
         ui.add_space(4.0);
-        if !server.online {
+        if links.account.lost() {
+            design::muted(ui, theme, "Соединение прервано. Задачи подождут или выполнятся здесь, если выберете этот компьютер.");
+        } else if !server.online {
             design::muted(ui, theme, "Сервер не в сети. Задачи подождут его или выполнятся здесь, если выберете этот компьютер.");
         } else if links.ready() {
             design::muted(ui, theme, "Всё готово: отдельно ничего связывать не нужно.");

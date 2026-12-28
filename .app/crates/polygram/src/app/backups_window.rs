@@ -121,7 +121,8 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
         });
         ui.separator();
     }
-    let bottom = ui.next_widget_position().y.min(top.y + 200.0);
+    // Рамка охватывает все копии; за краем окна её обрезает сама прокрутка.
+    let bottom = ui.next_widget_position().y;
     guide::mark(ui, "backups", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)));
     if open_folder {
         let dir = app.persistence.backups.dir().to_path_buf();

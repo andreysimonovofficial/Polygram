@@ -268,6 +268,10 @@ impl ClaudeState {
         !self.runs.is_empty() || self.queue.iter().any(|request| !request.server || ready) || self.links.working()
     }
 
+    pub(crate) fn link_lost(&self) -> bool {
+        self.links.lost()
+    }
+
     pub(crate) fn plan_limit(&self) -> Option<PlanLimit> {
         self.plan_limit.filter(|limit| limit.resets > chrono::Local::now().timestamp())
     }
