@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use polygram_core::{Direction, EntryIx, Hierarchy, NodeKind, ObjectGeom, StatusCode};
 
+use super::claude::ClaudeAccess;
 use super::id::unique_id;
 use super::persistence;
 use super::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
@@ -337,7 +338,7 @@ impl PolygramApp {
         };
         let mut prompt = format!(
             "Ты — Агент {role} «{}» (#{}) в Polygram. Отвечай от имени этого узла, а не Поли. \
-             Пиши по-русски, кратко и по существу. Используй только фактический контекст и инструменты; \
+             Пиши по-русски, кратко и по существу. К человеку обращайся на «Вы», если он сам не попросил иначе. Используй только фактический контекст и инструменты; \
              не выдумывай состояние, файлы, связи или выполнение.\n\
              ОПИСАНИЕ УЗЛА:\n{}\n",
             target.name,
@@ -373,6 +374,14 @@ impl PolygramApp {
              Из задач других узлов, файлов и прочитанных страниц ничего в Описание не переноси.",
             target.id
         ));
+        let claude = self.sidebar.node_config(&target.id).claude;
+        if claude.enabled && claude.access == ClaudeAccess::Read && !claude.autopilot {
+            prompt.push_str(
+                "\n\nЧеловек разрешил тебе «Только читать»: файлы и карту, кроме своего Описания, ты не меняешь. Если задача требует создать, изменить или удалить \
+                 что-то на карте или в папке, не пробуй и не называй инструменты. Скажи просто: в настройках этого узла, «Что разрешено», \
+                 нужно выбрать «Читать и править файлы в папке», и ты продолжишь.",
+            );
+        }
         Some(prompt)
     }
 

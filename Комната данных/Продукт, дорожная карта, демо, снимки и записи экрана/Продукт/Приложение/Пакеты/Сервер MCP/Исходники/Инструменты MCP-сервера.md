@@ -47,6 +47,8 @@
 
 Все сериализуют args в #JSON и вызывают одноимённую UI-команду [[Команды MCP приложения.md]]. add_source и refresh_source дополнительно ждут исход через `source_refresh_result`; update_source ждёт только при refresh=true по умолчанию.
 
+`get_action_result` ждёт решения человека до 25 секунд, поэтому агент не опрашивает его паузами.
+
 `fix_task` всегда возвращает результат записи одной командой и ничего не ждёт. Вызовы configure_node, send_message, authorize_source и get_google_oauth_status доступны Поли через [[Инструменты Gemini.md]], но этим сервером не объявлены.
 
 Ключ API в аргументах не передаётся: `auth_secret_ref` принимает ссылку от `request_secret`. Правила описаны в [[Команды MCP приложения.md]].

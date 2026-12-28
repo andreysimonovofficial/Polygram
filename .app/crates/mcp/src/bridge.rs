@@ -111,6 +111,18 @@ impl BridgeClient {
         }
     }
 
+    /// Ждёт решения человека: иначе агент спрашивает снова и снова или просит разрешить ему паузу.
+    pub fn wait_for_action(&self, params: JsonValue) -> Result<JsonValue, String> {
+        let started = Instant::now();
+        loop {
+            let result = self.call("get_action_result", params.clone())?;
+            if result["status"] != "pending" || started.elapsed() >= Duration::from_secs(25) {
+                return Ok(result);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
     /// Ждёт завершения фонового обновления и возвращает санитизированный источник.
     pub fn wait_for_source(&self, source_id: &str) -> Result<JsonValue, String> {
         let started = Instant::now();

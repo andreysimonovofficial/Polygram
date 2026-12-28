@@ -227,7 +227,7 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
         }
     });
     guide::mark_response(ui, "setting:access", &levels.response);
-    design::muted(ui, &theme, "Публикации, отправка наружу и другие важные шаги ждут кнопки «Разрешить» в чате.");
+    design::muted(ui, &theme, "С «Только читать» агент не меняет ни файлы, ни карту. Публикации, отправка наружу и другие важные шаги ждут кнопки «Разрешить» в чате.");
     if !allowed.is_empty() {
         ui.add_space(10.0);
         design::muted(ui, &theme, "Разрешено без вопросов");

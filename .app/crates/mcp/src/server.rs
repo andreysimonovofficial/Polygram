@@ -195,7 +195,7 @@ pub struct ShowPlaceArgs {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ChangeSettingArgs {
-    /// map_background (#1a1a1a или default), old_lines (on/off), call_key (ctrl, alt, shift, win, off), node_voice (имя голоса), accepts_calls (on/off), user_name, autostart, auto_update, internet_backups (on/off), model (gemini:название или litellm:название), voice_mode (gemini/local), executor (me, human, agent, claude), workplace (here/server).
+    /// map_background (lighter, darker, #1a1a1a или default), old_lines (on/off), call_key (ctrl, alt, shift, win, off), node_voice (имя голоса), accepts_calls (on/off), user_name, autostart, auto_update, internet_backups (on/off), model (gemini:название или litellm:название), voice_mode (gemini/local), executor (me, human, agent, claude), workplace (here/server).
     pub setting: String,
     pub value: String,
     /// Узел с карты; для model ещё departments, processes, text, image, video, voice.
@@ -732,16 +732,14 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Прочитать исход ожидающего модального подтверждения: pending, completed, cancelled или error."
+        description = "Дождаться решения человека по action_id: completed, cancelled или error. Ждёт сам до 25 секунд; если вернулось pending, вызови ещё раз, другие паузы не нужны. После трёх pending подряд скажи человеку, какое решение ждёшь, и закончи ответ."
     )]
     fn get_action_result(
         &self,
         Parameters(args): Parameters<ActionIdArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call(
-            "get_action_result",
-            serde_json::to_value(args).unwrap_or_default(),
-        ))
+        let params = serde_json::to_value(args).unwrap_or_default();
+        tool_result(self.bridge().and_then(|bridge| bridge.wait_for_action(params)))
     }
 }
 

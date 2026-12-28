@@ -510,6 +510,15 @@ fn conversation_continues_and_a_task_gets_the_marked_work_as_text() {
     let target = SidebarTarget::resolve(&app.canvas.objects, Some("205"));
     assert!(app.node_state(&target, None).contains(&works[0]));
     assert!(!app.node_rules(&target).unwrap().contains(&works[0]));
+    // Отказ «Только читать» агент объясняет словами настроек, а не названиями инструментов.
+    let mut config = app.sidebar.node_config("205");
+    for (access, told) in [(ClaudeAccess::Edit, false), (ClaudeAccess::Read, true)] {
+        config.claude.access = access;
+        app.sidebar.set_node_config("205", config.clone());
+        assert_eq!(app.node_rules(&target).unwrap().contains("Читать и править файлы в папке"), told);
+    }
+    config.claude.access = ClaudeAccess::Edit;
+    app.sidebar.set_node_config("205", config);
     let after = say(&mut app, "Чуть ярче");
     assert_eq!(after.chat_session, first.chat_session);
     assert_eq!(app.claude_start(&after), (Start::Continue("s2".to_owned()), None));
