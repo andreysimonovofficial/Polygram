@@ -32,7 +32,7 @@ pub(crate) mod state;
 pub(crate) mod style;
 pub(crate) mod text;
 pub(crate) mod todo;
-mod today;
+pub(crate) mod today;
 mod tree;
 
 use std::collections::BTreeSet;

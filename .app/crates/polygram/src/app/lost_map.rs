@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDateTime};
+use egui_lucide::Lucide;
 use polygram_core::NodeKind;
 
-use crate::app::{backups::BackupKind, design, persistence, PolygramApp};
+use crate::app::{backups::BackupKind, design, persistence, sidebar::today, PolygramApp};
 
 /// Столько последних копий проверяется: чтение всех двухсот задержало бы экран.
 const SHOWN: usize = 12;
@@ -91,14 +92,15 @@ impl PolygramApp {
                     ui.add_space(8.0);
                     let text = "Файл карты повреждён. Он сохранён отдельно, ничего не удалено. Пока Вы не выберете копию, Polygram ничего не записывает.";
                     design::label(ui, &theme, text);
-                    design::muted(ui, &theme, format!("Причина: {}", lost.error));
+                    design::muted(ui, &theme, format!("Для поддержки: {}", lost.error));
                     ui.add_space(20.0);
                     if lost.copies.is_empty() {
                         design::label(ui, &theme, "Исправных копий на этом компьютере нет. Копию карты можно выбрать файлом.");
                     }
                     for (index, copy) in lost.copies.iter().enumerate() {
-                        ui.radio_value(&mut lost.chosen, index, copy.time.format("%d.%m.%Y %H:%M").to_string());
-                        design::muted(ui, &theme, copy.details.clone());
+                        if copy_card(ui, &theme, copy, lost.chosen == index) {
+                            lost.chosen = index;
+                        }
                         ui.add_space(8.0);
                     }
                     ui.add_space(12.0);
@@ -137,6 +139,23 @@ impl PolygramApp {
         }
         true
     }
+}
+
+/// Копия карточкой: выбирается нажатием в любом месте.
+fn copy_card(ui: &mut egui::Ui, theme: &polygram_canvas::Theme, copy: &Copy, chosen: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 60.0), egui::Sense::click());
+    let title = format!("{}, {}", today::day_line(copy.time.date(), Local::now().date_naive()), copy.time.format("%H:%M"));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, chosen, &title));
+    let border = if chosen { egui::Stroke::new(1.5, theme.text) } else { egui::Stroke::new(1.0, theme.card_border) };
+    let fill = if response.hovered() || chosen { theme.hover_bg } else { theme.input_bg };
+    ui.painter().rect(rect, 8.0, fill, border, egui::StrokeKind::Inside);
+    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), egui::Vec2::splat(18.0));
+    design::paint_icon(ui, icon, Lucide::Archive, theme.text_muted);
+    let mut texts = ui.new_child(egui::UiBuilder::new().max_rect(rect.with_min_x(rect.left() + 52.0).shrink2(egui::vec2(0.0, 10.0))));
+    texts.spacing_mut().item_spacing.y = 2.0;
+    design::label(&mut texts, theme, title);
+    design::muted(&mut texts, theme, copy.details.clone());
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Сколько Процессов в копии; `None` — она не открывается.

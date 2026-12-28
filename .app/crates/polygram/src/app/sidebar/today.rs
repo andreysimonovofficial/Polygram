@@ -54,7 +54,7 @@ fn date_line(now: NaiveDateTime) -> String {
 }
 
 /// «Сегодня, 28 декабря», «Вчера, 27 декабря», «3 марта», «3 марта 2025».
-pub(super) fn day_line(date: NaiveDate, today: NaiveDate) -> String {
+pub(crate) fn day_line(date: NaiveDate, today: NaiveDate) -> String {
     let day = format!("{} {}", date.day(), MONTHS[date.month0() as usize]);
     match (today - date).num_days() {
         0 => format!("Сегодня, {day}"),
