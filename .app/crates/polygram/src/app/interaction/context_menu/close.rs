@@ -40,6 +40,7 @@ pub(super) fn finish(app: &mut PolygramApp, output: &MainMenuOutput, actions: &M
     }
     if actions.close {
         app.right_click = None;
+        app.right_click_metric = None;
         app.context_submenu = ContextSubmenu::None;
         app.log_event(
             LogCategory::Ui,

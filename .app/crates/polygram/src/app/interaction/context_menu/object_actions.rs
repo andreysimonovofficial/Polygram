@@ -1,6 +1,17 @@
 use super::state::MenuActions;
 use crate::app::PolygramApp;
 
+/// Показатель под правой кнопкой важнее объекта, на котором он лежит.
+pub(super) fn apply_metric(app: &mut PolygramApp, actions: &MenuActions) {
+    let Some(target) = app.right_click_metric.clone() else { return };
+    if actions.edit_metric {
+        app.open_metric(&target);
+    }
+    if actions.delete_objects {
+        let _ = crate::app::actions::delete_metric_request(app, &target.object_id, &target.entry_id);
+    }
+}
+
 pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
     if actions.rename {
         if let Some(id) = &app.right_click_object {
@@ -56,7 +67,7 @@ pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
 }
 
 pub(super) fn apply_secondary(app: &mut PolygramApp, actions: &MenuActions) {
-    if actions.delete_objects {
+    if actions.delete_objects && app.right_click_metric.is_none() {
         if let Some(target) = app.right_click_object.clone() {
             let object_ids = if app.selected_objects.contains(&target) {
                 app.selected_objects.clone()
@@ -65,11 +76,6 @@ pub(super) fn apply_secondary(app: &mut PolygramApp, actions: &MenuActions) {
             };
             let _ = crate::app::actions::delete_objects_request(app, object_ids);
         }
-        app.right_click = None;
-        app.right_click_object = None;
-    }
-    if actions.open_search {
-        app.search.open();
         app.right_click = None;
         app.right_click_object = None;
     }

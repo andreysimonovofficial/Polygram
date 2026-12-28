@@ -13,7 +13,6 @@ use crate::app::{persistence, PolygramApp};
 mod draft;
 pub mod kinds;
 pub(crate) mod kit;
-pub mod menu;
 pub(crate) mod moment;
 pub mod value_row;
 

@@ -109,6 +109,11 @@ pub(super) fn render_main_menu(
                 };
                 ui.painter().rect_filled(item_rect, item_rounding, bg);
 
+                // Общие пункты отделены от действий с объектом.
+                if *item == "Вид" {
+                    ui.painter().hline(item_rect.x_range(), item_rect.top(), (1.0, theme.card_border));
+                }
+
                 let response =
                     ui.interact(item_rect, ui.scope_id().with(item), egui::Sense::click());
 
@@ -180,8 +185,8 @@ pub(super) fn render_main_menu(
                             actions.open_cover_modal = true;
                         } else if *item == "Удалить" {
                             actions.delete_objects = true;
-                        } else if *item == "Поиск" {
-                            actions.open_search = true;
+                        } else if *item == "Изменить" {
+                            actions.edit_metric = true;
                         } else if *item == "Настройки" {
                             actions.open_settings = true;
                         }
@@ -195,7 +200,7 @@ pub(super) fn render_main_menu(
                         app.context_submenu = ContextSubmenu::View;
                     } else if *item == "Сеанс" {
                         app.context_submenu = ContextSubmenu::Session;
-                    } else if *item == "Настройки" {
+                    } else {
                         app.context_submenu = ContextSubmenu::None;
                     }
                 }

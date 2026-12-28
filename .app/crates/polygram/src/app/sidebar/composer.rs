@@ -31,6 +31,7 @@ pub struct ComposerAction {
     /// Начать или закончить голосовой ввод.
     pub dictate: bool,
     pub close_dictation_notice: bool,
+    /// Кнопка паузы стоит в шапке чата.
     pub pause: bool,
     pub description_save: Option<(String, String)>,
     pub widget_actions: Vec<ChatAction>,
@@ -48,54 +49,41 @@ pub fn composer_height(
     voice_data: &VoicePanelData,
     reply: Option<&str>,
 ) -> f32 {
-    let available = (ui.available_width() - 48.0).max(0.0);
-    let [pause, talk, send] = footer_widths(ui, voice_data, reply);
-    let rows = footer_row_count(available, pause, talk, send);
+    let available = (ui.available_width() - 50.0).max(0.0);
+    let rows = footer_row_count(available, &footer_widths(ui, voice_data, reply));
     let extra = usize::from(state.outgoing_target.is_some())
         + usize::from(!state.pending_attachments.is_empty())
         + usize::from(!voice_data.dictation_notice.is_empty());
     BASE_HEIGHT + rows.saturating_sub(1) as f32 * 36.0 + extra as f32 * (EXTRA_ROW + 8.0)
 }
 
-fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> [f32; 3] {
-    let talk_label = if let Some(label) = reply {
-        label
-    } else {
-        &voice_data.button_status
-    };
+const GAP: f32 = 6.0;
+const PLUS: f32 = 28.0;
+
+/// Ширина кнопок снизу слева направо: диктовка, вложение, звонок, отправка.
+fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> [f32; 4] {
+    let talk = reply.unwrap_or(&voice_data.button_status);
     [
-        text_width(ui, "Пауза", style::medium(12.0)) + 37.0,
-        text_width(ui, talk_label, style::medium(12.0)) + 37.0,
+        dictation_width(ui, voice_data),
+        PLUS,
+        text_width(ui, talk, style::medium(12.0)) + 37.0,
         text_width(ui, "Отправить", style::medium(12.0)) + 37.0,
     ]
 }
 
-fn footer_row_count(width: f32, pause: f32, talk: f32, send: f32) -> usize {
-    const GAP: f32 = 8.0;
-    const OUTER: f32 = 4.0;
-    let available = (width - OUTER).max(0.0);
+fn footer_row_count(width: f32, buttons: &[f32]) -> usize {
     let mut rows = 1;
-    let mut line_width = 0.0;
-    for button_width in [pause, talk, send] {
-        let needed = if line_width > 0.0 {
-            line_width + GAP + button_width
-        } else {
-            button_width
-        };
-        if line_width > 0.0 && needed > available {
+    let mut line = 0.0;
+    for button in buttons {
+        let needed = if line > 0.0 { line + GAP + button } else { *button };
+        if line > 0.0 && needed > width {
             rows += 1;
-            line_width = button_width;
+            line = *button;
         } else {
-            line_width = needed;
+            line = needed;
         }
     }
     rows
-}
-
-fn footer_height_for(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> f32 {
-    let [pause, talk, send] = footer_widths(ui, voice_data, reply);
-    let rows = footer_row_count(ui.available_width(), pause, talk, send);
-    rows as f32 * 28.0 + rows.saturating_sub(1) as f32 * 8.0
 }
 
 /// Поле ввода выбранного чата.
@@ -103,14 +91,23 @@ pub fn input_id(target_id: &str) -> Id {
     Id::new(("workspace_composer_input", target_id))
 }
 
-/// «Диктовать» начинает запись, «Готово» превращает её в текст.
-pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
-    let (label, enabled) = match voice_data.dictation {
+fn dictation_label(voice_data: &VoicePanelData) -> (&'static str, bool) {
+    match voice_data.dictation {
         DictationStep::Starting => ("Включаю…", false),
         DictationStep::Listening => ("Готово", true),
         DictationStep::Writing => ("Пишу…", false),
         _ => ("Диктовать", !voice_data.dictation_busy),
-    };
+    }
+}
+
+fn dictation_width(ui: &mut Ui, voice_data: &VoicePanelData) -> f32 {
+    // Поля кнопки по 12, иконка 14 и зазор 6.
+    (text_width(ui, dictation_label(voice_data).0, style::medium(12.0)) + 44.0).ceil()
+}
+
+/// «Диктовать» начинает запись, «Готово» превращает её в текст.
+pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
+    let (label, enabled) = dictation_label(voice_data);
     ui.add_enabled_ui(enabled, |ui| controls::button(ui, Some(Lucide::Mic), label))
         .inner
         .on_hover_text("Сказать сообщение голосом: слова появятся в поле, отправишь сам")
@@ -314,8 +311,6 @@ pub fn render_composer(
     state.outgoing_target = outgoing.map(|recipient| recipient.id.clone());
     let input_id = input_id(&target.id);
     let key_moved = handle_mention_keys(ui, state, input_id, recipients);
-    let mut attach_files = false;
-    let mut dictate = false;
     let mut close_dictation_notice = false;
     let wrap = Frame::new()
         .fill(style::BG)
@@ -363,45 +358,24 @@ pub fn render_composer(
                         }
                         None => target.composer_hint(),
                     };
-                    let input = ui
-                        .allocate_ui_with_layout(
-                            Vec2::new(ui.available_width(), 44.0),
-                            Layout::right_to_left(Align::Min),
-                            |ui| {
-                                // Поли на Gemini файлов не открывает, а текст заметки получает вместе с сообщением.
-                                let files = target.kind != SidebarTargetKind::Poly || state.node_config(&target.id).claude.enabled;
-                                attach_files = super::attach::plus(ui, state, files);
-                                dictate = dictation_button(ui, voice_data);
-                                ui.add_sized(
-                                    Vec2::new(ui.available_width(), 44.0),
-                                    TextEdit::multiline(&mut state.composer)
-                                        .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
-                                        .id(input_id)
-                                        .frame(Frame::NONE)
-                                        .font(style::regular(12.5))
-                                        .text_color(style::TEXT)
-                                        .desired_width(ui.available_width())
-                                        .hint_text(
-                                            RichText::new(hint)
-                                                .font(style::regular(12.5))
-                                                .color(style::TEXT_DIM),
-                                        ),
-                                )
-                            },
-                        )
-                        .inner;
+                    let input = ui.add_sized(
+                        Vec2::new(ui.available_width(), 44.0),
+                        TextEdit::multiline(&mut state.composer)
+                            .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
+                            .id(input_id)
+                            .frame(Frame::NONE)
+                            .font(style::regular(12.5))
+                            .text_color(style::TEXT)
+                            .desired_width(ui.available_width())
+                            .hint_text(RichText::new(hint).font(style::regular(12.5)).color(style::TEXT_DIM)),
+                    );
                     if input.changed() {
                         state.mention_index = 0;
                     }
                     send |= input.has_focus()
                         && ui
                             .input(|event| event.key_pressed(Key::Enter) && !event.modifiers.shift);
-                    let footer_height = footer_height_for(ui, voice_data, reply);
-                    let (footer, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), footer_height),
-                        Sense::hover(),
-                    );
-                    let actions = render_footer(ui, footer, voice_data, reply);
+                    let actions = render_footer(ui, state, target, voice_data, reply);
                     send |= actions.send;
                     (input, actions)
                 });
@@ -432,103 +406,46 @@ pub fn render_composer(
     );
     let mut action = wrap.inner.1;
     action.send = wrap.inner.0;
-    action.attach_files = attach_files;
-    action.dictate = dictate;
     action.close_dictation_notice = close_dictation_notice;
     action.widget_actions = Vec::new();
     action
 }
 
+/// Кнопки под текстом стоят справа, а в узком чате целиком переходят на следующую строку.
 fn render_footer(
     ui: &mut Ui,
-    rect: Rect,
+    state: &mut SidebarState,
+    target: &SidebarTarget,
     voice_data: &VoicePanelData,
     reply: Option<&str>,
 ) -> ComposerAction {
-    let human = reply.is_some();
-    let talk_label = if let Some(label) = reply {
-        label.to_owned()
-    } else {
-        voice_data.button_status.clone()
-    };
-    let [pause_width, talk_width, send_width] = footer_widths(ui, voice_data, reply);
-    let rows = footer_row_count(rect.width(), pause_width, talk_width, send_width);
-    if rows > 1 {
-        let mut action = ComposerAction::default();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-            for (id, label, icon, width) in [
-                ("pause", "Пауза", "pause", pause_width),
-                (
-                    "talk",
-                    talk_label.as_str(),
-                    if human { "user" } else { "mic" },
-                    talk_width,
-                ),
-                ("send", "Отправить", "send-horizontal", send_width),
-            ] {
-                let (button_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
-                let response = if id == "talk" {
-                    talk_button(ui, button_rect, label, human, voice_data)
-                } else {
-                    secondary_button(ui, button_rect, id, label, icon)
-                };
-                match id {
-                    "pause" => {
-                        action.pause |= response.clicked();
-                    }
-                    "talk" => {
-                        if human {
-                            action.human_reply |= response.clicked();
-                        } else {
-                            action.talk |= response.clicked();
-                        }
-                    }
-                    "send" => action.send |= response.clicked(),
-                    _ => {}
-                }
-            }
-        });
-        return action;
-    }
-    let [pause_rect, talk_rect, send_rect] =
-        footer_button_rects(rect, pause_width, talk_width, send_width);
-
-    let pause = secondary_button(ui, pause_rect, "pause", "Пауза", "pause")
-        .on_hover_text("Пауза или продолжение");
-    let talk = talk_button(ui, talk_rect, &talk_label, human, voice_data);
-    let send = secondary_button(ui, send_rect, "send", "Отправить", "send-horizontal");
-    ComposerAction {
-        send: send.clicked(),
-        human_reply: human && talk.clicked(),
-        talk: !human && talk.clicked(),
-        pause: pause.clicked(),
-        ..ComposerAction::default()
-    }
-}
-
-/// Сохраняет промежутки 8 px, сжимая сами кнопки при недостатке ширины.
-fn footer_button_rects(rect: Rect, pause: f32, talk: f32, send: f32) -> [Rect; 3] {
-    const GAP: f32 = 8.0;
-    const OUTER: f32 = 4.0;
-    let total = pause + talk + send;
-    let available = (rect.width() - OUTER - GAP * 2.0).max(0.0);
-    let pause_width = pause.max(28.0);
-    let talk_width = talk.max(28.0);
-    let send_width = send.max(28.0);
-    let used = pause_width + talk_width + send_width + GAP * 2.0;
-    let mut x = if total <= available {
-        rect.right() - used
-    } else {
-        rect.left() + OUTER
-    };
-    let pause_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(pause_width, 28.0));
-    x = pause_rect.right() + GAP;
-    let talk_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(talk_width, 28.0));
-    x = talk_rect.right() + GAP;
-    let send_rect = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(send_width, 28.0));
-    [pause_rect, talk_rect, send_rect]
+    let widths = footer_widths(ui, voice_data, reply);
+    let label = reply.unwrap_or(&voice_data.button_status);
+    let width = ui.available_width();
+    let used = widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32;
+    let start = if footer_row_count(width, &widths) == 1 { (width - used).max(0.0) } else { 0.0 };
+    let mut action = ComposerAction::default();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, GAP);
+        ui.add_space(start);
+        ui.spacing_mut().item_spacing.x = GAP;
+        let place = |ui: &mut Ui, width: f32| ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover()).0;
+        let mut inside = |ui: &mut Ui, width: f32| {
+            let rect = place(ui, width);
+            ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)))
+        };
+        action.dictate = dictation_button(&mut inside(ui, widths[0]), voice_data);
+        // Поли на Gemini файлов не открывает, а текст заметки получает вместе с сообщением.
+        let files = target.kind != SidebarTargetKind::Poly || state.node_config(&target.id).claude.enabled;
+        action.attach_files = super::attach::plus(&mut inside(ui, widths[1]), state, files);
+        let rect = place(ui, widths[2]);
+        let talk = talk_button(ui, rect, label, reply.is_some(), voice_data).clicked();
+        action.human_reply = reply.is_some() && talk;
+        action.talk = reply.is_none() && talk;
+        let rect = place(ui, widths[3]);
+        action.send = secondary_button(ui, rect, "send", "Отправить", "send-horizontal").clicked();
+    });
+    action
 }
 
 /// «Звонок» или ручной ответ. Идущий звонок можно завершить всегда.
@@ -607,17 +524,7 @@ fn button(
         egui::pos2(rect.left() + 16.0, rect.center().y),
         Vec2::splat(12.0),
     );
-    if icon == "pause" {
-        for x in [icon_rect.left() + 2.0, icon_rect.right() - 4.0] {
-            ui.painter().rect_filled(
-                Rect::from_min_size(egui::pos2(x, icon_rect.top() + 1.0), Vec2::new(2.5, 10.0)),
-                CornerRadius::same(1),
-                content_color,
-            );
-        }
-    } else {
-        style::paint_icon(ui, icon_rect, icon, content_color);
-    }
+    style::paint_icon(ui, icon_rect, icon, content_color);
     text::paint_single_line(
         ui,
         Rect::from_min_max(
@@ -646,18 +553,8 @@ mod tests {
 
     #[test]
     fn narrow_footer_wraps_whole_buttons_without_shrinking() {
-        let rows = footer_row_count(200.0, 90.0, 100.0, 95.0);
-        assert_eq!(rows, 3);
-        assert_eq!(footer_row_count(500.0, 70.0, 90.0, 90.0), 1);
-    }
-
-    #[test]
-    fn wide_footer_keeps_buttons_right_aligned() {
-        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(500.0, 28.0));
-        let [pause, talk, send] = footer_button_rects(rect, 70.0, 90.0, 90.0);
-        assert_eq!(send.right(), rect.right());
-        assert_eq!(talk.left() - pause.right(), 8.0);
-        assert_eq!(send.left() - talk.right(), 8.0);
+        assert_eq!(footer_row_count(200.0, &[110.0, 28.0, 90.0, 90.0]), 2);
+        assert_eq!(footer_row_count(500.0, &[110.0, 28.0, 90.0, 90.0]), 1);
     }
 
     #[test]
@@ -692,7 +589,7 @@ mod tests {
                 });
             });
             output.textures_delta.clear();
-            for id in ["pause", "talk", "send"] {
+            for id in ["talk", "send"] {
                 let response = context
                     .read_response(egui::Id::new(("workspace_composer_button", id)))
                     .unwrap_or_else(|| panic!("missing {id} at width {width}"));

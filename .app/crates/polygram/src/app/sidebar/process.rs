@@ -52,7 +52,7 @@ pub fn show(
     let current_evidence = state.current_evidence(&target.id).cloned();
     let mut action = composer::ComposerAction::default();
     let contents = |ui: &mut Ui, state: &mut SidebarState| {
-            render_header(ui, state, target);
+            action.pause = render_header(ui, state, target, Some(paused));
             render_tabs(ui, state, target);
             if state.tab != Tab::Chat {
                 action.open_session = render_page(ui, state, target);
@@ -181,10 +181,14 @@ pub fn show(
                     }));
             });
             action.widget_actions.extend(autopilot_off.into_iter().chain(run_action));
-            action.widget_actions.extend(column(ui, COLUMN, |ui| guide::chips::show(ui, &questions)));
+            // Пустая строка вопросов сдвигала бы поле ввода за край окна.
+            if !questions.is_empty() {
+                action.widget_actions.extend(column(ui, COLUMN, |ui| guide::chips::show(ui, &questions)));
+            }
             let composer_action = column(ui, COLUMN, |ui| composer::render_composer(ui, state, target, recipients, voice_data));
             // Остальное приходит целиком: новая кнопка поля ввода не потеряется по пути.
             action = composer::ComposerAction {
+                pause: action.pause,
                 description_save: action.description_save.take(),
                 widget_actions: std::mem::take(&mut action.widget_actions),
                 open_session: action.open_session.take(),
@@ -204,7 +208,7 @@ pub fn show_user(ui: &mut Ui, state: &mut SidebarState) -> Option<SessionLink> {
     let target = SidebarTarget::user(&state.user_name);
     let mut opened = None;
     panel(ui, state, |ui, state| {
-        render_header(ui, state, &target);
+        render_header(ui, state, &target, None);
         render_tabs(ui, state, &target);
         opened = render_page(ui, state, &target);
     });
@@ -357,7 +361,9 @@ fn render_run_line(ui: &mut Ui, line: &RunLine, target_id: &str) -> Option<ChatA
     pressed
 }
 
-fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
+/// Шапка чата. У правого края по порядку: пауза, настройки, на весь экран. Возвращает нажатие паузы.
+fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, paused: Option<bool>) -> bool {
+    let mut pause = false;
     let header = Frame::new()
         .inner_margin(Margin {
             left: 16,
@@ -368,10 +374,8 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
         .show(ui, |ui| {
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
-            let settings_rect = Rect::from_min_size(
-                egui::pos2(rect.right() - 26.0, rect.top()),
-                Vec2::splat(26.0),
-            );
+            let full_rect = Rect::from_min_size(egui::pos2(rect.right() - 26.0, rect.top()), Vec2::splat(26.0));
+            let settings_rect = full_rect.translate(egui::vec2(-30.0, 0.0));
             let settings = ui.interact(
                 settings_rect,
                 ui.scope_id().with("process_settings"),
@@ -415,14 +419,20 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
                 target.icon,
                 style::TEXT_SECONDARY,
             );
-            let full_rect = settings_rect.translate(egui::vec2(-30.0, 0.0));
             let full = if state.full { ("minimize-2", "Вернуть карту") } else { ("maximize-2", "На весь экран") };
             if header_button(ui, full_rect.min, full.0, full.1, false).1 {
                 state.full = !state.full;
                 // После возврата карты панель остаётся на виду.
                 state.pinned = true;
             }
-            let buttons_left = full_rect.left();
+            let mut buttons_left = settings_rect.left();
+            // Паузу держат Отделы и Процессы: у Поли и «Я» своей работы по Запросу нет.
+            let works = matches!(target.kind, SidebarTargetKind::Department | SidebarTargetKind::Process);
+            if let Some(paused) = paused.filter(|_| works) {
+                buttons_left -= 30.0;
+                let (icon, hint) = if paused { ("play", "Продолжить работу") } else { ("pause", "Пауза") };
+                pause = header_button(ui, egui::pos2(buttons_left, rect.top()), icon, hint, false).1;
+            }
             let code = target.code();
             let code_width = code.as_ref().map_or(0.0, |code| {
                 ui.fonts_mut(|fonts| {
@@ -461,6 +471,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) 
             }
         });
     style::bottom_border(ui, header.response.rect);
+    pause
 }
 
 /// Кнопка шапки: иконка и, если есть место, подпись. Возвращает ширину и нажатие.

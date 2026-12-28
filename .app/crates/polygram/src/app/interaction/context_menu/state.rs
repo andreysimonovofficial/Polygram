@@ -8,7 +8,7 @@ pub(super) struct MenuActions {
     pub rename: bool,
     pub open_cover_modal: bool,
     pub delete_objects: bool,
-    pub open_search: bool,
+    pub edit_metric: bool,
     pub open_settings: bool,
     pub submenu_create_process: bool,
     pub submenu_create_department: bool,

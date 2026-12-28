@@ -1,7 +1,7 @@
 use polygram_canvas::register_inter_fonts;
 
 use crate::app::{
-    actions, claude, interaction, log_panel, persistence, screen_bounds, search, settings_window, sidebar, sources, updates,
+    actions, claude, interaction, log_panel, persistence, screen_bounds, settings_window, sidebar, sources, updates,
     PolygramApp,
 };
 
@@ -124,7 +124,6 @@ impl PolygramApp {
         interaction::cover_modal::render_cover_modal(self, ui.ctx());
         sources::window::render(self, ui.ctx());
         sidebar::render_settings(self, ui.ctx(), &published);
-        search::render(self, ui.ctx());
         settings_window::render(self, ui.ctx());
         claude::render_device_link(self, ui.ctx());
         claude::render_autopilot(self, ui.ctx());

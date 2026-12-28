@@ -49,7 +49,6 @@ mod paths;
 mod persistence;
 mod runs;
 mod screen_bounds;
-mod search;
 mod selection;
 mod settings_window;
 mod shared_map;
@@ -110,7 +109,6 @@ pub struct PolygramApp {
     /// Выделенные объекты.
     pub selected_objects: Vec<String>,
     actions: actions::ActionState,
-    search: search::SearchState,
     /// Подсвеченный показатель: (id объекта, направление, имя показателя).
     pub highlighted_metric: Option<(String, Direction, String)>,
     /// Выделенный контейнер: (id родительского процесса, направление).
@@ -192,7 +190,6 @@ impl PolygramApp {
             context_submenu: crate::app::interaction::ContextSubmenu::default(),
             selected_objects: Vec::new(),
             actions: actions::ActionState::default(),
-            search: search::SearchState::default(),
             highlighted_metric: None,
             selected_container: None,
             drag_objects: Vec::new(),
