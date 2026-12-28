@@ -27,6 +27,7 @@ impl PolygramApp {
         self.tick_runs(ctx);
         self.tick_notices(ctx);
         self.advance_updates(ctx, true);
+        self.tick_notes(ctx);
         self.record_user();
         persistence::autosave(self);
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
@@ -109,6 +110,7 @@ impl eframe::App for PolygramApp {
         claude::render_device_link(self, ui.ctx());
         claude::render_autopilot(self, ui.ctx());
         actions::render_confirmation(self, ui.ctx());
+        self.tick_notes(ui.ctx());
         self.record_user();
         persistence::autosave(self);
         ui.ctx()

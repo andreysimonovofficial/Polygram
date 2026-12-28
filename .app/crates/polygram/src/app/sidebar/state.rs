@@ -354,6 +354,11 @@ pub struct SidebarSnapshot {
     pub user_name: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: NoteMap,
+    /// Папка с файлами заметок и файл каждой заметки в ней: их тексты в карту не записываются.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note_root: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub note_files: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unread: BTreeSet<String>,
     /// Чат развёрнут на весь экран, древо скрыто.
@@ -389,6 +394,8 @@ impl Default for SidebarSnapshot {
             internet_backups: false,
             user_name: None,
             notes: NoteMap::new(),
+            note_root: String::new(),
+            note_files: BTreeMap::new(),
             unread: BTreeSet::new(),
             full: false,
             tree_hidden: false,
@@ -1046,6 +1053,8 @@ impl SidebarState {
             internet_backups: self.internet_backups,
             user_name: Some(self.user_name.trim().to_owned()),
             notes: self.notes.items().clone(),
+            note_root: self.notes.disk.root().to_string_lossy().into_owned(),
+            note_files: self.notes.disk.paths().clone(),
             unread: self.unread.clone(),
             full: self.full,
             tree_hidden: self.tree_hidden,

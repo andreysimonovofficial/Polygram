@@ -106,7 +106,7 @@ pub(super) fn write(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVal
     };
     let before = app.sidebar.notes.get(&id).map(|note| note.text.trim_end().to_owned()).unwrap_or_default();
     let text = if append && !before.is_empty() { format!("{before}\n\n{text}") } else { text };
-    app.sidebar.notes.write(&id, text);
+    app.sidebar.notes.rewrite(&id, text);
     persistence::save_now_result(app)?;
     Ok(json!({ "note_id": id, "created": false }))
 }

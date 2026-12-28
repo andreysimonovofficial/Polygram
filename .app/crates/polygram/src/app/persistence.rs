@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::backups::{BackupKind, BackupStore};
 use super::history::HistorySnapshot;
 use super::runs::RunsSnapshot;
-use super::sidebar::SidebarSnapshot;
+use super::sidebar::{note_files::Vault, SidebarSnapshot};
 use super::sources::{SourcesSnapshot, SourcesState};
 use super::voice::{ModelCapability, ModelProvider, VoiceMode};
 use super::PolygramApp;
@@ -337,7 +337,10 @@ impl WorkspaceSnapshot {
                 format!("команда миграции описания №{}: {error}", index + 1)
             })?;
         }
+        let (note_root, note_files) = (std::mem::take(&mut view.sidebar.note_root), std::mem::take(&mut view.sidebar.note_files));
         let sessions_migrated = app.sidebar.restore(view.sidebar);
+        let vault = Vault::new(app.persistence.backups.dir());
+        app.sidebar.notes.load(&note_root, note_files, &app.persistence.path, vault);
         for (id, folder) in result_folders {
             let mut config = app.sidebar.node_config(&id);
             if config.claude.folder.is_empty() && std::path::Path::new(&folder).is_dir() {
@@ -382,7 +385,7 @@ impl PersistenceState {
         self.saves
     }
 
-    /// Папка вложений заметок рядом с файлом карты.
+    /// Прежняя папка вложений заметок рядом с файлом карты.
     pub(crate) fn attachments(&self) -> PathBuf {
         let path = std::path::absolute(&self.path).unwrap_or_else(|_| self.path.clone());
         path.with_file_name("polygram.attachments")
@@ -503,7 +506,8 @@ pub fn autosave(app: &mut PolygramApp) {
         && app.persistence.last_history == app.history.revision
         && app.persistence.last_sources_rev == app.sources.registry().revision()
         && app.persistence.last_camera == snapshot.camera
-        && app.persistence.last_view == snapshot.view;
+        && app.persistence.last_view == snapshot.view
+        && app.sidebar.notes.disk.stored();
     if !unchanged {
         save_now(app);
     }
@@ -526,10 +530,15 @@ pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
             "Сохранение приостановлено: восстановленная копия ждёт перезапуска Polygram.".to_owned(),
         );
     }
-    let snapshot = WorkspaceSnapshot::capture(app);
     let path = app.persistence.path.clone();
+    // Копия берёт прежние тексты заметок из их файлов, поэтому делается до записи новых.
+    app.persistence.backups.before_save(&path, None);
+    app.store_notes();
+    let mut snapshot = WorkspaceSnapshot::capture(app);
+    let notes = std::mem::replace(&mut snapshot.view.sidebar.notes, app.sidebar.notes.in_map());
     let data = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;
-    app.persistence.backups.before_save(&path, data.len());
+    snapshot.view.sidebar.notes = notes;
+    app.persistence.backups.before_save(&path, Some(data.len()));
     write_bytes(&path, &data)?;
     app.persistence.last_engine_rev = app.engine.rev();
     app.persistence.last_history = app.history.revision;

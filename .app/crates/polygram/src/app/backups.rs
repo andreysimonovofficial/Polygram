@@ -182,6 +182,8 @@ impl BackupStore {
         }
         let data = std::fs::read(workspace)
             .map_err(|error| format!("не удалось прочитать рабочий файл: {error}"))?;
+        // Заметки лежат отдельными файлами, а в копии карты они нужны целиком.
+        let data = super::sidebar::note_files::whole_map(data);
         if matches!(kind, BackupKind::Startup | BackupKind::BeforeSave) && self.latest_equals(&data)
         {
             return Ok(None);
@@ -207,9 +209,9 @@ impl BackupStore {
     /// Копия предыдущей версии перед перезаписью: не чаще раза в 5 минут,
     /// но сразу, если новая версия заметно меньше текущей.
     /// Ошибка копирования не мешает сохранению и запоминается.
-    pub fn before_save(&mut self, workspace: &Path, new_len: usize) -> Option<PathBuf> {
+    pub fn before_save(&mut self, workspace: &Path, new_len: Option<usize>) -> Option<PathBuf> {
         let current_len = std::fs::metadata(workspace).ok()?.len();
-        let shrinking = (new_len as f64) < current_len as f64 * SHRINK_RATIO;
+        let shrinking = new_len.is_some_and(|new_len| (new_len as f64) < current_len as f64 * SHRINK_RATIO);
         let due = self
             .last_save_backup
             .map_or(true, |time| time.elapsed() >= SAVE_INTERVAL);
@@ -422,16 +424,16 @@ mod tests {
         let mut store = BackupStore::in_root(&dir.join("backups"), &workspace);
 
         assert!(
-            store.before_save(&workspace, 1000).is_some(),
+            store.before_save(&workspace, Some(1000)).is_some(),
             "первая копия"
         );
         std::fs::write(&workspace, vec![b'b'; 1000]).unwrap();
         assert!(
-            store.before_save(&workspace, 1000).is_none(),
+            store.before_save(&workspace, Some(1000)).is_none(),
             "в пределах 5 минут"
         );
         assert!(
-            store.before_save(&workspace, 500).is_some(),
+            store.before_save(&workspace, Some(500)).is_some(),
             "резкое уменьшение карты копируется сразу"
         );
         assert_eq!(store.list().len(), 2);

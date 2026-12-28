@@ -7,6 +7,7 @@ mod evidence;
 pub(crate) mod markdown;
 mod meeting;
 mod mention;
+pub(crate) mod note_files;
 pub(crate) mod notes;
 mod notes_view;
 pub(crate) mod model;
@@ -189,12 +190,31 @@ impl PolygramApp {
         self.sidebar.view_session(&link.target_id, &link.session_id);
     }
 
+    /// Имена узлов: так называются папки с их заметками.
+    fn note_names(&self) -> note_files::Names {
+        let nodes = self.canvas.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
+        nodes.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect()
+    }
+
+    /// Записывает изменённые заметки в их файлы.
+    pub(crate) fn store_notes(&mut self) {
+        let (names, map) = (self.note_names(), super::persistence::map_file(self));
+        let vault = note_files::Vault::new(self.persistence.backups.dir());
+        self.sidebar.notes.store(&names, &map, vault);
+    }
+
+    /// Правки заметок из других программ и копии вложений.
+    pub(crate) fn tick_notes(&mut self, ctx: &egui::Context) {
+        if super::persistence::is_frozen(self) {
+            return;
+        }
+        let names = self.note_names();
+        self.sidebar.notes.tick(ctx, &names, &self.persistence.attachments());
+    }
+
     /// Выполняет то, о чём попросили заметки и ссылки: диалоги, загрузку, переходы.
     fn serve_notes(&mut self, ctx: &egui::Context, node: &str) {
         let notes = &mut self.sidebar.notes;
-        if notes.files.as_os_str().is_empty() {
-            notes.files = self.persistence.attachments();
-        }
         match notes.importing.as_ref().map(|import| import.try_recv()) {
             Some(Ok((owner, Ok(imported)))) => {
                 notes.importing = None;

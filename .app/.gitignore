@@ -21,3 +21,5 @@ claude-server.json
 # OS
 .DS_Store
 Thumbs.db
+/Заметки/
+/crates/polygram/Заметки/

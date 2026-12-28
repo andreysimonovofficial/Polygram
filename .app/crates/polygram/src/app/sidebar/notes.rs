@@ -10,11 +10,11 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{markdown::Link, model::USER_ROOT_ID};
+use super::{markdown::Link, model::USER_ROOT_ID, note_files::{Names, NoteFiles, Vault, ATTACHMENTS}};
 use crate::app::id::unique_id;
 
 /// Больше бывают только случайно попавшие в папку данные.
-const MAX_NOTE: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_NOTE: u64 = 2 * 1024 * 1024;
 const MAX_FILE: u64 = 200 * 1024 * 1024;
 const MAX_FILES: usize = 50_000;
 
@@ -61,8 +61,10 @@ pub struct Notes {
     pub(super) confirm_delete: bool,
     /// Итог загрузки или ошибка вложения.
     pub notice: String,
-    /// Папка вложений рядом с файлом карты.
+    /// Папка вложений; `more_files` — прежняя папка рядом с картой и копия.
     pub files: PathBuf,
+    more_files: Vec<PathBuf>,
+    pub disk: NoteFiles,
     pub importing: Option<Receiver<(String, Result<Imported, String>)>>,
     pub asked: Option<Asked>,
 }
@@ -75,7 +77,7 @@ pub struct Imported {
     skipped: usize,
 }
 
-fn clean_title(title: &str) -> String {
+pub(super) fn clean_title(title: &str) -> String {
     let title = title.replace(['[', ']', '|', '\n', '\r'], " ");
     if title.trim().is_empty() { "Без названия".to_owned() } else { title.trim().to_owned() }
 }
@@ -122,12 +124,48 @@ impl Notes {
         *self = Self { items, revision: self.revision + 1, ..Self::default() };
     }
 
+    /// Дочитывает тексты из файлов после загрузки карты.
+    pub fn load(&mut self, root: &str, paths: BTreeMap<String, String>, map: &Path, vault: Vault) {
+        self.disk.load(&mut self.items, Path::new(root), paths, map, vault);
+        self.files = self.disk.root().join(ATTACHMENTS);
+        self.revision += 1;
+    }
+
+    pub fn store(&mut self, names: &Names, map: &Path, vault: Vault) {
+        self.disk.store(&self.items, names, map, vault);
+        self.files = self.disk.root().join(ATTACHMENTS);
+        if !self.disk.error.is_empty() {
+            self.notice.clone_from(&self.disk.error);
+        }
+    }
+
+    /// Заметки для файла карты: без текстов, которые уже лежат в своих файлах.
+    pub fn in_map(&self) -> NoteMap {
+        let apart = |id: &String| self.disk.paths().contains_key(id) && !self.disk.changed.contains_key(id);
+        self.items.iter().map(|(id, note)| (id.clone(), if apart(id) { Arc::new(Note { text: String::new(), ..note.as_ref().clone() }) } else { note.clone() })).collect()
+    }
+
+    pub fn tick(&mut self, ctx: &egui::Context, names: &Names, beside_map: &Path) {
+        for (id, note) in self.disk.outside(ctx, &self.items, names) {
+            if self.open.as_ref() == Some(&id) {
+                self.title_input.clone_from(&note.title);
+            }
+            self.set(id, Some(Arc::new(note)));
+        }
+        if !self.disk.root().as_os_str().is_empty() {
+            self.more_files = self.disk.attachment_folders(beside_map)[1..].to_vec();
+            self.disk.copy_attachments(beside_map);
+        }
+    }
+
     /// Заметка с другого компьютера; `None` — её удалили.
     pub fn set(&mut self, id: String, note: Option<Arc<Note>>) {
-        match note {
-            Some(note) => self.items.insert(id, note),
-            None => self.items.remove(&id),
-        };
+        if let Some(note) = note {
+            self.disk.changed.insert(id.clone(), true);
+            self.items.insert(id, note);
+        } else if let Some(note) = self.items.remove(&id) {
+            self.disk.gone.push((id, note));
+        }
         self.revision += 1;
     }
 
@@ -143,8 +181,23 @@ impl Notes {
             let note = Arc::make_mut(note);
             note.text = text;
             note.changed = Utc::now();
+            self.disk.changed.entry(id.to_owned()).or_insert(false);
             self.revision += 1;
         }
+    }
+
+    /// Текст меняет не набор человека, а агент или возврат версии: прежний сразу сохраняется.
+    pub fn rewrite(&mut self, id: &str, text: String) {
+        self.write(id, text);
+        self.disk.changed.insert(id.to_owned(), true);
+    }
+
+    /// Возвращает удалённую заметку. Вернувшаяся с другого компьютера не заменяется.
+    pub fn undelete(&mut self, id: &str, note: Note) {
+        if !self.items.contains_key(id) {
+            self.set(id.to_owned(), Some(Arc::new(note)));
+        }
+        self.show(id);
     }
 
     pub fn show(&mut self, id: &str) {
@@ -235,7 +288,7 @@ impl Notes {
                 let start = range.start + (old.as_ptr() as usize - link.as_ptr() as usize);
                 text.replace_range(start..start + old.len(), &name);
             }
-            self.write(&source, text);
+            self.rewrite(&source, text);
         }
         if let Some(note) = self.items.get_mut(id) {
             Arc::make_mut(note).title = title;
@@ -271,8 +324,9 @@ impl Notes {
     /// Полный путь вложения: по названию рядом с картой или как записан в тексте.
     pub fn file(&self, name: &str) -> Option<PathBuf> {
         let name = name.split('|').next().unwrap_or_default().trim();
-        let own = self.files.join(Path::new(&name.replace('\\', "/")).file_name()?);
-        own.is_file().then_some(own)
+        let name = name.replace('\\', "/");
+        let name = Path::new(&name).file_name()?;
+        [&self.files].into_iter().chain(&self.more_files).map(|folder| folder.join(name)).find(|path| path.is_file())
     }
 
     /// Копирует выбранный файл к карте и ставит ссылку на него в конец заметки.
@@ -289,6 +343,7 @@ impl Notes {
             name = format!("{stem} {number}{extension}");
         }
         std::fs::copy(path, self.files.join(&name)).map_err(fail)?;
+        self.disk.attachments_changed = true;
         if let Some(note) = self.get(id) {
             let text = format!("{}\n\n![[{name}]]\n", note.text.trim_end());
             self.write(id, text.trim_start().to_owned());
@@ -306,10 +361,13 @@ impl Notes {
                 kept += 1;
                 continue;
             }
-            self.items.insert(unique_id("note"), Arc::new(Note { owner: owner.to_owned(), ..note }));
+            let id = unique_id("note");
+            self.disk.changed.insert(id.clone(), false);
+            self.items.insert(id, Arc::new(Note { owner: owner.to_owned(), ..note }));
             added += 1;
         }
         self.revision += 1;
+        self.disk.attachments_changed = true;
         self.notice = format!("Загружено заметок: {added}, вложений: {}.", imported.files);
         if kept > 0 {
             self.notice += &format!(" Уже были и не изменены: {kept}.");
