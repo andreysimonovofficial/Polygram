@@ -38,6 +38,7 @@ Declarations преобразуются в OpenAI tools `{type:function,function
 - request_id/target_id берутся из #JSON или stem/agent-poly;
 - status path = result.with_suffix `.status.json`, создаётся VoiceStatus starting и bridge;
 - text_model/base_url передаются опционально; provider=litellm выбирает LiteLLM при стандартном runner, base_url удаляется для Gemini;
+- `node_state` — меняющееся состояние узла: `with_state` ставит его перед новым сообщением, после переписки, чтобы неизменное начало читалось повторно дёшево;
 - `system_instruction` в запросе означает поручение узла карты: передаются инструкция, `source_node_id = target_id` и `hop`; иначе непустое `poly_description` дополняет инструкцию Поли через `poly_instruction`;
 - успех: schema 1, request/target, state completed, response, пустая error, код 0;
 - ошибка: state error, пустой response, safe_error, код 1;

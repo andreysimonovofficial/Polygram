@@ -58,6 +58,15 @@ pub(super) fn in_use(start: &Start) -> bool {
     }
 }
 
+/// Навыки приложений Claude и самого Claude Code. Их длинные описания занимали треть начала
+/// каждой сессии. Названия остаются, и навык по-прежнему можно вызвать.
+const NAME_ONLY: [&str; 24] = [
+    "android-widget-builder", "iphone-widget-builder", "built-in-browser", "chrome-browser", "computer-use", "docs",
+    "consolidate-memory", "explain-usage", "setup-claude", "update-config", "keybindings-help", "fewer-permission-prompts",
+    "claude-approvals", "eval-builder", "plugin-authoring", "claude-api", "loop", "schedule", "init", "run", "simplify",
+    "code-review", "security-review", "ship",
+];
+
 /// Папки у узлов свои, но готовый файл соседа агент прочитать может.
 const SHARED_RESULTS: &str = "Read(~/Polygram/Проекты/**)";
 
@@ -93,6 +102,8 @@ pub(super) enum Event {
     Plan(bool),
     /// Очередной ответ модели: пока работа идёт, расход примерный.
     Live(String, Usage),
+    /// Claude Code сжал разговор: переданное раньше состояние узла могло пропасть.
+    Compacted,
     /// Подписка подходит к пределу.
     Limit(PlanLimit),
     Finished {
@@ -117,6 +128,7 @@ pub(super) struct Run {
     pub(super) resumed: Option<String>,
     /// Отпечаток состояния узла, переданного этому запуску.
     pub(super) seen_state: String,
+    pub(super) compacted: bool,
     pub(super) session: String,
     lock: Option<Lock>,
     worker: Worker,
@@ -150,6 +162,7 @@ impl Run {
             live_message: String::new(),
             resumed: None,
             seen_state: String::new(),
+            compacted: false,
             session: String::new(),
             lock: None,
             worker: Worker::Server(stopped),
@@ -245,6 +258,7 @@ impl Run {
             live_message: String::new(),
             resumed: None,
             seen_state: String::new(),
+            compacted: false,
             session: String::new(),
             lock,
             worker: Worker::Here(child, rules),
@@ -292,6 +306,10 @@ impl Run {
                     self.live.add(*usage);
                 }
             }
+            Event::Compacted => {
+                self.seen_state.clear();
+                self.compacted = true;
+            }
             Event::Limit(_) => {}
             Event::Finished { .. } => {}
         }
@@ -315,6 +333,7 @@ impl Run {
             live_message: String::new(),
             resumed: None,
             seen_state: request_id.clone(),
+            compacted: false,
             session: request_id,
             lock: None,
             worker: Worker::Server(Arc::default()),
@@ -391,7 +410,8 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     }
     let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
     let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|Read|Grep|NotebookRead|WebFetch|WebSearch|Agent|Task|mcp__.*", "hooks": [hook] }] });
-    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": [SHARED_RESULTS] } }).to_string()]);
+    let skills: serde_json::Map<_, _> = NAME_ONLY.iter().map(|name| ((*name).to_owned(), json!("name-only"))).collect();
+    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": [SHARED_RESULTS] }, "skillOverrides": skills }).to_string()]);
     if let Some(budget) = request.budget {
         arguments.extend(["--max-budget-usd".to_owned(), argument(budget)]);
     }
@@ -469,6 +489,7 @@ pub(super) fn parse(line: &str) -> Vec<Event> {
             }
             vec![Event::Session(text("session_id")), Event::Plan(event["apiKeySource"] == "none")]
         }
+        Some("system") if event["subtype"] == "compact_boundary" => vec![Event::Compacted],
         // Помощники внутри Claude Code отвечают ему, а не чату.
         Some("assistant") if event["parent_tool_use_id"].is_null() => {
             let answer = &event["message"];

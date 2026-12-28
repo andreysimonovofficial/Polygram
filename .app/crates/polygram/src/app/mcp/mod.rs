@@ -1,6 +1,7 @@
 //! Локальный защищённый канал MCP с исполнением команд только в UI-потоке.
 
 pub(crate) mod agent;
+mod brief;
 pub(crate) mod commands;
 mod descriptions;
 mod metrics;

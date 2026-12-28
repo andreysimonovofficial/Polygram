@@ -36,6 +36,8 @@ pub(crate) struct TextRequestSpec {
     pub config: MediaConfig,
     /// `None` сохраняет общий системный промпт Поли.
     pub system_instruction: Option<String>,
+    /// Меняющееся состояние узла: идёт перед новым сообщением, а не в правилах.
+    pub node_state: String,
     /// Описание Поли дополняет её общий промпт; у других узлов пусто.
     pub poly_description: String,
     /// Имя из настроек «Я»: Поли иногда обращается по нему.
@@ -56,6 +58,7 @@ struct TextRequestPayload<'a> {
     base_url: &'a str,
     history: &'a [TextHistoryMessage],
     system_instruction: Option<&'a str>,
+    node_state: &'a str,
     poly_description: &'a str,
     user_name: &'a str,
     hop: u8,
@@ -178,6 +181,7 @@ impl TextRequest {
             history,
             config,
             system_instruction,
+            node_state,
             poly_description,
             user_name,
             trigger_event_id: _,
@@ -208,6 +212,7 @@ impl TextRequest {
             base_url: &config.base_url,
             history: &history,
             system_instruction: system_instruction.as_deref(),
+            node_state: &node_state,
             poly_description: &poly_description,
             user_name: &user_name,
             hop,

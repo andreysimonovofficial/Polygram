@@ -205,19 +205,21 @@ impl PolygramApp {
                     spec.request_id.clone(),
                     text,
                     history,
-                    self.node_system_instruction(&target, session_id.as_deref()),
+                    self.node_rules(&target),
+                    self.node_news(&target, session_id.as_deref()),
                 ))
             })
             .collect::<Vec<_>>();
 
         for spec in &mut self.voice.pending_text_requests {
-            if let Some((_, text, history, system_instruction)) = updates
+            if let Some((_, text, history, system_instruction, node_state)) = updates
                 .iter()
                 .find(|(request_id, ..)| request_id == &spec.request_id)
             {
                 spec.text.clone_from(text);
                 spec.history.clone_from(history);
                 spec.system_instruction.clone_from(system_instruction);
+                spec.node_state.clone_from(node_state);
                 spec.poly_description = if spec.target_id == AGENT_ROOT_ID {
                     self.sidebar.poly_description.clone()
                 } else {
@@ -397,7 +399,8 @@ impl PolygramApp {
                 .node_text_config(target.kind, &self.sidebar.node_config(target_id).model)
                 .config
         };
-        let system_instruction = self.node_system_instruction(&target, Some(&session_id));
+        let system_instruction = self.node_rules(&target);
+        let node_state = self.node_news(&target, Some(&session_id));
         let spec = TextRequestSpec {
             request_id: request_id.clone(),
             target_id: target_id.to_owned(),
@@ -405,6 +408,7 @@ impl PolygramApp {
             history,
             config,
             system_instruction,
+            node_state,
             poly_description: if target.kind == SidebarTargetKind::Poly {
                 self.sidebar.poly_description.clone()
             } else {

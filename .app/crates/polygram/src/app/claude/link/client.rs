@@ -211,6 +211,9 @@ impl Remote {
             // Прежние версии сервера называют только цену.
             let usage = |name: &str| serde_json::from_value::<Usage>(finished[name].clone()).unwrap_or_default();
             let total = Usage { cost: finished["spent"].as_u64().unwrap_or_default(), ..usage("usage") };
+            if finished["compacted"] == true {
+                let _ = events.send(Event::Compacted);
+            }
             let _ = events.send(Event::Plan(finished["plan"] == true));
             let _ = events.send(Event::Spent { total, own: usage("own") });
             let _ = events.send(Event::Finished { result, session: text("session"), asked });

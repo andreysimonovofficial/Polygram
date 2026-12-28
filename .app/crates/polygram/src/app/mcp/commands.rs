@@ -2,7 +2,7 @@
 
 use serde_json::{Value as JsonValue, json};
 
-use super::{descriptions, metrics, notes, objects, room::Room, state};
+use super::{brief::Brief, descriptions, metrics, notes, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
@@ -29,6 +29,7 @@ pub fn execute(
     if let Some(room) = &room {
         room.check(app, method, &mut params)?;
     }
+    let brief = Brief::take(method, &params);
     app.record_user();
     let result = match poly.then(|| by_poly(app, method, &params)).flatten() {
         Some(result) => result,
@@ -40,7 +41,10 @@ pub fn execute(
     if let Some(room) = room {
         room.trim(app, method, &mut result);
     }
-    Ok(result)
+    match brief {
+        Some(brief) => brief.answer(result),
+        None => Ok(result),
+    }
 }
 
 /// Настройки Поли меняет карточкой в чате: важное ждёт «Да» человека.

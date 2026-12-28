@@ -13,6 +13,8 @@ Edges возвращают from_object/from_entry/to_object/to_entry. Прива
 
 `source_json` исключает token, тело запроса и историю наблюдений, а секреты в адресе скрывает `redact_url_secrets`. Возвращаются id/name/icon/url/method, `has_body`, auth_mode/header/query, OAuth client ID и scope, `has_auth_token` (токен или ссылка на секрет), `oauth_authorization_pending`, режим/интервал, enabled/deleted, in_flight, времена и ошибка. Метрики содержат id/name/icon/path/kind/unit/scale/value/updated_at/bindings, но не history и секрет.
 
+Агент получает это состояние коротко (`mcp/brief.rs`, решение ADR-029): карта до 12 тысяч знаков приходит целиком, большая — обзором по строке на узел. `object_id` раскрывает один узел, `query` ищет по карте, пустые поля убираются. Полный ответ остаётся для самого Polygram.
+
 Теги: #JSON #MCP #Безопасность #Код #Модуль #Показатель #Привязка #Статус
 
 [[Команды MCP приложения.md]]

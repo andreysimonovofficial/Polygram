@@ -316,16 +316,22 @@ impl PolygramApp {
         Ok(result)
     }
 
-    /// Всё, что знает о себе агент без собственной памяти: модель без Claude Code или звонок.
-    /// У Поли свой общий промпт.
+    /// Всё, что знает о себе агент в звонке. У Поли свой общий промпт.
     pub(crate) fn node_system_instruction(&self, target: &SidebarTarget, session_id: Option<&str>) -> Option<String> {
-        let mut prompt = self.node_rules(target)?;
-        prompt.push_str("\n\n");
-        prompt.push_str(&self.node_state(target, session_id));
-        if let Some(sample) = session_id.and_then(|id| self.work_sample(&target.id, id)) {
-            prompt.push_str(&format!("\n\n{sample}"));
+        Some(format!("{}\n\n{}", self.node_rules(target)?, self.node_news(target, session_id)))
+    }
+
+    /// Меняющееся для модели без Claude Code. Оно идёт после переписки, рядом с новым сообщением:
+    /// правила и переписка остаются прежними, и модель читает их повторно дёшево.
+    pub(crate) fn node_news(&self, target: &SidebarTarget, session_id: Option<&str>) -> String {
+        if matches!(target.kind, SidebarTargetKind::Poly | SidebarTargetKind::User) {
+            return String::new();
         }
-        Some(prompt)
+        let mut news = self.node_state(target, session_id);
+        if let Some(sample) = session_id.and_then(|id| self.work_sample(&target.id, id)) {
+            news.push_str(&format!("\n\n{sample}"));
+        }
+        news
     }
 
     /// Постоянная часть контекста: роль, описание и правила. Она не меняется от сообщения

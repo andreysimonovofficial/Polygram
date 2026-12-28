@@ -47,6 +47,11 @@ def _turns(history, text):
     return turns
 
 
+def with_state(state, text):
+    """Состояние узла стоит после переписки: её начало не меняется и читается повторно дёшево."""
+    return f"{state}\n\nНОВОЕ СООБЩЕНИЕ:\n{text}" if state and text.strip() else text
+
+
 def is_overloaded(exc):
     """Временный сбой сервиса: тот же запрос через несколько секунд обычно проходит."""
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
@@ -306,7 +311,7 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
             selected_runner(
                 bridge,
                 status,
-                str(request.get("text", "")),
+                with_state(request.get("node_state"), str(request.get("text", ""))),
                 request.get("history") or [],
                 **options,
             )

@@ -273,11 +273,12 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             request.write_text(json.dumps({
                 "request_id": "node", "target_id": "205", "text": "Ответь",
                 "history": [], "text_model": "own-model", "hop": 2,
-                "system_instruction": "Контекст узла 205",
+                "system_instruction": "Контекст узла 205", "node_state": "Показатели узла",
             }), encoding="utf-8")
 
             async def runner(bridge, status, text, history, text_model=None, system_instruction=None, source_node_id=None, hop=0):
                 self.assertEqual(system_instruction, "Контекст узла 205")
+                self.assertEqual(text, "Показатели узла\n\nНОВОЕ СООБЩЕНИЕ:\nОтветь")
                 self.assertEqual(source_node_id, "205")
                 self.assertEqual(hop, 2)
                 return "Готово"

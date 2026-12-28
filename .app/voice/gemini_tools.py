@@ -149,7 +149,14 @@ _DECLARATIONS = [
         {"target_id": {"type": "STRING"}, "text": {"type": "STRING"}, "event_id": {"type": "STRING"}, "todo_id": {"type": "STRING", "description": "Задача из заметки, которую получатель будет выполнять."}},
         ["target_id", "text"],
     ),
-    _tool("get_workspace", "Прочитать живую карту, иерархию, показатели, значения и связи."),
+    _tool(
+        "get_workspace",
+        "Прочитать живую карту. Без параметров — обзор: иерархия, статусы, открытые задачи; большая карта показана кратко. С object_id — узел подробно вместе со всем внутри: показатели, значения, связи. С query — поиск по номеру, названию, описанию и показателям. Подробности читай только у нужных узлов.",
+        {
+            "object_id": {"type": "STRING", "description": "Отдел или Процесс; user-me — дела пользователя, agent-poly — дела Поли."},
+            "query": {"type": "STRING", "description": "Слова из названия, описания или показателя, либо номер."},
+        },
+    ),
     _tool(
         "get_execution_status",
         "Проверить работу Процессов: что идёт, чего ждёт Запрос и чем закончился последний запуск. Перед любым утверждением об успехе вызови этот инструмент.",
@@ -378,6 +385,8 @@ class GeminiToolExecutor:
             if name == "send_message":
                 params["source_id"] = self.source_node_id
                 params["hop"] = self.hop + 1
+            if name == "get_workspace":
+                params["brief"] = True
             if name == "mark_result":
                 params["source_id"] = self.source_node_id
             if name == "request_secret":

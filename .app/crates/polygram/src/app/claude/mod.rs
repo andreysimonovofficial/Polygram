@@ -6,6 +6,7 @@ mod approval;
 mod connect;
 mod connections;
 mod link;
+mod news;
 mod run;
 mod settings;
 
@@ -18,7 +19,7 @@ use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
 use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
 use super::usage::Usage;
-use super::{persistence, shared_map, PolygramApp};
+use super::{persistence, PolygramApp};
 use approval::Decision;
 pub(crate) use run::PlanLimit;
 use run::{Event, Run};
@@ -610,14 +611,14 @@ impl PolygramApp {
             let mut request = asked.clone();
             let target = SidebarTarget::resolve(&self.canvas.objects, Some(&asked.target_id));
             let state = self.node_state(&target, Some(&asked.chat_session));
-            let seen = shared_map::hash(&state.as_str().into());
             let session = self.sidebar.session(&asked.target_id, &asked.chat_session);
-            let known = matches!(start, Start::Continue(_)) && session.is_some_and(|session| session.seen_state == seen);
+            let before = session.filter(|_| matches!(start, Start::Continue(_))).map_or("", |session| session.seen_state.as_str());
+            let (state, seen) = news::news(&state, before);
             if !matches!(start, Start::Continue(_)) || asked.again {
                 // Остановленного шага в новой сессии нет: агент дойдёт до него и спросит снова.
                 request.decision = None;
             }
-            let first: Vec<_> = (!known).then_some(state).into_iter().chain(words).collect();
+            let first: Vec<_> = state.into_iter().chain(words).collect();
             if asked.again {
                 request.prompt = format!(
                     "Polygram перезапустился, и работа прервалась. Сначала проверь, что уже сделано, и закончи только \

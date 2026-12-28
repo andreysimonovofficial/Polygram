@@ -129,6 +129,14 @@ pub struct FixTaskArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct WorkspaceArgs {
+    /// Отдел или Процесс; user-me — дела пользователя, agent-poly — дела Поли.
+    pub object_id: Option<String>,
+    /// Слова из названия, описания или показателя, либо номер.
+    pub query: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct FindNotesArgs {
     pub query: Option<String>,
     /// Отдел или Процесс; user-me — заметки пользователя.
@@ -357,10 +365,10 @@ pub struct ActionIdArgs {
 #[tool_router]
 impl PolygramMcp {
     #[tool(
-        description = "Прочитать живую карту: иерархию, показатели, значения, статусы и связи. Секреты подключений API не возвращаются."
+        description = "Прочитать живую карту. Без параметров — обзор: иерархия, статусы, открытые задачи; большая карта показана кратко. С object_id — узел подробно вместе со всем внутри: показатели, значения, связи, работа. С query — поиск по номеру, названию, описанию и показателям. Подробности читай только у нужных узлов. Пустые поля не приводятся, секретов подключений API здесь нет."
     )]
-    fn get_workspace(&self) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("get_workspace", json!({})))
+    fn get_workspace(&self, Parameters(args): Parameters<WorkspaceArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("get_workspace", json!({ "brief": true, "object_id": args.object_id, "query": args.query })))
     }
 
     #[tool(
@@ -753,7 +761,7 @@ impl ServerHandler for PolygramMcp {
         info.server_info = implementation;
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.instructions = Some(
-            "Исполняй поручения человека до готового результата. Если цель или объект неоднозначны, задай один точный вопрос и не выбирай наугад. Сначала изучи живую карту и подключения API; используй существующие объекты и создавай только недостающие. Не назначай ID новых объектов без необходимости: приложение выдаёт системные ID. Для внешнего значения найди подключение API по URL, дождись полей, выбери подходящее по смыслу поле, привяжи его и проверь результат. Переименование, перемещение, изменение показателей, навигация, подключения API и связи сохраняются сразу. Удаление объектов, показателей и подключений API требует модального подтверждения: после delete_* дождись решения через get_action_result и сообщай только фактический исход. Обращайся к человеку за недоступными учётными данными, разрешением на платное действие или при критической неоднозначности."
+            "Исполняй поручения человека до готового результата. Если цель или объект неоднозначны, задай один точный вопрос и не выбирай наугад. Сначала посмотри обзор карты и подключения API, подробно читай только нужные узлы; используй существующие объекты и создавай только недостающие. Не назначай ID новых объектов без необходимости: приложение выдаёт системные ID. Для внешнего значения найди подключение API по URL, дождись полей, выбери подходящее по смыслу поле, привяжи его и проверь результат. Переименование, перемещение, изменение показателей, навигация, подключения API и связи сохраняются сразу. Удаление объектов, показателей и подключений API требует модального подтверждения: после delete_* дождись решения через get_action_result и сообщай только фактический исход. Обращайся к человеку за недоступными учётными данными, разрешением на платное действие или при критической неоднозначности."
                 .to_owned(),
         );
         info
@@ -776,13 +784,9 @@ fn source_refresh_result(
 
 fn tool_result(result: Result<JsonValue, String>) -> Result<CallToolResult, ErrorData> {
     Ok(match result {
-        Ok(value) => CallToolResult::success(vec![ContentBlock::text(pretty(value))]),
+        Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
         Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
     })
-}
-
-fn pretty(value: JsonValue) -> String {
-    serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
 }
 
 /// Запускает стандартный MCP-транспорт без вывода служебных сообщений в stdout.

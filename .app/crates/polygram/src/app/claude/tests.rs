@@ -118,6 +118,7 @@ fn command_never_bypasses_permissions_and_keeps_the_agent_in_its_room() {
         let tools = if access == ClaudeAccess::Read { "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__set_description" } else { "mcp__polygram" };
         assert!(arguments.windows(2).any(|pair| pair == ["--allowedTools", tools]));
         assert!(arguments.iter().any(|argument| argument.contains(r#""POLYGRAM_AGENT_NODE":"205""#)));
+        assert!(arguments.iter().any(|argument| argument.contains(r#""built-in-browser":"name-only""#)));
     }
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();

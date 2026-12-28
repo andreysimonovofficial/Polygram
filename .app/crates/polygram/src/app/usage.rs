@@ -9,7 +9,7 @@ use serde_json::Value as JsonValue;
 pub struct Usage {
     /// Прочитано впервые.
     pub read: u64,
-    /// Прочитано повторно: такие токены в десять раз дешевле.
+    /// Прочитано повторно: у новых моделей такие токены дешевле в двадцать раз.
     pub reread: u64,
     pub written: u64,
     #[serde(skip_serializing_if = "is_zero")]
@@ -41,9 +41,9 @@ impl Usage {
         }
     }
 
-    /// Примерная доля цены: написанное дороже прочитанного впятеро, повторное дешевле вдесятеро.
+    /// Примерная доля цены: написанное дороже прочитанного впятеро, повторное дешевле в двадцать раз.
     fn weight(&self) -> f64 {
-        self.read as f64 + self.reread as f64 * 0.1 + self.written as f64 * 5.0
+        self.read as f64 + self.reread as f64 * 0.05 + self.written as f64 * 5.0
     }
 
     /// Поля `usage` из ответа модели.

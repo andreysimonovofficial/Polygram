@@ -259,7 +259,7 @@ impl Host {
                     };
                     job.finished = Some(json!({
                         "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked, "spent": run.total.cost,
-                        "usage": run.total, "own": run.own, "plan": run.plan,
+                        "usage": run.total, "own": run.own, "plan": run.plan, "compacted": run.compacted,
                     }));
                     break;
                 }

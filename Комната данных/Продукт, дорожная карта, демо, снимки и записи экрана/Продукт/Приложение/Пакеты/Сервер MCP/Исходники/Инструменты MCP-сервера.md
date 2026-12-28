@@ -35,7 +35,7 @@
 # Инструменты
 
 `#[tool_router]` объявляет 33 вызова:
-- чтение get_workspace, get_execution_status, list_sources, get_source, get_action_result;
+- чтение get_workspace (обзор, либо подробно по `object_id` или `query`), get_execution_status, list_sources, get_source, get_action_result;
 - задачи fix_task — запись в To-Do пользователя, Поли, Отдела или Процесса, со сроком и состоянием;
 - заметки find_notes, read_note, write_note;
 - результат mark_result — отметить ответ Процесса результатом со значениями показателей;
