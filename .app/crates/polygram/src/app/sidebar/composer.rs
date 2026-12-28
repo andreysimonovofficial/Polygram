@@ -371,6 +371,7 @@ pub fn render_composer(
                                 ui.add_sized(
                                     Vec2::new(ui.available_width(), 44.0),
                                     TextEdit::multiline(&mut state.composer)
+                                        .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
                                         .id(input_id)
                                         .frame(Frame::NONE)
                                         .font(style::regular(12.5))

@@ -794,6 +794,8 @@ fn at_sign_lists_allowed_nodes_and_sends_from_the_department() {
     assert!(text.contains("Написать процессу «Склад»..."), "{text}");
 
     screen.type_text(&mut app, "Проверь остатки");
+    // Enter отправляет и с курсором посреди слова, не разрывая его.
+    screen.press(&mut app, egui::Key::ArrowLeft);
     screen.press(&mut app, egui::Key::Enter);
     let message = &app.sidebar.chats["206"][0];
     assert_eq!(message.text, "Проверь остатки");
@@ -942,4 +944,49 @@ fn session_line_shows_details_on_hover_and_opens_the_list_on_click() {
     assert!(!app.sidebar.session_list_open);
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove session line directory");
+}
+
+/// Нажатие в чате доходит до приложения.
+#[test]
+fn dictation_buttons_of_a_chat_are_heard() {
+    let mut app = PolygramApp::new();
+    add_test_objects(&mut app);
+    app.sidebar.pinned = true;
+    let target = model::SidebarTarget::resolve(&app.published().geometry.objects, None);
+    let voice = crate::app::voice::VoicePanelData { dictation_notice: "Речи не слышно.".to_owned(), ..Default::default() };
+    let context = egui::Context::default();
+    let mut time = 1.0;
+    let mut frame = |events: Vec<egui::Event>| {
+        time += 0.5;
+        let mut raw = input();
+        raw.time = Some(time);
+        raw.events = events;
+        let mut action = composer::ComposerAction::default();
+        let mut output = context.run_ui(raw, |ctx| {
+            polygram_canvas::register_inter_fonts(ctx);
+            egui_extras::loaders::install_image_loaders(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                action = process::show(
+                    ui, &mut app.sidebar, &target, &voice, &[], &[], false, None, None, false, false, None, &Default::default(),
+                );
+            });
+        });
+        output.textures_delta.clear();
+        (output, action)
+    };
+    frame(Vec::new());
+    let mut press = |label: &str| {
+        let pos = text_center(&frame(Vec::new()).0, label).unwrap();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        frame(vec![button(true)]);
+        frame(vec![button(false)]).1
+    };
+    assert!(press("Диктовать").dictate);
+    assert!(press("Закрыть").close_dictation_notice);
 }

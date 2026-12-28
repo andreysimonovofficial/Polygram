@@ -183,11 +183,14 @@ pub fn show(
             action.widget_actions.extend(autopilot_off.into_iter().chain(run_action));
             action.widget_actions.extend(column(ui, COLUMN, |ui| guide::chips::show(ui, &questions)));
             let composer_action = column(ui, COLUMN, |ui| composer::render_composer(ui, state, target, recipients, voice_data));
-            action.send = composer_action.send;
-            action.attach_files = composer_action.attach_files;
-            action.human_reply = composer_action.human_reply;
-            action.talk = composer_action.talk;
-            action.pause = composer_action.pause;
+            // Остальное приходит целиком: новая кнопка поля ввода не потеряется по пути.
+            action = composer::ComposerAction {
+                description_save: action.description_save.take(),
+                widget_actions: std::mem::take(&mut action.widget_actions),
+                open_session: action.open_session.take(),
+                usage: action.usage.take(),
+                ..composer_action
+            };
     };
     panel(ui, state, contents);
     action
