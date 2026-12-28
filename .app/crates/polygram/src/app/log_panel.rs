@@ -1,5 +1,5 @@
 use crate::app::log::LogCategory;
-use crate::app::{design, PolygramApp};
+use crate::app::{controls, design, PolygramApp};
 
 impl PolygramApp {
     pub(crate) fn open_log_panel(&mut self) {
@@ -30,35 +30,10 @@ pub(super) fn render_log_panel(app: &mut PolygramApp, ui: &mut egui::Ui) {
             .resizable(false)
             .collapsible(false)
             .show(ui.ctx(), |ui| {
-                let theme = &app.canvas.theme;
-                egui::Frame::new()
-                    .inner_margin(egui::Margin {
-                        left: 16,
-                        top: 16,
-                        right: 16,
-                        bottom: 10,
-                    })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            design::window_title(ui, theme, "Журнал");
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if design::icon_button(
-                                        ui,
-                                        theme,
-                                        egui_lucide::Lucide::X,
-                                        "Закрыть",
-                                    )
-                                    .clicked()
-                                    {
-                                        app.log_panel_open = false;
-                                    }
-                                },
-                            );
-                        });
-                    });
-                app.log_state.render_sidebar(ui);
+                if controls::head(ui, "Журнал", "Что происходило в Polygram", None) {
+                    app.log_panel_open = false;
+                }
+                egui::Frame::new().inner_margin(egui::Margin { left: 24, top: 0, right: 24, bottom: 16 }).show(ui, |ui| app.log_state.render_sidebar(ui));
             });
     }
     if app.log_panel_was_open && !app.log_panel_open {

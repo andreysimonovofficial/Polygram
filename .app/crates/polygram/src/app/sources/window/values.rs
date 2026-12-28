@@ -1,5 +1,6 @@
 //! Значения подключения: что из них показывать на карте и как часто обновлять.
 
+use crate::app::controls;
 use chrono::Utc;
 use egui::Ui;
 use egui_lucide::Lucide;
@@ -25,7 +26,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
         choose_process(ui, app, &source.metrics);
     }
     if source.metrics.len() > SEARCH_FROM {
-        kit::field(ui, &mut app.sources.ui.search, "Найти значение", style::regular(14.0));
+        ui.add(controls::field(&mut app.sources.ui.search).hint_text("Найти значение"));
     }
     let search = app.sources.ui.search.trim().to_lowercase();
     let mut clicked = None;
@@ -39,7 +40,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
             "Не показывается".to_owned()
         };
         let icon = if shown { Lucide::Check } else { Lucide::Plus };
-        if kit::line(ui, icon, &metric.name, &place, &with_unit(&metric.value, &metric.unit), shown).clicked() {
+        if controls::line(ui, icon, &metric.name, &place, &with_unit(&metric.value, &metric.unit), shown).clicked() {
             clicked = Some(metric.clone());
         }
     }
@@ -70,7 +71,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
         let own = now.filter(|_| EVERY.iter().all(|(_, seconds)| *seconds != now));
         let own = own.map(|seconds| (format!("каждые {}", if seconds < 60 { format!("{seconds} сек") } else { format!("{} мин", seconds / 60) }), now));
         for (name, seconds) in own.into_iter().chain(EVERY.map(|(name, seconds)| (name.to_owned(), seconds))) {
-            if kit::chip(ui, &name, seconds == now) {
+            if controls::tab(ui, &name, seconds == now) {
                 let mut source = source.clone();
                 source.refresh_mode = if seconds.is_some() { RefreshMode::Interval } else { RefreshMode::Manual };
                 source.refresh_interval_secs = seconds.unwrap_or(source.refresh_interval_secs);
@@ -87,17 +88,17 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
         kit::note(ui, format!("Обновлено {}", ago(time, Utc::now())));
     }
     footer(ui, |ui| {
-        if kit::chip(ui, "Готово", true) {
+        if controls::main(ui, "Готово").clicked() {
             *next = Some(Step::List);
         }
-        if kit::chip(ui, "Обновить сейчас", false) {
+        if controls::plain(ui, "Обновить сейчас").clicked() {
             app.sources.refresh_source(id, true);
         }
-        if kit::chip(ui, "Настроить", false) {
+        if controls::plain(ui, "Настроить").clicked() {
             app.sources.edit_source(id);
             *next = Some(Step::Connect);
         }
-        if kit::chip(ui, "Отключить", false) {
+        if controls::plain(ui, "Отключить").clicked() {
             *next = Some(Step::Remove(id.to_owned()));
         }
     });
@@ -134,13 +135,11 @@ fn choose_process(ui: &mut Ui, app: &mut PolygramApp, metrics: &[ExternalMetric]
     let chosen = &mut app.sources.ui.process;
     let name = processes.iter().find(|(id, _)| Some(id) == chosen.as_ref()).map_or("Выберите процесс", |(_, name)| name);
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 36.0;
-        ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
         let width = ui.available_width();
         let name = egui::RichText::new(name).font(style::regular(14.0));
         crate::app::controls::choice("source_process").width(width).truncate().selected_text(name).show_ui(ui, |ui| {
             for (id, name) in &processes {
-                ui.selectable_value(chosen, Some(id.clone()), name);
+                crate::app::controls::option(ui, chosen, Some(id.clone()), name);
             }
         });
     });

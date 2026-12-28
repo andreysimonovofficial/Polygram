@@ -37,15 +37,15 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
             .collapsible(false)
             .show(ctx, |ui| {
                 let theme = app.canvas.theme;
-                egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+                egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
                     crate::app::design::window_title(ui, &theme, "Переименовать отдел");
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     crate::app::design::muted(ui, &theme, format!("Отдел: {target}"));
                     ui.add_space(12.0);
-                    ui.add(egui::TextEdit::singleline(&mut app.rename_input).margin(crate::app::controls::FIELD).desired_width(f32::INFINITY));
+                    ui.add(crate::app::controls::field(&mut app.rename_input));
                     ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::app::design::primary_button(ui, &theme, "Сохранить").clicked() {
+                        if crate::app::controls::main(ui, "Сохранить").clicked() {
                             do_rename = true;
                             app.log_event(
                                 LogCategory::Ui,
@@ -57,7 +57,7 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
                                 true,
                             );
                         }
-                        if crate::app::design::secondary_button(ui, &theme, "Отмена").clicked() {
+                        if crate::app::controls::plain(ui, "Отмена").clicked() {
                             app.log_event(
                                 LogCategory::Ui,
                                 "modal_choice",

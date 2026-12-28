@@ -8,7 +8,7 @@ use super::{
     model::{AGENT_ROOT_ID, SidebarTarget, SidebarTargetKind, USER_ROOT_ID},
     state::NodeEntityKind,
 };
-use crate::app::guide;
+use crate::app::{controls, guide};
 use crate::app::{claude, design, meetings, persistence, settings_window::Section, voice, PolygramApp};
 
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published) {
@@ -50,7 +50,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
             ui.set_min_size(size);
             ui.set_max_size(size);
             guide::mark(ui, "window", egui::Rect::from_min_size(ui.max_rect().min, size));
-            if modal::header(
+            if controls::head(
                 ui,
                 target.settings_title(),
                 &subtitle,
@@ -74,7 +74,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context, published: &Published)
                         });
                     }
                 });
-            if modal::footer(ui) {
+            if controls::foot(ui, "Готово") {
                 close = true;
             }
         });
@@ -96,11 +96,11 @@ pub(crate) fn render_poly_settings(ui: &mut egui::Ui, app: &mut PolygramApp) {
     let gemini = app.voice.provider_used_by_nodes(voice::ModelProvider::Gemini, &models);
     voice::render_settings(ui, &mut app.voice, &app.canvas.theme, gemini);
     let theme = app.canvas.theme;
-    ui.add_space(24.0);
-    design::section_title(ui, &theme, "Автопилот Поли");
-    ui.add_space(6.0);
+    controls::divide(ui);
+    design::section_title(ui, &theme, "Автопилот");
+    design::muted(ui, &theme, "Поли сама принимает результаты и итоги совещаний всей компании. Включить автопилот можете только Вы.");
     let mut on = app.poly_autopilot();
-    let choice = crate::app::controls::checkbox(ui, &mut on, "Принимать всю работу без меня");
+    let choice = controls::checkbox(ui, &mut on, "Принимать всю работу без меня");
     guide::mark_response(ui, "setting:autopilot", &choice);
     if choice.changed() {
         if on {
@@ -109,17 +109,14 @@ pub(crate) fn render_poly_settings(ui: &mut egui::Ui, app: &mut PolygramApp) {
             app.set_autopilot(AGENT_ROOT_ID, false);
         }
     }
-    design::muted(ui, &theme, "Поли сама принимает результаты и итоги совещаний всей компании. Включить автопилот можете только Вы.");
 }
 
 /// Имя видно в древе сразу; пустое поле возвращает «Я».
 fn render_user_settings(ui: &mut egui::Ui, app: &mut PolygramApp) -> bool {
     design::muted(ui, &app.canvas.theme, "Имя");
     let field = ui.add(
-        egui::TextEdit::singleline(&mut app.sidebar.user_name)
-            .margin(crate::app::controls::FIELD)
-            .hint_text("Я")
-            .desired_width(f32::INFINITY),
+        controls::field(&mut app.sidebar.user_name)
+            .hint_text("Я"),
     );
     guide::mark(ui, "setting:name", field.rect);
     field.changed()
@@ -130,7 +127,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     let mut config = app.sidebar.node_config(&target.id);
     design::muted(ui, &theme, "Исполнитель и модель");
     let mut entity = config.entity;
-    let executor = crate::app::controls::choice(("node_entity", &target.id))
+    let executor = controls::choice(("node_entity", &target.id))
         .selected_text(entity.title())
         .show_ui(ui, |ui| {
             for kind in [
@@ -138,31 +135,29 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
                 NodeEntityKind::Agent,
                 NodeEntityKind::Human,
             ] {
-                ui.selectable_value(&mut entity, kind, kind.title());
+                controls::option(ui, &mut entity, kind, kind.title());
             }
         });
     guide::mark_response(ui, "setting:executor", &executor.response);
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     design::muted(ui, &theme, "Собственная модель");
     let model_response = ui.add(
-        egui::TextEdit::singleline(&mut config.model)
-            .margin(crate::app::controls::FIELD)
-            .hint_text("Пусто = наследовать; gemini:… или litellm:…")
-            .desired_width(f32::INFINITY),
+        controls::field(&mut config.model)
+            .hint_text("Пусто = наследовать; gemini:… или litellm:…"),
     );
     guide::mark(ui, "setting:model", model_response.rect);
     let entity_changed = entity != config.entity;
     config.entity = entity;
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     let mut accepts_calls = !config.calls_off;
-    let calls = crate::app::controls::checkbox(ui, &mut accepts_calls, "Принимает звонки");
+    let calls = controls::checkbox(ui, &mut accepts_calls, "Принимает звонки");
     guide::mark_response(ui, "setting:calls", &calls);
     let calls_changed = calls.changed();
     config.calls_off = !accepts_calls;
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     design::muted(ui, &theme, "Голос");
     let voice_changed = meetings::voices::render_choice(ui, &target.id, &mut config.voice);
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     let claude_changed = claude::render_settings(ui, app, &target.id, &mut config);
     let changed =
         entity_changed || model_response.changed() || calls_changed || voice_changed || claude_changed;
@@ -171,7 +166,7 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
         app.sidebar.set_node_config(&target.id, config.clone());
     }
 
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     design::muted(ui, &theme, abilities(&config));
     if config.claude.enabled {
         return changed;

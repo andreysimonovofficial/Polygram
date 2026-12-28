@@ -59,16 +59,10 @@ pub(super) fn render_main_menu(
                     })
                     .fold(0.0, f32::max)
             });
-            let arrow_text_width = ui.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap(">".to_string(), font_id.clone(), egui::Color32::WHITE)
-                    .size()
-                    .x
-            });
             max_width = icon_size
                 + icon_gap
                 + max_text_width
-                + arrow_text_width
+                + icon_size
                 + 2.0 * button_padding.x
                 + icon_gap;
             let item_height = (font_id.size + 2.0 * button_padding.y) * 1.5;
@@ -140,13 +134,9 @@ pub(super) fn render_main_menu(
                     || *item == "Вид"
                     || *item == "Сеанс";
                 if has_submenu {
-                    let arrow_galley = ui.fonts_mut(|fonts| {
-                        fonts.layout_no_wrap(">".to_string(), font_id.clone(), text_color)
-                    });
-                    let arrow_x = item_rect.max.x - button_padding.x - arrow_galley.size().x;
-                    let arrow_y = item_rect.min.y + (item_height - arrow_galley.size().y) / 2.0;
-                    ui.painter()
-                        .galley(egui::pos2(arrow_x, arrow_y), arrow_galley, text_color);
+                    let center = egui::pos2(item_rect.max.x - button_padding.x - icon_size / 2.0, item_rect.center().y);
+                    let place = egui::Rect::from_center_size(center, egui::Vec2::splat(icon_size));
+                    crate::app::icons::paint_lucide_image(ui, place, egui_lucide::Lucide::ChevronRight, text_color);
                 }
 
                 if response.clicked() {

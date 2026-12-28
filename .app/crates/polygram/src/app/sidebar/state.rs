@@ -33,11 +33,11 @@ fn default_selected_tree() -> Option<String> {
 }
 
 fn default_tree_width() -> f32 {
-    280.0
+    320.0
 }
 
 fn default_process_width() -> f32 {
-    400.0
+    440.0
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -532,7 +532,6 @@ pub struct SidebarState {
     pub focus_composer: bool,
     /// Сколько дел ждут человека на экране «Сегодня».
     pub today_waiting: usize,
-    pub tasks_waiting: usize,
     /// Сообщение Процесса, которое отмечают как результат.
     pub result_report: Option<super::result_report::ResultReport>,
     pub branch_draft: Option<super::branch::BranchDraft>,
@@ -609,7 +608,6 @@ impl Default for SidebarState {
             forward_message: None,
             focus_composer: false,
             today_waiting: 0,
-            tasks_waiting: 0,
             result_report: None,
             branch_draft: None,
             secret_inputs: BTreeMap::new(),
@@ -1137,8 +1135,9 @@ impl SidebarState {
     /// Возвращает `true`, если прежняя переписка только что разложена по сессиям.
     pub fn restore(&mut self, snapshot: SidebarSnapshot) -> bool {
         self.pinned = snapshot.pinned;
-        self.tree_width = snapshot.tree_width.clamp(160.0, 640.0);
-        self.process_width = snapshot.process_width.clamp(320.0, 720.0);
+        // 280 и 400 — прежняя ширина по умолчанию: в ней названия обрывались.
+        self.tree_width = if snapshot.tree_width == 280.0 { default_tree_width() } else { snapshot.tree_width.clamp(160.0, 640.0) };
+        self.process_width = if snapshot.process_width == 400.0 { default_process_width() } else { snapshot.process_width.clamp(320.0, 720.0) };
         self.tree_preview = false;
         self.process_preview = false;
         self.selected_tree = snapshot

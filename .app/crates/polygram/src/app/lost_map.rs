@@ -93,7 +93,7 @@ impl PolygramApp {
                     let text = "Файл карты повреждён. Он сохранён отдельно, ничего не удалено. Пока Вы не выберете копию, Polygram ничего не записывает.";
                     design::label(ui, &theme, text);
                     design::muted(ui, &theme, format!("Для поддержки: {}", lost.error));
-                    ui.add_space(20.0);
+                    ui.add_space(24.0);
                     if lost.copies.is_empty() {
                         design::label(ui, &theme, "Исправных копий на этом компьютере нет. Копию карты можно выбрать файлом.");
                     }
@@ -105,14 +105,14 @@ impl PolygramApp {
                     }
                     ui.add_space(12.0);
                     ui.horizontal_wrapped(|ui| {
-                        if !lost.copies.is_empty() && design::primary_button(ui, &theme, "Открыть эту копию").clicked() {
+                        if !lost.copies.is_empty() && crate::app::controls::main(ui, "Открыть эту копию").clicked() {
                             open = lost.copies.get(lost.chosen).map(|copy| copy.path.clone());
                         }
-                        other = design::secondary_button(ui, &theme, "Выбрать другой файл").clicked();
-                        folder = design::secondary_button(ui, &theme, "Открыть папку копий").clicked();
+                        other = crate::app::controls::plain(ui, "Выбрать другой файл").clicked();
+                        folder = crate::app::controls::plain(ui, "Открыть папку копий").clicked();
                         if alone {
                             let label = if lost.sure { "Да, начать с пустой карты" } else { "Начать с пустой карты" };
-                            if design::secondary_button(ui, &theme, label).clicked() {
+                            if crate::app::controls::plain(ui, label).clicked() {
                                 empty = lost.sure;
                                 lost.sure = true;
                             }
@@ -152,7 +152,7 @@ fn copy_card(ui: &mut egui::Ui, theme: &polygram_canvas::Theme, copy: &Copy, cho
     let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), egui::Vec2::splat(18.0));
     design::paint_icon(ui, icon, Lucide::Archive, theme.text_muted);
     let mut texts = ui.new_child(egui::UiBuilder::new().max_rect(rect.with_min_x(rect.left() + 52.0).shrink2(egui::vec2(0.0, 10.0))));
-    texts.spacing_mut().item_spacing.y = 2.0;
+    texts.spacing_mut().item_spacing.y = 4.0;
     design::label(&mut texts, theme, title);
     design::muted(&mut texts, theme, copy.details.clone());
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -167,7 +167,7 @@ pub(super) fn processes(commands: Vec<polygram_core::Command>) -> Option<usize> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::test_support::{run_ui, test_app, viewport_input};
+    use crate::app::test_support::{test_app, viewport_input};
 
     #[test]
     fn a_damaged_map_waits_for_a_choice_and_writes_nothing() {

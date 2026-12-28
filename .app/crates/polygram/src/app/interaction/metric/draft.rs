@@ -1,5 +1,7 @@
 //! Черновик показателя: то, что человек видит в окне, и значение, которое из этого получится.
 
+use egui_lucide::Lucide;
+use crate::app::controls;
 use chrono::{DateTime, NaiveTime, Timelike, Utc};
 use egui::{vec2, Ui};
 use polygram_canvas::modal::MODAL_TEXT;
@@ -12,7 +14,7 @@ use polygram_core::{
 
 use super::{
     kinds::{metric_kind_icon, parse_metric_value},
-    kit::{chip, choice, field, heading, note, row},
+    kit::{heading, note, row},
     moment::{clock, show_date, show_time, Moment, DAYS},
 };
 use crate::app::sidebar::style;
@@ -117,7 +119,7 @@ impl Repeating {
                 ("По неделям", Rhythm::Week),
                 ("Раз в месяц", Rhythm::Month),
             ] {
-                if chip(ui, text, self.rhythm == rhythm) {
+                if controls::tab(ui, text, self.rhythm == rhythm) {
                     self.rhythm = rhythm;
                 }
             }
@@ -125,14 +127,14 @@ impl Repeating {
         match self.rhythm {
             Rhythm::Week => row(ui, |ui| {
                 for (index, day) in DAYS.iter().enumerate() {
-                    if chip(ui, day, self.days >> index & 1 == 1) && self.days ^ 1 << index != 0 {
+                    if controls::tab(ui, day, self.days >> index & 1 == 1) && self.days ^ 1 << index != 0 {
                         self.days ^= 1 << index;
                     }
                 }
             }),
             Rhythm::Month => row(ui, |ui| {
                 for day in 1..=31 {
-                    if super::kit::day(ui, &day.to_string(), self.day == day, vec2(38.0, 28.0)).clicked() {
+                    if crate::app::controls::day(ui, &day.to_string(), self.day == day, vec2(38.0, 28.0)).clicked() {
                         self.day = day;
                     }
                 }
@@ -141,7 +143,7 @@ impl Repeating {
         }
         let now = local_clock(Utc::now());
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 20.0;
+            ui.spacing_mut().item_spacing.x = 24.0;
             ui.vertical(|ui| {
                 if let Rhythm::Minutes(minutes) = self.rhythm {
                     ui.set_width(158.0);
@@ -151,7 +153,7 @@ impl Repeating {
                     row(ui, |ui| {
                         for minute in [0, 15, 30] {
                             let picked = self.time.is_some_and(|time| time.minute() == minute);
-                            if choice(ui, &format!(":{minute:02}"), picked, vec2(46.0, 28.0), style::mono(13.0), None).clicked() {
+                            if controls::day(ui, &format!(":{minute:02}"), picked, vec2(46.0, controls::HEIGHT)).clicked() {
                                 self.time = self.time.unwrap_or_default().with_minute(minute);
                             }
                         }
@@ -165,11 +167,11 @@ impl Repeating {
                 let mut repeat = self.repeat(now);
                 for index in 0..3 {
                     let line = format!("{}, {}", show_date(repeat.next.date_naive(), now.date_naive()), show_time(repeat.next.time()));
-                    let font = if index == 0 { style::semibold(13.5) } else { style::regular(13.5) };
+                    let font = if index == 0 { style::semibold(14.0) } else { style::regular(14.0) };
                     ui.label(egui::RichText::new(line).font(font));
                     repeat.next = repeat.following(repeat.next);
                 }
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 note(ui, "Когда наступило время и готов весь Запрос, процесс начинает работу сам.");
             });
         });
@@ -247,13 +249,13 @@ impl Draft {
 
     /// Восемь типов сеткой: виден весь выбор сразу.
     pub fn kinds_ui(&mut self, ui: &mut Ui, side: Direction) {
-        let width = (ui.available_width() - 18.0) / 4.0;
-        egui::Grid::new("metric_kinds").num_columns(4).spacing(vec2(6.0, 6.0)).min_col_width(width).show(ui, |ui| {
+        let width = (ui.available_width() - 24.0) / 4.0;
+        egui::Grid::new("metric_kinds").num_columns(4).spacing(vec2(8.0, 8.0)).min_col_width(width).show(ui, |ui| {
             // Повтор запускает процесс, поэтому бывает только в Запросе.
             let kinds = KINDS.iter().filter(|(kind, _)| side == Direction::Request || *kind != MetricKind::Repeat);
             for (index, (kind, title)) in kinds.enumerate() {
                 let picked = self.kind == *kind;
-                if choice(ui, title, picked, vec2(width, 38.0), style::regular(13.0), Some(metric_kind_icon(*kind))).clicked() && !picked {
+                if controls::tile(ui, metric_kind_icon(*kind), title, picked, vec2(width, 40.0)).clicked() && !picked {
                     self.kind = *kind;
                     if self.from == From::Formula && !number_kind(*kind) {
                         self.from = From::Me;
@@ -275,12 +277,12 @@ impl Draft {
         let mut open = false;
         row(ui, |ui| {
             for (text, from) in [("Ввожу сам", From::Me), ("Записывает агент", From::Agent)] {
-                if chip(ui, text, service.is_none() && self.from == from) {
+                if controls::tab(ui, text, service.is_none() && self.from == from) {
                     self.from = from;
                 }
             }
-            open = chip(ui, service.unwrap_or("Из сервиса"), service.is_some() && self.from != From::Formula);
-            if number_kind(self.kind) && chip(ui, "Формула", self.from == From::Formula) {
+            open = controls::tab(ui, service.unwrap_or("Из сервиса"), service.is_some() && self.from != From::Formula);
+            if number_kind(self.kind) && controls::tab(ui, "Формула", self.from == From::Formula) {
                 self.from = From::Formula;
             }
         });
@@ -319,40 +321,30 @@ impl Draft {
         match self.kind {
             MetricKind::Binary => row(ui, |ui| {
                 for (text, flag) in [("Да", true), ("Нет", false)] {
-                    if chip(ui, text, self.flag == Some(flag)) {
+                    if controls::tab(ui, text, self.flag == Some(flag)) {
                         self.flag = Some(flag);
                     }
                 }
             }),
             MetricKind::Text => {
-                let width = ui.available_width();
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.text)
-                        .desired_rows(4)
-                        .desired_width(width)
-                        .margin(egui::Margin::symmetric(12, 9))
-                        .font(style::regular(14.0))
-                        .text_color(MODAL_TEXT)
-                        .hint_text("Текст"),
-                );
+                ui.add(controls::area(&mut self.text).desired_rows(4).hint_text("Текст"));
             }
             MetricKind::Date => self.moment.ui(ui, true),
             MetricKind::Deadline => self.moment.ui(ui, false),
             MetricKind::Repeat => self.repeat.ui(ui),
             MetricKind::Duration => self.duration_ui(ui),
             MetricKind::Percentage => {
-                field(ui, &mut self.text, "0", style::semibold(26.0));
+                ui.add(controls::field(&mut self.text).font(style::semibold(26.0)).hint_text("0"));
                 let mut value = match parse_metric_value(&self.text, MetricKind::Percentage) {
                     MetricValue::Percentage(value) => value.clamp(0.0, 100.0),
                     _ => 0.0,
                 };
-                ui.spacing_mut().slider_width = ui.available_width();
-                if ui.add(egui::Slider::new(&mut value, 0.0..=100.0).show_value(false).step_by(1.0)).changed() {
+                if controls::slider(ui, &mut value, 0.0..=100.0).changed() {
                     self.text = MetricValue::Number(value).to_string();
                 }
             }
             _ => {
-                field(ui, &mut self.text, "0", style::semibold(26.0));
+                ui.add(controls::field(&mut self.text).font(style::semibold(26.0)).hint_text("0"));
             }
         }
     }
@@ -362,20 +354,19 @@ impl Draft {
         let mut next = minutes;
         row(ui, |ui| {
             for (value, unit, step) in [(minutes / 60, "ч", 60), (minutes % 60, "мин", 5)] {
-                let button = vec2(36.0, 36.0);
-                if choice(ui, "−", false, button, style::semibold(18.0), None).clicked() {
+                if controls::icon(ui, Lucide::Minus, "Меньше").clicked() {
                     next = (next - step).max(0);
                 }
-                ui.label(egui::RichText::new(format!("{value} {unit}")).font(style::semibold(24.0)).color(MODAL_TEXT));
-                if choice(ui, "+", false, button, style::semibold(18.0), None).clicked() {
+                ui.label(egui::RichText::new(format!("{value} {unit}")).font(style::semibold(26.0)).color(MODAL_TEXT));
+                if controls::icon(ui, Lucide::Plus, "Больше").clicked() {
                     next += step;
                 }
-                ui.add_space(10.0);
+                ui.add_space(8.0);
             }
         });
         row(ui, |ui| {
             for (text, value) in [("15 мин", 15), ("30 мин", 30), ("1 час", 60), ("8 часов", 480), ("Сутки", 1440)] {
-                if chip(ui, text, self.minutes == Some(value)) {
+                if controls::tab(ui, text, self.minutes == Some(value)) {
                     next = value;
                 }
             }
@@ -389,16 +380,12 @@ impl Draft {
         heading(ui, "Единица измерения");
         row(ui, |ui| {
             for unit in UNITS {
-                if chip(ui, unit, self.unit == unit) {
+                if controls::tab(ui, unit, self.unit == unit) {
                     self.unit = if self.unit == unit { String::new() } else { unit.to_owned() };
                 }
             }
             let mut own = if UNITS.contains(&self.unit.as_str()) { String::new() } else { self.unit.clone() };
-            let input = egui::TextEdit::singleline(&mut own)
-                .desired_width(150.0)
-                .margin(egui::Margin::symmetric(10, 7))
-                .font(style::regular(13.0))
-                .hint_text("Своя, например км");
+            let input = controls::field(&mut own).desired_width(150.0).hint_text("Своя, например км");
             if ui.add(input).changed() {
                 self.unit = own;
             }
@@ -411,19 +398,19 @@ impl Draft {
     }
 
     fn formula_ui(&mut self, ui: &mut Ui, object: &str, engine: &Engine) {
-        field(ui, &mut self.formula, "Комментарии / Просмотры * 100", style::semibold(18.0));
+        ui.add(controls::field(&mut self.formula).font(style::semibold(16.0)).hint_text("Комментарии / Просмотры * 100"));
         // Себя в формулу взять нельзя, поэтому собственного названия среди кнопок нет.
         let own = self.original.as_ref().map_or("", |(_, shown)| shown.name.as_str());
         let names = engine.formula_names(object);
         let mut add = None;
         row(ui, |ui| {
             for name in names.iter().filter(|name| own.is_empty() || name.label != own) {
-                if chip(ui, &name.label, false) {
+                if controls::tab(ui, &name.label, false) {
                     add = Some(name.label.clone());
                 }
             }
             for sign in ["+", "−", "*", "/", "(", ")"] {
-                if chip(ui, sign, false) {
+                if controls::tab(ui, sign, false) {
                     add = Some(sign.to_owned());
                 }
             }

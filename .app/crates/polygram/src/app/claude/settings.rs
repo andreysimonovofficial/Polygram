@@ -30,11 +30,11 @@ pub(crate) fn render(
     let link = &mut config.claude;
     render_place(ui, app, link);
 
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     render_access(ui, app, target_id, link);
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     connections::render(ui, app, link);
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     let theme = app.canvas.theme;
     design::muted(ui, &theme, "Предел расходов на день, $");
     limit_field(ui, target_id, &mut link.daily_limit);
@@ -53,32 +53,30 @@ fn render_place(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) {
         None => design::label(ui, &theme, "Работает на этом компьютере"),
     };
     ui.horizontal(|ui| {
-        if design::secondary_button(ui, &theme, "Сменить место").clicked() {
+        if crate::app::controls::plain(ui, "Сменить место").clicked() {
             app.open_settings(Section::Devices);
         }
-        if server.is_none() && design::secondary_button(ui, &theme, "Вход в Claude Code").clicked() {
+        if server.is_none() && crate::app::controls::plain(ui, "Вход в Claude Code").clicked() {
             app.open_settings(Section::Accounts);
         }
     });
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     design::muted(ui, &theme, "Папка");
     let folder = if server.is_some() { &mut link.server_folder } else { &mut link.folder };
     if server.is_some() {
         ui.add(
-            egui::TextEdit::singleline(folder)
-                .margin(crate::app::controls::FIELD)
-                .hint_text("Своя папка этого узла на сервере")
-                .desired_width(f32::INFINITY),
+            crate::app::controls::field(folder)
+                .hint_text("Своя папка этого узла на сервере"),
         );
     } else {
         design::label(ui, &theme, if folder.is_empty() { "Своя папка этого узла" } else { folder.as_str() });
         ui.horizontal(|ui| {
-            if design::secondary_button(ui, &theme, "Другая папка").clicked() {
+            if crate::app::controls::plain(ui, "Другая папка").clicked() {
                 if let Some(chosen) = rfd::FileDialog::new().pick_folder() {
                     *folder = chosen.to_string_lossy().into_owned();
                 }
             }
-            if !folder.is_empty() && design::secondary_button(ui, &theme, "Вернуть обычную").clicked() {
+            if !folder.is_empty() && crate::app::controls::plain(ui, "Вернуть обычную").clicked() {
                 folder.clear();
             }
         });

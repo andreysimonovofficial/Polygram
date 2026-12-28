@@ -141,10 +141,10 @@ fn row(ui: &mut Ui, catalog: &Catalog, target: &Target, picked: bool) -> egui::R
         let code = ui.painter().text(egui::pos2(right, top.center().y), Align2::RIGHT_CENTER, target.code(), style::regular(12.0), style::TEXT_MUTED);
         right = code.left() - 8.0;
     }
-    text::paint_single_line(ui, Rect::from_min_max(egui::pos2(rect.left() + 30.0, top.top()), egui::pos2(right, top.bottom())), &target.name, style::regular(13.0), style::TEXT);
+    text::paint_single_line(ui, Rect::from_min_max(egui::pos2(rect.left() + 30.0, top.top()), egui::pos2(right, top.bottom())), &target.name, style::regular(14.0), style::TEXT);
     if metric {
         let place = Rect::from_min_max(egui::pos2(rect.left() + 30.0, top.bottom() - 6.0), rect.max - Vec2::new(8.0, 5.0));
-        text::paint_single_line(ui, place, catalog.place(target), style::regular(11.0), style::TEXT_MUTED);
+        text::paint_single_line(ui, place, catalog.place(target), style::regular(12.0), style::TEXT_MUTED);
     }
     let name = target.label();
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, picked, &name));
@@ -181,7 +181,7 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
     let moved = std::mem::take(&mut menu.moved);
     let mut chosen = None;
     let area = egui::Area::new(menu_id).order(egui::Order::Foreground).fixed_pos(pos).constrain(false).show(ui.ctx(), |ui| {
-        Frame::new().fill(style::PAUSE_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::same(8)).show(ui, |ui| {
+        Frame::new().fill(style::PAUSE_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(8)).show(ui, |ui| {
             ui.set_width(columns * COLUMN + 6.0);
             let mut offset = 0;
             let mut starts = [0; 4];
@@ -197,8 +197,8 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
                         if found.is_empty() && (*group == 1 || !wide) {
                             continue;
                         }
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(format!("{title}  {count}")).font(style::medium(11.5)).color(style::TEXT_MUTED));
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(format!("{title}  {count}")).font(style::medium(12.0)).color(style::TEXT_MUTED));
                         ui.add_space(4.0);
                         if found.is_empty() {
                             ui.label(RichText::new("Ничего не найдено").font(style::regular(12.0)).color(style::TEXT_DIM));
@@ -214,7 +214,7 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
                             }
                         }
                         if found.len() < *count {
-                            ui.label(RichText::new("Остальные найдутся по названию или ID").font(style::regular(11.0)).color(style::TEXT_DIM));
+                            ui.label(RichText::new("Остальные найдутся по названию или ID").font(style::regular(12.0)).color(style::TEXT_DIM));
                         }
                     }
                 });
@@ -234,9 +234,9 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
             } else {
                 column(ui, &[0, 1, 2, 3], 0);
             }
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             let hint = if wide { "Введите название или ID. Enter выбирает, Tab переходит к следующей группе." } else { "Введите название или ID" };
-            ui.add(egui::Label::new(RichText::new(hint).font(style::regular(11.0)).color(style::TEXT_DIM)).truncate());
+            ui.add(egui::Label::new(RichText::new(hint).font(style::regular(12.0)).color(style::TEXT_DIM)).truncate());
         });
     });
     menu.rect = Some(area.response.rect);

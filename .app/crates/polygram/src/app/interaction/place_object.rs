@@ -6,7 +6,7 @@
 use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
 use polygram_canvas::modal::{
-    footer, header, modal_frame, paint_overlay,
+    modal_frame, paint_overlay,
     MODAL_BG, MODAL_BORDER, MODAL_TEXT, MODAL_TEXT_MUTED,
 };
 use polygram_canvas::paint_lucide;
@@ -106,7 +106,7 @@ pub fn handle_place_object_confirm(
         .frame(modal_frame())
         .show(ctx, |ui| {
             // ---- Шапка диалога (отступы 20/20/20/12, фон #1E1E1E) ----
-            let closed = header(ui, &title, &subtitle, None);
+            let closed = crate::app::controls::head(ui, &title, &subtitle, None);
             if closed {
                 cancelled = true;
             }
@@ -186,7 +186,7 @@ pub fn handle_place_object_confirm(
                 });
 
             // ---- Нижняя панель действий (высота 52, отступы 20/20/20, вправо, по центру вертикали) ----
-            let confirmed = footer(ui);
+            let confirmed = crate::app::controls::foot(ui, "Поместить");
             if confirmed {
                 done = true;
             }

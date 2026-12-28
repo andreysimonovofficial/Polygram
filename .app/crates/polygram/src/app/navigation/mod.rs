@@ -5,7 +5,8 @@
 mod button;
 mod geometry;
 
-use egui::{Context, FontId, PointerButton, Rect, Response, RichText, Vec2};
+use crate::app::controls;
+use egui::{Context, PointerButton, Rect, Response, Vec2};
 use polygram_core::{Direction, DynamicState, ObjectGeom};
 
 use crate::app::log::LogCategory;
@@ -314,7 +315,6 @@ impl PolygramApp {
                 viewport,
             ),
         };
-        let theme = self.canvas.theme;
         let mut obstacles = Vec::new();
         if let Some(target_rect) = self
             .camera_navigation
@@ -352,18 +352,7 @@ impl PolygramApp {
                 continue;
             };
             obstacles.push(button_rect.expand(BUTTON_OBJECT_GAP));
-            let button = egui::Button::new(
-                RichText::new(label)
-                    .font(FontId::proportional(14.0))
-                    .color(theme.text),
-            )
-            .fill(theme.menu_item_bg_fill)
-            .stroke(egui::Stroke::new(
-                theme.menu_frame_stroke_width.max(1.0),
-                theme.menu_frame_stroke_color,
-            ))
-            .corner_radius(theme.menu_item_rounding);
-            let response = ui.put(button_rect, button);
+            let response = controls::place(ui, button_rect, &label);
             pointer_over_button |= response.hovered();
             if response.clicked() {
                 self.begin_camera_navigation(ui, dynamic, viewport, direction, displayed_counts);

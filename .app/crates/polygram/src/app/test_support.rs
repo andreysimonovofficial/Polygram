@@ -77,3 +77,12 @@ pub fn drawn(app: &mut PolygramApp, width: f32, mut draw: impl FnMut(&mut Polygr
     }
     shown
 }
+
+/// Где стоит элемент с такой подписью. У кнопки-иконки она видна только здесь и в подсказке.
+pub(crate) fn labelled(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+    let update = output.platform_output.accesskit_update.as_ref().expect("включите enable_accesskit до кадра");
+    let node = update.nodes.iter().map(|(_, node)| node).find(|node| node.label().is_some_and(|own| own.starts_with(label)))?;
+    let area = node.bounds()?;
+    let scale = output.pixels_per_point;
+    Some(egui::pos2((area.x0 + area.x1) as f32, (area.y0 + area.y1) as f32) / (2.0 * scale))
+}

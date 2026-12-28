@@ -12,7 +12,7 @@ use super::{
     state::SidebarState,
     style,
     today::{day_line, page},
-    todo::{search_field, Stage},
+    todo::Stage,
 };
 use crate::app::{controls, PolygramApp};
 
@@ -56,7 +56,7 @@ fn filter(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     const ALL: &str = "Все отметки";
     let now = notes.filter.as_ref().and_then(|mark| state.catalog.get(mark)).map_or(ALL.to_owned(), |target| target.name.chars().take(14).collect());
     let (current, mut picked) = (notes.filter.clone(), None);
-    controls::menu(ui, Some(Lucide::AtSign), RichText::new(now).font(style::medium(12.0)), false, |ui| {
+    controls::menu(ui, Some(Lucide::AtSign), RichText::new(now).font(style::medium(14.0)), false, |ui| {
         ui.set_width(260.0);
         if controls::menu_item(ui, None, ALL, current.is_none()) {
             picked = Some(None);
@@ -75,11 +75,7 @@ fn filter(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
 }
 
 fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
-    if controls::main_with(ui, Some(Lucide::Plus), "Новая заметка", true, ui.available_width()) {
-        notes.new_note(USER_ROOT_ID, "");
-    }
-    ui.add_space(4.0);
-    search_field(ui, &mut notes.query, "Найти в заметках");
+    super::notes_view::search_and_new(ui, notes, USER_ROOT_ID);
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         filter(ui, state, notes);
@@ -95,7 +91,7 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     }
     if ids.is_empty() {
         let all = notes.query.trim().is_empty() && notes.filter.is_none();
-        ui.label(RichText::new(if all { "Заметок пока нет" } else { "Ничего не найдено" }).font(style::regular(12.5)).color(style::TEXT_DIM));
+        ui.label(RichText::new(if all { "Заметок пока нет" } else { "Ничего не найдено" }).font(style::regular(12.0)).color(style::TEXT_DIM));
         return;
     }
     let mut lines = Vec::new();
@@ -112,7 +108,7 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     }
     let today = Local::now().date_naive();
     let mut opened = None;
-    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.spacing_mut().item_spacing.y = 4.0;
     ScrollArea::vertical().id_salt("notes_screen_list").auto_shrink([false, false]).show_rows(ui, ROW, lines.len(), |ui, range| {
         for line in &lines[range] {
             match line {
@@ -188,7 +184,7 @@ mod tests {
         state::{ChatWidget, MessageRole},
         tasks_screen, today,
     };
-    use crate::app::test_support::{drawn, test_app};
+    use crate::app::test_support::{drawn, labelled, test_app};
 
     fn app(name: &str) -> (PolygramApp, std::path::PathBuf) {
         let (mut app, directory) = test_app(name);
@@ -292,16 +288,21 @@ mod tests {
         app.select_node(NOTES_ID);
         let context = egui::Context::default();
         polygram_canvas::register_inter_fonts(&context);
+        context.enable_accesskit();
+        let mut mark = None;
         let mut found: Vec<(String, egui::Pos2)> = Vec::new();
         for frame in 0..8 {
             let mut input = crate::app::test_support::viewport_input(false, false, [0.0, 0.0], [1600.0, 900.0]);
             input.time = Some(f64::from(frame) * 0.05);
-            if let (3 | 4, Some((_, pos))) = (frame, found.iter().find(|(text, _)| text == "Отметить")) {
+            if let (3 | 4, Some(pos)) = (frame, mark) {
                 let button = egui::PointerButton::Primary;
-                input.events = vec![egui::Event::PointerMoved(*pos), egui::Event::PointerButton { pos: *pos, button, pressed: frame == 3, modifiers: Default::default() }];
+                input.events = vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton { pos, button, pressed: frame == 3, modifiers: Default::default() }];
             }
             let mut output = context.run_ui(input, |ui| assert!(show(&mut app, ui)));
             output.textures_delta.clear();
+            if let Some(pos) = labelled(&output, "Отметить отдел") {
+                mark = Some(pos);
+            }
             let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
                 egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos + text.galley.size() * 0.5)),
                 _ => None,

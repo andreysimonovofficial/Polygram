@@ -1,7 +1,9 @@
 //! Окно показателя: одно для нового показателя и для изменения существующего.
 
+use egui_lucide::Lucide;
+use crate::app::controls;
 use egui::{Align, Context, Layout, Margin, Window};
-use polygram_canvas::modal::{close_button, modal_frame, paint_overlay, MODAL_TEXT};
+use polygram_canvas::modal::{modal_frame, paint_overlay};
 use polygram_core::{Command, Direction, MetricKind, MetricValue, Scope};
 
 use crate::app::dialogs::MetricTarget;
@@ -192,23 +194,23 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
         .collapsible(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .fixed_size([width, 0.0])
-        .frame(modal_frame().inner_margin(Margin::same(20)))
+        .frame(modal_frame().inner_margin(Margin::same(24)))
         .show(ctx, |ui| {
-            ui.set_width(width - 40.0);
+            ui.set_width(width - 48.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
                 let code = dialog.entry_id.as_ref().and_then(|entry| app.metric_code(&dialog.object_id, entry));
                 let code = code.map(|code| format!(" · ID {code}")).unwrap_or_default();
                 kit::note(ui, format!("{side} процесса «{owner}»{code}"));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| close = close_button(ui));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| close = controls::icon(ui, Lucide::X, "Закрыть").clicked());
             });
-            let name = kit::field(ui, &mut dialog.draft.name, "Название показателя", style::semibold(18.0));
+            let name = ui.add(controls::field(&mut dialog.draft.name).font(style::semibold(16.0)).hint_text("Название показателя"));
             if dialog.entry_id.is_none() && dialog.draft.name.is_empty() && ctx.memory(|memory| memory.focused().is_none()) {
                 name.request_focus();
             }
             let room = (screen.height() - 230.0).max(160.0);
             egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
-                ui.set_width(width - 40.0);
+                ui.set_width(width - 48.0);
                 if dialog.entry_id.is_none() {
                     dialog.draft.kinds_ui(ui, dialog.direction);
                 }
@@ -217,22 +219,16 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
                 dialog.draft.value_ui(ui, dialog.direction, &dialog.object_id, &app.engine, service.is_some());
                 kit::heading(ui, "Описание");
                 ui.add(
-                    egui::TextEdit::multiline(&mut dialog.draft.description)
-                        .desired_rows(2)
-                        .desired_width(ui.available_width())
-                        .margin(Margin::symmetric(12, 8))
-                        .font(style::regular(13.0))
-                        .text_color(MODAL_TEXT)
-                        .hint_text("Что это за показатель. Описание читает и агент"),
+                    controls::area(&mut dialog.draft.description).desired_rows(2).hint_text("Что это за показатель. Описание читает и агент"),
                 );
             });
             if let Some(error) = &dialog.error {
-                ui.label(egui::RichText::new(error).font(style::regular(13.0)).color(style::LIVE_RED));
+                ui.label(egui::RichText::new(error).font(style::regular(14.0)).color(style::LIVE_RED));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                save = kit::chip(ui, "Сохранить", true);
-                close |= kit::chip(ui, "Отмена", false);
+                save = controls::main(ui, "Сохранить").clicked();
+                close |= controls::plain(ui, "Отмена").clicked();
             });
         });
     save |= ctx.input(|input| input.key_pressed(egui::Key::Enter) && (input.modifiers.command || typing && !input.modifiers.shift))

@@ -22,11 +22,10 @@ pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xD4, 0xD4, 0xD8);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(0x71, 0x71, 0x7A);
 pub const AGENT_TEXT: Color32 = Color32::from_rgb(0xF4, 0xF4, 0xF5);
-pub const GREEN: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
 pub const LIVE_RED: Color32 = Color32::from_rgba_unmultiplied_const(0xDC, 0x26, 0x26, 224);
 pub const DARK_BADGE: Color32 = Color32::from_rgba_unmultiplied_const(20, 20, 22, 204);
 
-pub const ROW_HEIGHT: f32 = 30.0;
+pub const ROW_HEIGHT: f32 = 32.0;
 
 pub fn regular(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)

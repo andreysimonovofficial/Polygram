@@ -69,7 +69,7 @@ pub fn render_messages(
                 state.declined_plans.insert(event.clone());
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(8.0);
     }
     actions
 }
@@ -115,8 +115,8 @@ pub(super) fn bubble(user: bool) -> Frame {
     Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::symmetric(11, 8))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 8))
 }
 
 /// Ответ, который агент ещё пишет. В переписку он попадёт целиком.
@@ -165,7 +165,7 @@ fn render_message(
                         if let Some(source_name) = message.source_name.as_deref() {
                             ui.label(
                                 RichText::new(source_name)
-                                    .font(style::medium(10.5))
+                                    .font(style::medium(12.0))
                                     .color(style::TEXT_DIM),
                             );
                         }
@@ -256,7 +256,7 @@ fn render_meta(
             (0, _) if message.time != "сейчас" => {
                 ui.label(
                     RichText::new(short_time(&message.time))
-                        .font(style::mono(10.0))
+                        .font(style::mono(12.0))
                         .color(style::TEXT_DIM),
                 )
                 .on_hover_text(&message.time);
@@ -379,19 +379,19 @@ fn render_widget_content(
     match widget {
         ChatWidget::Status { text } => {
             ui.add_space(4.0);
-            let wrapped = wrap_text_to_width(ui, text, style::medium(11.5), ui.available_width());
+            let wrapped = wrap_text_to_width(ui, text, style::medium(12.0), ui.available_width());
             ui.label(
                 RichText::new(wrapped)
-                    .font(style::medium(11.5))
+                    .font(style::medium(12.0))
                     .color(style::TEXT_DIM),
             );
         }
         ChatWidget::Image { title, path, alt } => {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             if !title.is_empty() {
                 ui.label(
                     RichText::new(title)
-                        .font(style::medium(11.5))
+                        .font(style::medium(12.0))
                         .color(style::TEXT),
                 );
             }
@@ -409,16 +409,16 @@ fn render_widget_content(
             before_path,
             after_path,
         } => {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             ui.label(
                 RichText::new(title)
-                    .font(style::medium(11.5))
+                    .font(style::medium(12.0))
                     .color(style::TEXT),
             );
             for (label, path) in [("До", before_path), ("После", after_path)] {
                 ui.label(
                     RichText::new(label)
-                        .font(style::regular(10.5))
+                        .font(style::regular(12.0))
                         .color(style::TEXT_DIM),
                 );
                 let response = render_cached_image(
@@ -446,7 +446,7 @@ fn render_widget_content(
             render_file(ui, title, path, open_label, actions);
         }
         ChatWidget::Note { id, title, text, quote } => {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             let label = if *quote { format!("Цитата из заметки «{title}»") } else { format!("Заметка «{title}»") };
             if chat_action_button(ui, &label).clicked() {
                 actions.push(ChatAction { id: format!("note:{id}"), label, kind: ChatActionKind::OpenNote { note_id: id.clone() } });
@@ -460,17 +460,16 @@ fn render_widget_content(
             provider,
             configured,
         } => {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             ui.label(
                 RichText::new(title)
-                    .font(style::medium(11.5))
+                    .font(style::medium(12.0))
                     .color(style::TEXT),
             );
             let input_id = format!("secret:{target_id}:{provider}");
             let input = state.secret_inputs.entry(input_id.clone()).or_default();
             ui.add(
-                egui::TextEdit::singleline(input)
-                    .margin(controls::FIELD)
+                crate::app::controls::field(input)
                     .password(true)
                     .hint_text(if *configured {
                         "••••••••••••"
@@ -499,7 +498,7 @@ fn render_widget_content(
         ChatWidget::Actions {
             actions: widget_actions,
         } => {
-            ui.add_space(7.0);
+            ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                 // Разрешения шире одного шага спрятаны в список у «Разрешить».
@@ -539,7 +538,7 @@ fn render_file(
     open_label: &str,
     actions: &mut Vec<ChatAction>,
 ) {
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     let size = Vec2::new(ui.available_width(), 26.0);
     let row = ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
         if controls::low_button(ui, open_label) {
@@ -560,7 +559,7 @@ fn render_file(
     });
     let preview = text_preview(ui, path);
     if !preview.is_empty() {
-        ui.add(Label::new(RichText::new(preview).font(style::regular(11.5)).color(style::TEXT_MUTED)).wrap());
+        ui.add(Label::new(RichText::new(preview).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
     }
     ui.painter().line_segment(
         [row.response.rect.left_top(), row.response.rect.right_top()],
@@ -595,24 +594,7 @@ fn text_preview(ui: &Ui, path: &str) -> String {
 }
 
 fn chat_action_button(ui: &mut Ui, label: &str) -> egui::Response {
-    let text_width = ui.fonts_mut(|fonts| {
-        fonts
-            .layout_no_wrap(label.to_owned(), style::medium(12.0), style::TEXT)
-            .size()
-            .x
-    });
-    let width = (text_width + 30.0)
-        .clamp(96.0, 210.0)
-        .min(ui.max_rect().width().max(0.0));
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(style::medium(12.0))
-                .color(style::TEXT),
-        )
-        .min_size(Vec2::new(width, 34.0))
-        .wrap_mode(egui::TextWrapMode::Wrap),
-    )
+    controls::plain(ui, label)
 }
 
 fn render_cached_image(
@@ -629,16 +611,16 @@ fn render_cached_image(
                 egui::Image::new((texture.id(), size))
                     .max_width(ui.available_width())
                     .max_height(max_height)
-                    .corner_radius(5.0),
+                    .corner_radius(4.0),
             )
             .on_hover_text(alt),
         Err(error) => {
             let wrapped =
-                wrap_text_to_width(ui, &error, style::regular(11.0), ui.available_width());
+                wrap_text_to_width(ui, &error, style::regular(12.0), ui.available_width());
             ui.add(
                 Label::new(
                     RichText::new(wrapped)
-                        .font(style::regular(11.0))
+                        .font(style::regular(12.0))
                         .color(style::LIVE_RED),
                 )
                 .wrap(),
@@ -667,8 +649,7 @@ mod tests {
         output.textures_delta.clear();
         assert_eq!(rectangles.len(), 2);
         assert!(rectangles[0].right() <= rectangles[1].left());
-        assert_eq!(rectangles[0].height(), 34.0);
-        assert!(rectangles.iter().all(|rect| rect.width() >= 96.0));
+        assert!(rectangles.iter().all(|rect| rect.height() == controls::HEIGHT));
     }
 
     #[test]
@@ -881,7 +862,7 @@ mod tests {
         let mut wrapped = String::new();
         let mut output = context.run_ui(egui::RawInput::default(), |context| {
             egui::CentralPanel::default().show(context, |ui| {
-                wrapped = wrap_text_to_width(ui, path, style::mono(10.0), 80.0);
+                wrapped = wrap_text_to_width(ui, path, style::mono(12.0), 80.0);
             });
         });
         output.textures_delta.clear();

@@ -608,7 +608,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(modal::modal_frame())
         .show(ctx, |ui| {
             ui.set_width(540.0);
-            close |= modal::header(
+            close |= crate::app::controls::head(
                 ui,
                 "Отметить как результат",
                 "Число прибавится к факту, =5 заменит его. Пустая строка не изменится",
@@ -657,7 +657,7 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                         ui.label(RichText::new(error).color(style::LIVE_RED));
                     }
                 });
-            confirm |= modal::footer(ui);
+            confirm |= crate::app::controls::foot(ui, "Сохранить");
         });
     if confirm {
         match app.apply_result_report(&report, None, Marker::Person) {

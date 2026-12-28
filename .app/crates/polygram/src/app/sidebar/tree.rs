@@ -1,8 +1,8 @@
 //! Левая панель древа: поиск, строки объектов и раскрытие иерархии.
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Frame, Margin, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, Vec2, containers::Panel,
+    Align2, Color32, CornerRadius, CursorIcon, Frame, Margin, Rect, Sense, Stroke,
+    StrokeKind, Ui, Vec2, containers::Panel,
 };
 use polygram_core::ObjectGeom;
 
@@ -65,24 +65,24 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                             bottom: 10,
                         })
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.spacing_mut().item_spacing.y = 4.0;
                             // Число показывает, сколько ждёт человека.
                             let count = |count: usize| if count > 0 { count.to_string() } else { String::new() };
                             for (id, icon, name, waits) in [
                                 (TODAY_ID, "sun", "Сегодня", count(state.today_waiting)),
                                 (NOTES_ID, "notebook-pen", "Заметки", String::new()),
-                                (TASKS_ID, "list-checks", "Задачи", count(state.tasks_waiting)),
+                                (TASKS_ID, "list-checks", "Задачи", count(state.today_waiting)),
                             ] {
                                 if line(ui, state, state.shows(id), icon, name, &waits) {
                                     action = Some(TreeAction { object_id: id.to_owned(), kind: SidebarNodeKind::Screen });
                                 }
                             }
-                            ui.add_space(6.0);
+                            ui.add_space(8.0);
                             // Совещания стоят над древом: они не входят в иерархию.
                             if let Some(id) = render_meetings(ui, state) {
                                 action = Some(TreeAction { object_id: id, kind: SidebarNodeKind::Meeting });
                             }
-                            ui.add_space(10.0);
+                            ui.add_space(8.0);
                             let tree = build_tree(objects, &state.user_name);
                             let rows = flatten_visible(&tree, &state.query, &state.expanded);
                             for row in rows {
@@ -116,87 +116,14 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
 }
 
 fn render_pin(ui: &mut Ui, state: &mut SidebarState) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(26.0, 30.0), Sense::click());
-    if response.hovered() || state.pinned {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
-    }
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(
-            1.0,
-            if state.pinned {
-                style::BORDER_FOCUS
-            } else {
-                style::BORDER
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    style::paint_icon(
-        ui,
-        Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
-        "pin",
-        if state.pinned {
-            style::TEXT
-        } else {
-            style::TEXT_DIM
-        },
-    );
-    if response.clicked() {
+    let hint = if state.pinned { "Открепить боковую панель" } else { "Закрепить боковую панель" };
+    if controls::toggle(ui, egui_lucide::Lucide::Pin, hint, state.pinned).clicked() {
         state.pinned = !state.pinned;
     }
-    response.clone().on_hover_text(if state.pinned {
-        "Открепить сайдбар"
-    } else {
-        "Закрепить сайдбар"
-    });
 }
 
 fn render_search(ui: &mut Ui, state: &mut SidebarState) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::hover());
-    let edit_rect = Rect::from_min_max(
-        rect.min + Vec2::new(28.0, 0.0),
-        rect.max - Vec2::new(10.0, 0.0),
-    );
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(4), style::INPUT_BG);
-    let response = ui.put(
-        edit_rect,
-        TextEdit::singleline(&mut state.query)
-            .frame(Frame::NONE)
-            .font(style::medium(12.0))
-            .text_color(style::TEXT)
-            .align(Align2::LEFT_CENTER)
-            .hint_text(
-                RichText::new("Поиск по структуре")
-                    .font(style::medium(12.0))
-                    .color(style::TEXT_DIM),
-            ),
-    );
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(
-            1.0,
-            if response.has_focus() {
-                style::BORDER_FOCUS
-            } else {
-                style::BORDER
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    let icon_rect = Rect::from_center_size(
-        egui::pos2(rect.left() + 9.0 + 7.0, rect.center().y),
-        Vec2::splat(14.0),
-    );
-    style::paint_icon(ui, icon_rect, "search", style::TEXT_DIM);
+    controls::search(ui, &mut state.query, "Поиск по структуре");
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -258,7 +185,7 @@ fn line(ui: &mut Ui, state: &SidebarState, selected: bool, icon_name: &str, name
     let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
     style::paint_icon(ui, icon, icon_name, style::TEXT_SECONDARY);
     let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if right.is_empty() { 8.0 } else { 50.0 }, 0.0));
-    text::paint_single_line(ui, label, name, style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
+    text::paint_single_line(ui, label, name, style::medium(14.0), if active { style::TEXT } else { style::TEXT_MUTED });
     if !right.is_empty() {
         let place = Rect::from_min_max(egui::pos2(rect.right() - 50.0, rect.top()), rect.max - Vec2::new(8.0, 0.0));
         text::paint_single_line_right(ui, place, right, style::semibold(12.0), style::TEXT);
@@ -293,7 +220,7 @@ fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
     let arrow = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0));
     style::paint_icon(ui, arrow, if open { "chevron-down" } else { "chevron-right" }, style::TEXT_SECONDARY);
     let title = Rect::from_min_max(egui::pos2(arrow.right() + 6.0, rect.top()), rect.max - Vec2::new(PLUS + 22.0, 0.0));
-    text::paint_single_line(ui, title, "Совещания", style::medium(13.0), if hovered { style::TEXT } else { style::TEXT_MUTED });
+    text::paint_single_line(ui, title, "Совещания", style::medium(14.0), if hovered { style::TEXT } else { style::TEXT_MUTED });
     // Свёрнутый список показывает точку за все Совещания внутри.
     let dots = || state.meetings.values().filter_map(|meeting| meeting_dot(state, meeting));
     let inside = dots().find(|(color, _)| *color == style::LIVE_RED).or_else(|| dots().next()).filter(|_| !open);
@@ -335,7 +262,7 @@ fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
         style::paint_icon(ui, icon, "users", style::TEXT_SECONDARY);
         let dot = meeting_dot(state, meeting);
         let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if dot.is_some() { 20.0 } else { 8.0 }, 0.0));
-        text::paint_single_line(ui, label, &meeting.topic, style::medium(13.0), if active { style::TEXT } else { style::TEXT_MUTED });
+        text::paint_single_line(ui, label, &meeting.topic, style::medium(14.0), if active { style::TEXT } else { style::TEXT_MUTED });
         let name = meeting.topic.clone();
         response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -377,7 +304,7 @@ fn render_row(
         response.dnd_set_drag_payload(super::state::Dragged { id: row.node.id.clone(), name: row.node.name.clone() });
         if let Some(at) = ui.ctx().pointer_interact_pos() {
             let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dragged_node")));
-            painter.text(at + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, &row.node.name, style::medium(13.0), style::TEXT);
+            painter.text(at + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, &row.node.name, style::medium(14.0), style::TEXT);
         }
     }
     let selected = state.meeting_draft.is_none() && state.selected_tree.as_deref() == Some(row.node.id.as_str());
@@ -435,11 +362,11 @@ fn render_row(
     let icon_rect = Rect::from_center_size(egui::pos2(x + 7.0, center_y), Vec2::splat(14.0));
     match state.meeting_draft.as_ref().filter(|_| invited(row.node)) {
         Some(draft) if draft.members.contains(&row.node.id) => {
-            ui.painter().rect_filled(icon_rect, CornerRadius::same(3), Color32::WHITE);
+            ui.painter().rect_filled(icon_rect, CornerRadius::same(4), Color32::WHITE);
             style::paint_icon(ui, icon_rect.shrink(1.5), "check", style::BG);
         }
         Some(_) => {
-            ui.painter().rect_stroke(icon_rect, CornerRadius::same(3), Stroke::new(1.0, style::TEXT_DIM), StrokeKind::Inside);
+            ui.painter().rect_stroke(icon_rect, CornerRadius::same(4), Stroke::new(1.0, style::TEXT_DIM), StrokeKind::Inside);
         }
         None => crate::app::icons::paint_lucide_image(ui, icon_rect, row.node.icon, style::TEXT_SECONDARY),
     }
@@ -452,7 +379,7 @@ fn render_row(
             fonts
                 .layout_no_wrap(
                     row.node.code.clone(),
-                    style::mono_medium(11.0),
+                    style::mono_medium(12.0),
                     Color32::WHITE,
                 )
                 .size()
@@ -476,7 +403,7 @@ fn render_row(
         ui,
         label_rect,
         &row.node.name,
-        style::medium(13.0),
+        style::medium(14.0),
         if selected || hovered {
             style::TEXT
         } else {
@@ -491,7 +418,7 @@ fn render_row(
                 egui::pos2(rect.right() - 8.0, rect.bottom()),
             ),
             &row.node.code,
-            style::mono_medium(11.0),
+            style::mono_medium(12.0),
             style::TEXT_DIM,
         );
     }

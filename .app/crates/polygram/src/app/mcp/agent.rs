@@ -95,22 +95,22 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
     design::muted(ui, theme, "Любой агент с поддержкой MCP сможет читать и менять эту карту.");
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if design::secondary_button(ui, theme, "Подключить Claude").clicked() {
+        if crate::app::controls::plain(ui, "Подключить Claude").clicked() {
             access.notice = match connect_claude(&claude_directories(), &bridge_path()) {
                 Ok(()) => "Claude на этом компьютере подключён. Закройте Claude полностью и откройте снова.".to_owned(),
                 Err(error) => error,
             };
         }
-        if design::secondary_button(ui, theme, "Скопировать настройки для другого агента").clicked() {
+        if crate::app::controls::plain(ui, "Скопировать настройки для другого агента").clicked() {
             ui.ctx().copy_text(settings_text(&bridge_path()));
             access.notice = "Настройки скопированы. Вставьте их в раздел MCP своего агента.".to_owned();
         }
     });
     if !access.notice.is_empty() {
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         design::muted(ui, theme, &access.notice);
     }
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     let mut enabled = access.enabled;
     if crate::app::controls::checkbox(ui, &mut enabled, "Доступ через интернет, например с телефона").changed() {
         if enabled {
@@ -123,15 +123,15 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
         design::muted(ui, theme, title(access.bridge.link()));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if design::secondary_button(ui, theme, "Скопировать адрес").clicked() {
+            if crate::app::controls::plain(ui, "Скопировать адрес").clicked() {
                 ui.ctx().copy_text(ADDRESS.to_owned());
                 access.notice = "Адрес скопирован.".to_owned();
             }
-            if design::secondary_button(ui, theme, "Скопировать ключ").clicked() {
+            if crate::app::controls::plain(ui, "Скопировать ключ").clicked() {
                 ui.ctx().copy_text(format!("Bearer {}", access.key));
                 access.notice = "Ключ скопирован для заголовка Authorization. Не показывайте его никому.".to_owned();
             }
-            if design::secondary_button(ui, theme, "Сменить ключ").clicked() {
+            if crate::app::controls::plain(ui, "Сменить ключ").clicked() {
                 match new_key() {
                     Ok(key) => {
                         access.use_key(&ui.ctx().clone(), key);
@@ -143,7 +143,7 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
         });
         design::muted(ui, theme, "Кто знает ключ, может менять карту. Удаление всегда ждёт подтверждения в Polygram.");
     }
-    ui.add_space(14.0);
+    ui.add_space(12.0);
 }
 
 fn new_key() -> Result<String, String> {

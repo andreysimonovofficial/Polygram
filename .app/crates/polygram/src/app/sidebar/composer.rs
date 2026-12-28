@@ -3,8 +3,8 @@
 use egui::{
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
-    Align, Context, CornerRadius, CursorIcon, FontId, Frame, Id, Key, Layout, Margin, Modifiers,
-    Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    Align, Context, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers,
+    Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 use super::{
@@ -18,8 +18,10 @@ use egui_lucide::Lucide;
 use crate::app::controls;
 use crate::app::voice::{DictationStep, VoicePanelData};
 
-/// Высота с одной строкой кнопок, без строк получателя и вложений.
-const BASE_HEIGHT: f32 = 132.0;
+/// Высота без строк получателя и вложений.
+pub(super) const BASE_HEIGHT: f32 = 92.0 + INPUT;
+/// Четыре строки текста; длиннее прокручивается внутри поля, кнопки остаются на месте.
+const INPUT: f32 = 68.0;
 const EXTRA_ROW: f32 = 24.0;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -41,49 +43,12 @@ pub struct ComposerAction {
     pub usage: Option<super::usage_panel::Press>,
 }
 
-/// Возвращает высоту composer с полными кнопками, перенесёнными по строкам,
-/// и со строками получателя и вложений, когда они есть.
-pub fn composer_height(
-    ui: &mut Ui,
-    state: &SidebarState,
-    voice_data: &VoicePanelData,
-    reply: Option<&str>,
-) -> f32 {
-    let available = (ui.available_width() - 50.0).max(0.0);
-    let rows = footer_row_count(available, &footer_widths(ui, voice_data, reply));
+/// Возвращает высоту composer вместе со строками получателя и вложений, когда они есть.
+pub fn composer_height(state: &SidebarState, voice_data: &VoicePanelData) -> f32 {
     let extra = usize::from(state.outgoing_target.is_some())
         + usize::from(!state.pending_attachments.is_empty())
         + usize::from(!voice_data.dictation_notice.is_empty());
-    BASE_HEIGHT + rows.saturating_sub(1) as f32 * 36.0 + extra as f32 * (EXTRA_ROW + 8.0)
-}
-
-const GAP: f32 = 6.0;
-const PLUS: f32 = 28.0;
-
-/// Ширина кнопок снизу слева направо: диктовка, вложение, звонок, отправка.
-fn footer_widths(ui: &mut Ui, voice_data: &VoicePanelData, reply: Option<&str>) -> [f32; 4] {
-    let talk = reply.unwrap_or(&voice_data.button_status);
-    [
-        dictation_width(ui, voice_data),
-        PLUS,
-        text_width(ui, talk, style::medium(12.0)) + 37.0,
-        text_width(ui, "Отправить", style::medium(12.0)) + 37.0,
-    ]
-}
-
-fn footer_row_count(width: f32, buttons: &[f32]) -> usize {
-    let mut rows = 1;
-    let mut line = 0.0;
-    for button in buttons {
-        let needed = if line > 0.0 { line + GAP + button } else { *button };
-        if line > 0.0 && needed > width {
-            rows += 1;
-            line = *button;
-        } else {
-            line = needed;
-        }
-    }
-    rows
+    BASE_HEIGHT + extra as f32 * (EXTRA_ROW + 8.0)
 }
 
 /// Поле ввода выбранного чата.
@@ -91,28 +56,17 @@ pub fn input_id(target_id: &str) -> Id {
     Id::new(("workspace_composer_input", target_id))
 }
 
-fn dictation_label(voice_data: &VoicePanelData) -> (&'static str, bool) {
-    match voice_data.dictation {
-        DictationStep::Starting => ("Включаю…", false),
-        DictationStep::Listening => ("Готово", true),
-        DictationStep::Writing => ("Пишу…", false),
-        _ => ("Диктовать", !voice_data.dictation_busy),
-    }
-}
-
-fn dictation_width(ui: &mut Ui, voice_data: &VoicePanelData) -> f32 {
-    // Поля кнопки по 12, иконка 14 и зазор 6.
-    (text_width(ui, dictation_label(voice_data).0, style::medium(12.0)) + 44.0).ceil()
-}
-
-/// «Диктовать» начинает запись, «Готово» превращает её в текст.
+/// «Диктовать» начинает запись, второе нажатие превращает её в текст. Пока запись идёт, рядом стоит слово.
 pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
-    let (label, enabled) = dictation_label(voice_data);
-    ui.add_enabled_ui(enabled, |ui| controls::button(ui, Some(Lucide::Mic), label))
-        .inner
-        .on_hover_text("Сказать сообщение голосом: слова появятся в поле, отправишь сам")
-        .on_disabled_hover_text("Идёт звонок, микрофон занят. Завершите звонок, чтобы диктовать")
-        .clicked()
+    let (status, enabled, hint) = match voice_data.dictation {
+        DictationStep::Starting => (Some("Включаю…"), false, "Включаю микрофон"),
+        DictationStep::Listening => (Some("Говорите…"), true, "Закончить и превратить сказанное в текст"),
+        DictationStep::Writing => (Some("Пишу…"), false, "Превращаю сказанное в текст"),
+        _ => (None, !voice_data.dictation_busy, "Диктовать"),
+    };
+    let button = ui.add_enabled_ui(enabled, |ui| controls::live(ui, Lucide::Mic, hint, status)).inner;
+    let off = if status.is_some() { hint } else { "Идёт звонок, микрофон занят. Завершите звонок, чтобы диктовать" };
+    button.on_disabled_hover_text(off).clicked()
 }
 
 /// Показывает слова диктовки прямо в поле, пока человек говорит. Каждый раз заменяет прежние.
@@ -293,6 +247,24 @@ pub(super) fn show_mention_menu(
     }
 }
 
+/// Поле текста сообщения. Enter отправляет, Shift+Enter начинает новую строку.
+pub(super) fn message_field(ui: &mut Ui, text: &mut String, id: Id, hint: &str) -> Response {
+    let area = egui::ScrollArea::vertical().id_salt(("message", id)).max_height(INPUT).min_scrolled_height(INPUT).auto_shrink([false, false]);
+    ui.allocate_ui(Vec2::new(ui.available_width(), INPUT), |ui| {
+        area.show(ui, |ui| {
+            ui.add(
+                controls::bare_area(text)
+                    .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                    .id(id)
+                    .min_size(Vec2::new(0.0, INPUT))
+                    .hint_text(RichText::new(hint).font(style::regular(14.0)).color(style::TEXT_DIM)),
+            )
+        })
+        .inner
+    })
+    .inner
+}
+
 /// Возвращает действия composer наружу, где Поли получает реальный текстовый запрос.
 pub fn render_composer(
     ui: &mut Ui,
@@ -325,7 +297,7 @@ pub fn render_composer(
             let composer = Frame::new()
                 .fill(style::INPUT_BG)
                 .stroke(Stroke::new(1.0, style::BORDER))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin {
                     left: 10,
                     top: 8,
@@ -358,17 +330,7 @@ pub fn render_composer(
                         }
                         None => target.composer_hint(),
                     };
-                    let input = ui.add_sized(
-                        Vec2::new(ui.available_width(), 44.0),
-                        TextEdit::multiline(&mut state.composer)
-                            .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
-                            .id(input_id)
-                            .frame(Frame::NONE)
-                            .font(style::regular(12.5))
-                            .text_color(style::TEXT)
-                            .desired_width(ui.available_width())
-                            .hint_text(RichText::new(hint).font(style::regular(12.5)).color(style::TEXT_DIM)),
-                    );
+                    let input = message_field(ui, &mut state.composer, input_id, &hint);
                     if input.changed() {
                         state.mention_index = 0;
                     }
@@ -382,7 +344,7 @@ pub fn render_composer(
             if composer.inner.0.has_focus() {
                 ui.painter().rect_stroke(
                     composer.response.rect,
-                    CornerRadius::same(6),
+                    CornerRadius::same(8),
                     Stroke::new(1.0, style::BORDER_FOCUS),
                     StrokeKind::Inside,
                 );
@@ -411,7 +373,7 @@ pub fn render_composer(
     action
 }
 
-/// Кнопки под текстом стоят справа, а в узком чате целиком переходят на следующую строку.
+/// Кнопки под текстом: слева вложения, справа звонок, диктовка и отправка.
 fn render_footer(
     ui: &mut Ui,
     state: &mut SidebarState,
@@ -419,143 +381,42 @@ fn render_footer(
     voice_data: &VoicePanelData,
     reply: Option<&str>,
 ) -> ComposerAction {
-    let widths = footer_widths(ui, voice_data, reply);
-    let label = reply.unwrap_or(&voice_data.button_status);
-    let width = ui.available_width();
-    let used = widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32;
-    let start = if footer_row_count(width, &widths) == 1 { (width - used).max(0.0) } else { 0.0 };
     let mut action = ComposerAction::default();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, GAP);
-        ui.add_space(start);
-        ui.spacing_mut().item_spacing.x = GAP;
-        let place = |ui: &mut Ui, width: f32| ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover()).0;
-        let mut inside = |ui: &mut Ui, width: f32| {
-            let rect = place(ui, width);
-            ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)))
-        };
-        action.dictate = dictation_button(&mut inside(ui, widths[0]), voice_data);
+    let size = Vec2::new(ui.available_width(), controls::HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         // Поли на Gemini файлов не открывает, а текст заметки получает вместе с сообщением.
         let files = target.kind != SidebarTargetKind::Poly || state.node_config(&target.id).claude.enabled;
-        action.attach_files = super::attach::plus(&mut inside(ui, widths[1]), state, files);
-        let rect = place(ui, widths[2]);
-        let talk = talk_button(ui, rect, label, reply.is_some(), voice_data).clicked();
-        action.human_reply = reply.is_some() && talk;
-        action.talk = reply.is_none() && talk;
-        let rect = place(ui, widths[3]);
-        action.send = secondary_button(ui, rect, "send", "Отправить", "send-horizontal").clicked();
+        action.attach_files = super::attach::plus(ui, state, files);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            action.send = controls::main_icon(ui, Lucide::SendHorizontal, "Отправить").clicked();
+            action.dictate = dictation_button(ui, voice_data);
+            match reply {
+                Some(reply) => action.human_reply = controls::icon(ui, Lucide::User, reply).clicked(),
+                None => action.talk = talk_button(ui, voice_data),
+            }
+        });
     });
     action
 }
 
-/// «Звонок» или ручной ответ. Идущий звонок можно завершить всегда.
-fn talk_button(
-    ui: &mut Ui,
-    rect: Rect,
-    label: &str,
-    human: bool,
-    voice_data: &VoicePanelData,
-) -> Response {
-    if human {
-        return secondary_button(ui, rect, "talk", label, "user");
-    }
-    let enabled = voice_data.in_call || !voice_data.calls_off;
-    let response = button(ui, rect, "talk", label, "phone", enabled);
-    if voice_data.in_call {
-        response.on_hover_text("Завершить звонок")
-    } else if voice_data.calls_off {
-        response.on_hover_text("Звонки выключены в настройках")
-    } else {
-        response
-    }
-}
-
-fn secondary_button(ui: &mut Ui, rect: Rect, id: &str, label: &str, icon: &str) -> Response {
-    button(ui, rect, id, label, icon, true)
-}
-
-fn button(
-    ui: &mut Ui,
-    rect: Rect,
-    id: &str,
-    label: &str,
-    icon: &str,
-    enabled: bool,
-) -> Response {
-    let response = ui.interact(
-        rect,
-        egui::Id::new(("workspace_composer_button", id)),
-        if enabled { Sense::click() } else { Sense::hover() },
-    );
-    let hovered = enabled && response.hovered();
-    if hovered {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    let content_color = if hovered {
-        style::TEXT
-    } else if !enabled {
-        style::TEXT_DIM
-    } else {
-        style::TEXT_SECONDARY
+/// «Звонок». Идущий звонок можно завершить всегда.
+fn talk_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
+    let error = voice_data.button_status == "Ошибка";
+    let status = (voice_data.in_call || error).then_some(voice_data.button_status.as_str());
+    let hint = match (voice_data.in_call, error) {
+        (true, _) => "Завершить звонок",
+        (_, true) => "Звонок не получился. Позвонить ещё раз",
+        _ => "Звонок",
     };
-    ui.painter().rect_filled(
-        rect,
-        CornerRadius::same(4),
-        if hovered {
-            style::PAUSE_HOVER_BG
-        } else {
-            style::PAUSE_BG
-        },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(
-            1.0,
-            if hovered {
-                style::BORDER_HOVER
-            } else {
-                style::BORDER
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    let icon_rect = Rect::from_center_size(
-        egui::pos2(rect.left() + 16.0, rect.center().y),
-        Vec2::splat(12.0),
-    );
-    style::paint_icon(ui, icon_rect, icon, content_color);
-    text::paint_single_line(
-        ui,
-        Rect::from_min_max(
-            egui::pos2(icon_rect.right() + 5.0, rect.top()),
-            rect.max - Vec2::new(10.0, 0.0),
-        ),
-        label,
-        style::medium(12.0),
-        content_color,
-    );
-    response
-}
-
-fn text_width(ui: &mut Ui, value: &str, font: FontId) -> f32 {
-    ui.fonts_mut(|fonts| {
-        fonts
-            .layout_no_wrap(value.to_owned(), font, style::TEXT)
-            .size()
-            .x
-    })
+    let enabled = voice_data.in_call || !voice_data.calls_off;
+    let button = ui.add_enabled_ui(enabled, |ui| controls::live(ui, Lucide::Phone, hint, status)).inner;
+    button.on_disabled_hover_text("Звонки выключены в настройках").clicked()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn narrow_footer_wraps_whole_buttons_without_shrinking() {
-        assert_eq!(footer_row_count(200.0, &[110.0, 28.0, 90.0, 90.0]), 2);
-        assert_eq!(footer_row_count(500.0, &[110.0, 28.0, 90.0, 90.0]), 1);
-    }
 
     #[test]
     fn dictated_text_continues_what_is_already_typed() {
@@ -568,48 +429,24 @@ mod tests {
     }
 
     #[test]
-    fn composer_buttons_keep_full_size_at_multiple_widths() {
-        for width in [280.0, 400.0, 640.0] {
+    fn composer_buttons_stand_at_both_edges_at_any_width() {
+        for (width, in_call) in [(280.0, false), (280.0, true), (640.0, true)] {
             let context = egui::Context::default();
             let mut state = SidebarState::default();
             let target = SidebarTarget::poly();
-            let voice_data = crate::app::voice::VoicePanelData {
-                working: false,
-                status_title: String::new(),
-                button_status: "Начать разговор".to_owned(),
-                ..Default::default()
-            };
-            let mut clip = Rect::NOTHING;
+            let voice_data = VoicePanelData { in_call, dictation_busy: in_call, button_status: "Слушает".to_owned(), ..Default::default() };
+            let (mut row, mut area) = (Rect::NOTHING, Rect::NOTHING);
             let mut output = context.run_ui(egui::RawInput::default(), |context| {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
-                        clip = ui.clip_rect();
-                        let _ = render_composer(ui, &mut state, &target, &[], &voice_data);
+                        area = ui.max_rect();
+                        row = ui.scope(|ui| render_footer(ui, &mut state, &target, &voice_data, None)).response.rect;
                     });
                 });
             });
             output.textures_delta.clear();
-            for id in ["talk", "send"] {
-                let response = context
-                    .read_response(egui::Id::new(("workspace_composer_button", id)))
-                    .unwrap_or_else(|| panic!("missing {id} at width {width}"));
-                assert!(
-                    response.rect.width() >= 60.0,
-                    "{id} too narrow at {width}: {:?}",
-                    response.rect
-                );
-                assert_eq!(response.rect.height(), 28.0);
-                assert!(
-                    response.rect.right() <= clip.right() + 0.1,
-                    "{id} escaped right at {width}: {:?} / {clip:?}",
-                    response.rect
-                );
-                assert!(
-                    response.rect.bottom() <= clip.bottom() + 0.1,
-                    "{id} escaped bottom at {width}: {:?} / {clip:?}",
-                    response.rect
-                );
-            }
+            assert_eq!(row.height(), controls::HEIGHT);
+            assert!(row.left() >= area.left() - 0.1 && row.right() <= area.right() + 0.1, "{width}: {row:?} / {area:?}");
         }
     }
 

@@ -2,7 +2,7 @@
 
 use egui::{
     Align, Color32, CornerRadius, Frame, Key, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, Vec2,
+    StrokeKind, Ui, Vec2,
 };
 
 use egui_lucide::Lucide;
@@ -258,7 +258,7 @@ fn apply(app: &mut PolygramApp, ui: &Ui, id: &str, pressed: Pressed) {
 }
 
 fn note(ui: &mut Ui, value: &str) {
-    ui.add(Label::new(RichText::new(value).font(style::regular(12.5)).color(style::TEXT_MUTED)).wrap());
+    ui.add(Label::new(RichText::new(value).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
 }
 
 fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut Pressed) {
@@ -267,20 +267,19 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
         let buttons = view.call.is_none();
         let members = format!("Участники: {}", view.meeting.members.len());
         let wide = ui.available_width() > WIDE;
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
         let tree = if state.tree_hidden { ("panel-left-open", "Показать боковую панель") } else { ("panel-left-close", "Скрыть") };
         let (tree_width, toggled) = header_button(ui, rect.left_top(), tree.0, tree.1, false);
         state.tree_hidden ^= toggled;
         let full = if state.full { ("minimize-2", "Вернуть карту") } else { ("maximize-2", "На весь экран") };
-        let mut right = rect.right() - 26.0;
+        let mut right = rect.right() - 32.0;
         if header_button(ui, egui::pos2(right, rect.top()), full.0, full.1, false).1 {
             state.full = !state.full;
             state.pinned = true;
         }
         if buttons && wide {
-            let area = Rect::from_min_max(egui::pos2(right - 290.0, rect.top()), egui::pos2(right - 8.0, rect.bottom()));
+            let area = Rect::from_min_max(egui::pos2(right - 180.0, rect.top()), egui::pos2(right - 8.0, rect.bottom()));
             let mut row = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
-            pressed.ring = controls::button(&mut row, Some(Lucide::Phone), "Звонок").clicked();
             pressed.members = controls::button(&mut row, Some(Lucide::UserPlus), &members).clicked();
             right = row.min_rect().left();
         }
@@ -292,14 +291,11 @@ fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut 
             return;
         }
         if !wide {
-            ui.horizontal(|ui| {
-                pressed.members = controls::button(ui, Some(Lucide::UserPlus), &members).clicked();
-                pressed.ring = controls::button(ui, Some(Lucide::Phone), "Звонок").clicked();
-            });
+            pressed.members = controls::button(ui, Some(Lucide::UserPlus), &members).clicked();
         }
         let (speaker, next) = (view.speaker(), view.next());
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
             for person in &view.people {
                 let id = Some(person.id.as_str());
                 let role = if speaker == id {
@@ -359,11 +355,11 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
         !view.voice.dictation_notice.is_empty(),
         state.dropped_node.is_some(),
     ];
-    let extra = extra.into_iter().filter(|shown| *shown).count() as f32 * 28.0;
+    let extra = extra.into_iter().filter(|shown| *shown).count() as f32 * 32.0;
     let top = ui.cursor().top();
-    // Поля вокруг текста занимают 50; в узкой панели над кнопками стоит ещё строка с подписью.
+    // В узкой панели над кнопками стоит ещё строка с подписью.
     let promise = if ui.available_width() - 50.0 < WIDE { 24.0 } else { 0.0 };
-    let below = 136.0 + extra + promise + if state_line.is_some() { 45.0 } else { 0.0 };
+    let below = composer::BASE_HEIGHT + extra + promise + if state_line.is_some() { 45.0 } else { 0.0 };
     let height = (ui.available_height() - below).max(0.0);
     ui.allocate_ui(Vec2::new(ui.available_width(), height), |ui| {
         ScrollArea::vertical().id_salt(("meeting", &view.meeting.id)).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
@@ -372,7 +368,7 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
                     ui.spacing_mut().item_spacing.y = 0.0;
                     if !view.meeting.description.is_empty() {
                         note(ui, &view.meeting.description);
-                        ui.add_space(10.0);
+                        ui.add_space(8.0);
                     }
                     if view.meeting.messages.is_empty() {
                         note(ui, "Напишите вопрос, участники обсудят его здесь.");
@@ -398,7 +394,7 @@ fn render_talk(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: &mut
                         pressed.stop = plain_button(ui, "Остановить");
                     }
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
-                    text::paint_single_line(ui, rect, &line, style::regular(12.5), style::TEXT_SECONDARY);
+                    text::paint_single_line(ui, rect, &line, style::regular(12.0), style::TEXT_SECONDARY);
                 });
             });
         });
@@ -414,7 +410,7 @@ fn take_dragged(ui: &mut Ui, state: &mut SidebarState, top: f32, view: &View) {
     if !over {
         return;
     }
-    ui.painter().rect_stroke(area.shrink(3.0), CornerRadius::same(6), Stroke::new(1.0, style::TEXT_SECONDARY), StrokeKind::Inside);
+    ui.painter().rect_stroke(area.shrink(3.0), CornerRadius::same(8), Stroke::new(1.0, style::TEXT_SECONDARY), StrokeKind::Inside);
     if ui.input(|input| input.pointer.any_released()) {
         if let Some(node) = egui::DragAndDrop::take_payload::<Dragged>(ui.ctx()) {
             // Участника добавлять незачем, его только упоминают.
@@ -457,8 +453,8 @@ fn said(
                     ui.set_width(ui.available_width());
                 }
                 if !user || title.starts_with("Только для") {
-                    ui.label(RichText::new(title).font(style::medium(11.0)).color(style::TEXT_MUTED));
-                    ui.add_space(2.0);
+                    ui.label(RichText::new(title).font(style::medium(12.0)).color(style::TEXT_MUTED));
+                    ui.add_space(4.0);
                 }
                 let color = if user { style::TEXT } else { style::AGENT_TEXT };
                 if let Some(link) = markdown::render(ui, value, color, markdown::TEXT_SIZE, &mut |_, _| false) {
@@ -475,16 +471,16 @@ fn said(
 
 /// Задачи итога и кнопка, после которой они появляются у исполнителей.
 fn render_decision(ui: &mut Ui, view: &View, line: &Line, pressed: &mut Pressed) {
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     for task in &line.tasks {
         let due = if task.due.is_empty() { "без срока".to_owned() } else { format!("до {}", shown_date(&task.due)) };
-        ui.add(egui::Label::new(RichText::new(&task.title).font(style::regular(13.0)).color(style::TEXT)).wrap());
-        ui.label(RichText::new(format!("{} · {due}", task.name)).font(style::regular(11.0)).color(style::TEXT_MUTED));
-        ui.add_space(6.0);
+        ui.add(egui::Label::new(RichText::new(&task.title).font(style::regular(14.0)).color(style::TEXT)).wrap());
+        ui.label(RichText::new(format!("{} · {due}", task.name)).font(style::regular(12.0)).color(style::TEXT_MUTED));
+        ui.add_space(8.0);
     }
     if !line.approved.is_empty() {
         let text = if line.tasks.is_empty() { format!("Утверждено: {}", line.approved) } else { format!("Утверждено: {}. Задачи у исполнителей", line.approved) };
-        ui.label(RichText::new(text).font(style::regular(11.0)).color(style::TEXT_MUTED));
+        ui.label(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED));
     } else if view.meeting.proposal().is_some_and(|last| last.id == line.id) {
         let label = if line.tasks.is_empty() { "Утвердить" } else { "Утвердить и раздать задачи" };
         if main_button(ui, label, true) {
@@ -531,7 +527,7 @@ fn render_line(ui: &mut Ui, state: &mut SidebarState, view: &View, index: usize,
     if ui.rect_contains_pointer(Rect::from_min_max(egui::pos2(meta.left(), top), meta.max)) && line.kind != LineKind::Waiting {
         let layout = if user { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
         let mut row = ui.new_child(egui::UiBuilder::new().max_rect(meta).layout(layout));
-        row.label(RichText::new(chat::short_time(&line.time)).font(style::mono(10.0)).color(style::TEXT_DIM)).on_hover_text(&line.time);
+        row.label(RichText::new(chat::short_time(&line.time)).font(style::mono(12.0)).color(style::TEXT_DIM)).on_hover_text(&line.time);
         if chat::meta_icon(&mut row, egui_lucide::Lucide::Copy, "Скопировать сообщение").clicked() {
             row.ctx().copy_text(line.text.clone());
         }
@@ -549,8 +545,8 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
         let frame = Frame::new()
             .fill(style::INPUT_BG)
             .stroke(Stroke::new(1.0, style::BORDER))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::symmetric(10, 8));
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(12, 8));
         let shown = frame.show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             if let Some(person) = state.reply_for.clone() {
@@ -585,22 +581,8 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
             if !view.voice.dictation_notice.is_empty() {
                 pressed.close_notice = composer::extra_row(ui, &view.voice.dictation_notice, "Закрыть");
             }
-            let input = ui
-                .allocate_ui_with_layout(Vec2::new(ui.available_width(), 44.0), Layout::right_to_left(Align::Min), |ui| {
-                    let listening = view.voice.dictation == crate::app::voice::DictationStep::Listening;
-                    let hint = if listening { "Говорите…" } else { "Сообщение" };
-                    ui.add_sized(
-                        Vec2::new(ui.available_width(), 44.0),
-                        TextEdit::multiline(&mut state.composer)
-                                        .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
-                            .id(input_id)
-                            .frame(Frame::NONE)
-                            .font(style::regular(12.5))
-                            .text_color(style::TEXT)
-                            .hint_text(RichText::new(hint).font(style::regular(12.5)).color(style::TEXT_DIM)),
-                    )
-                })
-                .inner;
+            let listening = view.voice.dictation == crate::app::voice::DictationStep::Listening;
+            let input = composer::message_field(ui, &mut state.composer, input_id, if listening { "Говорите…" } else { "Сообщение" });
             if input.changed() {
                 state.mention_index = 0;
             }
@@ -613,13 +595,15 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
                 text::paint_single_line(ui, rect, &promise, style::regular(12.0), style::TEXT_MUTED);
                 response.on_hover_text(&promise);
             }
-            ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 28.0), Layout::right_to_left(Align::Center), |ui| {
-                pressed.send |= main_button(ui, "Отправить", true);
+            ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), controls::HEIGHT), Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                pressed.send |= controls::main_icon(ui, Lucide::SendHorizontal, "Отправить").clicked();
                 pressed.dictate = composer::dictation_button(ui, &view.voice);
+                pressed.ring = controls::icon(ui, Lucide::Phone, "Звонок").clicked();
                 if above {
                     return;
                 }
-                let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), controls::HEIGHT), Sense::hover());
                 text::paint_single_line(ui, rect, &promise, style::regular(12.0), style::TEXT_MUTED);
                 response.on_hover_text(promise);
             });
@@ -627,7 +611,7 @@ fn render_composer(ui: &mut Ui, state: &mut SidebarState, view: &View, pressed: 
         });
         if shown.inner.has_focus() {
             let stroke = Stroke::new(1.0, style::BORDER_FOCUS);
-            ui.painter().rect_stroke(shown.response.rect, CornerRadius::same(6), stroke, StrokeKind::Inside);
+            ui.painter().rect_stroke(shown.response.rect, CornerRadius::same(8), stroke, StrokeKind::Inside);
         }
         if !answering {
             composer::show_mention_menu(ui, state, input_id, &view.agents, shown.response.rect, key_moved);
@@ -688,16 +672,16 @@ fn voice_row(ui: &mut Ui, person: &Person, call: Option<&CallView>) {
     let width = ui.fonts_mut(|fonts| fonts.layout_no_wrap(voice.to_owned(), style::regular(12.0), style::TEXT).size().x);
     let middle = (rect.right() - width - 8.0).max(rect.left() + 34.0);
     let name = Rect::from_min_max(egui::pos2(rect.left() + 34.0, rect.top()), egui::pos2(middle, rect.bottom()));
-    let (font, color) = if on { (style::semibold(13.0), style::TEXT) } else { (style::medium(13.0), style::TEXT_SECONDARY) };
+    let (font, color) = if on { (style::semibold(14.0), style::TEXT) } else { (style::medium(14.0), style::TEXT_SECONDARY) };
     text::paint_single_line(ui, name, &person.name, font, color);
     text::paint_single_line_right(ui, rect.with_min_x(middle), voice, style::regular(12.0), style::TEXT_MUTED);
     if let Some(call) = call.filter(|call| !call.text.is_empty()) {
         ui.horizontal(|ui| {
             ui.add_space(34.0);
-            ui.add(Label::new(RichText::new(&call.text).font(style::regular(12.5)).color(style::TEXT)).wrap());
+            ui.add(Label::new(RichText::new(&call.text).font(style::regular(12.0)).color(style::TEXT)).wrap());
         });
     }
-    ui.add_space(10.0);
+    ui.add_space(8.0);
 }
 
 fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
@@ -707,41 +691,50 @@ fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
         draft.members.iter().filter_map(|id| Some((id.clone(), app.person_name(id)?, app.is_agent(id)))).collect();
     let nodes: Vec<SidebarTarget> = app.canvas.objects.iter().filter_map(SidebarTarget::from_object).collect();
     let mut answer = None;
+    let title = if draft.id.is_some() { "Участники" } else { "Новое совещание" };
     panel(ui, &mut app.sidebar, |ui, _| {
-        column(ui, COLUMN, |ui| {
-            Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                let title = if draft.id.is_some() { "Участники" } else { "Новое совещание" };
-                ui.label(RichText::new(title).font(style::semibold(14.0)).color(style::TEXT));
-                ui.add_space(6.0);
-                note(ui, "Тема");
-                let topic = TextEdit::singleline(&mut draft.topic).margin(controls::FIELD).hint_text("Например: бюджет на январь");
-                ui.add(topic.desired_width(f32::INFINITY));
-                ui.add_space(6.0);
-                note(ui, "Описание");
-                let about = TextEdit::multiline(&mut draft.description).margin(controls::FIELD).hint_text("Что обсудить и что должно получиться");
-                ui.add(about.desired_rows(3).desired_width(f32::INFINITY));
-                ui.add_space(6.0);
-                note(ui, &format!("Участники: {}. Отметьте их здесь или в древе.", names.len()));
-                choose_members(ui, &mut draft, &nodes);
-                ui.add_space(6.0);
-                note(ui, "Порядок ведёт");
-                let width = ui.available_width();
-                chair_choice(ui, &mut draft.chair, &names, width);
-                note(ui, "Ведущий даёт слово по очереди, останавливает спор, когда он пошёл по кругу, и подводит итог.");
-                if let Some(refusal) = &refusal {
-                    ui.label(RichText::new(refusal).font(style::regular(12.5)).color(style::TEXT));
-                }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let label = if draft.id.is_some() { "Готово" } else { "Начать" };
-                    if main_button(ui, label, !names.is_empty() && refusal.is_none()) {
-                        answer = Some(true);
-                    }
-                    if plain_button(ui, "Отмена") {
-                        answer = Some(false);
+        if controls::head(ui, title, "", None) {
+            answer = Some(false);
+        }
+        // Кнопки стоят внизу и видны при любом числе участников.
+        const FOOT: f32 = 57.0;
+        let height = (ui.available_height() - FOOT).max(0.0);
+        ScrollArea::vertical().id_salt("meeting_draft").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
+            column(ui, COLUMN, |ui| {
+                Frame::new().inner_margin(Margin::symmetric(24, 8)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    note(ui, "Тема");
+                    ui.add(controls::field(&mut draft.topic).hint_text("Например: бюджет на январь"));
+                    ui.add_space(12.0);
+                    note(ui, "Описание");
+                    ui.add(controls::area(&mut draft.description).hint_text("Что обсудить и что должно получиться").desired_rows(3));
+                    ui.add_space(12.0);
+                    note(ui, &format!("Участники: {}. Отметьте их здесь или в древе.", names.len()));
+                    choose_members(ui, &mut draft, &nodes);
+                    ui.add_space(12.0);
+                    note(ui, "Порядок ведёт");
+                    let width = ui.available_width();
+                    chair_choice(ui, &mut draft.chair, &names, width);
+                    note(ui, "Даёт слово по очереди, останавливает спор и подводит итог.");
+                    if let Some(refusal) = &refusal {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(refusal).font(style::regular(14.0)).color(style::TEXT));
                     }
                 });
+            });
+        });
+        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, style::SECTION_BORDER));
+        Frame::new().inner_margin(Margin::symmetric(24, 12)).show(ui, |ui| {
+            let size = Vec2::new(ui.available_width(), controls::HEIGHT);
+            ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = controls::GAP;
+                let label = if draft.id.is_some() { "Сохранить" } else { "Начать" };
+                if main_button(ui, label, !names.is_empty() && refusal.is_none()) {
+                    answer = Some(true);
+                }
+                if plain_button(ui, "Отмена") {
+                    answer = Some(false);
+                }
             });
         });
     });
@@ -755,16 +748,16 @@ fn show_draft(app: &mut PolygramApp, ui: &mut Ui) {
 
 /// Список Отделов и Процессов с поиском: отмеченные всегда сверху.
 fn choose_members(ui: &mut Ui, draft: &mut Draft, nodes: &[SidebarTarget]) {
-    ui.add(TextEdit::singleline(&mut draft.search).margin(controls::FIELD).hint_text("Найти по названию или номеру").desired_width(f32::INFINITY));
+    controls::search(ui, &mut draft.search, "Найти по названию или номеру");
     let query = draft.search.trim().trim_start_matches('#').to_lowercase();
     let fits = |node: &&SidebarTarget| node.name.to_lowercase().contains(&query) || node.id.starts_with(&query);
     let (mut shown, rest): (Vec<_>, Vec<_>) = nodes.iter().partition(|node| draft.members.contains(&node.id));
     shown.extend(rest.into_iter().filter(fits));
     ScrollArea::vertical().id_salt("meeting_members").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.y = 4.0;
         for node in shown {
             let mut on = draft.members.contains(&node.id);
-            let label = RichText::new(format!("{}  #{}", node.name, node.id)).font(style::regular(13.0));
+            let label = RichText::new(format!("{}  #{}", node.name, node.id)).font(style::regular(14.0));
             if controls::checkbox(ui, &mut on, label).changed() {
                 draft.members.retain(|id| *id != node.id);
                 if on {
@@ -786,7 +779,7 @@ fn chair_choice(ui: &mut Ui, chair: &mut String, names: &[(String, String, bool)
     let shown = choice.iter().find(|(id, _)| *id == chair.as_str()).map_or(NOBODY, |(_, name)| name);
     controls::choice("meeting_chair").width(width).selected_text(shown).show_ui(ui, |ui| {
         for (id, name) in &choice {
-            ui.selectable_value(chair, (*id).to_owned(), *name);
+            controls::option(ui, chair, (*id).to_owned(), *name);
         }
     });
 }

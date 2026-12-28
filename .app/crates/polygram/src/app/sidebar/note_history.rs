@@ -58,7 +58,7 @@ impl History {
     }
 
     fn list(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.y = 4.0;
         ScrollArea::vertical().id_salt("note_history").auto_shrink([false, false]).show_rows(ui, ROW, self.len(), |ui, range| {
             for index in range {
                 let (title, below) = match &self.note {
@@ -88,14 +88,14 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             Some(_) => ("Прежние версии", "Нынешний текст при возврате тоже сохранится версией"),
             None => ("Удалённые заметки", "Заметку можно вернуть в любой момент"),
         };
-        close = modal::header(ui, title, hint, None);
+        close = crate::app::controls::head(ui, title, hint, None);
         let place = ui.available_rect_before_wrap();
         let place = egui::Rect::from_min_max(place.min + Vec2::new(20.0, 4.0), place.max - Vec2::splat(20.0));
         let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::top_down(Align::Min)));
         if history.len() == 0 {
             let text = if history.note.is_some() { "Прежних версий пока нет. Они появляются сами, пока Вы пишете." } else { "Удалённых заметок нет." };
             ui.add_space(12.0);
-            ui.label(RichText::new(text).font(style::regular(13.0)).color(style::TEXT_MUTED));
+            ui.label(RichText::new(text).font(style::regular(14.0)).color(style::TEXT_MUTED));
             return;
         }
         let height = ui.available_height();
@@ -111,10 +111,10 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             ui.allocate_ui_with_layout(ui.available_size(), Layout::top_down(Align::Min), |ui| {
                 back = main_button(ui, if history.note.is_some() { "Вернуть эту версию" } else { "Вернуть заметку" }, true);
                 ui.add_space(8.0);
-                Frame::new().fill(modal::MODAL_INPUT_BG).corner_radius(6.0).inner_margin(Margin::same(14)).show(ui, |ui| {
+                Frame::new().fill(modal::MODAL_INPUT_BG).corner_radius(8.0).inner_margin(Margin::same(16)).show(ui, |ui| {
                     ScrollArea::vertical().id_salt(("note_history_text", history.picked)).auto_shrink([false, false]).show(ui, |ui| {
                         let text = note_orders::plain(history.text());
-                        ui.add(Label::new(RichText::new(text).font(style::regular(13.5)).color(style::TEXT)).wrap());
+                        ui.add(Label::new(RichText::new(text).font(style::regular(14.0)).color(style::TEXT)).wrap());
                     });
                 });
             });

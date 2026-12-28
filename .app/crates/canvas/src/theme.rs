@@ -99,24 +99,12 @@ pub struct Theme {
     pub line_corner_radius: f32,
 
     // ========== Статусы ==========
-    /// Цвет точки статуса «Ок» (зелёный).
+    /// Цвет точки и линии связи со статусом «Ок»: серый, норма внимания не просит.
     pub status_ok: Color32,
     /// Цвет точки статуса «Избыток» (жёлтый).
     pub status_warning: Color32,
     /// Цвет точки статуса «В процессе / Ожидается» (красный).
     pub status_deficit: Color32,
-    /// Единственный голубой: идёт работа (запущенная сессия).
-    pub status_running: Color32,
-
-    // ========== Заливка фона отдела по агрегированному статусу ==========
-    /// Заливка фона отдела со статусом «Ок».
-    pub status_fill_ok: Color32,
-    /// Заливка фона отдела со статусом «Избыток».
-    pub status_fill_surplus: Color32,
-    /// Заливка фона отдела со статусом «В процессе».
-    pub status_fill_inprogress: Color32,
-    /// Заливка фона отдела со статусом «Ожидается».
-    pub status_fill_expected: Color32,
 }
 
 impl Theme {
@@ -166,15 +154,10 @@ impl Theme {
             edge_width: 1.5,
             line_corner_radius: 6.0,
 
-            status_ok: Color32::from_rgb(76, 175, 80),
+            status_ok: Color32::from_rgb(0xA1, 0xA1, 0xAA),
             status_warning: Color32::from_rgb(0xFB, 0xBF, 0x24),
             status_deficit: Color32::from_rgb(0xF8, 0x71, 0x71),
-            status_running: Color32::from_rgb(0x38, 0xBD, 0xF8),
 
-            status_fill_ok: Color32::from_rgb(15, 80, 25),
-            status_fill_surplus: Color32::from_rgb(90, 70, 0),
-            status_fill_inprogress: Color32::from_rgb(100, 45, 0),
-            status_fill_expected: Color32::from_rgb(90, 15, 15),
         }
     }
 
@@ -227,7 +210,7 @@ impl Theme {
         visuals.window_fill = self.window_bg;
         visuals.window_stroke = Stroke::new(1.0, border);
         visuals.window_highlight_topmost = false;
-        visuals.menu_corner_radius = CornerRadius::same(6);
+        visuals.menu_corner_radius = CornerRadius::same(8);
         visuals.panel_fill = self.panel_bg;
         visuals.popup_shadow = Shadow::NONE;
         visuals.text_cursor.stroke = Stroke::new(1.0, self.accent);
@@ -236,8 +219,9 @@ impl Theme {
 
         let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         style.visuals = visuals;
-        // Кнопка, поле и список одной высоты: 28 px.
-        style.spacing.button_padding = egui::vec2(12.0, 6.0);
+        // Кнопка, поле и список одной высоты: 32 px.
+        style.spacing.button_padding = egui::vec2(14.0, 7.0);
+        style.spacing.interact_size.y = 32.0;
         style.spacing.scroll = ScrollStyle {
             floating: true,
             bar_width: 8.0,
@@ -254,18 +238,18 @@ impl Theme {
         };
         style.text_styles.insert(
             TextStyle::Small,
-            FontId::new(11.0, FontFamily::Name("inter_medium".into())),
+            FontId::new(12.0, FontFamily::Name("inter_medium".into())),
         );
         style
             .text_styles
-            .insert(TextStyle::Body, FontId::new(13.0, FontFamily::Proportional));
+            .insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
         style.text_styles.insert(
             TextStyle::Monospace,
-            FontId::new(13.0, FontFamily::Monospace),
+            FontId::new(14.0, FontFamily::Monospace),
         );
         style.text_styles.insert(
             TextStyle::Button,
-            FontId::new(13.0, FontFamily::Name("inter_medium".into())),
+            FontId::new(14.0, FontFamily::Name("inter_medium".into())),
         );
         style.text_styles.insert(
             TextStyle::Heading,
@@ -273,16 +257,6 @@ impl Theme {
         );
         ctx.set_style_of(egui::Theme::Dark, style);
         ctx.set_theme(egui::Theme::Dark);
-    }
-
-    /// Заливка фона отдела по агрегированному статусу.
-    pub fn status_fill_color(&self, status: StatusCode) -> Color32 {
-        match status {
-            StatusCode::Ok => self.status_fill_ok,
-            StatusCode::Surplus => self.status_fill_surplus,
-            StatusCode::InProgress => self.status_fill_inprogress,
-            StatusCode::Expected => self.status_fill_expected,
-        }
     }
 }
 
@@ -377,11 +351,6 @@ mod tests {
             status_ok,
             status_warning,
             status_deficit,
-            status_running,
-            status_fill_ok,
-            status_fill_surplus,
-            status_fill_inprogress,
-            status_fill_expected,
         );
 
         let expected_tokens = [
@@ -434,7 +403,7 @@ mod tests {
                 CornerRadius::same(4)
             );
             assert_eq!(visuals.window_corner_radius, CornerRadius::same(8));
-            assert_eq!(visuals.menu_corner_radius, CornerRadius::same(6));
+            assert_eq!(visuals.menu_corner_radius, CornerRadius::same(8));
             assert_eq!(visuals.window_shadow, Shadow::NONE);
             assert_eq!(visuals.popup_shadow, Shadow::NONE);
             assert_eq!(visuals.disabled_alpha, 0.45);
@@ -444,11 +413,11 @@ mod tests {
 
             assert_eq!(
                 TextStyle::Body.resolve(&style),
-                FontId::new(13.0, FontFamily::Proportional)
+                FontId::new(14.0, FontFamily::Proportional)
             );
             assert_eq!(
                 TextStyle::Button.resolve(&style),
-                FontId::new(13.0, FontFamily::Name("inter_medium".into()))
+                FontId::new(14.0, FontFamily::Name("inter_medium".into()))
             );
             assert_eq!(
                 TextStyle::Heading.resolve(&style),

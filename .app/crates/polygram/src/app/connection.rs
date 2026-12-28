@@ -65,9 +65,9 @@ pub(super) fn pill(ctx: &Context) {
         Frame::new()
             .fill(Color32::from_rgb(0x1e, 0x1e, 0x1e))
             .stroke(Stroke::new(1.0, style::BORDER_FOCUS))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::symmetric(14, 8))
-            .show(ui, |ui| ui.label(RichText::new(LOST).font(style::medium(13.0)).color(style::TEXT)));
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| ui.label(RichText::new(LOST).font(style::medium(14.0)).color(style::TEXT)));
     });
 }
 

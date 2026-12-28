@@ -224,7 +224,7 @@ fn accepted(app: &PolygramApp, now: NaiveDateTime) -> Vec<Item> {
 }
 
 fn small(ui: &mut Ui, text: impl Into<String>) {
-    ui.add(Label::new(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_MUTED)).wrap());
+    ui.add(Label::new(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
 }
 
 pub(super) fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
@@ -232,12 +232,12 @@ pub(super) fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) 
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.add(Label::new(RichText::new(title).font(style::semibold(15.0)).color(style::TEXT)).wrap());
-            ui.add_space(6.0);
+            ui.add(Label::new(RichText::new(title).font(style::semibold(14.0)).color(style::TEXT)).wrap());
+            ui.add_space(8.0);
             contents(ui);
         });
     });
-    ui.add_space(14.0);
+    ui.add_space(12.0);
 }
 
 pub(super) fn render_items(ui: &mut Ui, items: Vec<Item>, empty: &str, pressed: &mut Option<Press>) {
@@ -257,7 +257,7 @@ pub(super) fn render_items(ui: &mut Ui, items: Vec<Item>, empty: &str, pressed: 
             small(ui, item.note);
             if !item.details.is_empty() {
                 Frame::new().fill(style::PROOF_BG).corner_radius(CornerRadius::same(4)).inner_margin(Margin::same(8)).show(ui, |ui| {
-                    ui.add(Label::new(RichText::new(&item.details).font(style::mono(11.0)).color(style::TEXT_SECONDARY)).wrap());
+                    ui.add(Label::new(RichText::new(&item.details).font(style::mono(12.0)).color(style::TEXT_SECONDARY)).wrap());
                 });
             }
             if !item.buttons.is_empty() {
@@ -278,7 +278,7 @@ pub(super) fn render_items(ui: &mut Ui, items: Vec<Item>, empty: &str, pressed: 
 fn render_spending(ui: &mut Ui, app: &PolygramApp) -> bool {
     let day = app.spent_today();
     let (total, limit) = (day.money(), day.limit);
-    ui.label(RichText::new(dollars(total)).font(style::semibold(28.0)).color(style::TEXT));
+    ui.label(RichText::new(dollars(total)).font(style::semibold(26.0)).color(style::TEXT));
     if let Some(limit) = limit {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
         ui.painter().rect_filled(rect, 4.0, style::BORDER);
@@ -291,14 +291,14 @@ fn render_spending(ui: &mut Ui, app: &PolygramApp) -> bool {
     } else {
         small(ui, "Предел на день не задан");
     }
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     for (id, amount) in day.nodes {
         small(ui, format!("{}: {}", name(app, &id), dollars(amount)));
     }
     if day.plan_tokens > 0 {
         small(ui, format!("По подписке: {} токенов, без доплаты", short(day.plan_tokens)));
     }
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     plain_button(ui, if limit.is_some() { "Изменить предел" } else { "Задать предел" })
 }
 
@@ -307,11 +307,11 @@ pub(super) fn page(app: &mut PolygramApp, ui: &mut Ui, title: &str, below: &str,
     let (mut tree, mut map) = (false, false);
     egui::CentralPanel::default().frame(Frame::new().fill(style::BG)).show(ui, |ui| {
         Frame::new().inner_margin(Margin { left: 24, top: 16, right: 24, bottom: 0 }).show(ui, |ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), super::process::HEADER), Sense::hover());
             let hint = if app.sidebar.tree_hidden { ("panel-left-open", "Показать боковую панель") } else { ("panel-left-close", "Скрыть") };
             tree = header_button(ui, rect.left_top(), hint.0, hint.1, false).1;
-            map = header_button(ui, egui::pos2(rect.right() - 26.0, rect.top()), "minimize-2", "Вернуть карту", false).1;
-            ui.add_space(10.0);
+            map = header_button(ui, egui::pos2(rect.right() - super::process::HEADER, rect.top()), "minimize-2", "Вернуть карту", false).1;
+            ui.add_space(8.0);
             ui.label(RichText::new(title).font(style::semibold(26.0)).color(style::TEXT));
             small(ui, below);
             ui.add_space(16.0);

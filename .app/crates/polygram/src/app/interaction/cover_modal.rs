@@ -1,4 +1,4 @@
-//! Модальное окно «Настроить обложку» для выбора иконки Процесса или Отдела.
+//! Модальное окно «Настроить иконку» для выбора иконки Процесса или Отдела.
 //! Источник спецификации:
 //! Документация/Продукт/Интерфейс/Сущности/Объекты/Объекты - Оформление/Объекты - Оформление - Обложки.md
 //!
@@ -11,7 +11,7 @@ use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
 use polygram_core::types::NodeKind;
 use polygram_canvas::modal;
-use egui::{Color32, Stroke, Vec2};
+use egui::{Color32, Stroke};
 use egui_lucide::Lucide;
 
 pub mod icon_grid;
@@ -22,8 +22,8 @@ pub use icon_grid::icon_grid;
 pub use icon_list::all_lucide_icons;
 pub use preview_block::preview_block;
 
-/// Рисование модального окна «Настроить обложку».
-/// Вертикальный поток: шапка (modal::header) → тело (предпросмотр + поиск + сетка со скроллом) → подвал (modal::footer).
+/// Рисование модального окна «Настроить иконку».
+/// Вертикальный поток: шапка (controls::head) → тело (предпросмотр + поиск + сетка со скроллом) → подвал (controls::foot).
 pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     if !app.dialogs.cover_modal_open {
         app.prev_cover_modal_open = false;
@@ -39,13 +39,13 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         }
     };
 
-    // Логируем открытие модального окна «Настроить обложку» только один раз при открытии.
+    // Логируем открытие модального окна «Настроить иконку» только один раз при открытии.
     if !app.prev_cover_modal_open {
         app.log_event(
             LogCategory::Ui,
             "modal_open",
             Some(&object_id),
-            format!("Открыто модальное окно «Настроить обложку» для объекта {}", object_id),
+            format!("Открыто модальное окно «Настроить иконку» для объекта {}", object_id),
             None,
             None,
             true,
@@ -83,7 +83,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     // Затемнённый фон позади модального окна (50%).
     modal::paint_overlay(ctx);
 
-    egui::Window::new("Настроить обложку")
+    egui::Window::new("Настроить иконку")
         .title_bar(false)
         .resizable(false)
         .collapsible(false)
@@ -97,16 +97,16 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             modal::modal_frame().show(ui, |ui| {
                 // === Шапка (вверху) ===
-                if modal::header(
+                if crate::app::controls::head(
                     ui,
-                    "Настроить обложку",
-                    "Выберите иконку для обложки объекта",
+                    "Настроить иконку",
+                    "Видна в древе и на карте",
                     None,
                 ) {
                     close_modal = true;
                 }
 
-                ui.add_space(10.0);
+                ui.add_space(8.0);
 
                 // === Тело: карточка предпросмотра + поиск (фиксировано) +
                 // сетка иконок (только она прокручивается) ===
@@ -131,25 +131,12 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                         reset_icon = true;
                     }
 
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
                     // Строка поиска: занимает всю доступную ширину тела.
-                    modal::input_field(
-                        ui,
-                        &mut app.dialogs.cover_modal_search,
-                        "Поиск иконки",
-                        Vec2::new(ui.available_width(), 32.0),
-                        false,
-                        egui::Margin {
-                            left: 30,
-                            top: 7,
-                            right: 10,
-                            bottom: 7,
-                        },
-                        true,
-                    );
+                    crate::app::controls::search(ui, &mut app.dialogs.cover_modal_search, "Поиск иконки");
 
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
                     // Сетка иконок (все уникальные варианты Lucide).
                     // Скроллбар всегда видим.
@@ -175,7 +162,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                 });
 
                 // === Подвал (внизу) ===
-                if modal::footer(ui) {
+                if crate::app::controls::foot(ui, "Сохранить") {
                     save_modal = true;
                 }
             });
@@ -199,7 +186,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
             "modal_close",
             Some(&object_id),
             format!(
-                "Модальное окно «Настроить обложку» для объекта {} закрыто без сохранения",
+                "Модальное окно «Настроить иконку» для объекта {} закрыто без сохранения",
                 object_id
             ),
             None,
@@ -215,7 +202,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                 "modal_choice",
                 Some(&id),
                 format!(
-                    "Выбор в модальном окне «Настроить обложку» для объекта {}: иконка «{}» сохранена",
+                    "Выбор в модальном окне «Настроить иконку» для объекта {}: иконка «{}» сохранена",
                     id, app.dialogs.cover_modal_icon
                 ),
                 None,

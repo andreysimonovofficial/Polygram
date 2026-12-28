@@ -73,10 +73,12 @@ fn poly_is_default_chat_and_legacy_window_is_absent() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_poly_default");
     let context = egui::Context::default();
     context.set_pixels_per_point(1.0);
+    context.enable_accesskit();
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
-    for expected in ["Поли", "Звонок", "Отправить"] {
-        assert!(text.contains(expected), "missing rendered text: {expected}");
+    assert!(text.contains("Поли"), "{text}");
+    for button in ["Прикрепить", "Звонок", "Диктовать", "Отправить"] {
+        assert!(crate::app::test_support::labelled(&output, button).is_some(), "нет кнопки {button}");
     }
     assert!(!text.contains("Выключена"));
     assert!(!text.contains("Агент #"));
@@ -95,9 +97,12 @@ fn user_row_opens_settings_where_the_name_is_changed() {
     app.sidebar.select_user();
     let context = egui::Context::default();
     context.set_pixels_per_point(1.0);
-    let text = frame_text(&mut app, &context, input());
+    context.enable_accesskit();
+    let mut output = run_frame(&mut app, &context, input());
+    let text = rendered_text(&output);
+    output.textures_delta.clear();
     assert!(text.contains("Новая задача"), "{text}");
-    assert!(!text.contains("Отправить"), "{text}");
+    assert!(crate::app::test_support::labelled(&output, "Отправить").is_none(), "{text}");
     let position = |name: &str| text.lines().position(|line| line == name);
     assert!(position("Я") < position("Поли"), "{text}");
     assert_eq!(
@@ -123,14 +128,16 @@ fn renders_selected_process_without_permanent_execution_sections() {
     app.selected_objects = vec!["205".to_owned()];
     let context = egui::Context::default();
     context.set_pixels_per_point(1.0);
+    context.enable_accesskit();
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
-    for expected in ["Рубка леса", "ОПИСАНИЕ", "Звонок"] {
+    for expected in ["Рубка леса", "ОПИСАНИЕ"] {
         assert!(text.contains(expected), "missing rendered text: {expected}");
     }
     assert!(!text.contains("Доказательство выполнения"));
     assert!(!text.contains("Агент #205"));
     output.textures_delta.clear();
+    assert!(crate::app::test_support::labelled(&output, "Звонок").is_some(), "{text}");
     assert_eq!(app.sidebar.selected_tree.as_deref(), Some("205"));
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Process Sidebar test directory");
@@ -273,8 +280,11 @@ fn new_node_belongs_to_the_user_and_waits_for_a_manual_reply() {
     app.sidebar.composer = "Проверить пилу".to_owned();
     let target = model::SidebarTarget::resolve(&app.canvas.objects, Some("205"));
     app.submit_sidebar_text(&target);
-    let text = frame_text(&mut app, &context, input());
-    assert!(text.contains("Ответить"), "{text}");
+    context.enable_accesskit();
+    let mut output = run_frame(&mut app, &context, input());
+    let text = rendered_text(&output);
+    output.textures_delta.clear();
+    assert!(crate::app::test_support::labelled(&output, "Ответить").is_some(), "{text}");
     assert!(text.lines().any(|line| line == "Ожидает ответа"), "{text}");
     assert!(app.sidebar.awaiting_human_reply("205"));
 
@@ -309,16 +319,18 @@ fn human_chat_waits_and_offers_manual_reply() {
     app.selected_objects = vec!["205".to_owned()];
     let context = egui::Context::default();
     context.set_pixels_per_point(1.0);
+    context.enable_accesskit();
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
+    let reply = crate::app::test_support::labelled(&output, state::NodeEntityKind::Human.reply_label().unwrap()).is_some();
     for expected in [
         "Написать человеку...",
         "Ожидает ответа человека",
-        "Ответ человека",
     ] {
         assert!(text.contains(expected), "missing {expected}: {text}");
     }
     output.textures_delta.clear();
+    assert!(reply, "нет кнопки ответа человека");
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove human Sidebar test directory");
 }
@@ -380,7 +392,7 @@ fn poly_settings_open_in_the_common_window() {
         "text={text}"
     );
     for expected in [
-        "Модели по способностям",
+        "Модели",
         "Текст",
         "Изображения",
         "Видео",
@@ -415,7 +427,7 @@ fn poly_settings_open_in_the_common_window() {
     );
     output.textures_delta.clear();
 
-    // Поле ключа Gemini ниже видимой части: до него доходят прокруткой.
+    // Подсказка о ключах может быть ниже видимой части: до неё доходят прокруткой.
     let mut text = String::new();
     for step in 1..=10 {
         let mut scroll = input();
@@ -431,11 +443,11 @@ fn poly_settings_open_in_the_common_window() {
             },
         ];
         text.push_str(&frame_text(&mut app, &context, scroll));
-        if text.contains("Ключ Gemini") {
+        if text.contains("Ключи меняются") {
             break;
         }
     }
-    assert!(text.contains("Голос") && text.contains("Ключ Gemini"), "text={text}");
+    assert!(text.contains("Голос") && text.contains("Ключи меняются"), "text={text}");
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
 }
@@ -651,9 +663,9 @@ fn session_colors_follow_the_status_priority() {
     use super::{session_panel::status_color, sessions::SessionStatus};
 
     let theme = polygram_canvas::Theme::dark();
-    let (blue, red, grey) = (theme.status_running, theme.status_deficit, theme.text_dim);
+    let (red, grey) = (theme.status_deficit, theme.text_dim);
     for (status, paused, expected) in [
-        (SessionStatus::Running, false, Some(blue)),
+        (SessionStatus::Running, false, None),
         (SessionStatus::Running, true, Some(grey)),
         (SessionStatus::AwaitingHuman, false, Some(red)),
         (SessionStatus::AwaitingHuman, true, Some(grey)),
@@ -972,6 +984,7 @@ fn dictation_buttons_of_a_chat_are_heard() {
     let target = model::SidebarTarget::resolve(&app.published().geometry.objects, None);
     let voice = crate::app::voice::VoicePanelData { dictation_notice: "Речи не слышно.".to_owned(), ..Default::default() };
     let context = egui::Context::default();
+    context.enable_accesskit();
     let mut time = 1.0;
     let mut frame = |events: Vec<egui::Event>| {
         time += 0.5;
@@ -993,7 +1006,10 @@ fn dictation_buttons_of_a_chat_are_heard() {
     };
     frame(Vec::new());
     let mut press = |label: &str| {
-        let pos = text_center(&frame(Vec::new()).0, label).unwrap();
+        let pos = {
+            let output = frame(Vec::new()).0;
+            crate::app::test_support::labelled(&output, label).unwrap()
+        };
         let button = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,

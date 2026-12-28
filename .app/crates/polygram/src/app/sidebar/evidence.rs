@@ -68,14 +68,14 @@ pub fn render(ui: &mut Ui, evidence: &Evidence) {
             render_media(ui, rect, source);
             ui.painter().rect_stroke(
                 rect,
-                CornerRadius::same(6),
+                CornerRadius::same(8),
                 Stroke::new(1.0, style::BORDER),
                 StrokeKind::Inside,
             );
             if !alt.is_empty() {
                 ui.label(
                     RichText::new(alt)
-                        .font(style::regular(11.0))
+                        .font(style::regular(12.0))
                         .color(style::TEXT_MUTED),
                 );
             }
@@ -84,16 +84,11 @@ pub fn render(ui: &mut Ui, evidence: &Evidence) {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 style::paint_icon(ui, rect, "link", style::TEXT_DIM);
-                ui.hyperlink_to(
-                    RichText::new(title)
-                        .font(style::medium(12.0))
-                        .color(style::AGENT_TEXT),
-                    url,
-                );
+                crate::app::controls::link_to(ui, title, url);
             });
             ui.label(
                 RichText::new(url)
-                    .font(style::mono(10.5))
+                    .font(style::mono(12.0))
                     .color(style::TEXT_DIM),
             );
         }
@@ -130,7 +125,7 @@ fn render_text(ui: &mut Ui, title: &str, body: &str) {
 
 fn render_card_title(ui: &mut Ui, title: &str, icon: &str) {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = 8.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
         style::paint_icon(ui, rect, icon, style::TEXT_DIM);
         ui.label(
@@ -143,7 +138,7 @@ fn render_card_title(ui: &mut Ui, title: &str, icon: &str) {
 
 fn render_media(ui: &mut Ui, rect: Rect, source: &MediaSource) {
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(6), style::PROOF_BG);
+        .rect_filled(rect, CornerRadius::same(8), style::PROOF_BG);
     let image = match source {
         MediaSource::Uri(uri) => egui::Image::from_uri(uri),
         MediaSource::Bytes(bytes) => {
@@ -159,7 +154,7 @@ fn render_live(ui: &mut Ui, title: &str, subtitle: &str, elapsed: &str, frame: &
     render_media(ui, card, frame);
 
     let live_text = "ПРЯМОЙ ЭФИР";
-    let live_width = badge_width(ui, live_text, style::mono_medium(10.0), true);
+    let live_width = badge_width(ui, live_text, style::mono_medium(12.0), true);
     render_badge(
         ui,
         Rect::from_min_size(card.min + Vec2::new(8.0, 8.0), Vec2::new(live_width, 18.0)),
@@ -167,7 +162,7 @@ fn render_live(ui: &mut Ui, title: &str, subtitle: &str, elapsed: &str, frame: &
         true,
         style::LIVE_RED,
     );
-    let location_width = badge_width(ui, subtitle, style::mono_medium(10.0), false);
+    let location_width = badge_width(ui, subtitle, style::mono_medium(12.0), false);
     render_badge(
         ui,
         Rect::from_min_size(
@@ -201,7 +196,7 @@ fn render_live(ui: &mut Ui, title: &str, subtitle: &str, elapsed: &str, frame: &
         ui,
         status_rect,
         title,
-        style::medium(11.0),
+        style::medium(12.0),
         style::AGENT_TEXT,
     );
     text::paint_single_line(
@@ -211,7 +206,7 @@ fn render_live(ui: &mut Ui, title: &str, subtitle: &str, elapsed: &str, frame: &
             egui::pos2(controls.right() - 60.0, controls.bottom()),
         ),
         elapsed,
-        style::mono_medium(10.5),
+        style::mono_medium(12.0),
         style::TEXT_MUTED,
     );
     render_proof_control(
@@ -249,7 +244,7 @@ fn render_live(ui: &mut Ui, title: &str, subtitle: &str, elapsed: &str, frame: &
     ui.ctx().request_repaint_after(Duration::from_millis(50));
     ui.painter().rect_stroke(
         card,
-        CornerRadius::same(6),
+        CornerRadius::same(8),
         Stroke::new(1.0, style::BORDER),
         StrokeKind::Inside,
     );
@@ -281,7 +276,7 @@ fn render_badge(ui: &mut Ui, rect: Rect, value: &str, dot: bool, fill: Color32) 
         ui,
         text_rect,
         value,
-        style::mono_medium(10.0),
+        style::mono_medium(12.0),
         style::AGENT_TEXT,
     );
 }

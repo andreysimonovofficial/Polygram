@@ -73,9 +73,9 @@ fn value(ui: &mut Ui, setting: Setting, label: &str, code: &str, text: &str) {
         if setting == Setting::MapBackground {
             let [red, green, blue] = color(code).unwrap_or([6, 6, 6]);
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-            ui.painter().rect(rect, CornerRadius::same(3), Color32::from_rgb(red, green, blue), Stroke::new(1.0, style::BORDER_HOVER), StrokeKind::Inside);
+            ui.painter().rect(rect, CornerRadius::same(4), Color32::from_rgb(red, green, blue), Stroke::new(1.0, style::BORDER_HOVER), StrokeKind::Inside);
         }
-        ui.add(egui::Label::new(RichText::new(text).font(style::medium(12.5)).color(style::TEXT)).wrap());
+        ui.add(egui::Label::new(RichText::new(text).font(style::medium(12.0)).color(style::TEXT)).wrap());
     });
 }
 
@@ -83,9 +83,9 @@ fn value(ui: &mut Ui, setting: Setting, label: &str, code: &str, text: &str) {
 pub(crate) fn render_change(ui: &mut Ui, change: &Change, stale: bool, actions: &mut Vec<ChatAction>) {
     let asked = matches!(change.stage, Stage::Asked | Stage::Declined);
     ui.add_space(8.0);
-    Frame::new().fill(style::BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(6).inner_margin(Margin::same(12)).show(ui, |ui| {
+    Frame::new().fill(style::BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(8).inner_margin(Margin::same(12)).show(ui, |ui| {
         ui.set_min_width(240.0_f32.min(ui.available_width()));
-        ui.add(egui::Label::new(RichText::new(&change.title).font(style::semibold(12.5)).color(style::TEXT)).wrap());
+        ui.add(egui::Label::new(RichText::new(&change.title).font(style::semibold(12.0)).color(style::TEXT)).wrap());
         ui.add_space(4.0);
         value(ui, change.setting, if asked { "Сейчас" } else { "Было" }, &change.from, &change.from_text);
         value(ui, change.setting, if asked { "Будет" } else { "Стало" }, &change.to, &change.to_text);
@@ -105,7 +105,7 @@ pub(crate) fn render_change(ui: &mut Ui, change: &Change, stale: bool, actions: 
             });
         }
         Stage::Done if stale => {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             ui.label(RichText::new("Потом значение изменили в настройках.").font(style::regular(12.0)).color(style::TEXT_DIM));
         }
         Stage::Done => {

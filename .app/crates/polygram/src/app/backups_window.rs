@@ -89,20 +89,20 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     if let Some(message) = &app.backups_ui.message {
         design::label(ui, &theme, message.clone());
     }
-    ui.add_space(20.0);
+    ui.add_space(24.0);
     crate::app::claude::render_internet_backups(app, ui);
     ui.add_space(24.0);
     crate::app::claude::render_drive(app, ui);
     ui.add_space(24.0);
     let top = ui.next_widget_position();
     design::section_title(ui, &theme, "Копии на этом компьютере");
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     let (mut make_backup, mut open_folder) = (false, false);
     ui.horizontal(|ui| {
-        make_backup = design::primary_button(ui, &theme, "Сделать копию").clicked();
-        open_folder = design::secondary_button(ui, &theme, "Открыть папку").clicked();
+        make_backup = crate::app::controls::main(ui, "Сделать копию").clicked();
+        open_folder = crate::app::controls::plain(ui, "Открыть папку").clicked();
     });
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     if app.backups_ui.entries.is_empty() {
         design::muted(ui, &theme, "Копий пока нет.");
     }
@@ -114,7 +114,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
                 design::muted(ui, &theme, format!("{} · {} КБ", entry.kind.label(), entry.size.div_ceil(1024)));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if design::secondary_button(ui, &theme, "Восстановить").clicked() {
+                if crate::app::controls::plain(ui, "Восстановить").clicked() {
                     ask_restore = Some(entry.clone());
                 }
             });
@@ -157,7 +157,7 @@ fn render_restore_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.set_width(420.0);
             egui::Frame::new()
-                .inner_margin(Margin::same(20))
+                .inner_margin(Margin::same(24))
                 .show(ui, |ui| {
                     design::window_title(ui, &theme, "Восстановить карту из копии");
                     ui.add_space(12.0);
@@ -171,10 +171,10 @@ fn render_restore_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
                             entry.kind.label()
                         ),
                     );
-                    ui.add_space(18.0);
+                    ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        confirmed = design::primary_button(ui, &theme, "Восстановить").clicked();
-                        cancelled = design::secondary_button(ui, &theme, "Отмена").clicked();
+                        confirmed = crate::app::controls::main(ui, "Восстановить").clicked();
+                        cancelled = crate::app::controls::plain(ui, "Отмена").clicked();
                     });
                 });
         });

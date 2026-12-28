@@ -1,7 +1,7 @@
 //! Навигация по сессиям внутри чата: текущая сессия, список, поиск и архив.
 
 use egui::{
-    Align, Color32, CursorIcon, Frame, Layout, Margin, Rect, RichText, Sense, TextEdit, Ui, Vec2,
+    Align, Color32, CursorIcon, Frame, Layout, Margin, Rect, RichText, Sense, Ui, Vec2,
 };
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
@@ -16,7 +16,7 @@ use super::{
 };
 
 const NO_SESSIONS: &str = "Сессий пока нет";
-const BAR_HEIGHT: f32 = 28.0;
+const BAR_HEIGHT: f32 = 32.0;
 const ROW_HEIGHT: f32 = 34.0;
 
 /// Цвет точки по приоритету: ошибка → пауза → ожидает → в процессе. Подписи статуса нет.
@@ -24,11 +24,12 @@ const ROW_HEIGHT: f32 = 34.0;
 pub fn status_color(status: SessionStatus, paused: bool) -> Option<Color32> {
     let theme = Theme::dark();
     Some(match status {
+        // Чем показывать идущую работу, решает основатель: пока у неё нет точки.
         SessionStatus::Done => return None,
         SessionStatus::Error => theme.status_deficit,
         status if status.is_open() && paused => theme.text_dim,
         SessionStatus::AwaitingHuman => theme.status_deficit,
-        SessionStatus::Running => theme.status_running,
+        SessionStatus::Running => return None,
     })
 }
 
@@ -84,7 +85,7 @@ pub fn render_bar(
                     state.start_session(target_id);
                 }
                 if let Some(session) = session.as_ref().filter(|_| agent) {
-                    usage = usage_panel::render(ui, session, meter, state.answers(target_id, &session.id) > 0);
+                    usage = usage_panel::render(ui, session, meter);
                 }
                 let size = Vec2::new(ui.available_width().max(0.0), BAR_HEIGHT);
                 let Some(session) = &session else {
@@ -94,7 +95,7 @@ pub fn render_bar(
                         ui,
                         rect,
                         NO_SESSIONS,
-                        style::regular(12.5),
+                        style::regular(12.0),
                         style::TEXT_DIM,
                     );
                     return;
@@ -102,7 +103,7 @@ pub fn render_bar(
                 let (rect, response) = ui.allocate_exact_size(size, Sense::click());
                 let response = response.on_hover_cursor(CursorIcon::PointingHand);
                 if response.hovered() {
-                    ui.painter().rect_filled(rect, 5.0, style::HOVER_BG);
+                    ui.painter().rect_filled(rect, 4.0, style::HOVER_BG);
                 }
                 paint_session(ui, rect, session, paused, style::TEXT_SECONDARY, false);
                 if response.clicked() {
@@ -129,7 +130,7 @@ fn render_tip(ui: &mut Ui, state: &SidebarState, session: &ChatSession) -> Optio
     let source = session.source.as_ref()?;
     let origin = state.session(&source.target_id, &source.session_id)?;
     let title = format!("Из сессии «{}»", origin.title);
-    ui.link(RichText::new(title).font(style::regular(12.0)))
+    controls::link(ui, title)
         .clicked()
         .then(|| source.clone())
 }
@@ -160,7 +161,7 @@ fn paint_session(
         }
     }
     let label = session.label();
-    let font = style::regular(12.5);
+    let font = style::regular(12.0);
     let width = ui.fonts_mut(|fonts| {
         fonts
             .layout_no_wrap(label.clone(), font.clone(), color)
@@ -174,7 +175,7 @@ fn paint_session(
             ui,
             rest,
             &session.title,
-            style::regular(12.5),
+            style::regular(12.0),
             style::TEXT_DIM,
         );
     }
@@ -192,13 +193,7 @@ pub fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str, pause
     if state.chat_sessions(target_id).is_empty() {
         return;
     }
-    ui.add(
-        TextEdit::singleline(&mut state.session_query)
-            .id(egui::Id::new(("session_search", target_id)))
-            .desired_width(ui.available_width())
-            .margin(Margin::symmetric(10, 6))
-            .hint_text("Найти сессию..."),
-    );
+    ui.add(controls::field(&mut state.session_query).id(egui::Id::new(("session_search", target_id))).hint_text("Найти сессию"));
     let query = state.session_query.trim().to_lowercase();
     let shown = state
         .shown_session(target_id)
@@ -223,7 +218,7 @@ pub fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str, pause
     }
     if !archived.is_empty() {
         // Поиск раскрывает архив, чтобы найденное было видно сразу.
-        egui::CollapsingHeader::new(format!("Архив: {}", archived.len())).icon(controls::fold)
+        crate::app::controls::section(format!("Архив: {}", archived.len()))
             .id_salt(("session_archive", target_id))
             .open((!query.is_empty()).then_some(true))
             .show(ui, |ui| {

@@ -158,6 +158,13 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut Ui) {
 fn render_list(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
     let keys = &mut app.keys;
+    if keys.rows.is_empty() {
+        let about = "Добавьте ключ, и показатели начнут получать данные сами.";
+        if crate::app::controls::empty(ui, egui_lucide::Lucide::KeyRound, "Ключей пока нет", about, Some("Добавить ключ")) {
+            keys.adding = Some(None);
+        }
+        return;
+    }
     let troubles = keys.rows.iter().filter(|row| row.trouble.is_some()).count();
     ui.horizontal(|ui| {
         for (only, text) in [(false, format!("Все: {}", keys.rows.len())), (true, format!("Требуют внимания: {troubles}"))] {
@@ -166,7 +173,7 @@ fn render_list(app: &mut PolygramApp, ui: &mut Ui) {
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if design::primary_button(ui, &theme, "Добавить ключ").clicked() {
+            if crate::app::controls::main(ui, "Добавить ключ").clicked() {
                 keys.adding = Some(None);
             }
         });
@@ -179,12 +186,12 @@ fn render_list(app: &mut PolygramApp, ui: &mut Ui) {
             services.sort_unstable();
             services.dedup();
             crate::app::controls::choice("keys_service").selected_text(keys.service.unwrap_or("Все сервисы")).show_ui(ui, |ui| {
-                ui.selectable_value(&mut keys.service, None, "Все сервисы");
+                crate::app::controls::option(ui, &mut keys.service, None, "Все сервисы");
                 for service in services {
-                    ui.selectable_value(&mut keys.service, Some(service), service);
+                    crate::app::controls::option(ui, &mut keys.service, Some(service), service);
                 }
             });
-            ui.add(egui::TextEdit::singleline(&mut keys.search).margin(crate::app::controls::FIELD).hint_text("Найти ключ").desired_width(f32::INFINITY));
+            ui.add(crate::app::controls::field(&mut keys.search).hint_text("Найти ключ"));
         });
     }
     ui.add_space(8.0);
@@ -252,7 +259,7 @@ fn render_row(ui: &mut Ui, theme: &Theme, row: &Row) -> bool {
 }
 
 fn secret(ui: &mut Ui, text: &mut String, hint: &str) {
-    ui.add(egui::TextEdit::singleline(text).margin(crate::app::controls::FIELD).password(true).hint_text(hint).desired_width(f32::INFINITY));
+    ui.add(crate::app::controls::field(text).password(true).hint_text(hint));
     ui.add_space(8.0);
 }
 
@@ -262,7 +269,7 @@ fn guide(ui: &mut Ui, theme: &Theme, service: Service) {
         ui.add_space(8.0);
     }
     if let Some(page) = service.key_page() {
-        if design::secondary_button(ui, theme, "Открыть страницу").clicked() {
+        if crate::app::controls::plain(ui, "Открыть страницу").clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(page));
         }
         ui.add_space(12.0);
@@ -271,7 +278,7 @@ fn guide(ui: &mut Ui, theme: &Theme, service: Service) {
 
 fn render_one(app: &mut PolygramApp, ui: &mut Ui, kind: &Kind) {
     let theme = app.canvas.theme;
-    let mut back = design::secondary_button(ui, &theme, "Назад").clicked();
+    let mut back = crate::app::controls::plain(ui, "Назад").clicked();
     let (Kind::Source(reference), Some(row)) = (kind, app.keys.rows.iter().find(|row| row.kind == *kind).cloned()) else {
         app.keys.open = None;
         return;
@@ -299,10 +306,10 @@ fn render_one(app: &mut PolygramApp, ui: &mut Ui, kind: &Kind) {
     }
     ui.horizontal(|ui| {
         if app.keys.removing {
-            if design::primary_button(ui, &theme, "Оставить").clicked() {
+            if crate::app::controls::main(ui, "Оставить").clicked() {
                 app.keys.removing = false;
             }
-            if design::secondary_button(ui, &theme, "Удалить").clicked() {
+            if crate::app::controls::plain(ui, "Удалить").clicked() {
                 match key_store::delete_source_secret(reference) {
                     Ok(()) => {
                         app.sources.registry_mut().remove_key(reference);
@@ -312,7 +319,7 @@ fn render_one(app: &mut PolygramApp, ui: &mut Ui, kind: &Kind) {
                 }
             }
         } else {
-            if design::primary_button(ui, &theme, "Заменить").clicked() {
+            if crate::app::controls::main(ui, "Заменить").clicked() {
                 match key_store::save_source_secret(reference, &app.keys.input) {
                     Ok(()) => {
                         app.sources.key_replaced(reference);
@@ -321,7 +328,7 @@ fn render_one(app: &mut PolygramApp, ui: &mut Ui, kind: &Kind) {
                     Err(error) => app.keys.notice = error,
                 }
             }
-            app.keys.removing = design::secondary_button(ui, &theme, "Удалить").clicked();
+            app.keys.removing = crate::app::controls::plain(ui, "Удалить").clicked();
         }
     });
     if !app.keys.notice.is_empty() {
@@ -335,7 +342,7 @@ fn render_one(app: &mut PolygramApp, ui: &mut Ui, kind: &Kind) {
 
 fn render_new(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
-    let mut back = design::secondary_button(ui, &theme, "Назад").clicked();
+    let mut back = crate::app::controls::plain(ui, "Назад").clicked();
     ui.add_space(12.0);
     let Some(Some(service)) = app.keys.adding else {
         design::section_title(ui, &theme, "Чей это ключ?");
@@ -343,12 +350,12 @@ fn render_new(app: &mut PolygramApp, ui: &mut Ui) {
         let mut page = None;
         ui.horizontal_wrapped(|ui| {
             for (name, target) in [("Gemini", Page::Gemini), ("Claude Console", Page::ClaudeKey), ("LiteLLM", Page::LiteLlm)] {
-                if design::secondary_button(ui, &theme, name).clicked() {
+                if crate::app::controls::plain(ui, name).clicked() {
                     page = Some(target);
                 }
             }
             for service in Service::ALL.into_iter().filter(|service| *service != Service::Analytics) {
-                if design::secondary_button(ui, &theme, service.name()).clicked() {
+                if crate::app::controls::plain(ui, service.name()).clicked() {
                     app.keys.adding = Some(Some(service));
                 }
             }
@@ -365,7 +372,7 @@ fn render_new(app: &mut PolygramApp, ui: &mut Ui) {
     ui.add_space(8.0);
     guide(ui, &theme, service);
     secret(ui, &mut app.keys.input, "Вставьте ключ");
-    if design::primary_button(ui, &theme, "Сохранить").clicked() {
+    if crate::app::controls::main(ui, "Сохранить").clicked() {
         let reference = crate::app::id::unique_id("source_secret");
         match key_store::save_source_secret(&reference, &app.keys.input) {
             Ok(()) => {

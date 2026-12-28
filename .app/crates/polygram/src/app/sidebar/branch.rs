@@ -79,21 +79,21 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(modal::modal_frame())
         .show(ctx, |ui| {
             ui.set_width(440.0);
-            close |= modal::header(
+            close |= crate::app::controls::head(
                 ui,
                 "Повторить в новой ветке",
                 "Добавьте корректировки, если они нужны",
                 None,
             );
             egui::Frame::new()
-                .inner_margin(Margin::symmetric(20, 8))
+                .inner_margin(Margin::symmetric(24, 8))
                 .show(ui, |ui| {
                     ui.add_sized(
                         Vec2::new(400.0, 96.0),
-                        egui::TextEdit::multiline(&mut draft.text).margin(crate::app::controls::FIELD).hint_text(draft.prompt),
+                        crate::app::controls::area(&mut draft.text).hint_text(draft.prompt),
                     );
                 });
-            confirm = modal::footer(ui);
+            confirm = crate::app::controls::foot(ui, "Повторить");
         });
     if confirm {
         app.start_branch(&draft);

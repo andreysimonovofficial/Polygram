@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{RichText, TextEdit, Ui, Vec2};
+use egui::{RichText, Ui, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::app::controls::{main_button, plain_button};
@@ -124,7 +124,7 @@ fn line(ui: &mut Ui) {
 /// Показатели над текстом ответа.
 pub(super) fn render_head(ui: &mut Ui, card: &ResultCard) {
     for metric in &card.lines {
-        ui.add(egui::Label::new(RichText::new(metric.reached()).font(style::semibold(22.0)).color(style::TEXT)).wrap());
+        ui.add(egui::Label::new(RichText::new(metric.reached()).font(style::semibold(26.0)).color(style::TEXT)).wrap());
         muted(ui, format!("{} · было {}", metric.title, metric.was));
         ui.add_space(4.0);
     }
@@ -160,7 +160,7 @@ pub(super) fn render_foot(ui: &mut Ui, target_id: &str, index: usize, card: &Res
         CardState::NoProof => {
             ui.add_space(8.0);
             let text = "Файл не прикреплён, результат пока не засчитан. Приложите доказательство: файл или ссылку.";
-            ui.add(egui::Label::new(RichText::new(text).font(style::medium(13.0)).color(style::TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(text).font(style::medium(14.0)).color(style::TEXT)).wrap());
             ui.add_space(8.0);
             let id = egui::Id::new(("card_link", target_id, index));
             let mut typed = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_default();
@@ -169,7 +169,7 @@ pub(super) fn render_foot(ui: &mut Ui, target_id: &str, index: usize, card: &Res
                 if main_button(ui, "Прикрепить файл", true) {
                     press("Прикрепить файл", ChatActionKind::AttachProof { process_id: process_id(), message_index: index, link: None });
                 }
-                let field = ui.add(TextEdit::singleline(&mut typed).margin(crate::app::controls::FIELD).hint_text("или вставьте ссылку").desired_width(220.0).min_size(Vec2::new(0.0, 28.0)));
+                let field = ui.add(crate::app::controls::field(&mut typed).hint_text("или вставьте ссылку").desired_width(220.0).min_size(Vec2::new(0.0, 28.0)));
                 attach = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if !typed.trim().is_empty() {
                     attach |= plain_button(ui, "Приложить ссылку");

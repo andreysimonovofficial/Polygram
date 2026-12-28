@@ -2,7 +2,7 @@
 
 use chrono::{Duration, NaiveDateTime, NaiveTime};
 use egui::{
-    CornerRadius, CursorIcon, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui,
+    CursorIcon, Key, Margin, Rect, RichText, Sense, Stroke, Ui,
     Vec2,
 };
 use serde::{Deserialize, Serialize};
@@ -355,7 +355,7 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
     state.own_todo_input(target_id);
     render_new_task(ui, state, target_id);
     ui.add_space(4.0);
-    search_field(ui, &mut state.todo_query, "Найти задачу");
+    controls::search(ui, &mut state.todo_query, "Найти задачу");
     ui.add_space(8.0);
     let mut opened = None;
     egui::ScrollArea::vertical()
@@ -367,8 +367,8 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
 
 fn group_title(ui: &mut Ui, text: &str) {
     ui.add_space(8.0);
-    ui.label(RichText::new(text).font(style::semibold(12.5)).color(style::TEXT_MUTED));
-    ui.add_space(2.0);
+    ui.label(RichText::new(text).font(style::semibold(12.0)).color(style::TEXT_MUTED));
+    ui.add_space(4.0);
 }
 
 fn waiting_row(ui: &mut Ui, title: &str, owner: Option<&str>) -> bool {
@@ -376,10 +376,10 @@ fn waiting_row(ui: &mut Ui, title: &str, owner: Option<&str>) -> bool {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width((ui.available_width() - 90.0).max(80.0));
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add(egui::Label::new(RichText::new(title).font(style::regular(13.0)).color(style::TEXT)).truncate());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.add(egui::Label::new(RichText::new(title).font(style::regular(14.0)).color(style::TEXT)).truncate());
             let place = owner.map_or_else(|| "Ответ в чате".to_owned(), |owner| format!("Ответ в чате: {owner}"));
-            ui.add(egui::Label::new(RichText::new(place).font(style::regular(11.5)).color(style::TEXT_MUTED)).truncate());
+            ui.add(egui::Label::new(RichText::new(place).font(style::regular(12.0)).color(style::TEXT_MUTED)).truncate());
         });
         clicked = controls::low_button(ui, "Открыть");
     });
@@ -389,32 +389,10 @@ fn waiting_row(ui: &mut Ui, title: &str, owner: Option<&str>) -> bool {
 
 fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let width = ui.available_width() - 40.0;
-        let input = text_field(ui, &mut state.todo_input, "Новая задача", width, 10);
-        let (rect, button) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-        let fill = if button.hovered() {
-            style::HOVER_BG
-        } else {
-            style::INPUT_BG
-        };
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(4),
-            fill,
-            Stroke::new(1.0, style::BORDER),
-            StrokeKind::Inside,
-        );
-        style::paint_icon(
-            ui,
-            Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
-            "plus",
-            style::TEXT,
-        );
-        let clicked = button
-            .on_hover_text("Добавить задачу")
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .clicked();
+        ui.spacing_mut().item_spacing.x = controls::GAP;
+        let width = ui.available_width() - controls::HEIGHT - controls::GAP;
+        let input = ui.add(controls::field(&mut state.todo_input).hint_text("Новая задача").desired_width(width));
+        let clicked = controls::icon(ui, Lucide::Plus, "Добавить задачу").clicked();
         let entered = input.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         if clicked || entered {
             state.add_typed_todo(target_id);
@@ -423,48 +401,9 @@ fn render_new_task(ui: &mut Ui, state: &mut SidebarState, target_id: &str) {
     });
 }
 
-pub(super) fn search_field(ui: &mut Ui, query: &mut String, hint: &str) {
-    let width = ui.available_width();
-    let field = text_field(ui, query, hint, width, 32);
-    let icon = Rect::from_center_size(
-        egui::pos2(field.rect.left() + 17.0, field.rect.center().y),
-        Vec2::splat(14.0),
-    );
-    style::paint_icon(ui, icon, "search", style::TEXT_DIM);
-}
-
 /// Ищет в названии и описании без учёта регистра.
 fn matches(item: &TodoItem, query: &str) -> bool {
     item.title.to_lowercase().contains(query) || item.details.to_lowercase().contains(query)
-}
-
-pub(super) fn text_field(
-    ui: &mut Ui,
-    text: &mut String,
-    hint: &str,
-    width: f32,
-    left: i8,
-) -> egui::Response {
-    ui.add_sized(
-        Vec2::new(width, 32.0),
-        TextEdit::singleline(text)
-            .hint_text(hint)
-            .font(style::regular(13.0))
-            .text_color(style::TEXT)
-            .vertical_align(egui::Align::Center)
-            .frame(
-                egui::Frame::new()
-                    .fill(style::INPUT_BG)
-                    .stroke(Stroke::new(1.0, style::BORDER))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin {
-                        left,
-                        right: 10,
-                        top: 7,
-                        bottom: 7,
-                    }),
-            ),
-    )
 }
 
 fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Option<SessionLink> {
@@ -488,7 +427,7 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Optio
     let chats: Vec<_> = state.waiting_chats(target_id).into_iter().filter(|(title, _)| title.to_lowercase().contains(&query)).collect();
     if found.is_empty() && chats.is_empty() {
         let text = if query.is_empty() { "Открытых задач нет" } else { "Ничего не найдено" };
-        ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_DIM));
+        ui.label(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_DIM));
     }
     let (mut opened, mut removed, mut moved) = (None, None, None);
     for group in Group::ALL {
@@ -504,7 +443,7 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Optio
             // Выполненное не мешает: раскрывается нажатием, а поиск показывает его сразу.
             let sign = if state.todo_done_open || !query.is_empty() { "Скрыть" } else { "Показать" };
             ui.add_space(8.0);
-            let text = RichText::new(format!("Выполнено: {}. {sign}", rows.len())).font(style::semibold(12.5)).color(style::TEXT_MUTED);
+            let text = RichText::new(format!("Выполнено: {}. {sign}", rows.len())).font(style::semibold(12.0)).color(style::TEXT_MUTED);
             if ui.add(egui::Label::new(text).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 state.todo_done_open = !state.todo_done_open;
             }
@@ -575,7 +514,7 @@ pub(super) fn render_column(ui: &mut Ui, state: &mut SidebarState, stage: Stage)
     }
     if rows.is_empty() {
         let text = if stage == Stage::Done { "Пока ничего не выполнено." } else { "Новых задач нет." };
-        ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_MUTED));
+        ui.label(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED));
         return None;
     }
     if stage == Stage::Done {
@@ -599,7 +538,7 @@ pub(super) fn render_column(ui: &mut Ui, state: &mut SidebarState, stage: Stage)
             let note = note.and_then(|id| Some((format!("Из заметки «{}»", state.notes.get(&id)?.name()), Leave::Note(id))));
             let chat = work.map(|work| ("Открыть чат".to_owned(), Leave::Chat(work)));
             for (label, target) in note.into_iter().chain(chat) {
-                let text = RichText::new(label).font(style::regular(11.5)).color(style::TEXT_MUTED);
+                let text = RichText::new(label).font(style::regular(12.0)).color(style::TEXT_MUTED);
                 ui.horizontal(|ui| {
                     ui.add_space(30.0);
                     let link = egui::Label::new(text).truncate().selectable(false).sense(Sense::click());
@@ -608,7 +547,7 @@ pub(super) fn render_column(ui: &mut Ui, state: &mut SidebarState, stage: Stage)
                     }
                 });
             }
-            ui.add_space(6.0);
+            ui.add_space(8.0);
         });
     }
     if all > shown && controls::plain_button(ui, &format!("Показать ещё: {}", all - shown)) {
@@ -680,16 +619,16 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
         let was_done = item.done;
         controls::checkbox(ui, &mut item.done, "");
         let wide = ui.available_width() > WIDE_ROW;
-        let width = (ui.available_width() - if wide { 268.0 } else { 28.0 }).max(80.0);
+        let width = (ui.available_width() - if wide { 272.0 } else { 32.0 }).max(80.0);
         ui.vertical(|ui| {
             ui.set_width(width);
             let color = if was_done { style::TEXT_DIM } else { style::TEXT };
-            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.spacing_mut().item_spacing.y = 4.0;
             // Название и описание правятся на месте, длинные переносятся на новую строку.
             let title = ui.add(
-                TextEdit::multiline(&mut item.title)
+                controls::bare_area(&mut item.title)
                     .id_salt("title")
-                    .font(style::regular(13.0))
+                    .font(style::regular(14.0))
                     .text_color(color)
                     .frame(egui::Frame::NONE)
                     .margin(Margin::ZERO)
@@ -698,13 +637,14 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
                     .desired_width(width),
             );
             editing |= title.has_focus();
-            // У выполненной задачи пустое описание не занимает места.
-            if !was_done || !item.details.is_empty() {
+            // Пустое описание не занимает места: поле появляется, пока задачу правят.
+            let open = ui.scope_id().with("details_open");
+            if editing || !item.details.is_empty() || ui.data(|data| data.get_temp(open)).unwrap_or(false) {
                 let details = ui.add(
-                    TextEdit::multiline(&mut item.details)
+                    controls::bare_area(&mut item.details)
                         .id_salt("details")
-                        .hint_text(RichText::new("Описание").font(style::regular(11.5)))
-                        .font(style::regular(11.5))
+                        .hint_text(RichText::new("Описание").font(style::regular(12.0)))
+                        .font(style::regular(12.0))
                         .text_color(style::TEXT_MUTED)
                         .frame(egui::Frame::NONE)
                         .margin(Margin::ZERO)
@@ -713,8 +653,10 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
                 );
                 editing |= details.has_focus();
             }
+            // Щелчок из названия в описание не должен убрать поле раньше, чем оно получит ввод.
+            ui.data_mut(|data| data.insert_temp(open, editing));
             if let Some(owner) = owner {
-                ui.label(RichText::new(owner).font(style::regular(11.5)).color(style::TEXT_MUTED));
+                ui.label(RichText::new(owner).font(style::regular(12.0)).color(style::TEXT_MUTED));
                 ui.add_space(4.0);
             }
             if !wide && !was_done {
@@ -725,7 +667,7 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
             }
         });
         if wide {
-            ui.allocate_ui_with_layout(Vec2::new(232.0, 20.0), egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            ui.allocate_ui_with_layout(Vec2::new(232.0, controls::LOW), egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 ui.set_min_width(232.0);
                 if !was_done {
                     state_button(ui, item);
@@ -733,34 +675,18 @@ fn render_item(ui: &mut Ui, item: &mut TodoItem, owner: Option<&str>, movable: b
                 }
             });
         }
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-        let color = if response.hovered() {
-            style::TEXT
-        } else {
-            style::TEXT_DIM
-        };
-        style::paint_icon(
-            ui,
-            Rect::from_center_size(rect.center(), Vec2::splat(13.0)),
-            "x",
-            color,
-        );
-        remove = response
-            .on_hover_text("Удалить задачу")
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .clicked();
+        remove = controls::square(ui, Lucide::X, "Удалить задачу", controls::LOW).clicked();
     });
     ui.add_space(4.0);
     (remove, editing)
 }
 
 fn small(text: &str, color: egui::Color32) -> RichText {
-    RichText::new(text).font(style::regular(11.5)).color(color)
+    RichText::new(text).font(style::regular(12.0)).color(color)
 }
 
 fn state_button(ui: &mut Ui, item: &mut TodoItem) {
-    let color = if item.state == TodoState::Open { style::TEXT_DIM } else { style::TEXT_SECONDARY };
-    controls::menu(ui, None, small(item.state.title(), color), true, |ui| {
+    controls::menu(ui, None, small(item.state.title(), style::TEXT_SECONDARY), true, |ui| {
         ui.set_width(180.0);
         for state in TodoState::ALL {
             if controls::menu_item(ui, None, state.title(), item.state == state) {
@@ -774,9 +700,9 @@ fn due_button(ui: &mut Ui, item: &mut TodoItem, now: NaiveDateTime) {
     let color = if item.is_late(now) {
         style::LIVE_RED
     } else if item.due.is_some() {
-        style::TEXT_SECONDARY
+        style::TEXT
     } else {
-        style::TEXT_DIM
+        style::TEXT_SECONDARY
     };
     let button = controls::low(ui, Lucide::Calendar, small(&item.due_text(now), color));
     egui::Popup::from_toggle_button_response(&button)
@@ -1066,6 +992,8 @@ mod tests {
             .sidebar
             .record_todo("205", "Заказ", "", false, None);
         window.settle();
+        assert!(!window.shows("Описание"));
+        window.click(window.at("Заказ"));
         window.click(window.at("Описание"));
         window.write("до пятницы");
         window.click(window.at("Заказ"));

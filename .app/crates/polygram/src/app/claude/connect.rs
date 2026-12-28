@@ -332,16 +332,13 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let changing = connect.changing;
     if ready || connect.login.is_none() || connect.check.is_some() {
         ui.horizontal(|ui| {
-            if ready {
-                design::status_dot(ui, theme.status_running);
-            }
             design::label(ui, &theme, match (ready, own_key) {
                 (true, false) => "Claude Code: вход по подписке",
                 (true, true) => "Claude Code: работает по ключу, оплата с баланса ключа",
                 (false, _) => "Claude Code: проверяю вход…",
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ready && design::secondary_button(ui, &theme, if changing { "Свернуть" } else { "Изменить" }).clicked() {
+                if ready && crate::app::controls::plain(ui, if changing { "Свернуть" } else { "Изменить" }).clicked() {
                     connect.changing = !changing;
                     connect.leaving = false;
                 }
@@ -363,7 +360,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spinner();
             design::label(ui, &theme, "Устанавливаю Claude Code. Обычно это минута или две.");
-            if design::secondary_button(ui, &theme, "Отменить").clicked() {
+            if crate::app::controls::plain(ui, "Отменить").clicked() {
                 connect.install = None;
             }
         });
@@ -371,39 +368,39 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             design::label(ui, &theme, "Завершите вход в браузере.");
             if let Some(url) = connect.sign_in.as_ref().and_then(|sign_in| sign_in.url.clone()) {
-                ui.hyperlink_to("Открыть страницу входа", url);
+                crate::app::controls::link_to(ui, "Открыть страницу входа", &url);
             }
-            if design::secondary_button(ui, &theme, "Отменить").clicked() {
+            if crate::app::controls::plain(ui, "Отменить").clicked() {
                 connect.sign_in = None;
             }
         });
     } else {
         choice(ui, &theme, "Claude Code", "Файлы, сайты, таблицы. По подписке Claude или ключу", !ready, |ui| {
-            key = design::secondary_button(ui, &theme, "Есть ключ").clicked();
+            key = crate::app::controls::plain(ui, "Есть ключ").clicked();
             let label = if missing { "Установить и войти" } else { "Войти по подписке" };
             if ready && !own_key {
-                connect.leaving = design::secondary_button(ui, &theme, "Выйти").clicked();
+                connect.leaving = crate::app::controls::plain(ui, "Выйти").clicked();
             } else {
-                let button = design::primary_button(ui, &theme, label);
+                let button = crate::app::controls::main(ui, label);
                 guide::mark_response(ui, "connect:workers", &button);
                 subscription = button.clicked();
             }
         });
     }
     if let Some(Login::Other | Login::ApiKey | Login::Unknown(_)) = &connect.login {
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         design::muted(ui, &theme, connect.login.as_ref().map_or("", Login::text));
-        if design::secondary_button(ui, &theme, "Проверить").clicked() {
+        if crate::app::controls::plain(ui, "Проверить").clicked() {
             connect.refresh(true);
         }
     }
     show_notice(ui, &theme, connect);
     if connect.failed {
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new("Сделать это вручную").icon(crate::app::controls::fold).show(ui, |ui| {
+        ui.add_space(8.0);
+        crate::app::controls::section("Сделать это вручную").show(ui, |ui| {
             design::muted(ui, &theme, "Выполните команду в PowerShell, затем нажмите «Проверить»:");
             command_line(ui, &theme, if missing { install::COMMAND } else { &connect.sign_in_command });
-            if design::secondary_button(ui, &theme, "Проверить").clicked() {
+            if crate::app::controls::plain(ui, "Проверить").clicked() {
                 connect.refresh(true);
             }
         });
@@ -432,12 +429,12 @@ fn show_notice(ui: &mut Ui, theme: &Theme, connect: &Connect) {
 
 fn render_leaving(ui: &mut Ui, theme: &Theme, connect: &mut Connect) {
     design::label(ui, theme, "Выйти из Claude Code? Вход закроется на всём компьютере, не только в Polygram.");
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if design::primary_button(ui, theme, "Остаться").clicked() {
+        if crate::app::controls::main(ui, "Остаться").clicked() {
             connect.leaving = false;
         }
-        if design::secondary_button(ui, theme, "Выйти").clicked() {
+        if crate::app::controls::plain(ui, "Выйти").clicked() {
             connect.sign_out();
         }
     });
@@ -451,23 +448,21 @@ pub(crate) fn render_key(app: &mut PolygramApp, ui: &mut Ui) -> bool {
     ui.add_space(8.0);
     CLAUDE.render(ui, &theme);
     let field = ui.add(
-        egui::TextEdit::singleline(&mut connect.key_input)
-            .margin(crate::app::controls::FIELD)
+        crate::app::controls::field(&mut connect.key_input)
             .password(true)
-            .hint_text(if connect.has_key { "••••••••••••" } else { "Вставьте ключ" })
-            .desired_width(f32::INFINITY),
+            .hint_text(if connect.has_key { "••••••••••••" } else { "Вставьте ключ" }),
     );
     guide::mark(ui, "key:field", field.rect);
     ui.add_space(8.0);
     let mut own_key = None;
     ui.horizontal(|ui| {
-        if design::primary_button(ui, &theme, if connect.has_key { "Заменить" } else { "Сохранить" }).clicked() {
+        if crate::app::controls::main(ui, if connect.has_key { "Заменить" } else { "Сохранить" }).clicked() {
             match voice::key_store::save_claude_key(&connect.key_input) {
                 Ok(()) => own_key = Some(true),
                 Err(error) => connect.notice = error,
             }
         }
-        if connect.has_key && design::secondary_button(ui, &theme, "Удалить").clicked() {
+        if connect.has_key && crate::app::controls::plain(ui, "Удалить").clicked() {
             match voice::key_store::delete_claude_key() {
                 Ok(()) => own_key = Some(false),
                 Err(error) => connect.notice = error,
@@ -488,7 +483,7 @@ pub(crate) fn render_key(app: &mut PolygramApp, ui: &mut Ui) -> bool {
 fn command_line(ui: &mut Ui, theme: &Theme, command: &str) {
     ui.horizontal(|ui| {
         design::mono(ui, theme, command);
-        if design::icon_button(ui, theme, Lucide::Copy, "Скопировать").clicked() {
+        if crate::app::controls::icon(ui, Lucide::Copy, "Скопировать").clicked() {
             ui.ctx().copy_text(command.to_owned());
         }
     });

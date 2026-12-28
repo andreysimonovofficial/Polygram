@@ -1,5 +1,6 @@
 //! Экран подключения: ключ, вход через Google или ссылка. Технические поля спрятаны.
 
+use crate::app::controls;
 use egui::Ui;
 use polygram_canvas::modal::MODAL_TEXT;
 
@@ -42,18 +43,18 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
     ui.add_enabled_ui(!busy, |ui| {
         if service == Service::YouTube {
             kit::heading(ui, "Канал");
-            kit::field(ui, &mut draft.channel, "@имя или ссылка на канал", style::regular(15.0));
+            ui.add(controls::field(&mut draft.channel).hint_text("@имя или ссылка на канал"));
         }
         if service == Service::Other {
-            kit::field(ui, &mut draft.config.url, "https://", style::regular(15.0));
+            ui.add(controls::field(&mut draft.config.url).hint_text("https://"));
             kit::heading(ui, "Название");
-            kit::field(ui, &mut draft.config.name, "Например, магазин", style::regular(15.0));
+            ui.add(controls::field(&mut draft.config.name).hint_text("Например, магазин"));
         }
         if google {
             // Google пускает только зарегистрированную программу; второй раз её данные не спрашиваем.
             if !known_google && draft.config.auth_secret_ref.is_empty() {
                 kit::heading(ui, "Ключ программы Google (нужен один раз)");
-                kit::field(ui, &mut draft.config.oauth_client_id, "Client ID типа Desktop app", style::regular(15.0));
+                ui.add(controls::field(&mut draft.config.oauth_client_id).hint_text("Client ID типа Desktop app"));
                 secret(ui, &mut draft.oauth_client_secret_input, "Client secret");
             }
         } else if draft.config.auth_mode != AuthMode::None {
@@ -75,7 +76,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
         }
         if let Some(page) = service.key_page().filter(|_| !google || !known_google) {
             let link = if steps.is_empty() { "Где взять ключ?".to_owned() } else { format!("Открыть страницу {}", if google { "Google" } else { service.name() }) };
-            if ui.link(egui::RichText::new(link).font(style::regular(13.0))).clicked() {
+            if controls::link(ui, link).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(page));
             }
         }
@@ -83,14 +84,14 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             kit::heading(ui, "Какой сайт показывать?");
             kit::row(ui, |ui| {
                 for found in &properties {
-                    if kit::chip(ui, &found.display_name, false) {
+                    if controls::plain(ui, &found.display_name).clicked() {
                         property = Some(found.property_id.clone());
                     }
                 }
             });
         }
         if matches!(service, Service::Other | Service::Analytics) {
-            egui::CollapsingHeader::new(egui::RichText::new("Для разработчика").font(style::regular(13.0))).icon(crate::app::controls::fold)
+            crate::app::controls::section("Для разработчика")
                 .id_salt("source_developer")
                 .show(ui, |ui| developer(ui, draft));
         }
@@ -104,11 +105,11 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             kit::note(ui, text);
             ui.spinner();
         } else if google {
-            login = kit::chip(ui, "Войти через Google", true);
+            login = controls::main(ui, "Войти через Google").clicked();
         } else {
-            go = kit::chip(ui, "Подключить", true);
+            go = controls::main(ui, "Подключить").clicked();
         }
-        if busy && kit::chip(ui, "Отмена", false) {
+        if busy && controls::plain(ui, "Отмена").clicked() {
             *next = Some(Step::List);
         }
     });
@@ -131,10 +132,10 @@ fn choose_key(ui: &mut Ui, draft: &mut SourceDraft, ready: &[SourceKey]) {
         .width(ui.available_width())
         .selected_text(chosen.map_or("Новый ключ", |key| key.name.as_str()))
         .show_ui(ui, |ui| {
-            ui.selectable_value(reference, String::new(), "Новый ключ");
+            crate::app::controls::option(ui, reference, String::new(), "Новый ключ");
             egui::ScrollArea::vertical().max_height(220.0).show_rows(ui, 20.0, ready.len(), |ui, range| {
                 for key in &ready[range] {
-                    ui.selectable_value(reference, key.id.clone(), &key.name);
+                    crate::app::controls::option(ui, reference, key.id.clone(), &key.name);
                 }
             });
         });
@@ -144,15 +145,7 @@ fn choose_key(ui: &mut Ui, draft: &mut SourceDraft, ready: &[SourceKey]) {
 }
 
 fn secret(ui: &mut Ui, text: &mut String, hint: &str) {
-    ui.add(
-        egui::TextEdit::singleline(text)
-            .password(true)
-            .desired_width(ui.available_width())
-            .margin(egui::Margin::symmetric(12, 9))
-            .font(style::regular(15.0))
-            .text_color(MODAL_TEXT)
-            .hint_text(hint),
-    );
+    ui.add(controls::field(text).password(true).hint_text(hint));
 }
 
 fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
@@ -160,7 +153,7 @@ fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
     kit::heading(ui, "Метод");
     kit::row(ui, |ui| {
         for (method, name) in [(HttpMethod::Get, "GET"), (HttpMethod::Post, "POST")] {
-            if kit::chip(ui, name, config.method == method) {
+            if controls::tab(ui, name, config.method == method) {
                 config.method = method;
             }
         }
@@ -168,8 +161,7 @@ fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
     if config.method == HttpMethod::Post {
         kit::heading(ui, "Тело запроса, JSON");
         ui.add(
-            egui::TextEdit::multiline(&mut config.body)
-                .margin(crate::app::controls::FIELD)
+            crate::app::controls::area(&mut config.body)
                 .font(egui::TextStyle::Monospace)
                 .desired_rows(4)
                 .desired_width(ui.available_width()),
@@ -184,17 +176,17 @@ fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
             (AuthMode::Query, "Параметр ссылки"),
             (AuthMode::OAuth2Refresh, "Google OAuth 2.0"),
         ] {
-            if kit::chip(ui, name, config.auth_mode == mode) {
+            if controls::tab(ui, name, config.auth_mode == mode) {
                 config.auth_mode = mode;
             }
         }
     });
     match config.auth_mode {
-        AuthMode::Header => drop(kit::field(ui, &mut config.auth_header, "Название заголовка", style::regular(13.0))),
-        AuthMode::Query => drop(kit::field(ui, &mut config.auth_query, "Название параметра", style::regular(13.0))),
+        AuthMode::Header => drop(ui.add(controls::field(&mut config.auth_header).hint_text("Название заголовка"))),
+        AuthMode::Query => drop(ui.add(controls::field(&mut config.auth_query).hint_text("Название параметра"))),
         AuthMode::OAuth2Refresh => {
-            kit::field(ui, &mut config.oauth_client_id, "Client ID", style::regular(13.0));
-            kit::field(ui, &mut config.oauth_scope, "Scope", style::regular(13.0));
+            ui.add(controls::field(&mut config.oauth_client_id).hint_text("Client ID"));
+            ui.add(controls::field(&mut config.oauth_scope).hint_text("Scope"));
         }
         AuthMode::None | AuthMode::Bearer => {}
     }

@@ -53,12 +53,12 @@ fn tokens(usage: &SessionUsage, meter: &Meter) -> u64 {
 }
 
 /// Подпись для строки сессии: сначала полная, затем короче, чтобы поместилась в узкий чат.
-fn figures(session: &ChatSession, meter: &Meter, answered: bool) -> Vec<String> {
+fn figures(session: &ChatSession, meter: &Meter) -> Vec<String> {
     let empty = SessionUsage::default();
     let usage = session.usage.as_ref().unwrap_or(&empty);
     let all = tokens(usage, meter);
     if all == 0 {
-        return if answered { vec!["Нет данных".to_owned()] } else { Vec::new() };
+        return Vec::new();
     }
     let short = format!("{}{}", about(usage, meter), short(all));
     let mut figures = vec![format!("{short} токенов"), short.clone()];
@@ -73,7 +73,7 @@ fn figures(session: &ChatSession, meter: &Meter, answered: bool) -> Vec<String> 
 pub fn in_list(session: &ChatSession) -> String {
     match &session.usage {
         Some(usage) => format!("{}{}", if usage.about { "≈ " } else { "" }, short(usage.total.tokens())),
-        None => "нет данных".to_owned(),
+        None => String::new(),
     }
 }
 
@@ -82,12 +82,12 @@ fn width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 }
 
 /// Число справа от номера сессии. Рисуется в раскладке справа налево.
-pub fn render(ui: &mut Ui, session: &ChatSession, meter: &Meter, answered: bool) -> Option<Press> {
+pub fn render(ui: &mut Ui, session: &ChatSession, meter: &Meter) -> Option<Press> {
     let near = price(session.usage.as_ref().unwrap_or(&SessionUsage::default()), meter).is_some_and(|price| !price.ends_with('$') || price.starts_with("осталось"));
-    let font = if near { style::semibold(12.5) } else { style::regular(12.5) };
+    let font = if near { style::semibold(12.0) } else { style::regular(12.0) };
     // Номер сессии виден всегда.
     let room = ui.available_width() - 110.0;
-    let figure = figures(session, meter, answered).into_iter().find(|text| width(ui, text, &font) + 16.0 <= room)?;
+    let figure = figures(session, meter).into_iter().find(|text| width(ui, text, &font) + 16.0 <= room)?;
     let size = Vec2::new(width(ui, &figure, &font) + 16.0, ui.available_height());
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -102,7 +102,7 @@ pub fn render(ui: &mut Ui, session: &ChatSession, meter: &Meter, answered: bool)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width(WIDTH.min(ui.ctx().content_rect().width() - 48.0));
-            Frame::new().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| details(ui, session, meter, &mut pressed));
+            Frame::new().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| details(ui, session, meter, &mut pressed));
         });
     if pressed.is_some() {
         egui::Popup::close_all(ui.ctx());
@@ -115,14 +115,14 @@ fn note(ui: &mut Ui, text: impl Into<String>) {
 }
 
 fn strong(ui: &mut Ui, text: impl Into<String>) {
-    ui.add(egui::Label::new(RichText::new(text).font(style::semibold(13.0)).color(style::TEXT)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).font(style::semibold(14.0)).color(style::TEXT)).wrap());
 }
 
 fn row(ui: &mut Ui, name: &str, value: String) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(name).font(style::regular(13.0)).color(style::TEXT_SECONDARY));
+        ui.label(RichText::new(name).font(style::regular(14.0)).color(style::TEXT_SECONDARY));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(value).font(style::semibold(13.0)).color(style::TEXT));
+            ui.label(RichText::new(value).font(style::semibold(14.0)).color(style::TEXT));
         });
     });
 }
@@ -134,7 +134,7 @@ fn bar(ui: &mut Ui, part: f32) {
 }
 
 fn part(ui: &mut Ui) {
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     ui.separator();
     ui.add_space(4.0);
 }
@@ -151,11 +151,11 @@ fn details(ui: &mut Ui, session: &ChatSession, meter: &Meter, pressed: &mut Opti
     let about = about(usage, meter);
     let paid = !usage.plan && usage.total.cost > 0;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{about}{}", short(all))).font(style::semibold(24.0)).color(style::TEXT));
-        ui.label(RichText::new("токенов").font(style::regular(13.0)).color(style::TEXT_MUTED));
+        ui.label(RichText::new(format!("{about}{}", short(all))).font(style::semibold(26.0)).color(style::TEXT));
+        ui.label(RichText::new("токенов").font(style::regular(14.0)).color(style::TEXT_MUTED));
         if paid {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(format!("{about}{}", dollars(usage.total.cost))).font(style::semibold(24.0)).color(style::TEXT));
+                ui.label(RichText::new(format!("{about}{}", dollars(usage.total.cost))).font(style::semibold(26.0)).color(style::TEXT));
             });
         }
     });
@@ -169,7 +169,7 @@ fn details(ui: &mut Ui, session: &ChatSession, meter: &Meter, pressed: &mut Opti
     } else {
         "Цену этой модели показывает её кабинет: у Gemini это Google AI Studio."
     });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     let mut sum = usage.total;
     sum.add(meter.live);
     if usage.about {
@@ -218,7 +218,7 @@ fn details(ui: &mut Ui, session: &ChatSession, meter: &Meter, pressed: &mut Opti
         if let Some(limit) = limit.filter(|limit| *limit > 0) {
             bar(ui, (meter.day.counted as f64 / limit as f64) as f32);
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             if plain_button(ui, "Открыть «Сегодня»") {
                 *pressed = Some(Press::Today);
@@ -242,19 +242,18 @@ mod tests {
         let id = state.begin_session("205", SessionInitiator::User, "Видео", &[]);
         let mut session = state.session("205", &id).unwrap().clone();
         let mut meter = Meter::default();
-        assert!(figures(&session, &meter, false).is_empty());
-        assert_eq!(figures(&session, &meter, true), ["Нет данных"]);
+        assert!(figures(&session, &meter).is_empty());
         let used = Usage { read: 34_000, reread: 88_000, written: 6_000, cost: 400_000 };
         session.usage.get_or_insert_with(Default::default).add(used, false, false);
-        assert_eq!(figures(&session, &meter, true)[0], "128 тыс. токенов · 0,40 $");
+        assert_eq!(figures(&session, &meter)[0], "128 тыс. токенов · 0,40 $");
         meter.left = Some(900_000);
-        assert_eq!(figures(&session, &meter, true)[0], "128 тыс. токенов · осталось 0,90 $");
+        assert_eq!(figures(&session, &meter)[0], "128 тыс. токенов · осталось 0,90 $");
         meter.live = Usage { read: 2_000, ..Default::default() };
-        assert!(figures(&session, &meter, true)[0].starts_with("≈ 130 тыс."));
+        assert!(figures(&session, &meter)[0].starts_with("≈ 130 тыс."));
         meter.live = Usage::default();
         session.usage.as_mut().unwrap().add(used, true, false);
-        assert_eq!(figures(&session, &meter, true)[0], "256 тыс. токенов");
+        assert_eq!(figures(&session, &meter)[0], "256 тыс. токенов");
         meter.plan_limit = Some(PlanLimit { percent: 82, resets: 0 });
-        assert_eq!(figures(&session, &meter, true)[0], "256 тыс. токенов · подписка 82%");
+        assert_eq!(figures(&session, &meter)[0], "256 тыс. токенов · подписка 82%");
     }
 }

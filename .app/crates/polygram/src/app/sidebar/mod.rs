@@ -63,7 +63,6 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
 
     app.settle_todos();
     app.sidebar.today_waiting = today::waiting(app).len();
-    app.sidebar.tasks_waiting = app.sidebar.stage_count(todo::Stage::Waiting);
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
         app.selected_container = None;
@@ -405,7 +404,7 @@ fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.set_min_size(egui::vec2(440.0, 220.0));
             ui.set_max_size(egui::vec2(520.0, 440.0));
-            if polygram_canvas::modal::header(
+            if crate::app::controls::head(
                 ui,
                 "Передать сообщение",
                 "Только разрешённые иерархией и связями получатели",
@@ -420,16 +419,14 @@ fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) {
                     .max_height(300.0)
                     .show(ui, |ui| {
                         for target in &targets {
-                            if ui
-                                .button(format!("{} #{}", target.name, target.id))
-                                .clicked()
+                            if crate::app::controls::list_item(ui, None, &format!("{}  #{}", target.name, target.id), false).clicked()
                             {
                                 selected = Some(target.id.clone());
                             }
                         }
                     });
             }
-            if polygram_canvas::modal::footer(ui) {
+            if crate::app::controls::foot(ui, "Готово") {
                 close = true;
             }
         });

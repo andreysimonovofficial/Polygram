@@ -1,8 +1,9 @@
 //! Строка значения в окне «Отметить как результат».
 
+use crate::app::controls;
 use chrono::{NaiveDate, NaiveDateTime};
 use egui::{
-    pos2, Align, Color32, CornerRadius, FontFamily, FontId, Frame, Layout,
+    pos2, Align, Color32, CornerRadius, FontFamily, FontId, Layout,
     Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 use polygram_canvas::modal::{
@@ -197,15 +198,7 @@ fn text_field(
     };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
     child.add(
-        egui::TextEdit::singleline(text)
-            .font(FontId::new(14.0, FontFamily::Name("inter_medium".into())))
-            .frame(
-                Frame::new()
-                    .fill(Color32::TRANSPARENT)
-                    .stroke(Stroke::new(0.0, Color32::TRANSPARENT)),
-            )
-            .text_color(MODAL_TEXT)
-            .hint_text(hint),
+        controls::bare(text).hint_text(hint),
     )
 }
 

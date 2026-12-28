@@ -90,8 +90,8 @@ impl PolygramApp {
                 if waiting {
                     design::muted(ui, &theme, "Агент ждёт Вашего решения.");
                 }
-                ui.add_space(14.0);
-                if design::primary_button(ui, &theme, "Войти").clicked() {
+                ui.add_space(12.0);
+                if crate::app::controls::main(ui, "Войти").clicked() {
                     self.leave_background(ui.ctx());
                 }
             });

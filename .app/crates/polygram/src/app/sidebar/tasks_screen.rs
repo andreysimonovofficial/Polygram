@@ -10,7 +10,7 @@ use super::{
     state::SidebarState,
     style,
     today::{page, press, render_items, section, waiting, working},
-    todo::{render_column, search_field, text_field, Leave, Stage},
+    todo::{render_column, Leave, Stage},
 };
 use crate::app::PolygramApp;
 
@@ -18,10 +18,10 @@ fn recipient(ui: &mut Ui, state: &mut SidebarState) {
     let catalog = state.catalog.clone();
     let now = state.task_owner.as_deref().and_then(|id| catalog.get(id));
     let name = now.map_or_else(|| "Мне".to_owned(), |target| if target.id == USER_ROOT_ID { "Мне".to_owned() } else { target.name.clone() });
-    let label = RichText::new(format!("Кому: {name}")).font(style::medium(12.0));
+    let label = RichText::new(format!("Кому: {name}")).font(style::medium(14.0));
     controls::menu(ui, None, label, false, |ui| {
         ui.set_width(300.0);
-        search_field(ui, &mut state.task_owner_query, "Название или ID");
+        controls::search(ui, &mut state.task_owner_query, "Название или ID");
         ui.add_space(4.0);
         ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for kind in [TargetKind::Person, TargetKind::Department, TargetKind::Process] {
@@ -39,7 +39,7 @@ fn recipient(ui: &mut Ui, state: &mut SidebarState) {
 fn new_task(ui: &mut Ui, state: &mut SidebarState) {
     ui.horizontal(|ui| {
         let width = (ui.available_width() - 330.0).clamp(120.0, 640.0);
-        let field = text_field(ui, &mut state.task_input, "Новая задача", width, 10);
+        let field = ui.add(controls::field(&mut state.task_input).hint_text("Новая задача").desired_width(width));
         recipient(ui, state);
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         let ready = !state.task_input.trim().is_empty();
@@ -61,7 +61,7 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
     let mut leave = None;
     page(app, ui, "Задачи", "Все задачи карты: Ваши, Поли, отделов и процессов.", |app, ui| {
         new_task(ui, &mut app.sidebar);
-        ui.add_space(14.0);
+        ui.add_space(12.0);
         let now = Local::now().naive_local();
         let (waits, works) = (waiting(app), working(app, now));
         let titles = [format!("Ждут Вас: {}", waits.len()), format!("В работе: {}", works.len())];
@@ -89,8 +89,7 @@ pub fn show(app: &mut PolygramApp, ui: &mut Ui) -> bool {
                             if index == 2 && frozen > 0 {
                                 ui.add_space(8.0);
                                 let text = format!("Заморожено: {frozen}. {}", if state.frozen_open { "Скрыть" } else { "Показать" });
-                                let text = RichText::new(text).font(style::semibold(12.5)).color(style::TEXT_MUTED);
-                                if ui.add(egui::Button::new(text).frame(false)).clicked() {
+                                if controls::quiet(ui, None, &text).clicked() {
                                     state.frozen_open = !state.frozen_open;
                                 }
                                 if state.frozen_open {

@@ -169,12 +169,12 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             });
             ui.scope_builder(UiBuilder::new().max_rect(right.shrink2(Vec2::new(24.0, 16.0))), |ui| {
                 ui.allocate_ui_with_layout(
-                    Vec2::new(ui.available_width(), 28.0),
+                    Vec2::new(ui.available_width(), 32.0),
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         design::window_title(ui, &theme, section.title());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let button = design::icon_button(ui, &theme, Lucide::X, "Закрыть");
+                            let button = crate::app::controls::icon(ui, Lucide::X, "Закрыть");
                             guide::mark_response(ui, "close", &button);
                             close = button.clicked();
                         });
@@ -205,15 +205,15 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
 
 fn navigation(ui: &mut Ui, theme: &Theme, app: &PolygramApp, current: Section) -> Option<Section> {
     let mut chosen = None;
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         design::section_title(ui, theme, "Настройки");
     });
     ui.add_space(8.0);
-    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.spacing_mut().item_spacing.y = 4.0;
     for section in Section::ALL.into_iter().filter(|section| section.visible(app, current)) {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
         guide::mark(ui, &format!("section:{}", section.title()), rect);
         let selected = section == current;
         if selected || response.hovered() {
@@ -227,7 +227,7 @@ fn navigation(ui: &mut Ui, theme: &Theme, app: &PolygramApp, current: Section) -
             egui::pos2(rect.left() + 36.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             section.title(),
-            egui::FontId::proportional(13.0),
+            egui::FontId::proportional(14.0),
             color,
         );
         if response.clicked() && !selected {
@@ -251,7 +251,7 @@ fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
         }
         Section::Agents => {
             spending::render(app, ui);
-            ui.add_space(28.0);
+            ui.add_space(24.0);
             mcp::agent::render(ui, &mut app.agent_access, &theme);
         }
         Section::Poly => sidebar::render_poly_settings(ui, app),
@@ -279,11 +279,11 @@ fn render_program(app: &mut PolygramApp, ui: &mut Ui) {
     if !app.settings_window.notice.is_empty() {
         design::label(ui, &theme, &app.settings_window.notice);
     }
-    ui.add_space(28.0);
+    ui.add_space(24.0);
     design::section_title(ui, &theme, "Журнал");
     design::muted(ui, &theme, "Что происходило в Polygram. Пригодится, если что-то пошло не так.");
-    ui.add_space(6.0);
-    if design::secondary_button(ui, &theme, "Открыть журнал").clicked() {
+    ui.add_space(8.0);
+    if crate::app::controls::plain(ui, "Открыть журнал").clicked() {
         app.close_settings();
         app.open_log_panel();
     }

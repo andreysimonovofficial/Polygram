@@ -365,6 +365,28 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_metric_returns_with_its_service() {
+        let (mut app, directory) = shop();
+        set(&mut app, 7.0);
+        let binding = crate::app::sources::model::MetricBinding { object: "p".to_owned(), entry: "e".to_owned() };
+        let mut source = crate::app::sources::model::SourceConfig::new();
+        source.metrics.push(serde_json::from_value(serde_json::json!({ "id": "views", "name": "Просмотры", "path": "views", "icon": "", "kind": "number", "unit": "", "scale": 1.0, "value": { "kind": "Number", "value": 7.0 }, "updated_at": null })).unwrap());
+        let id = source.id.clone();
+        app.sources.registry_mut().add_source(source);
+        app.sources.add_binding(&id, "views", binding.clone());
+        app.record_user();
+        app.apply_cmd(Command::RemoveMetricEntry { object: "p".to_owned(), entry: "e".to_owned() });
+        app.record_user();
+        assert!(app.engine.find_entry("p", "e").is_err());
+        let removed = app.history.entries.last().unwrap().id.clone();
+        app.return_change(&removed).unwrap();
+        assert_eq!(value(&app), MetricValue::Number(7.0));
+        let kept = app.sources.registry_mut().sources().iter().find(|source| source.id == id).unwrap().metrics[0].bindings.clone();
+        assert_eq!(kept, [binding]);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn a_service_writes_one_line_a_day() {
         let (mut app, directory) = shop();
         for value in [3.0, 4.0, 8.0] {

@@ -1,5 +1,6 @@
 //! Список подключений, выбор нового сервиса и вопрос перед отключением.
 
+use crate::app::controls;
 use chrono::{DateTime, Utc};
 use egui::{Align, Layout, Margin, Ui};
 use polygram_canvas::modal::{MODAL_BORDER, MODAL_INPUT_BG, MODAL_TEXT, MODAL_TEXT_MUTED};
@@ -22,7 +23,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             .fill(MODAL_INPUT_BG)
             .stroke(egui::Stroke::new(1.0, MODAL_BORDER))
             .corner_radius(4.0)
-            .inner_margin(Margin::symmetric(12, 10))
+            .inner_margin(Margin::symmetric(12, 12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
@@ -30,35 +31,35 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         if source.deleted {
-                            if kit::chip(ui, "Вернуть", false) {
+                            if controls::plain(ui, "Вернуть").clicked() {
                                 app.sources.registry_mut().set_deleted(&source.id, false);
                                 app.sources.refresh_source(&source.id, false);
                             }
-                            if kit::chip(ui, "Удалить", false) {
+                            if controls::plain(ui, "Удалить").clicked() {
                                 *next = Some(Step::Remove(source.id.clone()));
                             }
                         } else if entrance(source) {
                             let label = if source.auth_mode == AuthMode::OAuth2Refresh { "Войти" } else { "Новый ключ" };
-                            if kit::chip(ui, label, true) {
+                            if controls::main(ui, label).clicked() {
                                 app.sources.edit_source(&source.id);
                                 *next = Some(Step::Connect);
                             }
-                        } else if kit::chip(ui, "Открыть", false) {
+                        } else if controls::plain(ui, "Открыть").clicked() {
                             *next = Some(Step::Values(source.id.clone()));
                         }
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.spacing_mut().item_spacing.y = 4.0;
                             let name = egui::RichText::new(source_name(source)).font(style::semibold(14.0)).color(MODAL_TEXT);
                             ui.add(egui::Label::new(name).truncate());
                             let color = if trouble { style::LIVE_RED } else { MODAL_TEXT_MUTED };
-                            ui.add(egui::Label::new(egui::RichText::new(text).font(style::regular(12.5)).color(color)).truncate());
+                            ui.add(egui::Label::new(egui::RichText::new(text).font(style::regular(12.0)).color(color)).truncate());
                         });
                     });
                 });
             });
     }
     footer(ui, |ui| {
-        if kit::chip(ui, "Подключить", true) {
+        if controls::main(ui, "Подключить").clicked() {
             *next = Some(Step::New);
         }
     });
@@ -114,7 +115,7 @@ pub(super) fn render_new(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<S
     for pair in Service::ALL.chunks(2) {
         ui.horizontal(|ui| {
             for service in pair {
-                if kit::choice(ui, service.name(), false, size, style::regular(14.0), Some(service.icon())).clicked() {
+                if controls::tile(ui, service.icon(), service.name(), false, size).clicked() {
                     app.sources.ui.editor = Some(SourceDraft::new(service.config()));
                     *next = Some(Step::Connect);
                 }
@@ -133,7 +134,7 @@ pub(super) fn render_remove(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: 
     };
     ui.label(egui::RichText::new(question).font(style::regular(14.0)).color(MODAL_TEXT));
     footer(ui, |ui| {
-        if kit::chip(ui, action, true) {
+        if controls::main(ui, action).clicked() {
             if deleted {
                 app.sources.registry_mut().remove_source(id);
             } else {
@@ -141,7 +142,7 @@ pub(super) fn render_remove(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: 
             }
             *next = Some(Step::List);
         }
-        if kit::chip(ui, "Отмена", false) {
+        if controls::plain(ui, "Отмена").clicked() {
             *next = Some(Step::List);
         }
     });

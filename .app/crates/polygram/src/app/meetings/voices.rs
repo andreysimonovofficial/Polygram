@@ -79,7 +79,7 @@ pub(crate) fn render_choice(ui: &mut egui::Ui, target_id: &str, voice: &mut Stri
     let shown = if voice.is_empty() { "Подберётся при первом звонке" } else { title(voice) };
     let list = crate::app::controls::choice(("node_voice", target_id)).selected_text(shown).show_ui(ui, |ui| {
         for (id, title) in VOICES {
-            ui.selectable_value(voice, id.to_owned(), title);
+            crate::app::controls::option(ui, voice, id.to_owned(), title);
         }
     });
     crate::app::guide::mark_response(ui, "setting:voice", &list.response);

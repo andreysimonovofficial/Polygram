@@ -4,12 +4,12 @@ mod connect;
 mod list;
 mod values;
 
+use crate::app::controls;
 use egui::{Align, Context, Layout, Margin, Ui};
 use egui_lucide::Lucide;
-use polygram_canvas::modal::{close_button, modal_frame, paint_overlay, MODAL_TEXT};
+use polygram_canvas::modal::{modal_frame, paint_overlay, MODAL_TEXT};
 
 use super::model::SourceConfig;
-use crate::app::interaction::metric::kit;
 use crate::app::sidebar::style;
 use crate::app::PolygramApp;
 
@@ -81,7 +81,7 @@ pub(crate) fn section(app: &mut PolygramApp, ui: &mut Ui) {
     if step != Step::List {
         let back = back(app, &step);
         ui.horizontal(|ui| {
-            if kit::icon_button(ui, Lucide::ArrowLeft, "Назад") {
+            if controls::icon(ui, Lucide::ArrowLeft, "Назад").clicked() {
                 next = back;
             }
             ui.add(egui::Label::new(egui::RichText::new(title(app, &step)).font(style::semibold(16.0)).color(MODAL_TEXT)).truncate());
@@ -108,18 +108,18 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
         .collapsible(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .fixed_size([width, 0.0])
-        .frame(modal_frame().inner_margin(Margin::same(20)))
+        .frame(modal_frame().inner_margin(Margin::same(24)))
         .show(ctx, |ui| {
             ui.set_width(width - 40.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             let back = back(app, &step);
             ui.horizontal(|ui| {
-                if back.is_some() && kit::icon_button(ui, Lucide::ArrowLeft, "Назад") {
+                if back.is_some() && controls::icon(ui, Lucide::ArrowLeft, "Назад").clicked() {
                     next = back;
                 }
-                ui.add(egui::Label::new(egui::RichText::new(title(app, &step)).font(style::semibold(20.0)).color(MODAL_TEXT)).truncate());
+                ui.add(egui::Label::new(egui::RichText::new(title(app, &step)).font(style::semibold(16.0)).color(MODAL_TEXT)).truncate());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if close_button(ui) {
+                    if controls::icon(ui, Lucide::X, "Закрыть").clicked() {
                         next = None;
                     }
                 });
@@ -165,7 +165,7 @@ pub(crate) fn source_name(source: &SourceConfig) -> String {
 }
 
 fn problem(ui: &mut Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(style::regular(13.0)).color(style::LIVE_RED));
+    ui.label(egui::RichText::new(text).font(style::regular(14.0)).color(style::LIVE_RED));
 }
 
 fn footer(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {

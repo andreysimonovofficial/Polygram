@@ -2,7 +2,7 @@
 
 use egui::{
     containers::Panel, CornerRadius, CursorIcon, Frame, Key, Label, Margin, Rect, Response,
-    RichText, Sense, Stroke, TextEdit, Ui, Vec2,
+    RichText, Sense, Stroke, Ui, Vec2,
 };
 
 use polygram_canvas::Theme;
@@ -87,11 +87,10 @@ pub fn show(
                         .as_ref()
                         .is_some_and(|(_, status)| *status == SessionStatus::Running);
             let entity = state.chat_entity(target);
-            let mut measure = ui.new_child(egui::UiBuilder::new().max_rect(column_rect(ui, COLUMN)));
-            let composer_height = composer::composer_height(&mut measure, state, voice_data, entity.reply_label());
+            let composer_height = composer::composer_height(state, voice_data);
             let poly = target.kind == SidebarTargetKind::Poly;
             let questions = if poly && !working && !list_open { std::mem::take(&mut state.guide_questions) } else { Vec::new() };
-            let questions_height = guide::chips::height(&measure, &questions);
+            let questions_height = guide::chips::height(&ui.new_child(egui::UiBuilder::new().max_rect(column_rect(ui, COLUMN))), &questions);
             let messages_height = (ui.available_height() - composer_height - questions_height).max(0.0);
             if poly {
                 guide::mark(ui, "chat", ui.max_rect());
@@ -300,8 +299,8 @@ fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
                 };
                 let picked = *tab == shown;
                 let color = if picked { style::TEXT } else { style::TEXT_MUTED };
-                let label = Label::new(RichText::new(text).font(style::medium(13.0)).color(color)).sense(Sense::click()).selectable(false);
-                let response = Frame::new().inner_margin(Margin::symmetric(8, 9)).show(ui, |ui| ui.add(label)).inner;
+                let label = Label::new(RichText::new(text).font(style::medium(14.0)).color(color)).sense(Sense::click()).selectable(false);
+                let response = Frame::new().inner_margin(Margin::symmetric(8, 8)).show(ui, |ui| ui.add(label)).inner;
                 if picked {
                     let line = response.rect.expand2(Vec2::new(0.0, 9.0));
                     ui.painter().hline(line.x_range(), line.bottom(), Stroke::new(2.0, style::TEXT));
@@ -325,7 +324,7 @@ fn render_autopilot(ui: &mut Ui, state: &SidebarState, target_id: &str) -> Optio
     Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             let text = "Автопилот включён, разрешений не спрашивает";
-            ui.label(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
+            ui.label(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_SECONDARY));
             off = crate::app::controls::low_button(ui, "Выключить");
         });
     });
@@ -348,18 +347,35 @@ fn render_run_line(ui: &mut Ui, line: &RunLine, target_id: &str) -> Option<ChatA
         RunState::Working | RunState::NoResult => Vec::new(),
     };
     let mut pressed = None;
+    let card = Frame::new().fill(style::INPUT_BG).stroke(egui::Stroke::new(1.0, style::BORDER)).corner_radius(8.0).inner_margin(Margin::same(12));
     Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&line.text).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
-            for (label, kind) in buttons {
-                if crate::app::controls::low_button(ui, &label) {
-                    pressed = Some(ChatAction { id: format!("run:{target_id}:{label}"), label, kind });
-                }
+        card.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(&line.text).font(style::regular(14.0)).color(style::TEXT_SECONDARY)).wrap());
+            if buttons.is_empty() {
+                return;
             }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(crate::app::controls::GAP);
+                for (label, kind) in buttons {
+                    let icon = match kind {
+                        ChatActionKind::RetryProcess { .. } => egui_lucide::Lucide::Play,
+                        _ if label == "Пауза" => egui_lucide::Lucide::Pause,
+                        _ => egui_lucide::Lucide::StepForward,
+                    };
+                    if crate::app::controls::button(ui, Some(icon), &label).clicked() {
+                        pressed = Some(ChatAction { id: format!("run:{target_id}:{label}"), label, kind });
+                    }
+                }
+            });
         });
     });
     pressed
 }
+
+/// Высота шапки и её кнопок.
+pub(super) const HEADER: f32 = crate::app::controls::HEIGHT;
 
 /// Шапка чата. У правого края по порядку: пауза, настройки, на весь экран. Возвращает нажатие паузы.
 fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, paused: Option<bool>) -> bool {
@@ -373,37 +389,13 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, 
         })
         .show(ui, |ui| {
             let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
-            let full_rect = Rect::from_min_size(egui::pos2(rect.right() - 26.0, rect.top()), Vec2::splat(26.0));
-            let settings_rect = full_rect.translate(egui::vec2(-30.0, 0.0));
-            let settings = ui.interact(
-                settings_rect,
-                ui.scope_id().with("process_settings"),
-                Sense::click(),
-            );
-            if settings.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                ui.painter()
-                    .rect_filled(settings_rect, CornerRadius::same(4), style::HOVER_BG);
-            }
-            style::paint_icon(
-                ui,
-                Rect::from_center_size(settings_rect.center(), Vec2::splat(15.0)),
-                "settings",
-                if settings.hovered() {
-                    style::TEXT
-                } else {
-                    style::TEXT_DIM
-                },
-            );
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), HEADER), Sense::hover());
+            let full_rect = Rect::from_min_size(egui::pos2(rect.right() - HEADER, rect.top()), Vec2::splat(HEADER));
+            let settings_rect = full_rect.translate(egui::vec2(-HEADER, 0.0));
             guide::mark(ui, &format!("gear:{}", target.id), settings_rect);
-            if settings.clicked() {
+            if header_button(ui, settings_rect.min, "settings", target.settings_title(), false).1 {
                 state.open_settings(target.id.clone());
             }
-            settings
-                .on_hover_text(target.settings_title())
-                .on_hover_cursor(CursorIcon::PointingHand);
-
             let tree = if state.tree_hidden { ("panel-left-open", "Показать боковую панель") } else { ("panel-left-close", "Скрыть") };
             let tree_width = header_button(ui, rect.left_top(), tree.0, tree.1, rect.width() > 520.0);
             if tree_width.1 {
@@ -429,7 +421,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, 
             // Паузу держат Отделы и Процессы: у Поли и «Я» своей работы по Запросу нет.
             let works = matches!(target.kind, SidebarTargetKind::Department | SidebarTargetKind::Process);
             if let Some(paused) = paused.filter(|_| works) {
-                buttons_left -= 30.0;
+                buttons_left -= HEADER;
                 let (icon, hint) = if paused { ("play", "Продолжить работу") } else { ("pause", "Пауза") };
                 pause = header_button(ui, egui::pos2(buttons_left, rect.top()), icon, hint, false).1;
             }
@@ -437,7 +429,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, 
             let code_width = code.as_ref().map_or(0.0, |code| {
                 ui.fonts_mut(|fonts| {
                     fonts
-                        .layout_no_wrap(code.clone(), style::mono(11.0), style::TEXT_DIM)
+                        .layout_no_wrap(code.clone(), style::mono(12.0), style::TEXT_DIM)
                         .size()
                         .x
                 })
@@ -465,7 +457,7 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, 
                         egui::pos2(buttons_left - 10.0, rect.bottom()),
                     ),
                     code,
-                    style::mono(11.0),
+                    style::mono(12.0),
                     style::TEXT_DIM,
                 );
             }
@@ -476,21 +468,11 @@ fn render_header(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget, 
 
 /// Кнопка шапки: иконка и, если есть место, подпись. Возвращает ширину и нажатие.
 pub(super) fn header_button(ui: &mut Ui, at: egui::Pos2, icon: &str, hint: &str, labelled: bool) -> (f32, bool) {
-    let font = style::regular(12.5);
-    let label = if labelled { ui.fonts_mut(|fonts| fonts.layout_no_wrap(hint.to_owned(), font.clone(), style::TEXT).size().x) + 8.0 } else { 0.0 };
-    let rect = Rect::from_min_size(at, Vec2::new(26.0 + label, 26.0));
-    let response = ui.interact(rect, ui.scope_id().with(("header", hint)), Sense::click());
-    let color = if response.hovered() { style::TEXT } else { style::TEXT_DIM };
-    if response.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
-    }
-    style::paint_icon(ui, Rect::from_center_size(at + Vec2::splat(13.0), Vec2::splat(15.0)), icon, color);
-    if labelled {
-        ui.painter().text(at + Vec2::new(26.0, 13.0), egui::Align2::LEFT_CENTER, hint, font, color);
-    }
-    let label = hint.to_owned();
-    response.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    (rect.width(), response.on_hover_text(hint).on_hover_cursor(CursorIcon::PointingHand).clicked())
+    let area = Rect::from_min_size(at, Vec2::new(ui.max_rect().right() - at.x, HEADER));
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("header", hint)).max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let icon = style::icon(icon);
+    let response = if labelled { crate::app::controls::quiet(&mut child, Some(icon), hint) } else { crate::app::controls::icon(&mut child, icon, hint) };
+    (response.rect.width(), response.clicked())
 }
 
 fn render_description(
@@ -514,7 +496,7 @@ fn render_description(
                 ui,
                 Rect::from_min_size(head_rect.min, Vec2::new(head_rect.width() - 30.0, 22.0)),
                 "ОПИСАНИЕ",
-                style::semibold(11.0),
+                style::semibold(12.0),
                 style::TEXT_DIM,
             );
             let edit_rect = Rect::from_min_size(
@@ -573,9 +555,9 @@ fn render_description(
                     .show(ui, |ui| {
                         ui.add_sized(
                             Vec2::new(ui.available_width(), 46.0),
-                            TextEdit::multiline(&mut state.description_input)
+                            crate::app::controls::bare_area(&mut state.description_input)
                                 .frame(Frame::NONE)
-                                .font(style::regular(12.5))
+                                .font(style::regular(12.0))
                                 .text_color(style::AGENT_TEXT)
                                 .desired_width(f32::INFINITY),
                         )
@@ -598,7 +580,7 @@ fn render_description(
                 ui.add(
                     Label::new(
                         RichText::new(value)
-                            .font(style::regular(12.5))
+                            .font(style::regular(12.0))
                             .line_height(Some(18.125))
                             .color(color),
                     )
@@ -617,7 +599,7 @@ fn render_description(
 fn render_live_line(ui: &mut Ui, value: &str) -> Response {
     ui.label(
         RichText::new(value)
-            .font(style::regular(12.5))
+            .font(style::regular(12.0))
             .color(style::TEXT_MUTED),
     )
 }
@@ -641,7 +623,7 @@ fn render_waiting(ui: &mut Ui, children: &[SupervisorChild]) {
                 ui,
                 rect,
                 &line,
-                style::regular(12.5),
+                style::regular(12.0),
                 Theme::dark().status_deficit,
             );
             response.on_hover_text(line);

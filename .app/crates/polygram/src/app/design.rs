@@ -47,14 +47,14 @@ pub fn section_title(ui: &mut Ui, theme: &Theme, title: impl Into<String>) {
 
 /// Основной текст элемента управления.
 pub fn label(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Response {
-    ui.label(RichText::new(text).size(13.0).color(theme.text))
+    ui.label(RichText::new(text).size(14.0).color(theme.text))
 }
 
 /// Вторичная подпись, сохраняющая читаемость на тёмной поверхности.
 pub fn muted(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Response {
     ui.label(
         RichText::new(text)
-            .size(11.0)
+            .size(12.0)
             .line_height(Some(14.0))
             .color(theme.text_muted),
     )
@@ -65,64 +65,9 @@ pub fn mono(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Respon
     ui.label(
         RichText::new(text)
             .family(FontFamily::Monospace)
-            .size(13.0)
+            .size(14.0)
             .color(theme.accent),
     )
-}
-
-/// Белая основная кнопка с тёмным текстом.
-pub fn primary_button(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Response {
-    ui.add(
-        egui::Button::new((
-            egui::Atom::grow(),
-            RichText::new(text)
-                .family(FontFamily::Name("inter_semibold".into()))
-                .size(13.0)
-                .color(theme.on_accent),
-            egui::Atom::grow(),
-        ))
-        .gap(0.0)
-        .fill(theme.accent)
-        .stroke(Stroke::new(1.0, theme.accent))
-        .corner_radius(CornerRadius::same(4))
-        .min_size(Vec2::new(88.0, 30.0)),
-    )
-}
-
-/// Вторичная кнопка на тёмной поверхности.
-pub fn secondary_button(ui: &mut Ui, theme: &Theme, text: impl Into<String>) -> egui::Response {
-    ui.add(
-        egui::Button::new((
-            egui::Atom::grow(),
-            RichText::new(text)
-                .family(FontFamily::Name("inter_medium".into()))
-                .size(12.0)
-                .color(theme.text_secondary),
-            egui::Atom::grow(),
-        ))
-        .gap(0.0)
-        .fill(theme.input_bg)
-        .stroke(Stroke::new(1.0, theme.card_border))
-        .corner_radius(CornerRadius::same(4))
-        .min_size(Vec2::new(72.0, 30.0)),
-    )
-}
-
-/// Компактная иконка-кнопка 28×28 с состояниями наведения и нажатия.
-pub fn icon_button(ui: &mut Ui, theme: &Theme, icon: Lucide, tooltip: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let hovered = response.hovered();
-    if hovered || response.is_pointer_button_down_on() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), theme.hover_bg);
-    }
-    paint_lucide_image(
-        ui,
-        Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
-        icon,
-        if hovered { theme.text } else { theme.text_dim },
-    );
-    response.on_hover_text(tooltip)
 }
 
 /// Рисует Lucide-иконку заданного размера без интерактивного поведения.
@@ -194,12 +139,4 @@ pub fn context_menu_item(
     ui.painter().galley(text_pos, galley, Color32::WHITE);
     ui.allocate_space(item_rect.size());
     response
-}
-
-/// Пустое состояние списка в приглушённой типографике.
-pub fn empty_state(ui: &mut Ui, theme: &Theme, text: &str) {
-    ui.add_space(24.0);
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(text).size(13.0).color(theme.text_dim));
-    });
 }

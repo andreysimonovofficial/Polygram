@@ -44,8 +44,8 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
         let email = account.listing.as_ref().map_or("Вход выполнен", |listing| listing.email.as_str()).to_owned();
         let mut devices = false;
         choice(ui, &theme, &email, "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
-            devices = design::secondary_button(ui, &theme, "Устройства").clicked();
-            if account.listing.is_some() && !account.leaving && design::secondary_button(ui, &theme, "Выйти").clicked() {
+            devices = crate::app::controls::plain(ui, "Устройства").clicked();
+            if account.listing.is_some() && !account.leaving && crate::app::controls::plain(ui, "Выйти").clicked() {
                 account.leaving = true;
             }
         });
@@ -61,7 +61,7 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
         render_sign_in(ui, &theme, &mut app.claude.links);
     } else {
         choice(ui, &theme, "Google", "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
-            if design::secondary_button(ui, &theme, "Войти через Google").clicked() {
+            if crate::app::controls::plain(ui, "Войти через Google").clicked() {
                 account.sign_in();
             }
         });
@@ -77,13 +77,13 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
 fn render_leaving(ui: &mut Ui, theme: &Theme, account: &mut Account) {
     ui.add_space(8.0);
     design::label(ui, theme, "Выйти на этом компьютере? Карта и заметки останутся здесь, но перестанут сверяться с другими Вашими компьютерами.");
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if design::primary_button(ui, theme, "Остаться").clicked() {
+        if crate::app::controls::main(ui, "Остаться").clicked() {
             account.leaving = false;
         }
         let free = !account.busy();
-        if ui.add_enabled_ui(free, |ui| design::secondary_button(ui, theme, "Выйти")).inner.clicked() {
+        if ui.add_enabled_ui(free, |ui| crate::app::controls::plain(ui, "Выйти")).inner.clicked() {
             if let Some(me) = account.listing.as_ref().map(|listing| listing.me.clone()) {
                 account.change(move |api| api.remove(&me));
             }
@@ -94,15 +94,15 @@ fn render_leaving(ui: &mut Ui, theme: &Theme, account: &mut Account) {
 fn render_sign_in(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     if links.account.signing_in() {
         design::label(ui, theme, "Завершите вход в браузере.");
-        ui.add_space(6.0);
-        if design::secondary_button(ui, theme, "Отмена").clicked() {
+        ui.add_space(8.0);
+        if crate::app::controls::plain(ui, "Отмена").clicked() {
             links.account.cancel_sign_in();
         }
         return;
     }
     design::label(ui, theme, "Войдите на каждом своём компьютере. Они сами найдут друг друга.");
     ui.add_space(8.0);
-    if design::primary_button(ui, theme, "Войти через Google").clicked() {
+    if crate::app::controls::main(ui, "Войти через Google").clicked() {
         links.account.sign_in();
     }
 }
@@ -119,7 +119,9 @@ fn render_list(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
         ui.push_id(&device.id, |ui| {
             let row = egui::vec2(ui.available_width(), 34.0);
             ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                design::status_dot(ui, if device.online { theme.status_running } else { theme.status_deficit });
+                if !device.online {
+                    design::status_dot(ui, theme.status_deficit);
+                }
                 design::label(ui, theme, &device.name);
                 let notes: Vec<&str> = [
                     (device.id == listing.me, "этот компьютер"),
@@ -132,13 +134,13 @@ fn render_list(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
                 design::muted(ui, theme, notes.join(", "));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_enabled_ui(!busy, |ui| {
-                        if design::icon_button(ui, theme, Lucide::X, "Убрать из аккаунта").clicked() {
+                        if crate::app::controls::icon(ui, Lucide::X, "Убрать из аккаунта").clicked() {
                             let id = device.id.clone();
                             links.account.change(move |api| api.remove(&id));
                         }
                     });
                     if links.host.waiting.iter().any(|known| known.id == device.id)
-                        && design::secondary_button(ui, theme, "Это мой компьютер").clicked()
+                        && crate::app::controls::plain(ui, "Это мой компьютер").clicked()
                     {
                         links.host.approve(&device.id);
                     }
@@ -225,17 +227,17 @@ pub(crate) fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(design::window_frame(&theme))
         .show(ctx, |ui| {
             ui.set_width(460.0);
-            egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
                 design::window_title(ui, &theme, "Это Ваш компьютер?");
                 ui.add_space(12.0);
                 let text = format!("«{}» вошёл в Ваш аккаунт и хочет работать на сервере.", device.name);
                 ui.add(egui::Label::new(text).wrap());
-                ui.add_space(18.0);
+                ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    if design::primary_button(ui, &theme, "Да, это мой").clicked() {
+                    if crate::app::controls::main(ui, "Да, это мой").clicked() {
                         mine = Some(true);
                     }
-                    if design::secondary_button(ui, &theme, "Нет, отключить").clicked() {
+                    if crate::app::controls::plain(ui, "Нет, отключить").clicked() {
                         mine = Some(false);
                     }
                 });

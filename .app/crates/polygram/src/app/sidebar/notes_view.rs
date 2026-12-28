@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, path::Path};
 
-use egui::{CornerRadius, CursorIcon, Frame, Label, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
+use egui::{CornerRadius, CursorIcon, Frame, Label, Margin, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use egui_lucide::Lucide;
 
@@ -42,7 +42,7 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
     notice(ui, &mut notes);
     if wide {
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 22.0;
+            ui.spacing_mut().item_spacing.x = 24.0;
             let height = ui.available_height();
             ui.allocate_ui(Vec2::new(LIST, height), |ui| {
                 ui.vertical(|ui| {
@@ -65,20 +65,27 @@ pub(super) fn notice(ui: &mut Ui, notes: &mut Notes) {
         return;
     }
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(&notes.notice).font(style::regular(12.5)).color(style::TEXT_SECONDARY));
+        ui.label(RichText::new(&notes.notice).font(style::regular(12.0)).color(style::TEXT_SECONDARY));
         if controls::low_button(ui, "Закрыть") {
             notes.notice.clear();
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
+}
+
+/// Поиск, а рядом белый «+»: новая заметка.
+pub(super) fn search_and_new(ui: &mut Ui, notes: &mut Notes, target_id: &str) {
+    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), controls::HEIGHT), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = controls::GAP;
+        if controls::main_icon(ui, Lucide::Plus, "Новая заметка").clicked() {
+            notes.new_note(target_id, "");
+        }
+        controls::search(ui, &mut notes.query, "Найти в заметках");
+    });
 }
 
 fn toolbar(ui: &mut Ui, notes: &mut Notes, target_id: &str) {
-    super::todo::search_field(ui, &mut notes.query, "Найти в заметках");
-    ui.add_space(4.0);
-    if controls::button(ui, Some(Lucide::Plus), "Новая заметка").clicked() {
-        notes.new_note(target_id, "");
-    }
+    search_and_new(ui, notes, target_id);
     ui.add_space(8.0);
 }
 
@@ -90,9 +97,9 @@ pub(super) fn row(ui: &mut Ui, height: f32, title: &str, below: &str, picked: bo
     }
     let inner = rect.shrink2(Vec2::new(8.0, 4.0));
     let (top, bottom) = if below.is_empty() { (inner, inner) } else { inner.split_top_bottom_at_fraction(0.55) };
-    text::paint_single_line(ui, top, title, style::medium(13.0), style::TEXT);
+    text::paint_single_line(ui, top, title, style::medium(14.0), style::TEXT);
     if !below.is_empty() {
-        text::paint_single_line(ui, bottom, below, style::regular(11.0), style::TEXT_DIM);
+        text::paint_single_line(ui, bottom, below, style::regular(12.0), style::TEXT_DIM);
     }
     let title = title.to_owned();
     row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
@@ -103,10 +110,10 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, target_id: &str, m
     let ids = notes.list(target_id, marks).to_vec();
     if ids.is_empty() {
         let hint = if notes.query.trim().is_empty() { "Заметок пока нет" } else { "Ничего не найдено" };
-        ui.label(RichText::new(hint).font(style::regular(12.5)).color(style::TEXT_DIM));
+        ui.label(RichText::new(hint).font(style::regular(12.0)).color(style::TEXT_DIM));
         return;
     }
-    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.spacing_mut().item_spacing.y = 4.0;
     let mut opened = None;
     egui::ScrollArea::vertical().id_salt(("notes_list", target_id)).auto_shrink([false, false]).show_rows(ui, ROW, ids.len(), |ui, range| {
         for id in &ids[range] {
@@ -179,26 +186,26 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
 /// Открытая заметка. `back` — подпись кнопки возврата к списку, когда он не виден рядом.
 pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, back: Option<&str>, orders_below: bool) {
     let Some((id, note)) = notes.open.clone().and_then(|id| Some((id.clone(), notes.items().get(&id)?.clone()))) else {
-        ui.label(RichText::new("Выберите заметку слева").font(style::regular(12.5)).color(style::TEXT_DIM));
+        ui.label(RichText::new("Выберите заметку слева").font(style::regular(12.0)).color(style::TEXT_DIM));
         return;
     };
     ui.horizontal_wrapped(|ui| {
         if back.is_some_and(|label| controls::button(ui, Some(Lucide::ArrowLeft), label).clicked()) {
             notes.open = None;
         }
-        if controls::button(ui, Some(Lucide::AtSign), "Отметить").on_hover_text("Отдел, процесс или показатель. То же самое делает знак «@»").clicked() {
+        if controls::icon(ui, Lucide::AtSign, "Отметить отдел, процесс или показатель. То же самое делает знак «@»").clicked() {
             let mut text = note.text.clone();
             note_editor::begin_mention(ui.ctx(), text_id(&id), &mut text);
             notes.write(&id, text);
         }
-        if controls::button(ui, Some(Lucide::Paperclip), "Вложение").clicked() {
+        if controls::icon(ui, Lucide::Paperclip, "Вложение").clicked() {
             notes.asked = Some(Asked::Attach { note: id.clone() });
         }
-        if controls::button(ui, Some(Lucide::ClockArrowLeft), "Версии").on_hover_text("Прежний текст этой заметки и возврат к нему").clicked() {
+        if controls::icon(ui, Lucide::ClockArrowLeft, "Прежние версии заметки").clicked() {
             notes.asked = Some(Asked::History { note: Some(id.clone()) });
         }
         if !notes.confirm_delete {
-            notes.confirm_delete = controls::button(ui, Some(Lucide::Trash), "Удалить").clicked();
+            notes.confirm_delete = controls::icon(ui, Lucide::Trash, "Удалить").clicked();
         } else if controls::button(ui, Some(Lucide::Trash), "Точно удалить").clicked() {
             notes.delete(&id);
         } else if plain_button(ui, "Оставить") {
@@ -207,24 +214,24 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
     });
     ui.add_space(8.0);
     let Some(note) = notes.items().get(&id).cloned() else { return };
-    let title = ui.add(
-        TextEdit::singleline(&mut notes.title_input)
-            .id_salt(("note_title", &id))
-            .hint_text(RichText::new("Название можно не писать").font(style::semibold(20.0)).color(style::TEXT_DIM))
-            .font(style::semibold(20.0))
-            .text_color(style::TEXT)
-            .frame(Frame::NONE)
-            .margin(Margin::ZERO)
-            .desired_width(f32::INFINITY),
-    );
-    let shown = |note: &super::notes::Note| if note.untitled() { String::new() } else { note.title.clone() };
-    if title.lost_focus() || !title.has_focus() && notes.title_input != shown(&note) {
-        let title = notes.title_input.clone();
-        notes.rename(&id, &title);
-        notes.title_input = notes.get(&id).map(shown).unwrap_or_default();
+    // Текст начинается с этого же названия: второй раз его не показывают.
+    if !notes.title_in_text {
+        let title = ui.add(
+            controls::bare(&mut notes.title_input)
+                .id_salt(("note_title", &id))
+                .hint_text(RichText::new("Название можно не писать").font(style::semibold(16.0)).color(style::TEXT_DIM))
+                .font(style::semibold(16.0))
+                .text_color(style::TEXT),
+        );
+        let shown = |note: &super::notes::Note| if note.untitled() { String::new() } else { note.title.clone() };
+        if title.lost_focus() || !title.has_focus() && notes.title_input != shown(&note) {
+            let title = notes.title_input.clone();
+            notes.rename(&id, &title);
+            notes.title_input = notes.get(&id).map(shown).unwrap_or_default();
+        }
     }
     if !note.folder.is_empty() {
-        ui.add(Label::new(RichText::new(&note.folder).font(style::regular(11.5)).color(style::TEXT_DIM)).truncate());
+        ui.add(Label::new(RichText::new(&note.folder).font(style::regular(12.0)).color(style::TEXT_DIM)).truncate());
     }
     ui.add_space(8.0);
     egui::ScrollArea::vertical().id_salt(("note", &id)).auto_shrink([false, false]).show(ui, |ui| {
@@ -234,17 +241,17 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
             notes.write(&id, text);
         }
         if orders_below {
-            ui.add_space(22.0);
+            ui.add_space(24.0);
             orders_panel(ui, state, notes, &id);
         }
         let sources = notes.linked_from(&id);
         if !sources.is_empty() {
-            ui.add_space(18.0);
-            ui.label(RichText::new("Ссылаются сюда").font(style::semibold(12.5)).color(style::TEXT_MUTED));
+            ui.add_space(16.0);
+            ui.label(RichText::new("Ссылаются сюда").font(style::semibold(12.0)).color(style::TEXT_MUTED));
         }
         for source in sources {
             let title = notes.get(&source).map(|note| note.name()).unwrap_or_default();
-            if ui.link(RichText::new(title).font(style::regular(13.0)).color(style::TEXT)).clicked() {
+            if controls::link(ui, title).clicked() {
                 notes.show(&source);
             }
         }
@@ -253,28 +260,28 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
 }
 
 fn faint(ui: &mut Ui, text: impl Into<String>) {
-    ui.add(Label::new(RichText::new(text).font(style::regular(12.5)).color(style::TEXT_MUTED)).wrap());
+    ui.add(Label::new(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
 }
 
 fn order_card(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, id: &str, order: &Order) {
     let item = order.todo.as_ref().and_then(|todo| state.todo(todo)).map(|(_, item)| item);
     let stage = item.map(|item| state.stage(item));
-    Frame::new().fill(style::INPUT_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(6.0).inner_margin(Margin::same(12)).show(ui, |ui| {
+    Frame::new().fill(style::INPUT_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(8.0).inner_margin(Margin::same(12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 5.0;
+        ui.spacing_mut().item_spacing.y = 4.0;
         let target = state.catalog.get(&order.mark);
         ui.add(Label::new(RichText::new(target.map(|target| target.label()).unwrap_or_default()).font(style::medium(12.0)).color(style::TEXT_MUTED)).truncate());
         if order.text.is_empty() {
             faint(ui, "Напишите, что сделать");
         } else {
-            ui.add(Label::new(RichText::new(&order.text).font(style::regular(13.5)).color(style::TEXT)).wrap());
+            ui.add(Label::new(RichText::new(&order.text).font(style::regular(14.0)).color(style::TEXT)).wrap());
         }
         if let Some(stage) = stage {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 let color = if stage == Stage::Waiting { style::LIVE_RED } else { style::TEXT_MUTED };
                 style::paint_icon(ui, rect, stage.icon(), color);
-                ui.label(RichText::new(stage.title()).font(style::regular(12.5)).color(if stage == Stage::Waiting { style::TEXT } else { style::TEXT_MUTED }));
+                ui.label(RichText::new(stage.title()).font(style::regular(12.0)).color(if stage == Stage::Waiting { style::TEXT } else { style::TEXT_MUTED }));
             });
         }
         let todo = order.todo.clone().filter(|_| item.is_some());
@@ -309,7 +316,7 @@ pub(super) fn orders_panel(ui: &mut Ui, state: &SidebarState, notes: &mut Notes,
     let Some(text) = notes.get(id).map(|note| note.text.clone()) else { return };
     let orders = note_orders::orders(&text, &state.catalog);
     let title = if orders.is_empty() { "Поручений пока нет".to_owned() } else { format!("Поручения из заметки: {}", orders.len()) };
-    ui.label(RichText::new(title).font(style::semibold(13.5)).color(style::TEXT));
+    ui.label(RichText::new(title).font(style::semibold(14.0)).color(style::TEXT));
     ui.add_space(4.0);
     if orders.is_empty() {
         faint(ui, "Знак «@» отмечает отдел, процесс или показатель, и строка становится поручением.");
@@ -326,7 +333,7 @@ pub(super) fn orders_panel(ui: &mut Ui, state: &SidebarState, notes: &mut Notes,
         };
         if label.is_empty() {
             faint(ui, "Всё передано Поли. Можно дописывать заметку дальше.");
-        } else if main_button(ui, &label, true) {
+        } else if if new == 0 { plain_button(ui, &label) } else { main_button(ui, &label, true) } {
             notes.asked = Some(Asked::Send { note: id.to_owned(), only: None });
         }
         ui.add_space(8.0);
@@ -340,12 +347,12 @@ pub(super) fn orders_panel(ui: &mut Ui, state: &SidebarState, notes: &mut Notes,
 pub(super) fn draw_image(ui: &mut Ui, state: &mut SidebarState, path: Option<&Path>) -> bool {
     let Some(path) = path.and_then(Path::to_str) else { return false };
     let Ok((texture, size)) = state.image_cache.load(ui.ctx(), path, path) else { return false };
-    let image = egui::Image::new((texture.id(), size)).max_width(ui.available_width().min(size.x)).max_height(420.0).corner_radius(5.0);
+    let image = egui::Image::new((texture.id(), size)).max_width(ui.available_width().min(size.x)).max_height(420.0).corner_radius(4.0);
     let picture = ui.add(image.sense(Sense::click())).on_hover_text("Открыть").on_hover_cursor(CursorIcon::PointingHand);
     if picture.clicked() {
         state.follow = Some(Link::File(path.to_owned()));
     }
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     true
 }
 

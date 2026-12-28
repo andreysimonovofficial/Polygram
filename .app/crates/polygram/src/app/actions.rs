@@ -267,7 +267,7 @@ pub fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
             ui.set_width(460.0);
             let theme = &app.canvas.theme;
             egui::Frame::new()
-                .inner_margin(egui::Margin::same(20))
+                .inner_margin(egui::Margin::same(24))
                 .show(ui, |ui| {
                     design::window_title(ui, theme, confirmation_title(&pending.action));
                     ui.add_space(12.0);
@@ -276,14 +276,14 @@ pub fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
                     design::muted(
                         ui,
                         theme,
-                        "Это действие нельзя отменить через журнал версий.",
+                        way_back(&pending.action),
                     );
-                    ui.add_space(18.0);
+                    ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if design::primary_button(ui, theme, "Удалить").clicked() {
+                        if crate::app::controls::main(ui, "Удалить").clicked() {
                             choice = Some(true);
                         }
-                        if design::secondary_button(ui, theme, "Отмена").clicked() {
+                        if crate::app::controls::plain(ui, "Отмена").clicked() {
                             choice = Some(false);
                         }
                     });
@@ -433,7 +433,15 @@ fn confirmation_title(action: &ConfirmationAction) -> &'static str {
         }
         ConfirmationAction::DeleteObjects { .. } => "Удалить объект",
         ConfirmationAction::DeleteMetric { .. } => "Удалить показатель",
-        ConfirmationAction::DeleteSource { .. } => "Удалить источник",
+        ConfirmationAction::DeleteSource { .. } => "Удалить подключение",
+    }
+}
+
+/// Где найти удалённое, если передумали.
+fn way_back(action: &ConfirmationAction) -> &'static str {
+    match action {
+        ConfirmationAction::DeleteObjects { .. } | ConfirmationAction::DeleteMetric { .. } => "Вернуть можно в «Настройки», раздел «История».",
+        ConfirmationAction::DeleteSource { .. } => "Вернуть можно в «Настройки», раздел «Подключения».",
     }
 }
 
@@ -451,7 +459,7 @@ fn confirmation_message(action: &ConfirmationAction) -> String {
             ..
         } => format!("Удалить показатель «{entry_name}» из «{object_name}»? Его связи также будут удалены."),
         ConfirmationAction::DeleteSource { source_name, .. } => format!(
-            "Удалить источник «{source_name}»? Привязки будут отключены, последние значения сохранятся."
+            "Удалить подключение «{source_name}»? Привязки будут отключены, последние значения сохранятся."
         ),
     }
 }

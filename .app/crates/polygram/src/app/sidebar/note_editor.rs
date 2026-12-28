@@ -5,8 +5,7 @@ use std::{cell::RefCell, ops::Range, path::PathBuf, sync::Arc};
 use egui::{
     text::{CCursor, CCursorRange, LayoutJob},
     text_edit::TextEditState,
-    Align, Color32, CornerRadius, CursorIcon, Event, FontId, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, TextBuffer, TextEdit,
-    TextFormat, Ui, Vec2,
+    Align, Color32, CornerRadius, CursorIcon, Event, FontId, Frame, Id, Key, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, TextBuffer,     TextFormat, Ui, Vec2,
 };
 use egui_lucide::Lucide;
 
@@ -300,13 +299,10 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         let job = layout(&known.0, &known.1, active.as_ref(), size, width, &picture, &|mark| marks.stage(mark) == Some(Stage::Done));
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
-    let output = TextEdit::multiline(text)
+    let output = crate::app::controls::bare_area(text)
         .id(id)
         .hint_text(egui::RichText::new(hint).font(style::regular(size)).color(style::TEXT_DIM))
         .font(style::regular(size))
-        .frame(Frame::NONE)
-        .margin(Margin::ZERO)
-        .desired_width(f32::INFINITY)
         .desired_rows(12)
         .lock_focus(true)
         .layouter(&mut layouter)
@@ -372,10 +368,10 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
                 let side = (size * 0.95).round();
                 let rect = Rect::from_center_size(egui::pos2(at.left() + side / 2.0 + 1.0, at.center().y), Vec2::splat(side));
                 if *done {
-                    painter.rect_filled(rect, CornerRadius::same(3), style::TEXT);
+                    painter.rect_filled(rect, CornerRadius::same(4), style::TEXT);
                     style::paint_icon(ui, rect.shrink(1.5), "check", Color32::from_rgb(0x11, 0x11, 0x11));
                 } else {
-                    painter.rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, style::TEXT_MUTED), StrokeKind::Inside);
+                    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::TEXT_MUTED), StrokeKind::Inside);
                 }
                 let press = ui.interact(rect.expand(3.0), id.with(("check", index)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
                 press.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *done, text[lead.end..line.range.end].to_owned()));
@@ -393,7 +389,7 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
             (Block::Image(name), _) if !shown => {
                 if let Some((texture, picture)) = picture(name) {
                     let rect = Rect::from_min_size(egui::pos2(left, first.center().y - fit(picture, right - left).y / 2.0), fit(picture, right - left));
-                    egui::Image::new((texture, picture)).corner_radius(5.0).paint_at(ui, rect);
+                    egui::Image::new((texture, picture)).corner_radius(4.0).paint_at(ui, rect);
                 }
             }
             _ => {}

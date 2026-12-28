@@ -232,7 +232,7 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
     guide::mark_response(ui, "setting:access", &levels.response);
     design::muted(ui, &theme, "С «Только читать» агент не меняет ни файлы, ни карту. Публикации, отправка наружу и другие важные шаги ждут кнопки «Разрешить» в чате.");
     if !allowed.is_empty() {
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         design::muted(ui, &theme, "Разрешено без вопросов");
         allowed.retain(|rule| {
             ui.horizontal(|ui| {
@@ -242,7 +242,7 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
             .inner
         });
     }
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     design::muted(ui, &theme, "Автопилот");
     let mut on = *autopilot;
     let choice = controls::checkbox(ui, &mut on, "Полный доступ без вопросов");
@@ -272,7 +272,7 @@ pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(design::window_frame(&theme))
         .show(ctx, |ui| {
             ui.set_width(440.0);
-            egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
                 design::window_title(ui, &theme, format!("Автопилот: {name}"));
                 ui.add_space(12.0);
                 let text = if poly {
@@ -287,12 +287,12 @@ pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
                 if !poly {
                     design::muted(ui, &theme, "Важные шаги других отделов и процессов по-прежнему ждут «Разрешить».");
                 }
-                ui.add_space(18.0);
+                ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    if design::primary_button(ui, &theme, "Включить автопилот").clicked() {
+                    if crate::app::controls::main(ui, "Включить автопилот").clicked() {
                         answer = Some(true);
                     }
-                    if design::secondary_button(ui, &theme, "Отмена").clicked() {
+                    if crate::app::controls::plain(ui, "Отмена").clicked() {
                         answer = Some(false);
                     }
                 });

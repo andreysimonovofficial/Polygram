@@ -145,7 +145,7 @@ pub(crate) fn limit_field(ui: &mut Ui, id: &str, limit: &mut Option<u64>) -> boo
     let key = egui::Id::new(("daily_limit", id));
     let shown = limit.map(|limit| dollars(limit).trim_end_matches(" $").trim_end_matches(",00").to_owned()).unwrap_or_default();
     let mut text = ui.data(|data| data.get_temp::<String>(key)).unwrap_or_else(|| shown.clone());
-    let field = ui.add(egui::TextEdit::singleline(&mut text).margin(crate::app::controls::FIELD).hint_text("Без предела").desired_width(110.0));
+    let field = ui.add(crate::app::controls::field(&mut text).hint_text("Без предела").desired_width(110.0));
     if field.has_focus() {
         ui.data_mut(|data| data.insert_temp(key, text));
         return false;
@@ -169,7 +169,7 @@ pub(crate) fn limit_field(ui: &mut Ui, id: &str, limit: &mut Option<u64>) -> boo
 pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
     design::section_title(ui, &theme, "Расходы сегодня по ценам API");
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     let mut nodes: Vec<(String, u64)> = app.runs.spending().today().into_iter().collect();
     nodes.sort_by(|one, other| other.1.cmp(&one.1));
     design::label(ui, &theme, dollars(nodes.iter().map(|(_, amount)| amount).sum()));
@@ -177,7 +177,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
         let name = app.person_name(&id).unwrap_or_else(|| "Удалённый узел".to_owned());
         design::muted(ui, &theme, format!("{name}: {}", dollars(amount)));
     }
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     let mut limit = app.runs.spending().limit;
     ui.horizontal(|ui| {
         design::label(ui, &theme, "Предел на день, $");

@@ -221,14 +221,14 @@ fn card(ctx: &Context, target: Option<Rect>, count: &str, text: &str, buttons: &
         Frame::new().fill(CARD_BG).stroke(Stroke::new(1.0, CARD_BORDER)).corner_radius(8).inner_margin(Margin::same(16)).show(ui, |ui| {
             ui.set_width(WIDTH - 34.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Поли").font(style::semibold(13.0)).color(style::TEXT));
+                ui.label(RichText::new("Поли").font(style::semibold(14.0)).color(style::TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(count).font(style::regular(12.0)).color(style::TEXT_DIM));
                 });
             });
             ui.add_space(4.0);
             ui.add(egui::Label::new(RichText::new(text).font(style::regular(14.0)).color(style::TEXT)).wrap());
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
                 for (index, (label, _)) in buttons.iter().enumerate() {
                     let main = matches!(buttons[index].1, Answer::Clear | Answer::Continue);

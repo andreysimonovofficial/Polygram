@@ -134,7 +134,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) 
     design::muted(ui, &theme, about);
     if app.claude.connections.loading() {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-    } else if design::secondary_button(ui, &theme, if known.is_some() { "Обновить список" } else { "Выбрать подключения" }).clicked() {
+    } else if crate::app::controls::plain(ui, if known.is_some() { "Обновить список" } else { "Выбрать подключения" }).clicked() {
         match (&server, app.claude.links.remote()) {
             (None, _) => app.claude.connections.refresh(ask_here),
             (Some(_), Some(remote)) => app.claude.connections.refresh(move || ask_server(&remote)),

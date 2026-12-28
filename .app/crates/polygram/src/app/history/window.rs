@@ -12,9 +12,9 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     design::label(ui, &theme, "Кто, что и когда изменил. Изменение карты можно вернуть.");
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        let search = egui::TextEdit::singleline(&mut app.history.search).margin(crate::app::controls::FIELD).hint_text("Найти человека, агента или процесс");
+        let search = crate::app::controls::field(&mut app.history.search).hint_text("Найти человека, агента или процесс");
         ui.add(search.desired_width((ui.available_width() - 160.0).max(120.0)));
-        if design::secondary_button(ui, &theme, "Сохранить в таблицу").clicked() {
+        if crate::app::controls::plain(ui, "Сохранить в таблицу").clicked() {
             app.history.message = save_table(app);
         }
     });
@@ -34,7 +34,7 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let can = !entry.undo.is_empty() && !entry.returned;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if can && design::secondary_button(ui, &theme, "Вернуть").clicked() {
+                if can && crate::app::controls::plain(ui, "Вернуть").clicked() {
                     chosen = Some(entry.id.clone());
                 }
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {

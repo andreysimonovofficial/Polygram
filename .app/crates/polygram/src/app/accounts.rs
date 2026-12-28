@@ -40,7 +40,7 @@ impl Guide {
     pub(crate) fn render(&self, ui: &mut Ui, theme: &Theme) {
         steps(ui, theme, self.steps);
         ui.add_space(8.0);
-        if design::secondary_button(ui, theme, "Открыть страницу").clicked() {
+        if crate::app::controls::plain(ui, "Открыть страницу").clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(self.page));
         }
         ui.add_space(12.0);
@@ -50,8 +50,8 @@ impl Guide {
 pub(crate) fn steps(ui: &mut Ui, theme: &Theme, steps: &[&str]) {
     for (index, step) in steps.iter().enumerate() {
         ui.horizontal_top(|ui| {
-            ui.label(RichText::new(format!("{}.", index + 1)).size(13.0).color(theme.text_muted));
-            ui.add(egui::Label::new(RichText::new(*step).size(13.0).color(theme.text)).wrap());
+            ui.label(RichText::new(format!("{}.", index + 1)).size(14.0).color(theme.text_muted));
+            ui.add(egui::Label::new(RichText::new(*step).size(14.0).color(theme.text)).wrap());
         });
     }
 }
@@ -86,7 +86,7 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
     let ready = app.voice.poly_mind().is_some() && app.executor_ready();
     design::label(ui, &theme, if ready { "Поли и исполнители готовы." } else { "Подключите Поли и исполнителей, и можно работать." });
-    if ready && design::secondary_button(ui, &theme, "Перейти к карте").clicked() {
+    if ready && crate::app::controls::plain(ui, "Перейти к карте").clicked() {
         app.close_settings();
     }
     ui.add_space(12.0);
@@ -115,7 +115,7 @@ pub(crate) fn choice(ui: &mut Ui, theme: &Theme, title: &str, about: &str, recom
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             actions(ui);
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().item_spacing.y = 4.0;
                 ui.horizontal(|ui| {
                     design::label(ui, theme, title);
                     if recommended {
@@ -137,10 +137,12 @@ fn render_poly(app: &mut PolygramApp, ui: &mut Ui) {
     if let Some(mind) = mind {
         let trouble = voice::check_gemini(ui, &mut app.voice);
         ui.horizontal(|ui| {
-            design::status_dot(ui, if trouble.is_none() { theme.status_running } else { theme.status_deficit });
+            if trouble.is_some() {
+                design::status_dot(ui, theme.status_deficit);
+            }
             design::label(ui, &theme, trouble.unwrap_or_else(|| format!("Работает через {mind}")));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if design::secondary_button(ui, &theme, if other { "Свернуть" } else { "Изменить" }).clicked() {
+                if crate::app::controls::plain(ui, if other { "Свернуть" } else { "Изменить" }).clicked() {
                     app.accounts.other_minds = !other;
                 }
             });
@@ -151,7 +153,7 @@ fn render_poly(app: &mut PolygramApp, ui: &mut Ui) {
         ui.add_space(8.0);
     }
     choice(ui, &theme, "Gemini API", "Голос, текст и картинки по ключу Google", true, |ui| {
-        let button = if mind.is_none() { design::primary_button(ui, &theme, "Подключить") } else { design::secondary_button(ui, &theme, "Ключ") };
+        let button = if mind.is_none() { crate::app::controls::main(ui, "Подключить") } else { crate::app::controls::plain(ui, "Ключ") };
         guide::mark_response(ui, "connect:poly", &button);
         if button.clicked() {
             app.accounts.page = Some(Page::Gemini);
@@ -160,11 +162,11 @@ fn render_poly(app: &mut PolygramApp, ui: &mut Ui) {
     if other {
         ui.add_space(8.0);
         choice(ui, &theme, "LiteLLM", "Свой сервер, через него другие модели", false, |ui| {
-            if design::secondary_button(ui, &theme, "Подключить").clicked() {
+            if crate::app::controls::plain(ui, "Подключить").clicked() {
                 app.accounts.page = Some(Page::LiteLlm);
             }
         });
-    } else if ui.link(RichText::new("Другие варианты").size(12.0)).clicked() {
+    } else if crate::app::controls::link(ui, "Другие варианты").clicked() {
         app.accounts.other_minds = true;
     }
 }
@@ -179,19 +181,19 @@ fn render_workers(app: &mut PolygramApp, ui: &mut Ui) {
         ui.add_space(8.0);
         choice(ui, &theme, "Модель Поли", "Отвечает и ведёт карту, без файлов и программ", false, |ui| {
             let text = if chosen { "Отменить выбор" } else { "Выбрать" };
-            if design::secondary_button(ui, &theme, text).clicked() {
+            if crate::app::controls::plain(ui, text).clicked() {
                 app.sidebar.poly_executes = !chosen;
                 persistence::save_now(app);
             }
         });
-    } else if ui.link(RichText::new("Другие варианты").size(12.0)).clicked() {
+    } else if crate::app::controls::link(ui, "Другие варианты").clicked() {
         app.accounts.other_workers = true;
     }
 }
 
 fn render_page(app: &mut PolygramApp, ui: &mut Ui, page: Page) {
     let theme = app.canvas.theme;
-    let mut back = design::secondary_button(ui, &theme, "Назад").clicked();
+    let mut back = crate::app::controls::plain(ui, "Назад").clicked();
     ui.add_space(12.0);
     match page {
         Page::Gemini => {

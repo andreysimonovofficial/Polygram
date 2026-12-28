@@ -28,7 +28,7 @@ pub(crate) fn render_notification(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         design::window_title(ui, &theme, "Вышла новая версия");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            close = design::icon_button(ui, &theme, egui_lucide::Lucide::X, "Закрыть").clicked();
+                            close = crate::app::controls::icon(ui, egui_lucide::Lucide::X, "Закрыть").clicked();
                         });
                     });
                     design::label(ui, &theme, format!("Polygram {}", release.version));
@@ -38,11 +38,11 @@ pub(crate) fn render_notification(app: &mut PolygramApp, ctx: &egui::Context) {
                     if automatic {
                         design::muted(ui, &theme, "Установится сама, когда Polygram освободится.");
                     }
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     if waiting {
                         design::muted(ui, &theme, "Скачивается, затем Polygram перезапустится…");
                     } else {
-                        update = design::primary_button(ui, &theme, "Обновить").clicked();
+                        update = crate::app::controls::main(ui, "Обновить").clicked();
                     }
                 });
         });
@@ -63,13 +63,13 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     if !app.updates.enabled {
         return;
     }
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     let offered = matches!(app.updates.stage, Stage::Available(_) | Stage::Ready(..));
     if offered && !app.updates.install_requested {
-        if design::primary_button(ui, &theme, "Обновить").clicked() {
+        if crate::app::controls::main(ui, "Обновить").clicked() {
             app.request_update(&ui.ctx().clone());
         }
-    } else if app.updates.receiver.is_none() && design::secondary_button(ui, &theme, "Проверить").clicked() {
+    } else if app.updates.receiver.is_none() && crate::app::controls::plain(ui, "Проверить").clicked() {
         app.updates.check_now();
     }
     ui.add_space(12.0);

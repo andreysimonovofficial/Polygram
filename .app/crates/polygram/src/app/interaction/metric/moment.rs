@@ -5,7 +5,8 @@ use egui::{vec2, Sense, Ui};
 use egui_lucide::Lucide;
 use polygram_canvas::modal::MODAL_TEXT_MUTED;
 
-use super::kit::{chip, choice, field, note, row};
+use super::kit::{note, row};
+use crate::app::controls;
 use crate::app::sidebar::style;
 
 const MONTHS: [&str; 12] =
@@ -53,7 +54,7 @@ impl Moment {
         if !whole_day && self.time.is_none() {
             self.set_time(NaiveTime::from_hms_opt(9, 0, 0));
         }
-        if field(ui, &mut self.words, "завтра в 9", style::semibold(22.0)).changed() {
+        if ui.add(controls::field(&mut self.words).font(style::semibold(26.0)).hint_text("завтра в 9")).changed() {
             if let Some((date, time)) = read_words(&self.words, now) {
                 self.date = Some(date);
                 self.month = None;
@@ -71,44 +72,44 @@ impl Moment {
         row(ui, |ui| {
             for (text, days) in [("Сегодня", 0), ("Завтра", 1), ("В понедельник", monday), ("Через неделю", 7)] {
                 let date = today + Days::new(days);
-                if chip(ui, text, self.date == Some(date)) {
+                if controls::tab(ui, text, self.date == Some(date)) {
                     self.set_date(date);
                 }
             }
         });
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 20.0;
+            ui.spacing_mut().item_spacing.x = 24.0;
             ui.vertical(|ui| self.calendar(ui, today));
             ui.vertical(|ui| {
                 if self.time.is_none() {
-                    if chip(ui, "Добавить время", false) {
+                    if controls::tab(ui, "Добавить время", false) {
                         self.set_time(NaiveTime::from_hms_opt(9, 0, 0));
                     }
                     return;
                 }
                 clock(ui, &mut self.time, &mut self.clock);
-                if whole_day && chip(ui, "Без времени", false) {
+                if whole_day && controls::tab(ui, "Без времени", false) {
                     self.set_time(None);
                 }
             });
         });
         if let Some(date) = self.date {
             let time = self.time.map(|time| format!(", {}", show_time(time))).unwrap_or_default();
-            ui.label(egui::RichText::new(show_date(date, today) + &time).font(style::semibold(13.5)));
+            ui.label(egui::RichText::new(show_date(date, today) + &time).font(style::semibold(14.0)));
         }
     }
 
     fn calendar(&mut self, ui: &mut Ui, today: NaiveDate) {
-        const CELL: egui::Vec2 = vec2(38.0, 30.0);
+        const CELL: egui::Vec2 = vec2(38.0, controls::HEIGHT);
         let first = self.month.unwrap_or_else(|| self.date.unwrap_or(today)).with_day(1).unwrap_or(today);
-        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         ui.horizontal(|ui| {
             let title = format!("{} {}", MONTH_TITLES[first.month0() as usize], first.year());
-            let (rect, _) = ui.allocate_exact_size(vec2(CELL.x * 7.0 + 12.0 - 60.0, 28.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(CELL.x * 7.0 + 4.0 * 5.0 - 2.0 * 32.0, 32.0), Sense::hover());
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, title, style::semibold(14.0), egui::Color32::WHITE);
             for (icon, next, name) in [(Lucide::ChevronLeft, false, "Предыдущий месяц"), (Lucide::ChevronRight, true, "Следующий месяц")] {
-                let button = icon_button(ui, icon).on_hover_text(name);
+                let button = controls::icon(ui, icon, name);
                 if button.clicked() {
                     self.month = if next { first.checked_add_months(Months::new(1)) } else { first.checked_sub_months(Months::new(1)) };
                 }
@@ -131,7 +132,7 @@ impl Moment {
                         continue;
                     };
                     let date = first + Days::new(day as u64 - 1);
-                    let cell = super::kit::day(ui, &day.to_string(), self.date == Some(date), CELL);
+                    let cell = controls::day(ui, &day.to_string(), self.date == Some(date), CELL);
                     if date == today && self.date != Some(date) {
                         let dot = cell.rect.center_bottom() - vec2(0.0, 5.0);
                         ui.painter().circle_filled(dot, 1.5, egui::Color32::WHITE);
@@ -145,19 +146,12 @@ impl Moment {
     }
 }
 
-fn icon_button(ui: &mut Ui, icon: Lucide) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(28.0), Sense::click());
-    let color = if response.hovered() { egui::Color32::WHITE } else { MODAL_TEXT_MUTED };
-    polygram_canvas::paint_lucide(ui, rect.shrink(6.0), icon, color);
-    response
-}
-
 /// Время: поле «9:30» и частые часы кнопками. Недописанное время ничего не меняет.
 pub fn clock(ui: &mut Ui, time: &mut Option<NaiveTime>, text: &mut String) {
-    const CELL: egui::Vec2 = vec2(50.0, 28.0);
+    const CELL: egui::Vec2 = vec2(50.0, controls::HEIGHT);
     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
     ui.set_max_width(CELL.x * 3.0 + 8.0);
-    let input = field(ui, text, "9:30", style::mono_medium(18.0));
+    let input = ui.add(controls::field(text).font(style::mono_medium(14.0)).hint_text("9:30"));
     if input.changed() {
         if let Some(read) = read_time(text) {
             *time = Some(read);
@@ -170,7 +164,7 @@ pub fn clock(ui: &mut Ui, time: &mut Option<NaiveTime>, text: &mut String) {
     for hours in [[8, 9, 10], [11, 12, 13], [14, 15, 16], [17, 18, 20]] {
         ui.horizontal(|ui| {
             for value in hours {
-                if choice(ui, &format!("{value:02}"), time.is_some() && hour == value, CELL, style::mono(13.0), None).clicked() {
+                if controls::day(ui, &format!("{value:02}"), time.is_some() && hour == value, CELL).clicked() {
                     picked = NaiveTime::from_hms_opt(value, minute, 0);
                 }
             }
@@ -179,7 +173,7 @@ pub fn clock(ui: &mut Ui, time: &mut Option<NaiveTime>, text: &mut String) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         for value in [0, 15, 30] {
-            if choice(ui, &format!(":{value:02}"), time.is_some() && minute == value, CELL, style::mono(13.0), None).clicked() {
+            if controls::day(ui, &format!(":{value:02}"), time.is_some() && minute == value, CELL).clicked() {
                 picked = NaiveTime::from_hms_opt(hour, value, 0);
             }
         }

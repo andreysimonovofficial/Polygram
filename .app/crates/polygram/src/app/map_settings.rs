@@ -13,7 +13,7 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
             app.canvas.set_background(Some(color));
         }
         design::label(ui, &theme, "Цвет фона");
-        if app.canvas.background().is_some() && design::secondary_button(ui, &theme, "Вернуть обычный").clicked() {
+        if app.canvas.background().is_some() && crate::app::controls::plain(ui, "Вернуть обычный").clicked() {
             app.canvas.set_background(None);
         }
     });

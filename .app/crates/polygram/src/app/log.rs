@@ -205,12 +205,8 @@ impl LogState {
     /// Отрисовать боковую панель лога.
     pub fn render_sidebar(&mut self, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
-            ui.heading("Лог");
-            ui.separator();
-
-            // Флаг «Активировать лог».
             let mut enabled = self.enabled;
-            if crate::app::controls::checkbox(ui, &mut enabled, "Активировать лог").changed() {
+            if crate::app::controls::checkbox(ui, &mut enabled, "Записывать действия").changed() {
                 self.enabled = enabled;
                 if enabled {
                     self.log(
@@ -225,7 +221,7 @@ impl LogState {
                 }
             }
 
-            ui.separator();
+            ui.add_space(8.0);
 
             // Область лога со скроллбаром, на всю высоту панели.
             let mut user_scrolled = false;

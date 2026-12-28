@@ -174,8 +174,8 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
     design::section_title(ui, &theme, "Копии в интернете");
     if !app.claude.links.account.signed_in() {
         design::muted(ui, &theme, "Карта восстановится, даже если пропадут все компьютеры. Сначала войдите через Google.");
-        ui.add_space(6.0);
-        if design::secondary_button(ui, &theme, "Войти").clicked() {
+        ui.add_space(8.0);
+        if crate::app::controls::plain(ui, "Войти").clicked() {
             app.open_settings(Section::Accounts);
         }
         return;
@@ -211,7 +211,7 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
                     design::muted(ui, &theme, &copy.device);
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if design::secondary_button(ui, &theme, "Восстановить").clicked() {
+                    if crate::app::controls::plain(ui, "Восстановить").clicked() {
                         cloud.confirm = Some(copy.clone());
                     }
                 });
@@ -219,12 +219,12 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
             ui.separator();
         });
     }
-    if cloud.copies.len() > shown && design::secondary_button(ui, &theme, "Показать все").clicked() {
+    if cloud.copies.len() > shown && crate::app::controls::plain(ui, "Показать все").clicked() {
         cloud.show_all = true;
     }
     if !enabled && !cloud.copies.is_empty() && !busy {
         let text = if cloud.confirm_clear { "Точно удалить все? Вернуть их нельзя" } else { "Удалить копии из интернета" };
-        if design::secondary_button(ui, &theme, text).clicked() {
+        if crate::app::controls::plain(ui, text).clicked() {
             if cloud.confirm_clear {
                 if let Some(api) = app.claude.links.account.api() {
                     let clear = move || Answer::Listed(api.backup("clear", &json!({})).and_then(|_| list(&api)));
@@ -248,7 +248,7 @@ fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(design::window_frame(&theme))
         .show(ctx, |ui| {
             ui.set_width(420.0);
-            egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
                 design::window_title(ui, &theme, "Восстановить карту из интернета");
                 ui.add_space(12.0);
                 let text = format!(
@@ -257,12 +257,12 @@ fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
                     copy.time()
                 );
                 ui.add(egui::Label::new(text).wrap());
-                ui.add_space(18.0);
+                ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    if design::primary_button(ui, &theme, "Восстановить").clicked() {
+                    if crate::app::controls::main(ui, "Восстановить").clicked() {
                         answer = Some(true);
                     }
-                    if design::secondary_button(ui, &theme, "Отмена").clicked() {
+                    if crate::app::controls::plain(ui, "Отмена").clicked() {
                         answer = Some(false);
                     }
                 });

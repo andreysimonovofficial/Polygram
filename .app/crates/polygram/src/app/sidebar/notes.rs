@@ -93,6 +93,8 @@ pub struct Notes {
     /// Поставить курсор в текст открытой заметки.
     pub(super) focus: bool,
     pub(super) title_input: String,
+    /// Открытая заметка начинается с заголовка, равного её названию.
+    pub(super) title_in_text: bool,
     /// Заметка, которую сейчас набирают; `writing_now` ставит редактор в каждом кадре.
     writing: Option<String>,
     pub(super) writing_now: Option<String>,
@@ -260,6 +262,9 @@ impl Notes {
 
     pub fn show(&mut self, id: &str) {
         self.title_input = self.get(id).filter(|note| !note.untitled()).map(|note| note.title.clone()).unwrap_or_default();
+        self.title_in_text = self.get(id).is_some_and(|note| {
+            note.text.trim_start().lines().next().and_then(|line| line.strip_prefix("# ")).is_some_and(|line| line.trim() == note.title.trim())
+        });
         self.open = Some(id.to_owned());
         self.focus = false;
         self.confirm_delete = false;

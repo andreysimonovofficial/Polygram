@@ -53,8 +53,7 @@ impl Canvas {
                 .objects
                 .iter()
                 .filter(|candidate| {
-                    candidate.kind == NodeKind::Process
-                        && candidate.parent.as_ref() == Some(&object.id)
+                    candidate.parent.as_ref() == Some(&object.id)
                 })
                 .count();
             crate::paint_department_frame(
@@ -122,8 +121,7 @@ impl Canvas {
                 .objects
                 .iter()
                 .filter(|candidate| {
-                    candidate.kind == NodeKind::Process
-                        && candidate.parent.as_ref() == Some(&object.id)
+                    candidate.parent.as_ref() == Some(&object.id)
                 })
                 .count();
             crate::paint_department_frame(

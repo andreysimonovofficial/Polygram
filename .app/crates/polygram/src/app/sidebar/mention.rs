@@ -112,7 +112,7 @@ pub fn show_menu(
             Frame::new()
                 .fill(style::PAUSE_BG)
                 .stroke(Stroke::new(1.0, style::BORDER))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::same(4))
                 .show(ui, |ui| {
                     ui.set_width((composer.width() - 10.0).max(0.0));
@@ -126,7 +126,7 @@ pub fn show_menu(
                             ui,
                             rect.shrink2(Vec2::new(10.0, 0.0)),
                             NO_TARGETS,
-                            style::regular(12.5),
+                            style::regular(12.0),
                             style::TEXT_DIM,
                         );
                         return;
@@ -197,7 +197,7 @@ fn menu_row(
             egui::pos2(rect.right() - 10.0, rect.bottom()),
         ),
         name,
-        style::regular(12.5),
+        style::regular(12.0),
         color,
     );
     response

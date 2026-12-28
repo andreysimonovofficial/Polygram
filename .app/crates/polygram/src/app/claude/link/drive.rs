@@ -154,9 +154,9 @@ pub(super) fn render_drive_row(app: &mut PolygramApp, ui: &mut Ui) {
     let about = if linked { "Копии заметок сохраняются сами" } else { "Копии заметок. Тот же аккаунт Google, отдельное разрешение" };
     choice(ui, &theme, "Google Диск", about, false, |ui| {
         if linked {
-            open = design::secondary_button(ui, &theme, "Копии").clicked();
+            open = crate::app::controls::plain(ui, "Копии").clicked();
         } else {
-            allow = design::secondary_button(ui, &theme, "Разрешить").clicked();
+            allow = crate::app::controls::plain(ui, "Разрешить").clicked();
         }
     });
     let links = &mut app.claude.links;
@@ -177,8 +177,8 @@ pub(crate) fn render_drive(app: &mut PolygramApp, ui: &mut Ui) {
     design::section_title(ui, &theme, "Заметки на Google Диске");
     if !app.claude.links.account.signed_in() {
         design::muted(ui, &theme, "Заметки не пропадут, даже если сломается компьютер. Сначала войдите через Google.");
-        ui.add_space(6.0);
-        if design::secondary_button(ui, &theme, "Войти").clicked() {
+        ui.add_space(8.0);
+        if crate::app::controls::plain(ui, "Войти").clicked() {
             app.open_settings(Section::Accounts);
         }
         return;
@@ -204,20 +204,20 @@ pub(crate) fn render_drive(app: &mut PolygramApp, ui: &mut Ui) {
     let Some(api) = api else { return };
     ui.horizontal_wrapped(|ui| {
         if !linked {
-            if design::primary_button(ui, &theme, "Подключить Google Диск").clicked() && !busy {
+            if crate::app::controls::main(ui, "Подключить Google Диск").clicked() && !busy {
                 drive.link(api);
             }
             return;
         }
         let folder = drive.folder.clone();
-        if !folder.is_empty() && design::secondary_button(ui, &theme, "Открыть на Диске").clicked() {
+        if !folder.is_empty() && crate::app::controls::plain(ui, "Открыть на Диске").clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://drive.google.com/drive/folders/{folder}")));
         }
-        if design::secondary_button(ui, &theme, "Вернуть заметки").clicked() && !busy {
+        if crate::app::controls::plain(ui, "Вернуть заметки").clicked() && !busy {
             let opened = drive.opener(api.clone());
             drive.start(move || Answer::Listed(opened().and_then(|disk| disk.copies().map_err(|error| error.text()))));
         }
-        if design::secondary_button(ui, &theme, "Отключить").clicked() && !busy {
+        if crate::app::controls::plain(ui, "Отключить").clicked() && !busy {
             drive.start(move || Answer::Closed(api.drive("unlink").map(|_| ())));
         }
     });
@@ -235,7 +235,7 @@ fn render_return(app: &mut PolygramApp, ctx: &egui::Context) {
         .frame(design::window_frame(&theme))
         .show(ctx, |ui| {
             ui.set_width(460.0);
-            egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
                 design::window_title(ui, &theme, "Вернуть заметки с Google Диска");
                 ui.add_space(12.0);
                 let text = if copies.is_empty() { "На Диске пока нет копий заметок." } else { "Вернутся заметки, которых здесь нет. Нынешние не изменятся." };
@@ -246,18 +246,18 @@ fn render_return(app: &mut PolygramApp, ctx: &egui::Context) {
                         ui.push_id(&copy.id, |ui| {
                             ui.horizontal(|ui| {
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if design::primary_button(ui, &theme, "Вернуть").clicked() {
+                                    if crate::app::controls::main(ui, "Вернуть").clicked() {
                                         chosen = Some(copy.id.clone());
                                     }
                                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.add(egui::Label::new(&copy.name).truncate()));
                                 });
                             });
                         });
-                        ui.add_space(6.0);
+                        ui.add_space(8.0);
                     }
                 });
                 ui.add_space(12.0);
-                closed = design::secondary_button(ui, &theme, "Закрыть").clicked();
+                closed = crate::app::controls::plain(ui, "Закрыть").clicked();
             });
         });
     if closed || chosen.is_some() {
