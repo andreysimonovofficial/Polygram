@@ -29,6 +29,8 @@ Compression=lzma2/max
 SolidCompression=yes
 ; Закрытием Polygram управляет код ниже, чтобы карта успела сохраниться.
 CloseApplications=no
+; Галочка автозапуска показывает настоящее состояние, а не прошлый выбор в установщике.
+UsePreviousTasks=no
 
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -39,6 +41,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 ru.CloseFirst=Закройте Polygram и запустите установку снова. Карта сохранится.
 uk.CloseFirst=Закрийте Polygram і запустіть встановлення знову. Карта збережеться.
 en.CloseFirst=Close Polygram and run the installer again. Your map will be kept.
+ru.Autostart=Запускать Polygram вместе с Windows
+uk.Autostart=Запускати Polygram разом із Windows
+en.Autostart=Start Polygram with Windows
+
+[Tasks]
+; При первой установке галочка стоит. При повторной она такая, как сейчас в настройках Polygram.
+Name: "autostart"; Description: "{cm:Autostart}"; Check: AutostartOffered(True)
+Name: "autostartkeptoff"; Description: "{cm:Autostart}"; Flags: unchecked; Check: AutostartOffered(False)
 
 [InstallDelete]
 ; Файлы прошлой версии Python не должны смешиваться с новыми.
@@ -52,7 +62,9 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{userprograms}\Polygram"; Filename: "{app}\polygram.exe"; IconFilename: "{app}\polygram.ico"
 
 [Registry]
-; Автозапуск включает сам Polygram; удаление программы убирает и его.
+; Обновление автозапуск не меняет: его уже выбрали в установщике или в настройках. Удаление программы убирает и запись.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Polygram"; ValueData: """{app}\polygram.exe"" --minimized"; Tasks: autostart autostartkeptoff
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Polygram"; Flags: deletevalue; Tasks: not (autostart or autostartkeptoff); Check: not IsUpdate
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Polygram"; Flags: uninsdeletevalue
 
 [Run]
@@ -64,9 +76,25 @@ Type: filesandordirs; Name: "{app}\voice"
 Type: files; Name: "{app}\*.old"
 
 [Code]
+var
+  AutostartWasOff: Boolean;
+
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:POLYGRAMUPDATE|0}') = '1';
+end;
+
+{ Запоминается до копирования файлов, пока видно, стоял ли Polygram раньше. }
+function InitializeSetup: Boolean;
+begin
+  AutostartWasOff := FileExists(ExpandConstant('{localappdata}\Programs\Polygram\polygram.exe'))
+    and not RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Polygram');
+  Result := True;
+end;
+
+function AutostartOffered(Checked: Boolean): Boolean;
+begin
+  Result := not IsUpdate and (AutostartWasOff <> Checked);
 end;
 
 function LaunchAfterInstall: Boolean;
