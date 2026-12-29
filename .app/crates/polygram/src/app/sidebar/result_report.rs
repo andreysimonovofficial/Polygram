@@ -237,12 +237,22 @@ impl PolygramApp {
         })?;
 
         let session = text("source_session").filter(|id| !id.is_empty());
+        // Отдел сдаёт Процесс, который выполняет сам: результатом станет ответ, который он сейчас пишет.
+        let handed = source.and_then(|source| {
+            let id = session.map(str::to_owned).or_else(|| self.sidebar.running_request_session(source))?;
+            let session = self.sidebar.session(source, &id).filter(|session| session.status.is_open())?;
+            session.own_work().filter(|link| link.target_id == process_id).map(|link| link.session_id.clone())
+        });
+        if let Some(session_id) = &handed {
+            self.sidebar.reopen_session(process_id, session_id);
+        }
+        let by_worker = handed.is_some() || source == Some(process_id);
         let own = session.filter(|id| source == Some(process_id) && self.sidebar.session(process_id, id).is_some());
-        if let Some(session_id) = own.map(str::to_owned).or_else(|| self.sidebar.running_request_session(process_id)) {
+        if let Some(session_id) = handed.or_else(|| own.map(str::to_owned)).or_else(|| self.sidebar.running_request_session(process_id)) {
             if source.is_none() {
                 return Err("Процесс сейчас отвечает. Укажите source_id того, кто отмечает результат.".to_owned());
             }
-            if source == Some(process_id) {
+            if by_worker {
                 self.sidebar.pending_results.retain(|pending| pending.session_id != session_id);
                 self.sidebar.pending_results.push(PendingResult { session_id, by, report });
                 return Ok(json!({

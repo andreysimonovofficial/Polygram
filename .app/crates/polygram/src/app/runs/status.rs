@@ -8,7 +8,7 @@ use crate::app::{
     sidebar::{
         result_report::with_unit,
         sessions::{SessionInitiator, SessionStatus},
-        state::{ChatWidget, NodeEntityKind},
+        state::ChatWidget,
     },
     PolygramApp,
 };
@@ -47,13 +47,18 @@ fn when(moment: DateTime<Utc>, now: DateTime<Utc>) -> String {
 impl PolygramApp {
     pub(crate) fn run_line(&self, process_id: &str) -> Option<RunLine> {
         let process = self.canvas.objects.iter().find(|object| object.id == process_id)?;
+        let line = |state, text: String| Some(RunLine { text, state });
+        if let (Some(id), Some(_)) = (self.executor_of(process_id), self.sidebar.running_start(process_id)) {
+            let department = self.person_name(&id).unwrap_or_default();
+            let text = if self.executor_asks(process_id) { format!("Отдел «{department}» ждёт Вашего ответа в своём чате") } else { format!("Выполняет отдел «{department}»") };
+            return line(RunState::Working, text);
+        }
         if process.kind != NodeKind::Process
             || process.requests.is_empty()
-            || self.sidebar.node_entity(process_id) != NodeEntityKind::Agent
+            || !self.runs_by_agent(process_id)
         {
             return None;
         }
-        let line = |state, text: String| Some(RunLine { text, state });
         if let Some(status) = self.sidebar.running_start(process_id) {
             let waits = status == SessionStatus::AwaitingHuman;
             return line(RunState::Working, if waits { "Ждёт Вашего ответа" } else { "Работает…" }.to_owned());
@@ -66,6 +71,9 @@ impl PolygramApp {
         }
         if self.is_object_paused(process_id) {
             return line(RunState::PausedAbove, "На паузе вместе с отделом".to_owned());
+        }
+        if self.waits_for_executor(process_id) {
+            return line(RunState::Waiting, "Начнёт, когда отдел закончит другой процесс".to_owned());
         }
         let last = self.sidebar.last_start(process_id);
         if last.is_some_and(|session| session.status == SessionStatus::Error) {
@@ -126,7 +134,9 @@ impl PolygramApp {
         let sessions = self.sidebar.chat_sessions(id);
         let open = |wanted| sessions.iter().any(|session| session.status == wanted);
         let paused = self.is_object_paused(id);
-        let state = if open(SessionStatus::Running) {
+        let state = if self.executor_asks(id) {
+            "waiting_for_person"
+        } else if open(SessionStatus::Running) {
             "running"
         } else if open(SessionStatus::AwaitingHuman) {
             "waiting_for_person"
@@ -161,6 +171,7 @@ impl PolygramApp {
             "name": name,
             "state": state,
             "paused": paused,
+            "done_by_department": self.executor_of(id),
             "starts_by_itself": self.run_line(id).is_some_and(|line| line.state != RunState::NoResult),
             "has_result": self.has_result(id),
             "waits_for": self.start_condition(id),

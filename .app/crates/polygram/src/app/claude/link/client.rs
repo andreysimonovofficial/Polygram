@@ -174,7 +174,8 @@ impl Remote {
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
                 "autopilot": request.autopilot, "allowed": request.allowed, "connections": request.connections, "decision": request.decision,
-                "budget": request.budget, "own_folder": request.own_folder, "from_user": request.from_user, "session": request.chat_session,
+                "budget": request.budget, "own_folder": request.own_folder, "from_user": request.from_user,
+            "alone": request.alone, "session": request.chat_session,
             });
             if self.insist(stopped, &command, None)?.is_none() {
                 return Ok(());

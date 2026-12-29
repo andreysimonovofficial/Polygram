@@ -76,12 +76,14 @@ impl PolygramApp {
             ids.insert(parent.to_owned());
         }
         if source.kind == NodeKind::Department {
+            // Процесс, который Отдел выполняет сам, вернул бы задачу ему же.
             ids.extend(
                 objects
                     .iter()
                     .filter(|object| {
                         matches!(object.kind, NodeKind::Department | NodeKind::Process)
                             && object.parent.as_deref() == Some(source_id)
+                            && self.executor_of(&object.id).is_none()
                     })
                     .map(|object| object.id.clone()),
             );
@@ -209,7 +211,7 @@ impl PolygramApp {
         let mut reply_queued = false;
         let mut reply_error: Option<String> = None;
         if target.kind != SidebarTargetKind::Poly
-            && self.sidebar.node_entity(target_id) == NodeEntityKind::Agent
+            && !self.sidebar.node_entity(target_id).is_person()
         {
             match self.queue_node_agent_reply(target_id, hop) {
                 Ok(queued) => reply_queued = queued,
@@ -228,6 +230,9 @@ impl PolygramApp {
     /// Исполнитель закончил задачу: ответ возвращается в сессию, откуда она пришла,
     /// и там начинается следующий ход. Номер передачи от возврата не растёт.
     pub(crate) fn return_answer(&mut self, worker_id: &str, session_id: &str) {
+        if self.deliver_work(worker_id, session_id) {
+            return;
+        }
         let Some(session) = self.sidebar.session(worker_id, session_id) else { return };
         let (SessionInitiator::Node { .. }, Some(link), false) =
             (&session.initiator, session.source.clone(), session.status.is_open())
@@ -267,7 +272,7 @@ impl PolygramApp {
                 Vec::new(),
                 SessionStatus::Done,
             );
-        } else if link.target_id == AGENT_ROOT_ID || self.sidebar.node_entity(&link.target_id) == NodeEntityKind::Agent {
+        } else if link.target_id == AGENT_ROOT_ID || !self.sidebar.node_entity(&link.target_id).is_person() {
             // Ошибка запуска видна в чате.
             let _ = self.queue_node_agent_reply(&link.target_id, hop);
         }
@@ -392,7 +397,7 @@ impl PolygramApp {
     }
 
     /// План и факт каждого показателя Процесса.
-    fn metric_lines(&self, process: &ObjectGeom) -> String {
+    pub(super) fn metric_lines(&self, process: &ObjectGeom) -> String {
         let hierarchy = self.engine.hierarchy();
         let mut lines = String::new();
         for entry in process.requests.iter().chain(&process.results) {
@@ -465,7 +470,7 @@ impl PolygramApp {
                     node_kind_title(child.kind),
                     child.name,
                     child.id,
-                    child.status
+                    if self.executor_of(&child.id).is_some() { format!("{}. Выполняешь ты сам", child.status) } else { child.status.clone() }
                 ));
                 // Без чисел своих Процессов Отдел судил бы о работе по словам исполнителей.
                 if let Some(process) = objects.iter().find(|object| object.id == child.id && object.kind == NodeKind::Process) {

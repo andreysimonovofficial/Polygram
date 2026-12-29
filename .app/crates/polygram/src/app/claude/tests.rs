@@ -61,6 +61,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         budget: None,
         before: None,
         own_folder: String::new(),
+        alone: false,
     }
 }
 
@@ -116,6 +117,8 @@ fn command_never_bypasses_permissions_and_keeps_the_agent_in_its_room() {
         request.from_user = false;
         let routed = super::run::arguments(&request, &Start::New, Path::new("rules.txt"));
         assert!(routed.windows(2).any(|pair| pair == ["--disallowedTools", "mcp__polygram__set_description"]));
+        let alone = super::run::arguments(&Request { alone: true, ..request.clone() }, &Start::New, Path::new("rules.txt"));
+        assert!(alone.windows(2).any(|pair| pair == ["--disallowedTools", "mcp__polygram__set_description,Task,Agent"]));
         assert!(!arguments.iter().any(|argument| argument.contains("bypass") || argument.contains("dangerously")));
         assert!(arguments.windows(2).any(|pair| pair == ["--permission-prompts", "none"]));
         assert!(arguments.windows(2).any(|pair| pair == ["--resume", "old"]));

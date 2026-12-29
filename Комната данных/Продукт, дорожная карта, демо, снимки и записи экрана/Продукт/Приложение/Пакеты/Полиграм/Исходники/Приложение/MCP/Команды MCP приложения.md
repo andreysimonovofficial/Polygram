@@ -22,7 +22,7 @@
 
 `configure_model` принимает capability text/image/video/voice и provider gemini/litellm, выбирает model и необязательный base_url, сохраняет без автоматического выбора.
 
-`configure_node` меняет у Отдела или Процесса исполнителя (`me` — пользователь, `agent` — агент, `human` — другой человек), собственную модель и признак `accepts_calls` (принимает ли узел звонки) и возвращает действующую модель, провайдера и её источник: `node`, `node_type` или `application`. `configure_node_models` задаёт модели по умолчанию для Отделов и Процессов.
+`configure_node` меняет у Отдела или Процесса исполнителя (`me` — пользователь, `agent` — агент, `human` — другой человек, `department` — Отдел сам выполняет свой Процесс), собственную модель и признак `accepts_calls` (принимает ли узел звонки) и возвращает действующую модель, провайдера и её источник: `node`, `node_type` или `application`. `configure_node_models` задаёт модели по умолчанию для Отделов и Процессов.
 
 `control_execution` принимает start/pause/resume (прежние retry, single_cycle и pause_toggle тоже понимает) и возвращает сообщение и состояние Процессов.
 

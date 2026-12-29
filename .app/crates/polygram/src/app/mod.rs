@@ -22,6 +22,7 @@ mod chat_actions;
 mod claude;
 mod connection;
 mod controls;
+mod department_work;
 mod conversation;
 mod departments;
 mod design;

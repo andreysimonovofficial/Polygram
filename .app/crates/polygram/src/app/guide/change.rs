@@ -186,6 +186,7 @@ impl PolygramApp {
             Setting::Executor => match config.entity {
                 NodeEntityKind::Me => "me",
                 NodeEntityKind::Human => "human",
+                NodeEntityKind::Department => "department",
                 NodeEntityKind::Agent if config.claude.enabled => "claude",
                 NodeEntityKind::Agent => "agent",
             }
@@ -228,8 +229,12 @@ impl PolygramApp {
             }
             Setting::VoiceMode if matches!(value, "local" | "gemini") => value.to_owned(),
             Setting::VoiceMode => return Err("Режим разговора: gemini или local.".to_owned()),
+            Setting::Executor if value == "department" => {
+                self.check_executor(node, NodeEntityKind::Department)?;
+                value.to_owned()
+            }
             Setting::Executor if matches!(value, "me" | "human" | "agent" | "claude") => value.to_owned(),
-            Setting::Executor => return Err("Кто отвечает: me, human, agent или claude.".to_owned()),
+            Setting::Executor => return Err("Кто отвечает: me, human, agent, claude или department (отдел, в котором лежит процесс).".to_owned()),
             Setting::Workplace if value == "here" => value.to_owned(),
             Setting::Workplace if value == "server" => {
                 self.claude.first_server().ok_or("Ни один компьютер не отмечен сервером. Это делает человек: настройки, «Устройства».")?;
@@ -263,6 +268,7 @@ impl PolygramApp {
             Setting::Executor => match value {
                 "me" => "Вы",
                 "human" => "другой человек",
+                "department" => "отдел, в котором лежит процесс",
                 "claude" => "Claude Code",
                 _ => "агент для разговора",
             }

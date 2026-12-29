@@ -210,6 +210,9 @@ pub struct Request {
     /// Имя собственной папки узла в обычной папке агентов.
     #[serde(default)]
     own_folder: String,
+    /// Отдел выполняет свой Процесс сам, без помощников.
+    #[serde(default)]
+    alone: bool,
 }
 
 /// Одно место из трёх всегда свободно для человека: работы, которые агенты начали сами,
@@ -400,6 +403,7 @@ impl PolygramApp {
             started: false,
             again: false,
             decision,
+            alone: self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.own_work().is_some()),
         };
         // Ответ на вопрос агента раньше всего, что ждёт в этой сессии.
         if request.decision.is_some() {

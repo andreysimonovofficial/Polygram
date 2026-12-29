@@ -438,10 +438,17 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
             "--allowedTools".to_owned(),
             tools.to_owned(),
         ]);
-        if !request.from_user {
-            // Чужая задача не меняет правила, по которым агент живёт.
-            arguments.extend(["--disallowedTools".to_owned(), "mcp__polygram__set_description".to_owned()]);
-        }
+    }
+    let mut denied = Vec::new();
+    if request.map && !request.from_user {
+        // Чужая задача не меняет правила, по которым агент живёт.
+        denied.push("mcp__polygram__set_description");
+    }
+    if request.alone {
+        denied.extend(["Task", "Agent"]);
+    }
+    if !denied.is_empty() {
+        arguments.extend(["--disallowedTools".to_owned(), denied.join(",")]);
     }
     match start {
         Start::Continue(session) => arguments.extend(["--resume".to_owned(), session.clone()]),

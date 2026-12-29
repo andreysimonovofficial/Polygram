@@ -14,7 +14,7 @@ use crate::app::{
     sidebar::{
         result_report::{with_unit, NO_RESULT},
         sessions::SessionLink,
-        state::{ChatWidget, NodeEntityKind},
+        state::ChatWidget,
     },
     PolygramApp,
 };
@@ -87,13 +87,13 @@ impl PolygramApp {
                 continue;
             }
             if before.is_some_and(|before| became_ready(before, &now)) {
-                if self.sidebar.node_entity(&process_id) == NodeEntityKind::Agent {
+                if self.runs_by_agent(&process_id) {
                     // Начнёт сам, как только человек укажет Результат.
                     if !self.has_result(&process_id) {
                         continue;
                     }
                     // Изменение не теряется: работа начнётся после паузы или после идущей работы.
-                    if self.is_object_paused(&process_id) || self.sidebar.running_start(&process_id).is_some() {
+                    if self.is_object_paused(&process_id) || self.sidebar.running_start(&process_id).is_some() || self.executor_is_busy(&process_id) {
                         continue;
                     }
                     if self.too_many_runs(&process_id) {
@@ -147,7 +147,7 @@ impl PolygramApp {
 
     /// Начинает работу Процесса в чистой сессии.
     pub(super) fn start_process(&mut self, process_id: &str) -> Result<(), String> {
-        if self.sidebar.node_entity(process_id) != NodeEntityKind::Agent {
+        if !self.runs_by_agent(process_id) {
             return Err("Этот процесс выполняет человек, а не агент.".to_owned());
         }
         if !self.has_result(process_id) {
@@ -155,6 +155,9 @@ impl PolygramApp {
         }
         if self.sidebar.running_start(process_id).is_some() {
             return Err("Процесс уже работает.".to_owned());
+        }
+        if self.executor_is_busy(process_id) {
+            return Err("Отдел сейчас выполняет другой процесс. Дождитесь, когда он закончит.".to_owned());
         }
         let ready = self.request_ready(process_id);
         // Наступившее время израсходовано: следующий запуск — в следующий раз.
@@ -191,6 +194,27 @@ impl PolygramApp {
         Ok(())
     }
 
+    /// Процессы, чьи Результаты питают Запрос этого Процесса.
+    pub(crate) fn producers(&self, process_id: &str) -> Vec<String> {
+        let hierarchy = self.engine.hierarchy();
+        let mut producers = Vec::new();
+        for entry in self.requests(process_id) {
+            for edge in hierarchy.in_entries(entry) {
+                let owner = entry_owner(hierarchy, hierarchy.edge(edge).from);
+                if owner != process_id && !producers.contains(&owner) {
+                    producers.push(owner);
+                }
+            }
+        }
+        producers
+    }
+
+    /// Начать пора, но Отдел занят другим своим Процессом.
+    pub(super) fn waits_for_executor(&self, process_id: &str) -> bool {
+        self.executor_is_busy(process_id)
+            && self.runs.data.seen.get(process_id).is_some_and(|before| became_ready(before, &self.seen_now(process_id)))
+    }
+
     /// Задание: значения Запроса с единицами и последние результаты процессов, которые его питают.
     fn start_words(&self, process_id: &str, ready: bool) -> (String, Vec<ChatWidget>, Option<SessionLink>) {
         let (hierarchy, values) = (self.engine.hierarchy(), self.engine.values());
@@ -199,7 +223,6 @@ impl PolygramApp {
         };
         let mut text = if ready { "Запрос готов, начинай работу." } else { "Человек запустил работу." }.to_owned();
         let process = self.canvas.objects.iter().find(|object| object.id == process_id);
-        let mut producers = Vec::new();
         for entry in process.into_iter().flat_map(|object| &object.requests) {
             let ix = EntryIx(entry.ix);
             let unit = &hierarchy.metric_def(hierarchy.object_metric(ix).metric_def).unit;
@@ -210,15 +233,9 @@ impl PolygramApp {
                 (false, false) => format!("{} (нужно {})", with_unit(value, unit), with_unit(required, unit)),
             };
             text.push_str(&format!("\n- {}: {}", entry.title, shown.trim()));
-            for edge in hierarchy.in_entries(ix) {
-                let owner = entry_owner(hierarchy, hierarchy.edge(edge).from);
-                if owner != process_id && !producers.contains(&owner) {
-                    producers.push(owner);
-                }
-            }
         }
         let (mut widgets, mut source) = (Vec::new(), None);
-        for producer in producers {
+        for producer in self.producers(process_id) {
             let Some(message) = self.last_result(&producer) else { continue };
             let mut words: String = message.text.chars().take(PREVIOUS_LIMIT).collect();
             if words.len() < message.text.len() {

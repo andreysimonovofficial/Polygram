@@ -355,6 +355,7 @@ fn configure_node(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     let mut config = app.sidebar.node_config(object_id);
     if let Some(entity) = optional_str(params, "entity")? {
         config.entity = NodeEntityKind::from_code(&entity)?;
+        app.check_executor(object_id, config.entity)?;
     }
     if let Some(model) = optional_str(params, "model")? {
         config.model = model.trim().to_owned();

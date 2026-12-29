@@ -57,6 +57,8 @@ pub enum SessionInitiator {
     Meeting {
         name: String,
     },
+    /// Отдел сам выполняет свой Процесс; какой именно, хранит `source`.
+    Work { name: String },
     /// Служебные уведомления вне цикла.
     System,
     /// Переписка, существовавшая до появления сессий.
@@ -70,6 +72,7 @@ impl SessionInitiator {
             Self::Voice => "Вы, голосом".to_owned(),
             Self::Node { name } => format!("Узел «{name}»"),
             Self::Meeting { name } => format!("Совещание «{name}»"),
+            Self::Work { name } => format!("Процесс «{name}»"),
             Self::Production => "Готовый Запрос".to_owned(),
             Self::System => "Система".to_owned(),
             Self::Legacy => "Прежняя переписка".to_owned(),
@@ -86,6 +89,17 @@ pub struct SessionLink {
 
 /// Ответ на задачу другого узла.
 pub struct Answer {
+    pub text: String,
+    pub event_id: String,
+    pub widgets: Vec<ChatWidget>,
+    pub hop: u8,
+}
+
+/// Процесс, который Отдел выполняет сам.
+pub struct Work {
+    pub name: String,
+    /// Описание и показатели Процесса: в сессии они нужны один раз.
+    pub brief: String,
     pub text: String,
     pub event_id: String,
     pub widgets: Vec<ChatWidget>,
@@ -147,6 +161,11 @@ pub struct ChatSession {
 impl ChatSession {
     pub fn label(&self) -> String {
         format!("Сессия {}", self.number)
+    }
+
+    /// Сессия Процесса, которую Отдел выполняет сам.
+    pub fn own_work(&self) -> Option<&SessionLink> {
+        self.source.as_ref().filter(|_| matches!(self.initiator, SessionInitiator::Work { .. }))
     }
 
     pub fn of_meeting(&self) -> bool {
@@ -256,7 +275,7 @@ impl SidebarState {
         self.chat_sessions(target_id)
             .iter()
             .rev()
-            .filter(|session| matches!(session.initiator, SessionInitiator::Node { .. } | SessionInitiator::Production))
+            .filter(|session| matches!(session.initiator, SessionInitiator::Node { .. } | SessionInitiator::Work { .. } | SessionInitiator::Production))
             .filter(|session| except != Some(&session.id))
             .take(LAST_WORKS)
             .map(|session| {
@@ -410,6 +429,45 @@ impl SidebarState {
         message.hop = answer.hop;
         self.push_message(&link.target_id, message);
         true
+    }
+
+    /// Отдел берётся за свой Процесс. Та же работа и следующий связанный Процесс продолжают прежнюю сессию,
+    /// новый круг начинается с чистой.
+    pub fn append_work(&mut self, target_id: &str, link: SessionLink, producers: &[String], work: Work) -> String {
+        let messages = self.chats.get(target_id).map_or(&[][..], Vec::as_slice);
+        let served = |session: &str| {
+            messages.iter().any(|message| message.session_id.as_deref() == Some(session) && message.source_id.as_deref() == Some(&link.target_id))
+        };
+        let works = || self.chat_sessions(target_id).iter().rev().filter_map(|session| Some((session, session.own_work()?)));
+        let same = works().find(|(_, own)| **own == link).map(|(session, _)| session.id.clone());
+        let known = same.is_some();
+        let chain = || {
+            works().next().filter(|(session, own)| !session.status.is_open() && producers.contains(&own.target_id) && !served(&session.id)).map(|(session, _)| session.id.clone())
+        };
+        let session_id = match same.or_else(chain) {
+            Some(id) => {
+                self.reopen_session(target_id, &id);
+                id
+            }
+            None => self.push_session(target_id, SessionInitiator::Work { name: work.name.clone() }, session_title(&work.name, &[]), SessionStatus::Running),
+        };
+        let human = self.node_entity(target_id).is_person();
+        let source_id = link.target_id.clone();
+        if let Some(session) = self.session_mut(target_id, &session_id) {
+            session.source = Some(link);
+            if human {
+                session.status = SessionStatus::AwaitingHuman;
+            }
+        }
+        let text = if known { work.text } else { format!("{}\n{}", work.brief, work.text) };
+        let mut message = SidebarMessage::new(MessageRole::User, text, &session_id);
+        message.event_id = Some(work.event_id);
+        message.widgets = work.widgets;
+        message.source_id = Some(source_id);
+        message.source_name = Some(work.name);
+        message.hop = work.hop;
+        self.push_message(target_id, message);
+        session_id
     }
 
     /// Сколько ответов подряд агент разобрал без человека.
@@ -872,6 +930,14 @@ impl SidebarState {
 
     /// После перезапуска запросы к моделям не продолжаются, кроме тех, что ждут в `waiting`.
     pub fn interrupt_running_sessions(&mut self, waiting: &[String]) -> bool {
+        // Процесс ждёт свой Отдел, а работа Отдела продолжится сама или после ответа человека.
+        let handed: Vec<SessionLink> = self
+            .sessions
+            .values()
+            .flatten()
+            .filter(|session| session.status == SessionStatus::AwaitingHuman || waiting.contains(&session.id))
+            .filter_map(|session| session.own_work().cloned())
+            .collect();
         let interrupted: Vec<(String, String)> = self
             .sessions
             .iter()
@@ -882,6 +948,7 @@ impl SidebarState {
                         session.status == SessionStatus::Running
                             && session.device.is_empty()
                             && !waiting.contains(&session.id)
+                            && !handed.iter().any(|link| link.target_id == **target_id && link.session_id == session.id)
                     })
                     .map(|session| (target_id.clone(), session.id.clone()))
             })

@@ -139,8 +139,8 @@ _DECLARATIONS = [
     ),
     _tool(
         "configure_node",
-        "По явному указанию пользователя назначить Отделу/Процессу исполнителя (me — пользователь, agent — агент, human — другой человек) и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
-        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["me", "agent", "human"]}, "model": {"type": "STRING"}, "accepts_calls": {"type": "BOOLEAN", "description": "false — узел не принимает голосовые звонки."}},
+        "По явному указанию пользователя назначить Отделу/Процессу исполнителя (me — пользователь, agent — агент, human — другой человек, department — отдел сам выполняет свой Процесс) и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
+        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["me", "agent", "human", "department"]}, "model": {"type": "STRING"}, "accepts_calls": {"type": "BOOLEAN", "description": "false — узел не принимает голосовые звонки."}},
         ["object_id"],
     ),
     _tool(
@@ -205,7 +205,7 @@ _DECLARATIONS = [
             "at": {"type": "ARRAY", "items": {"type": "INTEGER"}},
             "icon": {"type": "STRING", "description": "Имя наиболее подходящей Lucide-иконки в kebab-case; не использовать folder/play, если есть иконка по смыслу."},
             "description": {"type": "STRING", "description": "Краткое содержательное описание Отдела или Процесса на русском."},
-            "entity": {"type": "STRING", "enum": ["me", "agent", "human"], "description": "Исполнитель. По умолчанию me — пользователь; передавать, только если он явно назвал агента или другого человека."},
+            "entity": {"type": "STRING", "enum": ["me", "agent", "human", "department"], "description": "Исполнитель. По умолчанию me — пользователь; department — отдел parent_id сам выполняет этот Процесс. Передавать, только если человек явно назвал исполнителя."},
         },
         ["name", "kind", "icon", "description"],
     ),

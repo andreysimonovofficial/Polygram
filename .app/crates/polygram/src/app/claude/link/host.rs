@@ -396,6 +396,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         budget: command["budget"].as_u64(),
         before: None,
         own_folder: String::new(),
+        alone: command["alone"] == true,
         map: on_map,
         server: false,
         hop: command["hop"].as_u64().and_then(|hop| u8::try_from(hop).ok()).unwrap_or_default(),

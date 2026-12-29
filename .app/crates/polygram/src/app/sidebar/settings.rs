@@ -127,8 +127,11 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     let mut config = app.sidebar.node_config(&target.id);
     design::muted(ui, &theme, "Исполнитель и модель");
     let mut entity = config.entity;
+    let parent = app.parent_department(&target.id);
+    let department = parent.as_ref().and_then(|id| app.person_name(id));
+    let shown = department.as_deref().filter(|_| entity == NodeEntityKind::Department).map_or_else(|| entity.title().to_owned(), department_title);
     let executor = controls::choice(("node_entity", &target.id))
-        .selected_text(entity.title())
+        .selected_text(shown)
         .show_ui(ui, |ui| {
             for kind in [
                 NodeEntityKind::Me,
@@ -137,8 +140,27 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
             ] {
                 controls::option(ui, &mut entity, kind, kind.title());
             }
+            if let Some(name) = &department {
+                controls::option(ui, &mut entity, NodeEntityKind::Department, &department_title(name));
+            }
         });
     guide::mark_response(ui, "setting:executor", &executor.response);
+    if entity == NodeEntityKind::Department {
+        let changed = entity != config.entity;
+        if changed {
+            config.entity = entity;
+            app.note_config(&target.id, &config);
+            app.sidebar.set_node_config(&target.id, config);
+        }
+        ui.add_space(8.0);
+        let person = parent.is_some_and(|id| app.sidebar.node_entity(&id).is_person());
+        design::muted(ui, &theme, match (&department, person) {
+            (None, _) => crate::app::department_work::NO_DEPARTMENT,
+            (_, true) => "Отдел ведёт работу в своём чате, ответ приходит сюда. Сейчас за отдел отвечает человек: чтобы работал агент, выберите его в настройках отдела.",
+            (_, false) => "Отдел сам выполняет этот процесс: ведёт работу в своём чате, ответ приходит сюда. Модель, папка, разрешения и автопилот берутся из настроек отдела.",
+        });
+        return changed;
+    }
     ui.add_space(8.0);
     design::muted(ui, &theme, "Собственная модель");
     let model_response = ui.add(
@@ -196,11 +218,16 @@ fn render_node_settings(ui: &mut egui::Ui, app: &mut PolygramApp, target: &Sideb
     changed
 }
 
+fn department_title(name: &str) -> String {
+    format!("Отдел «{name}»")
+}
+
 /// Что умеет выбранный исполнитель. Человек читает это до того, как поручить дело.
 fn abilities(config: &super::state::NodeAgentConfig) -> &'static str {
     match config.entity {
         NodeEntityKind::Me => "Отвечаете и отмечаете результат Вы сами. Агент здесь не работает.",
         NodeEntityKind::Human => "Отвечает другой человек, его ответ вписываете Вы. Агент здесь не работает.",
+        NodeEntityKind::Department => "Процесс выполняет отдел.",
         NodeEntityKind::Agent if !config.claude.enabled => {
             "Агент для разговора: отвечает, читает карту, ставит задачи другим узлам и меняет показатели. \
              Файлов, интернета, почты и команд у него нет. Для дела включите «Отвечает Claude Code»."

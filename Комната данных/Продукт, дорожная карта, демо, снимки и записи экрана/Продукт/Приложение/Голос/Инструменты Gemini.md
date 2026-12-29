@@ -17,7 +17,7 @@
 - `create_image(prompt,input_path,name)` — создать или изменить изображение; инструмент ждёт готовый файл.
 - `control_execution(object_id,action)` — start/pause/resume.
 - `configure_model(capability,provider,model,base_url?)` — text/image/video/voice, gemini/litellm только по указанию.
-- `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (me — пользователь, agent — агент, human — другой человек), собственную модель и приём звонков; пустая модель возвращает наследование.
+- `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (me — пользователь, agent — агент, human — другой человек, department — Отдел сам выполняет свой Процесс), собственную модель и приём звонков; пустая модель возвращает наследование.
 - `configure_node_models(department_model?,process_model?)` — модели по умолчанию для Отделов и Процессов.
 - `mark_result(object_id,values?)` — отметить последний проверенный ответ Процесса результатом со значениями показателей.
 - `send_message(target_id,text,event_id?)` — передать текст в разрешённый чат другого узла.

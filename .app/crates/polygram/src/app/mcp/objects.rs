@@ -59,6 +59,9 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     let entity = optional_str(params, "entity")?
         .map(|entity| NodeEntityKind::from_code(&entity))
         .transpose()?;
+    if entity == Some(NodeEntityKind::Department) && (kind != NodeKind::Process || parent.is_none()) {
+        return Err("Отдел может выполнять только процесс, который лежит внутри него.".to_owned());
+    }
     let applied = app
         .engine
         .apply(

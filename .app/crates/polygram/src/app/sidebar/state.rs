@@ -49,6 +49,8 @@ pub enum NodeEntityKind {
     #[default]
     Agent,
     Human,
+    /// Родительский Отдел сам выполняет этот Процесс.
+    Department,
 }
 
 impl NodeEntityKind {
@@ -57,6 +59,7 @@ impl NodeEntityKind {
             Self::Me => "Я",
             Self::Agent => "Агент",
             Self::Human => "Другой человек",
+            Self::Department => "Отдел",
         }
     }
 
@@ -65,20 +68,21 @@ impl NodeEntityKind {
             "me" => Ok(Self::Me),
             "agent" => Ok(Self::Agent),
             "human" => Ok(Self::Human),
+            "department" => Ok(Self::Department),
             other => Err(format!("Неизвестный исполнитель: {other}")),
         }
     }
 
     /// Люди отвечают сами: сообщение им не запускает модель.
     pub fn is_person(self) -> bool {
-        self != Self::Agent
+        matches!(self, Self::Me | Self::Human)
     }
 
     /// Кнопка ручного ответа; у агента её нет.
     pub fn reply_label(self) -> Option<&'static str> {
         match self {
             Self::Me => Some("Ответить"),
-            Self::Agent => None,
+            Self::Agent | Self::Department => None,
             Self::Human => Some("Ответ человека"),
         }
     }

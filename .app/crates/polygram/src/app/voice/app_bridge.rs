@@ -3,7 +3,7 @@ use crate::app::id::unique_id;
 use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::sessions::SessionStatus;
-use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage};
+use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
 use crate::app::PolygramApp;
 use serde_json::json;
 
@@ -365,6 +365,9 @@ impl PolygramApp {
         if target.id != target_id {
             return Ok(false);
         }
+        if self.sidebar.node_entity(target_id) == NodeEntityKind::Department && target_id != AGENT_ROOT_ID {
+            return self.hand_to_department(target_id, hop);
+        }
         let Some(incoming) = self
             .sidebar
             .chats
@@ -387,7 +390,7 @@ impl PolygramApp {
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         // В звонке отвечает быстрая модель: собеседники не ждут запуска Claude Code.
         if self.sidebar.node_config(target_id).claude.enabled && !self.speaks_in_call(target_id, &session_id) {
-            let from_user = incoming.source_id.is_none();
+            let from_user = incoming.source_id.is_none() || self.person_wrote_to_process(target_id, &session_id);
             let event_id = incoming.event_id.clone().unwrap_or_default();
             let started = self.submit_claude(&target, &request_id, &session_id, &event_id, text, from_user, hop);
             return self.reply_started(target_id, &session_id, &request_id, started);

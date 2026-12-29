@@ -206,3 +206,108 @@ fn processes_that_wake_each_other_are_stopped() {
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Отдел 1 сам выполняет 205 и 206.
+fn one_worker(name: &str) -> (PolygramApp, std::path::PathBuf) {
+    let (mut app, directory) = factory(name);
+    for id in ["205", "206"] {
+        let mut config = app.sidebar.node_config(id);
+        config.entity = NodeEntityKind::Department;
+        app.sidebar.set_node_config(id, config);
+    }
+    let mut config = app.sidebar.node_config("1");
+    config.claude.enabled = true;
+    app.sidebar.set_node_config("1", config);
+    (app, directory)
+}
+
+/// Отдел закончил ход в самой новой сессии.
+fn department_answers(app: &mut PolygramApp, text: &str, status: SessionStatus) {
+    let session = app.sidebar.chat_sessions("1").last().unwrap().id.clone();
+    app.sidebar.sessions.get_mut("1").unwrap().last_mut().unwrap().open_cycles.clear();
+    app.sidebar.complete_session("1", &session, text.to_owned(), crate::app::id::unique_id("done"), Vec::new(), status);
+    app.return_answer("1", &session);
+    app.tick_results();
+    app.look_at_requests();
+}
+
+#[test]
+fn a_department_does_its_linked_processes_as_one_worker() {
+    let (mut app, directory) = one_worker("department_worker");
+    assert_eq!(app.sidebar.node_config("1").entity, NodeEntityKind::Agent);
+    let mut config = app.sidebar.node_config("1");
+    config.claude.autopilot = true;
+    app.sidebar.set_node_config("1", config);
+
+    app.start_process("205").unwrap();
+    let work = app.sidebar.chat_sessions("1")[0].id.clone();
+    let task = app.sidebar.chats["1"][0].text.clone();
+    assert!(task.contains("#205") && task.contains("ПОКАЗАТЕЛИ"), "{task}");
+    assert_eq!(app.run_line("205").unwrap().text, "Выполняет отдел «Узел 1»");
+    assert!(!app.allowed_message_targets("1").iter().any(|target| target.id == "205"), "сам себе Отдел задачу не шлёт");
+    assert!(app.start_process("206").is_err(), "второй процесс ждёт своей очереди");
+
+    let mark = serde_json::json!({"object_id": "205", "source_id": "1", "source_session": work, "values": [{"entry_id": "Тексты", "value": 1}]});
+    assert_eq!(app.mark_result(&mark).unwrap()["pending"], true);
+    department_answers(&mut app, "Готово: https://polygram.id/1", SessionStatus::Done);
+
+    let answer = app.sidebar.chats["205"].last().unwrap();
+    assert_eq!((answer.text.as_str(), answer.role), ("Готово: https://polygram.id/1", crate::app::sidebar::state::MessageRole::Agent));
+    assert!(answer.result.as_ref().is_some_and(|card| card.state() == crate::app::sidebar::result_card::CardState::Accepted));
+    // Принятый результат сам начал следующий процесс, и Отдел продолжает ту же сессию.
+    assert_eq!(starts(&app, "206"), 1);
+    assert_eq!(app.sidebar.chat_sessions("1").len(), 1);
+    assert_eq!(app.sidebar.chat_sessions("1")[0].own_work().unwrap().target_id, "206");
+    department_answers(&mut app, "Второй готов", SessionStatus::Done);
+    assert_eq!(app.sidebar.chats["206"].last().unwrap().text, "Второй готов");
+    assert_eq!(app.sidebar.last_start("206").unwrap().status, SessionStatus::Done);
+
+    // Новый круг начинается с чистой сессии.
+    app.start_process("205").unwrap();
+    assert_eq!(app.sidebar.chat_sessions("1").len(), 2);
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_busy_department_keeps_the_next_process_and_its_failure_is_seen() {
+    let (mut app, directory) = one_worker("department_busy");
+    app.start_process("205").unwrap();
+    texts(&mut app, 1.0);
+    assert_eq!(starts(&app, "206"), 0);
+    assert_eq!(app.run_line("206").unwrap().text, "Начнёт, когда отдел закончит другой процесс");
+
+    // Пока Отдел ждёт человека, перезапуск Polygram работу Процесса не обрывает.
+    app.sidebar.sessions.get_mut("1").unwrap()[0].status = SessionStatus::AwaitingHuman;
+    app.sidebar.sessions.get_mut("205").unwrap()[0].status = SessionStatus::Running;
+    assert!(!app.sidebar.interrupt_running_sessions(&[]));
+    assert!(app.run_line("205").unwrap().text.contains("ждёт Вашего ответа"));
+
+    department_answers(&mut app, "Не вышло", SessionStatus::Error);
+    assert_eq!(app.sidebar.last_start("205").unwrap().status, SessionStatus::Error);
+    assert_eq!(starts(&app, "206"), 1, "очередь дошла до следующего");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_question_in_the_process_chat_is_answered_by_the_department() {
+    let (mut app, directory) = one_worker("department_question");
+    let target = crate::app::sidebar::model::SidebarTarget::resolve(&app.canvas.objects, Some("205"));
+    app.sidebar.composer = "Как дела?".to_owned();
+    app.submit_sidebar_text(&target);
+    let session = app.sidebar.chat_sessions("1")[0].id.clone();
+    assert!(app.person_wrote_to_process("1", &session));
+    department_answers(&mut app, "Хорошо", SessionStatus::Done);
+    assert_eq!(app.sidebar.chats["205"].last().unwrap().text, "Хорошо");
+    // Разговор в чате Отдела остаётся там.
+    app.sidebar.reopen_session("1", &session);
+    department_answers(&mut app, "Это только Вам", SessionStatus::Done);
+    assert_eq!(app.sidebar.chats["205"].last().unwrap().text, "Хорошо");
+
+    let draft = crate::app::meetings::Draft { members: vec!["205".to_owned()], ..Default::default() };
+    assert!(app.draft_refusal(&draft).unwrap().contains("отдел «Узел 1»"));
+    assert!(app.check_executor("1", NodeEntityKind::Department).is_err());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

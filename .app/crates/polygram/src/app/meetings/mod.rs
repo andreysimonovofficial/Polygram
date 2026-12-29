@@ -234,6 +234,11 @@ impl PolygramApp {
 
     /// Почему выбранным составом начать нельзя.
     pub(crate) fn draft_refusal(&self, draft: &Draft) -> Option<String> {
+        // Процесс, который выполняет Отдел, своего голоса не имеет.
+        let led = draft.members.iter().find_map(|id| Some((self.person_name(id)?, self.person_name(&self.executor_of(id)?)?)));
+        if let Some((process, department)) = led {
+            return Some(format!("«{process}» выполняет отдел «{department}». Пригласите сам отдел."));
+        }
         let agents = draft.members.iter().filter(|id| self.is_agent(id)).count();
         (agents > MAX_REPLIES).then(|| format!("В Совещании может быть до {MAX_REPLIES} агентов, сейчас {agents}."))
     }
