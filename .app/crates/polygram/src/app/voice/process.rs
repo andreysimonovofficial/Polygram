@@ -165,6 +165,7 @@ impl VoiceState {
                 let _ = child.kill();
             }
             let _ = child.wait();
+            super::hang_up::play();
         }
         self.status.state = "stopped".to_owned();
         self.status.error.clear();

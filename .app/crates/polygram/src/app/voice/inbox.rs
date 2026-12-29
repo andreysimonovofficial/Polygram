@@ -90,6 +90,7 @@ impl VoiceState {
             .and_then(|child| child.try_wait().ok().flatten())
             .is_some();
         if exited {
+            super::hang_up::play();
             self.child = None;
             self.status.level = 0.0;
             if self.status.error.is_empty() {

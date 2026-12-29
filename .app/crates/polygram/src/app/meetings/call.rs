@@ -313,6 +313,7 @@ impl PolygramApp {
         if let Some(call) = self.meetings.call.take() {
             let id = call.id.clone();
             call.close();
+            crate::app::voice::hang_up::play();
             self.stop_round(&id);
             persistence::save_now(self);
         }
