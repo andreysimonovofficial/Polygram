@@ -336,9 +336,19 @@ _DECLARATIONS = [
 ]
 
 
-def declarations():
-    """Возвращает независимую конфигурацию инструментов для нового Live-сеанса."""
-    return [{"function_declarations": copy.deepcopy(_DECLARATIONS)}]
+POLY = "agent-poly"
+# Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
+# увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
+ONLY_POLY = {"show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "delete_task"}
+
+
+def _tools_of(node_id):
+    return [tool for tool in _DECLARATIONS if node_id in (None, POLY) or tool["name"] not in ONLY_POLY]
+
+
+def declarations(node_id=None):
+    """Возвращает независимую конфигурацию инструментов Поли или агента узла."""
+    return [{"function_declarations": copy.deepcopy(_tools_of(node_id))}]
 
 
 def is_successful_creation(name, response):
@@ -371,7 +381,7 @@ class GeminiToolExecutor:
     """Выполняет команды последовательно и ждёт модальные подтверждения."""
 
     def __init__(self, bridge, status, source_node_id=None, hop=0):
-        self.source_node_id = source_node_id or "agent-poly"
+        self.source_node_id = source_node_id or POLY
         self.bridge = SignedBridge(bridge, self.source_node_id)
         self.status = status
         self.hop = int(hop or 0)
@@ -381,9 +391,7 @@ class GeminiToolExecutor:
         self.tour_speaking = False
         # Сеанс со звуком подставляет ожидание конца речи; False — человек перебил.
         self.speech_finished = None
-        self.allowed = {declaration["name"] for declaration in _DECLARATIONS}
-        if self.source_node_id != "agent-poly":
-            self.allowed -= {"show_place", "change_setting"}
+        self.allowed = {tool["name"] for tool in _tools_of(self.source_node_id)}
 
     async def execute(self, name, args):
         """Возвращает объект FunctionResponse с результатом либо понятной ошибкой."""

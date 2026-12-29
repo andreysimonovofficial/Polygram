@@ -20,9 +20,9 @@ SHOW_EVERY = 0.1
 RETRY_DELAYS = (1, 3, 8)
 
 
-def connection_config(system_instruction=None):
+def connection_config(system_instruction=None, node_id=None):
     """GenerateContent не использует Live response_modalities и Live-only behavior."""
-    tools = copy.deepcopy(declarations())
+    tools = declarations(node_id)
     for tool in tools:
         for declaration in tool.get("function_declarations", []):
             declaration.pop("behavior", None)
@@ -119,7 +119,7 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
             visible=visible,
             model=model,
             contents=contents,
-            config=connection_config(system_instruction),
+            config=connection_config(system_instruction, getattr(tools, "source_node_id", None)),
         ))
         function_calls = [part.function_call for part in parts if part.function_call]
         if function_calls:
@@ -185,7 +185,7 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         base = base[:-3]
     url = base + "/v1/chat/completions"
     declarations_flat = []
-    for group in connection_config(system_instruction)["tools"]:
+    for group in connection_config(system_instruction, source_node_id)["tools"]:
         for declaration in group.get("function_declarations", []):
             declarations_flat.append({"type": "function", "function": {
                 "name": declaration["name"], "description": declaration.get("description", ""),

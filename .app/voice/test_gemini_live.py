@@ -349,6 +349,8 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("голосовой звонок", instruction)
         self.assertIn("Коробок сорок", instruction)
         self.assertEqual(live.tools.source_node_id, "205")
+        tools = live.connection_config()["tools"][0]["function_declarations"]
+        self.assertNotIn("show_place", {tool["name"] for tool in tools})
 
     def test_diagnostic_error_does_not_expose_api_key(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):

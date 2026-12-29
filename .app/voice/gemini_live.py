@@ -363,7 +363,7 @@ class GeminiLiveSession:
                     "silence_duration_ms": 700,
                 }
             },
-            "tools": declarations(),
+            "tools": declarations(self.tools.source_node_id),
         }
 
     async def _send_audio(self, session, audio):

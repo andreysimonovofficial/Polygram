@@ -117,8 +117,10 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.executor.execute("show_place", {"place": "backups"})).get("error"), None)
         self.assertEqual(self.bridge.calls, [("show_place", {"place": "backups", "agent_node": "agent-poly"})])
         worker = GeminiToolExecutor(self.bridge, FakeStatus(), source_node_id="205")
-        for name in ("show_place", "change_setting"):
+        own = {tool["name"] for tool in declarations("205")[0]["function_declarations"]}
+        for name in ("show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "delete_task"):
             self.assertIn("не разрешён", (await worker.execute(name, {}))["error"])
+            self.assertNotIn(name, own)
 
     async def test_unknown_tool_and_bridge_error_are_returned_to_model(self):
         rejected = await self.executor.execute("delete_everything", {})

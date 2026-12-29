@@ -1,5 +1,6 @@
 //! Инструменты MCP для автономного наполнения живой карты Polygram.
 
+use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -15,9 +16,21 @@ use crate::bridge::BridgeClient;
 #[derive(Clone)]
 pub struct PolygramMcp;
 
+/// Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
+/// увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
+const ONLY_POLY: [&str; 6] = ["show_place", "change_setting", "configure_model", "delete_note", "delete_task", "list_devices"];
+
 impl PolygramMcp {
     pub fn new() -> Self {
         Self
+    }
+
+    fn tools(node: Option<&str>) -> ToolRouter<Self> {
+        let mut tools = Self::tool_router();
+        if node.is_some_and(|node| node != "agent-poly") {
+            ONLY_POLY.iter().for_each(|name| tools.remove_route(name));
+        }
+        tools
     }
 
     fn bridge(&self) -> Result<BridgeClient, String> {
@@ -771,7 +784,7 @@ impl PolygramMcp {
     }
 }
 
-#[tool_handler]
+#[tool_handler(router = Self::tools(std::env::var("POLYGRAM_AGENT_NODE").ok().as_deref()))]
 impl ServerHandler for PolygramMcp {
     fn get_info(&self) -> ServerConfig {
         let mut info = ServerConfig::default();
@@ -814,4 +827,18 @@ pub async fn run() -> anyhow::Result<()> {
     let service = PolygramMcp::new().serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_of_a_node_does_not_see_the_tools_of_poly() {
+        let names = |node| -> Vec<String> { PolygramMcp::tools(node).list_all().iter().map(|tool| tool.name.to_string()).collect() };
+        let (person, poly, node) = (names(None), names(Some("agent-poly")), names(Some("978")));
+        assert_eq!(person, poly);
+        assert_eq!(node.len() + ONLY_POLY.len(), poly.len());
+        assert!(ONLY_POLY.iter().all(|name| !node.iter().any(|own| own == name)));
+    }
 }
