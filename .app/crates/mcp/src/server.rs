@@ -330,6 +330,12 @@ pub struct SetDescriptionArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct DeleteTaskArgs {
+    /// ID задачи из get_workspace.
+    pub todo_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct DeleteObjectsArgs {
     pub object_ids: Vec<String>,
 }
@@ -407,7 +413,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Создать заметку или изменить её по note_id. Текст в Markdown, ссылка на другую заметку — [[Название]]. append=true дописывает в конец."
+        description = "Создать заметку или изменить её по note_id. Текст в Markdown: сразу суть, без повтора названия, абзацы и разделы (## Раздел) через одну пустую строку, списки через «- » без пустых строк между пунктами. Ссылка на другую заметку — [[Название]]. append=true дописывает в конец."
     )]
     fn write_note(&self, Parameters(args): Parameters<WriteNoteArgs>) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("write_note", serde_json::to_value(args).unwrap_or_default()))
@@ -673,6 +679,20 @@ impl PolygramMcp {
             "focus_object",
             serde_json::to_value(args).unwrap_or_default(),
         ))
+    }
+
+    #[tool(
+        description = "Удалить одну заметку, только по прямой просьбе человека. Если подходит несколько, сначала уточни. Человек вернёт её из списка удалённых заметок."
+    )]
+    fn delete_note(&self, Parameters(args): Parameters<ReadNoteArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("delete_note", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
+        description = "Удалить одну задачу, только по прямой просьбе человека. Выполненную не удаляй: отметь done в fix_task. Ответ содержит задачу целиком: если человек передумал, запиши её снова через fix_task."
+    )]
+    fn delete_task(&self, Parameters(args): Parameters<DeleteTaskArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("delete_task", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(description = "Запросить модальное подтверждение удаления объектов и их потомков.")]

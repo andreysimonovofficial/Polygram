@@ -227,6 +227,13 @@ impl SidebarState {
         self.todos.values_mut().flatten().find(|item| item.id == id)
     }
 
+    pub fn remove_todo(&mut self, id: &str) -> Option<TodoItem> {
+        self.todos.values_mut().find_map(|items| {
+            let index = items.iter().position(|item| item.id == id)?;
+            Some(items.remove(index))
+        })
+    }
+
     /// Набранное и не добавленное остаётся в том списке, где его печатали.
     fn own_todo_input(&mut self, target_id: &str) {
         if self.todo_owner != target_id {
@@ -486,9 +493,7 @@ fn render_items(ui: &mut Ui, state: &mut SidebarState, target_id: &str) -> Optio
     }
     ui.data_mut(|data| data.insert_temp(edited, editing_now));
     if let Some(id) = removed {
-        for items in state.todos.values_mut() {
-            items.retain(|item| item.id != id);
-        }
+        state.remove_todo(&id);
     }
     state.node_names = names;
     opened
@@ -554,9 +559,7 @@ pub(super) fn render_column(ui: &mut Ui, state: &mut SidebarState, stage: Stage)
         ui.data_mut(|data| data.insert_temp(limit, shown + SHOWN));
     }
     if let Some(id) = removed {
-        for items in state.todos.values_mut() {
-            items.retain(|item| item.id != id);
-        }
+        state.remove_todo(&id);
     }
     leave
 }

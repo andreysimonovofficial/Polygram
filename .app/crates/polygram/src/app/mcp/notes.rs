@@ -1,4 +1,4 @@
-//! Заметки для агентов: найти, прочитать, записать. Удаляет заметки только человек.
+//! Заметки для агентов: найти, прочитать, записать. Удаляет только Поли, по просьбе человека.
 
 use serde_json::{json, Value as JsonValue};
 
@@ -81,8 +81,43 @@ pub(super) fn read(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValu
     Ok(json!({ "note_id": id, "title": note.title, "folder": note.folder, "object_id": note.owner, "text": note.text, "linked_from": linked }))
 }
 
+/// Удалённую заметку человек возвращает из списка удалённых заметок.
+pub(super) fn delete(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    let id = pick(app, params)?;
+    let title = app.sidebar.notes.get(&id).map(|note| note.name()).unwrap_or_default();
+    app.sidebar.notes.remove(&id);
+    persistence::save_now_result(app)?;
+    Ok(json!({ "deleted": true, "title": title }))
+}
+
+/// Один вид у всех заметок: без пробелов в конце строк, без лишних пустых строк, списки через «-».
+/// Код остаётся как есть.
+fn tidy(text: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut code = false;
+    for line in text.replace("\r\n", "\n").trim_matches('\n').lines() {
+        let fence = line.trim_start().starts_with("```");
+        if code || fence {
+            code ^= fence;
+            lines.push(line.to_owned());
+            continue;
+        }
+        let line = line.trim_end();
+        let words = line.trim_start();
+        let indent = &line[..line.len() - words.len()];
+        let item = ["* ", "+ ", "• "].iter().find_map(|mark| words.strip_prefix(mark));
+        let blank = lines.last().is_none_or(|last| last.is_empty());
+        match item {
+            Some(item) => lines.push(format!("{indent}- {}", item.trim_start())),
+            None if line.is_empty() && blank => {}
+            None => lines.push(line.to_owned()),
+        }
+    }
+    lines.join("\n").trim_end().to_owned()
+}
+
 pub(super) fn write(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    let text = required_str(params, "text")?.to_owned();
+    let text = tidy(&required_str(params, "text")?);
     let append = params.get("append").and_then(JsonValue::as_bool).unwrap_or(false);
     let id = if optional_str(params, "note_id")?.is_some_and(|id| !id.trim().is_empty()) {
         pick(app, params)?
@@ -115,4 +150,45 @@ pub(super) fn write(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVal
     app.sidebar.notes.rewrite(&id, text);
     persistence::save_now_result(app)?;
     Ok(json!({ "note_id": id, "created": false }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::mcp::commands;
+
+    #[test]
+    fn poly_deletes_only_what_the_person_named() {
+        let mut app = PolygramApp::new();
+        let folder = std::env::temp_dir().join(crate::app::id::unique_id("polygram_delete_by_word"));
+        std::fs::create_dir_all(&folder).unwrap();
+        persistence::set_path_for_tests(&mut app, folder.join("polygram.workspace.json"));
+        let mut ask = |method: &str, mut params: JsonValue, node: &str| {
+            params["agent_node"] = json!(node);
+            commands::execute(&mut app, method, params)
+        };
+        let poly = crate::app::sidebar::model::AGENT_ROOT_ID;
+        let old = ask("write_note", json!({ "title": "Старая", "text": "Черновик" }), poly).unwrap();
+        ask("write_note", json!({ "title": "Нужная", "text": "Важное" }), poly).unwrap();
+        ask("fix_task", json!({ "title": "Купить лампу", "text": "Белую" }), poly).unwrap();
+        ask("fix_task", json!({ "title": "Позвонить" }), poly).unwrap();
+        let tasks = ask("get_workspace", json!({ "object_id": USER_ROOT_ID, "brief": true }), poly).unwrap();
+        let lamp = tasks["todo"][0]["id"].clone();
+        ask("delete_note", json!({ "title": "старая" }), poly).unwrap();
+        let gone = ask("delete_task", json!({ "todo_id": lamp }), poly).unwrap();
+        assert_eq!((&gone["task"]["title"], &gone["task"]["details"]), (&json!("Купить лампу"), &json!("Белую")));
+        assert!(ask("delete_task", json!({ "todo_id": lamp }), poly).is_err());
+        assert_eq!(app.sidebar.todos[USER_ROOT_ID].len(), 1);
+        assert_eq!(app.sidebar.notes.items().len(), 1);
+        let deleted = app.sidebar.notes.disk.vault().deleted();
+        assert_eq!(deleted[0].id, old["note_id"].as_str().unwrap(), "заметку можно вернуть");
+        drop(app);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn notes_of_agents_look_the_same() {
+        let written = "\n\nСуть.  \n\n\n\n* раз\n  • два\n\n```\na  \n\n\n* b\n```\n**Итог**\n\n";
+        assert_eq!(tidy(written), "Суть.\n\n- раз\n  - два\n\n```\na  \n\n\n* b\n```\n**Итог**");
+    }
 }

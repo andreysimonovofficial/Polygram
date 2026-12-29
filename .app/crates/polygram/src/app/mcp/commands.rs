@@ -112,6 +112,8 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         "find_notes" => notes::find(app, &params),
         "read_note" => notes::read(app, &params),
         "write_note" => notes::write(app, &params),
+        "delete_note" => notes::delete(app, &params),
+        "delete_task" => delete_task(app, &params),
         "mark_result" => app.mark_result(&params),
         "get_execution_status" => {
             let object_id = params.get("object_id").and_then(JsonValue::as_str);
@@ -293,6 +295,14 @@ pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<Json
         "title": title,
         "done": done.unwrap_or(false),
     }))
+}
+
+/// Удалённую задачу не возвращает ничего, поэтому агент получает её целиком и может записать снова.
+fn delete_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+    let item = app.sidebar.remove_todo(&required_str(params, "todo_id")?).ok_or("Такой задачи нет. ID задач есть в get_workspace.")?;
+    app.voice.mark_notes_changed();
+    persistence::save_now_result(app)?;
+    Ok(json!({ "deleted": true, "task": item }))
 }
 
 fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {

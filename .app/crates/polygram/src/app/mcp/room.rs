@@ -331,6 +331,9 @@ mod tests {
             ("read_note", json!({ "note_id": foreign })),
             ("read_note", json!({ "title": "Чужая" })),
             ("write_note", json!({ "note_id": foreign, "text": "x" })),
+            // Удаляет только Поли по просьбе человека.
+            ("delete_note", json!({ "title": "План" })),
+            ("delete_task", json!({ "todo_id": "x" })),
             ("write_note", json!({ "title": "Новая", "text": "x", "object_id": "app" })),
             // Совпавшее название не затирает готовый текст.
             ("write_note", json!({ "title": "план", "text": "x" })),

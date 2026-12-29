@@ -277,6 +277,15 @@ impl Notes {
         self.query.clear();
     }
 
+    /// Удаляет агент: открытую человеком другую заметку это не закрывает.
+    pub fn remove(&mut self, id: &str) {
+        if self.open.as_deref() == Some(id) {
+            self.delete(id);
+        } else {
+            self.set(id.to_owned(), None);
+        }
+    }
+
     pub(super) fn delete(&mut self, id: &str) {
         self.set(id.to_owned(), None);
         self.open = None;
