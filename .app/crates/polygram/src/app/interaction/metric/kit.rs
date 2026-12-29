@@ -7,7 +7,11 @@ use crate::app::sidebar::style;
 
 pub fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(8.0);
-    ui.label(egui::RichText::new(text).font(style::semibold(14.0)).color(MODAL_TEXT_MUTED));
+    ui.label(title(text));
+}
+
+pub fn title(text: &str) -> egui::RichText {
+    egui::RichText::new(text).font(style::semibold(14.0)).color(MODAL_TEXT_MUTED)
 }
 
 pub fn note(ui: &mut Ui, text: impl Into<String>) {

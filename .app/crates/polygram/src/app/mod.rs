@@ -23,6 +23,7 @@ mod claude;
 mod connection;
 mod controls;
 mod department_work;
+mod description;
 mod conversation;
 mod departments;
 mod design;

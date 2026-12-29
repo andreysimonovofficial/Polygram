@@ -530,6 +530,13 @@ fn render_description(
                 state.begin_description_edit(&target.description);
             }
 
+            let placeholder = match target.kind {
+                SidebarTargetKind::Department | SidebarTargetKind::Process => {
+                    "Инструкция агенту: за что отвечает, как работает, что считать готовым, чего не делать"
+                }
+                SidebarTargetKind::Poly => "Добавьте краткое описание Поли.",
+                SidebarTargetKind::User => "",
+            };
             if state.editing_description {
                 let edit_frame = Frame::new()
                     .fill(style::EDIT_BG)
@@ -542,39 +549,32 @@ fn render_description(
                         bottom: 6,
                     })
                     .show(ui, |ui| {
-                        ui.add_sized(
-                            Vec2::new(ui.available_width(), 46.0),
-                            crate::app::controls::bare_area(&mut state.description_input)
-                                .frame(Frame::NONE)
-                                .font(style::regular(12.0))
-                                .text_color(style::AGENT_TEXT)
-                                .desired_width(f32::INFINITY),
-                        )
+                        let room = (ui.ctx().viewport_rect().height() * 0.4).max(90.0);
+                        egui::ScrollArea::vertical().id_salt("description").max_height(room).show(ui, |ui| {
+                            ui.add(
+                                crate::app::controls::bare_area(&mut state.description_input)
+                                    .font(style::regular(12.0))
+                                    .text_color(style::AGENT_TEXT)
+                                    .hint_text(RichText::new(placeholder).font(style::regular(12.0)))
+                                    .desired_rows(5),
+                            )
+                        }).inner
                     });
                 let response = edit_frame.inner;
                 save |= response.has_focus()
                     && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.command);
             } else {
-                let placeholder = match target.kind {
-                    SidebarTargetKind::Department => "Добавьте краткое описание Отдела.",
-                    SidebarTargetKind::Process => "Добавьте краткое описание Процесса.",
-                    SidebarTargetKind::Poly => "Добавьте краткое описание Поли.",
-                    SidebarTargetKind::User => "",
-                };
                 let (value, color) = if target.description.is_empty() {
                     (placeholder, style::TEXT_DIM)
                 } else {
                     (target.description.as_str(), style::TEXT_SECONDARY)
                 };
-                ui.add(
-                    Label::new(
-                        RichText::new(value)
-                            .font(style::regular(12.0))
-                            .line_height(Some(18.125))
-                            .color(color),
-                    )
-                    .wrap(),
-                );
+                // Длинная инструкция не вытесняет чат: целиком она видна при правке.
+                let format = egui::TextFormat { font_id: style::regular(12.0), line_height: Some(18.125), color, ..Default::default() };
+                let mut job = egui::text::LayoutJob::single_section(value.to_owned(), format);
+                job.wrap = egui::text::TextWrapping { max_width: ui.available_width(), max_rows: 4, ..Default::default() };
+                let galley = ui.painter().layout_job(job);
+                ui.add(Label::new(galley));
             }
             if save {
                 saved = Some((target.id.clone(), state.save_description()));

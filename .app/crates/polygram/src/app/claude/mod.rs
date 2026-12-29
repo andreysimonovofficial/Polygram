@@ -706,6 +706,11 @@ impl PolygramApp {
                 files.extend(paths.into_iter().filter(|path| person || shared(path)).cloned());
             }
         }
+        // Файлы из описаний. Работе внешнего помощника они не открываются.
+        if let Some(session) = self.sidebar.session(target_id, session_id).filter(|session| !session.outside) {
+            files.extend(self.described_files(target_id));
+            files.extend(session.own_work().into_iter().flat_map(|work| self.described_files(&work.target_id)));
+        }
         files.sort();
         files.dedup();
         files

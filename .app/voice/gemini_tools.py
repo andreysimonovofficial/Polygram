@@ -223,7 +223,7 @@ _DECLARATIONS = [
             "parent_id": {"type": "STRING", "nullable": True},
             "at": {"type": "ARRAY", "items": {"type": "INTEGER"}},
             "icon": {"type": "STRING", "description": "Имя наиболее подходящей Lucide-иконки в kebab-case; не использовать folder/play, если есть иконка по смыслу."},
-            "description": {"type": "STRING", "description": "Краткое содержательное описание Отдела или Процесса на русском."},
+            "description": {"type": "STRING", "description": "Инструкция агенту Отдела или Процесса на русском: за что отвечает, как работает, что считать готовым, чего не делать."},
             "entity": {"type": "STRING", "enum": ["me", "agent", "human", "department"], "description": "Исполнитель. По умолчанию me — пользователь; department — отдел parent_id сам выполняет этот Процесс. Передавать, только если человек явно назвал исполнителя."},
         },
         ["name", "kind", "icon", "description"],
@@ -238,7 +238,9 @@ _DECLARATIONS = [
     _tool("set_object_icon", "Установить или очистить иконку обложки объекта.", {**_OBJECT_ID, "icon": {"type": "STRING"}}, ["object_id", "icon"]),
     _tool(
         "set_description",
-        "Прочитать через get_workspace и установить описание Отдела, Процесса или конкретного Показателя. Для Показателя обязательны entry_id и direction.",
+        "Прочитать через get_workspace и установить описание Отдела, Процесса или конкретного Показателя. "
+        "Описание Отдела и Процесса — инструкция его агенту: за что отвечает, как работает, что считать готовым, чего не делать. "
+        "Описание Показателя — как выглядит готово, со ссылками и путями к примерам. Для Показателя обязательны entry_id и direction.",
         {
             **_OBJECT_ID,
             "entry_id": {"type": "STRING", "nullable": True},

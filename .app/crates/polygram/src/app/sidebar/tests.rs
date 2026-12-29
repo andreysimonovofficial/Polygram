@@ -508,8 +508,8 @@ fn every_chat_shows_the_sessions_bar_and_the_description_field() {
     context.set_pixels_per_point(1.0);
     for (target, hint) in [
         (model::AGENT_ROOT_ID, "Добавьте краткое описание Поли."),
-        ("901", "Добавьте краткое описание Отдела."),
-        ("205", "Добавьте краткое описание Процесса."),
+        ("901", "Инструкция агенту"),
+        ("205", "Инструкция агенту"),
     ] {
         app.selected_objects = if target == model::AGENT_ROOT_ID {
             Vec::new()

@@ -97,8 +97,9 @@ impl PolygramApp {
             "Процесс «{name}» (#{process_id}) выполняешь ты сам, как один исполнитель: никому его не передавай и помощников не запускай. \
              Делай только этот Процесс. Следующий связанный Процесс Polygram пришлёт сам, когда этот результат примут. \
              Твой ответ появится в чате Процесса. Результат отмечай через mark_result с object_id «{process_id}».\n\
-             ОПИСАНИЕ ПРОЦЕССА:\n{}\n\nПОКАЗАТЕЛИ:\n{}",
+             ОПИСАНИЕ ПРОЦЕССА — главная инструкция для этой работы:\n{}\n{}\nПОКАЗАТЕЛИ:\n{}",
             if description.is_empty() { "Не задано" } else { description },
+            self.ready_when(process_id),
             process.map(|process| self.metric_lines(process)).unwrap_or_default(),
         );
         brief.push_str(&format!("\n{}\n", self.experience(process_id)));

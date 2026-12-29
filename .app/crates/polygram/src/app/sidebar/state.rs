@@ -364,6 +364,9 @@ pub struct SidebarSnapshot {
     pub viewed_sessions: BTreeMap<String, String>,
     /// Сущность и собственная модель каждого Отдела/Процесса.
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
+    /// Файлы и папки, которые человек назвал в описаниях: агентам можно их читать.
+    #[serde(default)]
+    pub given_files: BTreeSet<String>,
     /// Описание Поли — её дополнительный контекст; у Отделов и Процессов оно хранится в Engine.
     pub poly_description: String,
     /// Claude Code работает со своим ключом API; по умолчанию — с подпиской.
@@ -417,6 +420,7 @@ impl Default for SidebarSnapshot {
             sessions: BTreeMap::new(),
             viewed_sessions: BTreeMap::new(),
             node_configs: BTreeMap::new(),
+            given_files: BTreeSet::new(),
             poly_description: String::new(),
             claude_own_key: false,
             poly_executes: false,
@@ -460,6 +464,8 @@ pub struct SidebarState {
     pub session_list_open: bool,
     pub session_query: String,
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
+    /// Файлы из описаний, см. `description.rs`.
+    pub given_files: BTreeSet<String>,
     pub poly_description: String,
     pub claude_own_key: bool,
     pub poly_executes: bool,
@@ -541,6 +547,7 @@ impl Default for SidebarState {
             session_list_open: false,
             session_query: String::new(),
             node_configs: BTreeMap::new(),
+            given_files: BTreeSet::new(),
             poly_description: String::new(),
             claude_own_key: false,
             poly_executes: false,
@@ -1064,6 +1071,7 @@ impl SidebarState {
             sessions: self.sessions.clone(),
             viewed_sessions: self.viewed_sessions.clone(),
             node_configs: self.node_configs.clone(),
+            given_files: self.given_files.clone(),
             poly_description: self.poly_description.clone(),
             claude_own_key: self.claude_own_key,
             poly_executes: self.poly_executes,
@@ -1121,6 +1129,7 @@ impl SidebarState {
         self.dropped_node = None;
         self.result_report = None;
         self.branch_draft = None;
+        self.given_files = snapshot.given_files;
         self.poly_description = snapshot.poly_description;
         self.query.clear();
         self.editing_description = false;

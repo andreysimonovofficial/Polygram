@@ -169,7 +169,15 @@ impl PolygramApp {
             direction: dialog.direction,
             description: draft.description.trim().to_owned(),
         });
+        let objects = self.engine.geometry().objects;
+        let before = objects.iter().find(|node| node.id == *object).and_then(|node| {
+            let entries = if dialog.direction == Direction::Request { &node.requests } else { &node.results };
+            entries.iter().find(|metric| metric.name == entry).map(|metric| metric.description.clone())
+        });
         let result = self.engine.apply_batch(Scope::Root, commands);
+        if result.is_ok() {
+            self.person_described(&before.unwrap_or_default(), &draft.description);
+        }
         self.sync_canvas_from_engine();
         if leaves && result.is_ok() {
             self.sources.unbind(&MetricBinding { object: object.clone(), entry: entry.clone() });
@@ -228,10 +236,7 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
                 open_service = dialog.draft.from_ui(ui, dialog.direction, service.as_deref(), linked);
                 ui.add_space(4.0);
                 dialog.draft.value_ui(ui, dialog.direction, &dialog.object_id, &app.engine, service.is_some());
-                kit::heading(ui, "Описание");
-                ui.add(
-                    controls::area(&mut dialog.draft.description).desired_rows(2).hint_text("Что это за показатель. Описание читает и агент"),
-                );
+                description_ui(ui, &mut dialog.draft.description);
             });
             if let Some(error) = &dialog.error {
                 ui.label(egui::RichText::new(error).font(style::regular(14.0)).color(style::LIVE_RED));
@@ -259,6 +264,29 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
             app.dialogs.metric = Some(dialog);
         }
     }
+}
+
+/// Как выглядит готово. Файл и папка встают в текст строкой пути, ссылку вставляют сами.
+fn description_ui(ui: &mut egui::Ui, text: &mut String) {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.label(kit::title("Описание"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            controls::attach_menu(ui, "Добавить файл или папку", |ui| {
+                ui.set_width(200.0);
+                if controls::menu_item(ui, Some(Lucide::File), "Файл", false) {
+                    picked = rfd::FileDialog::new().set_title("Пример или материал для агента").pick_file();
+                }
+                if controls::menu_item(ui, Some(Lucide::FolderTree), "Папка", false) {
+                    picked = rfd::FileDialog::new().set_title("Папка для агента").pick_folder();
+                }
+            });
+        });
+    });
+    if let Some(path) = picked {
+        crate::app::description::add_line(text, &path.to_string_lossy());
+    }
+    ui.add(controls::area(text).desired_rows(3).hint_text("Как выглядит готово. Можно вставить ссылку или путь к примеру"));
 }
 
 #[cfg(test)]

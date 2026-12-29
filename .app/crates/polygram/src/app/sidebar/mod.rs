@@ -200,6 +200,8 @@ fn save_description(app: &mut PolygramApp, object_id: String, description: Strin
         persistence::save_now(app);
         return;
     }
+    let before = app.canvas.objects.iter().find(|object| object.id == object_id).map(|object| object.description.clone()).unwrap_or_default();
+    app.person_described(&before, &description);
     match app.engine.apply(
         Scope::Root,
         Command::SetObjectDescription {
