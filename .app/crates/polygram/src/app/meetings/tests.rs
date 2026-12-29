@@ -1,7 +1,7 @@
 use super::call::{beginning, Call, Report};
 use super::talk::{lead, without_name, Lead, Person};
 use super::*;
-use crate::app::sidebar::state::NodeAgentConfig;
+use crate::app::sidebar::state::{ChatAction, ChatActionKind, NodeAgentConfig};
 use crate::app::test_support::test_app;
 use polygram_core::{Command, NodeKind};
 
@@ -403,6 +403,86 @@ fn an_approved_summary_gives_tasks_to_their_owners() {
     }
     assert_eq!(app.sidebar.todos["3"][0].title, "Найти склад");
     assert_eq!(app.sidebar.meetings[&id].messages.last().unwrap().approved, "Поли на автопилоте");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Длинное слово, таблица или имя участника не раздвигают панель: карта рядом остаётся на месте.
+#[test]
+fn a_meeting_keeps_the_width_of_its_panel() {
+    let (mut app, directory) = company("meeting_width");
+    app.apply_cmd(Command::RenameObject { object: "2".to_owned(), name: "Маркетинг и продвижение на рынках Восточной Европы и Центральной Азии".to_owned() });
+    let id = meet(&mut app, &["2", "3", "4"], "2");
+    let long = format!(
+        "Смета лежит здесь: https://example.com/{}\n\n| Статья расходов | Январь | Февраль | Март | Апрель | Комментарий отдела |\n|---|---|---|---|---|---|\n| Реклама в поиске | 120 000 | 130 000 | 140 000 | 150 000 | Согласовать с продажами до пятницы |\n\n```\n{}\n```\n",
+        "a".repeat(180),
+        "let long_line = 1; ".repeat(12)
+    );
+    let meeting = app.sidebar.meetings.get_mut(&id).unwrap();
+    for (author, name) in [("2", "Маркетинг"), ("3", "Продажи"), (USER_ROOT_ID, "Вы")] {
+        meeting.push(author, name, LineKind::Speech, long.clone(), Vec::new());
+    }
+    let title = "Медиаплан и смета рекламной кампании на первый квартал, последняя согласованная версия с правками продаж.xlsx";
+    let link = |label: &str| ChatAction { id: label.to_owned(), label: label.to_owned(), kind: ChatActionKind::OpenPath { path: "x".to_owned() } };
+    let widgets = [
+        ("статус", ChatWidget::Status { text: title.repeat(2) }),
+        ("файл", ChatWidget::File { title: title.to_owned(), path: format!("C:\\{title}"), open_label: "Открыть".to_owned() }),
+        ("заметка", ChatWidget::Note { id: "1".to_owned(), title: title.to_owned(), text: title.repeat(3), quote: true }),
+        ("картинка", ChatWidget::Image { title: title.to_owned(), path: "нет.png".to_owned(), alt: title.to_owned() }),
+        ("кнопки", ChatWidget::Actions { actions: vec![link("Да"), link(title)] }),
+    ];
+    meeting.push("4", "Юрист", LineKind::Waiting, String::new(), Vec::new());
+    app.sidebar.pinned = true;
+    let context = egui::Context::default();
+    polygram_canvas::register_inter_fonts(&context);
+    egui_extras::loaders::install_image_loaders(&context);
+    let report = directory.join("call.json");
+    std::fs::write(&report, serde_json::json!({ "state": "listening" }).to_string()).unwrap();
+    let screens = widgets.iter().map(|(name, _)| *name).chain(["итог", "разговор", "обсуждение", "звонок", "участники"]);
+    let mut wide = Vec::new();
+    for screen in screens {
+        let extra = widgets.iter().find(|(name, _)| *name == screen).map(|(_, widget)| widget.clone());
+        if let Some(meeting) = app.sidebar.meetings.get_mut(&id) {
+            meeting.messages.retain(|line| line.time != "проба");
+            for author in ["2", USER_ROOT_ID].into_iter().filter(|_| extra.is_some() || screen == "итог") {
+                let kind = if screen == "итог" { LineKind::Summary } else { LineKind::Speech };
+                meeting.push(author, "Маркетинг", kind, "Готово.".to_owned(), extra.clone().into_iter().collect());
+                let line = meeting.messages.last_mut().unwrap();
+                line.time = "проба".to_owned();
+                line.tasks = vec![super::approve::Task { title: title.to_owned(), name: title.to_owned(), ..Default::default() }];
+            }
+        }
+        match screen {
+            "обсуждение" => app.say_in_meeting(&id, "Что решим?", None),
+            "звонок" => app.open_meeting_call(&id, Call::new(&id, None, None, report.clone())),
+            "участники" => {
+                app.end_meeting_call();
+                app.sidebar.pick_meeting(Some(&id));
+            }
+            _ => {}
+        }
+        // Масштаб Windows на ноутбуке дробный: ширина не должна прирастать от округления.
+        for (window, scale) in [(1920.0, 1.0), (1536.0, 1.25), (1366.0, 1.0), (1280.0, 1.5), (1097.3, 1.75), (1000.0, 1.0)] {
+            // Где начинается карта: всё, что рисуется правее панели, обрезано по этому краю.
+            let mut edges = Vec::new();
+            for frame in 0..30 {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(window, 768.0))),
+                    time: Some(f64::from(frame) * 0.05),
+                    ..Default::default()
+                };
+                input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
+                let mut output = context.run_ui(input, |ui| app.draw_for_tests(ui));
+                output.textures_delta.clear();
+                let lefts = output.shapes.iter().map(|shape| shape.clip_rect).filter(|clip| (clip.right() - window).abs() < 1.0 && clip.left() > 100.0);
+                edges.push(lefts.map(|clip| clip.left()).fold(f32::INFINITY, f32::min));
+            }
+            if edges[2..].windows(2).any(|pair| (pair[0] - pair[1]).abs() >= 0.5) {
+                wide.push(format!("{screen}, окно {window} × {scale}"));
+            }
+        }
+    }
+    assert!(wide.is_empty(), "панель расширяется сама: {wide:?}");
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
