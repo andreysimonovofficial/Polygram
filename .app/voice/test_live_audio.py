@@ -4,6 +4,7 @@ import asyncio
 import math
 import unittest
 from array import array
+from unittest.mock import Mock, patch
 
 from audio import Loudness, Resampler, open_stream, phone_ring
 from live_audio import INPUT_LIMIT, LiveAudio
@@ -103,6 +104,16 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         output = bytearray(4)
         self.audio._output_callback(output, 2, None, None)
         self.assertEqual(output, b"ab\x00\x00")
+
+    async def test_ringing_begun_by_the_application_goes_on_from_the_pause(self):
+        for rung in (False, True):
+            audio = LiveAudio(None, echo_gate=Mock(), rung=rung)
+            device = Mock(query_devices=Mock(return_value={"default_samplerate": 24000}))
+            with patch.dict("sys.modules", sounddevice=device), patch("live_audio.open_stream"):
+                audio.start()
+            output = bytearray(24000)
+            audio._output_callback(output, 12000, None, None)
+            self.assertEqual(any(output), not rung)
 
     async def test_person_who_speaks_first_stops_the_ringing(self):
         self.audio.ring = phone_ring(24000)

@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::{talk, LineKind, Part, Round, Turn};
 use crate::app::sidebar::model::AGENT_ROOT_ID;
+use crate::app::voice::hang_up;
 use crate::app::{id::unique_id, persistence, PolygramApp};
 
 /// Одна реплика звучит, вторая готова. Больше вперёд не готовим: человек может перебить.
@@ -58,6 +59,8 @@ pub(crate) struct Call {
     introduced: BTreeSet<String>,
     pub(crate) muted: bool,
     read: Option<Instant>,
+    /// Когда прозвучал последний гудок приложения.
+    rung: Option<Instant>,
 }
 
 struct Spoken {
@@ -84,7 +87,17 @@ impl Call {
             introduced: BTreeSet::new(),
             muted: false,
             read: None,
+            rung: None,
         }
+    }
+
+    /// Пора ли гудеть приложению: пока помощник запускается, своих гудков у него ещё нет.
+    pub(super) fn rings(&mut self) -> bool {
+        let due = self.report.state == "starting" && self.rung.is_none_or(|rung| rung.elapsed() >= hang_up::RING_EVERY);
+        if due {
+            self.rung = Some(Instant::now());
+        }
+        due
     }
 
     fn send(&mut self, order: serde_json::Value) {
@@ -269,7 +282,11 @@ impl PolygramApp {
         match started {
             Ok((child, input, path)) => {
                 self.voice.meeting_call = true;
-                self.open_meeting_call(id, Call::new(id, Some(child), Some(input), path));
+                let mut call = Call::new(id, Some(child), Some(input), path);
+                if call.rings() {
+                    hang_up::ring();
+                }
+                self.open_meeting_call(id, call);
             }
             Err(error) => self.meetings.call_error = Some((id.to_owned(), error)),
         }
@@ -313,7 +330,7 @@ impl PolygramApp {
         if let Some(call) = self.meetings.call.take() {
             let id = call.id.clone();
             call.close();
-            crate::app::voice::hang_up::play();
+            hang_up::play();
             self.stop_round(&id);
             persistence::save_now(self);
         }
@@ -360,6 +377,9 @@ impl PolygramApp {
         if !self.sidebar.meetings.contains_key(&id) {
             self.end_meeting_call();
             return;
+        }
+        if self.meetings.call.as_mut().is_some_and(Call::rings) {
+            hang_up::ring();
         }
         // Следующий помощник загружается заранее, иначе между репликами была бы долгая пауза.
         self.voice.prepare_text_helper();

@@ -486,3 +486,13 @@ fn a_meeting_keeps_the_width_of_its_panel() {
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn application_rings_until_the_call_is_connected() {
+    let mut call = Call::new("m", None, None, std::path::PathBuf::new());
+    assert!(call.rings(), "первый гудок сразу после нажатия");
+    assert!(!call.rings(), "следующий только после паузы");
+    let mut connected = Call::new("m", None, None, std::path::PathBuf::new());
+    connected.report.state = "listening".to_owned();
+    assert!(!connected.rings(), "дальше гудит помощник");
+}

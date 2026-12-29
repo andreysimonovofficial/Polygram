@@ -61,9 +61,10 @@ def open_stream(create, wanted, own_rate, prepare):
 
 
 RING_TONE = 425
+RING_SECONDS = 0.8
 
 
-def phone_ring(rate=24000, seconds=0.8, pause=1.6, volume=0.2):
+def phone_ring(rate=24000, seconds=RING_SECONDS, pause=1.6, volume=0.2):
     """Гудок как в телефоне и пауза после него: моно PCM16 с плавными краями, чтобы не щёлкал."""
     count, edge = int(rate * seconds), rate * 0.1
     tone = array("h", (

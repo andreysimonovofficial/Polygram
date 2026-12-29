@@ -273,7 +273,7 @@ class Line:
 class MeetingCall:
     def __init__(self, path, audio=None, speaker=None, recognizer=recognize):
         self.path = Path(path)
-        self.audio = audio or LiveAudio(self, lead=LEAD)
+        self.audio = audio or LiveAudio(self, lead=LEAD, rung=True)
         self.speaker = speaker or Speaker()
         self.recognizer = recognizer
         self.lines = asyncio.Queue()

@@ -1,6 +1,5 @@
-//! Звук завершения звонка: три коротких гудка, как в телефоне.
-//!
-//! Помощник голоса закрывается сразу вместе с микрофоном, поэтому гудки играет само приложение.
+//! Гудки, которые играет само приложение: пока помощник голоса запускается и когда он уже закрыт.
+//! Конец звонка — три коротких гудка, как в телефоне.
 
 use std::sync::OnceLock;
 
@@ -13,11 +12,15 @@ const BEEP: f32 = 0.18;
 const PAUSE: f32 = 0.16;
 /// Плавные края: без них каждый гудок щёлкал бы.
 const EDGE: f32 = 0.015;
+/// Гудок ожидания такой же, как `phone_ring` в `audio.py`.
+const RING: f32 = 0.8;
+const RING_EDGE: f32 = 0.1;
+pub(crate) const RING_EVERY: std::time::Duration = std::time::Duration::from_millis(2_400);
 
-fn wave() -> Vec<u8> {
-    let (beep, pause, edge) = ((RATE as f32 * BEEP) as usize, (RATE as f32 * PAUSE) as usize, RATE as f32 * EDGE);
+fn wave(beeps: usize, beep: f32, pause: f32, edge: f32) -> Vec<u8> {
+    let (beep, pause, edge) = ((RATE as f32 * beep) as usize, (RATE as f32 * pause) as usize, RATE as f32 * edge);
     let mut sound = Vec::new();
-    for _ in 0..BEEPS {
+    for _ in 0..beeps {
         for index in 0..beep {
             let fade = (index as f32 / edge).min((beep - index) as f32 / edge).min(1.0);
             let angle = std::f32::consts::TAU * TONE * index as f32 / RATE as f32;
@@ -44,11 +47,22 @@ fn wave() -> Vec<u8> {
     file
 }
 
-/// Играет в фоне и окно не задерживает.
+// Windows читает звук, пока он играет, поэтому он живёт до конца работы программы.
+
+/// Звонок закончен.
 pub(crate) fn play() {
-    // Windows читает звук, пока он играет, поэтому он живёт до конца работы программы.
     static SOUND: OnceLock<Vec<u8>> = OnceLock::new();
-    let sound = SOUND.get_or_init(wave);
+    start(SOUND.get_or_init(|| wave(BEEPS, BEEP, PAUSE, EDGE)));
+}
+
+/// Один гудок ожидания.
+pub(crate) fn ring() {
+    static SOUND: OnceLock<Vec<u8>> = OnceLock::new();
+    start(SOUND.get_or_init(|| wave(1, RING, 0.0, RING_EDGE)));
+}
+
+/// Играет в фоне и окно не задерживает. Прежний звук замолкает.
+fn start(sound: &'static [u8]) {
     #[cfg(all(windows, not(test)))]
     {
         #[link(name = "winmm")]
@@ -70,7 +84,7 @@ mod tests {
 
     #[test]
     fn three_short_beeps_make_a_correct_sound_file() {
-        let file = wave();
+        let file = wave(BEEPS, BEEP, PAUSE, EDGE);
         let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
         assert_eq!((&file[..4], number(4), number(40)), (&b"RIFF"[..], file.len() - 8, file.len() - 44));
         let samples: Vec<i32> = file[44..].chunks(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]).into()).collect();

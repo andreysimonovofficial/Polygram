@@ -7,7 +7,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from audio import Loudness, Resampler, open_stream, pcm16_level, pcm16_rms, phone_ring, without_ring
+from audio import RING_SECONDS, Loudness, Resampler, open_stream, pcm16_level, pcm16_rms, phone_ring, without_ring
 from echo import BARGE_IN, STOP, SUPPRESS, WAIT, EchoGate, EchoLevel
 from status import write_json_atomic
 
@@ -47,7 +47,7 @@ class LiveAudio:
     ограничение вырезает куски речи.
     """
 
-    def __init__(self, status, speech_enabled=True, echo_gate=None, lead=LEAD):
+    def __init__(self, status, speech_enabled=True, echo_gate=None, lead=LEAD, rung=False):
         self.status = status
         self.speech_enabled = speech_enabled
         self.echo_gate = echo_gate or EchoGate()
@@ -82,6 +82,8 @@ class LiveAudio:
         self.loud_chunks = 0
         self.ring = b""
         self.ring_place = 0
+        # Первые гудки уже сыграло приложение: здесь они продолжаются с паузы.
+        self.rung = rung
         self.ring_ended = 0.0
         self.active = True
         self.input_stream = None
@@ -112,7 +114,9 @@ class LiveAudio:
             self.loudness = Loudness()
             delays = (getattr(stream, "latency", 0.0) for stream in (self.input_stream, self.output_stream))
             self.delay = min(MOST_DELAY, sum(delay for delay in delays if isinstance(delay, float)))
-            self.ring = phone_ring(self.to_speaker.target)
+            rate = self.to_speaker.target
+            self.ring_place = int(rate * RING_SECONDS) * 2 if self.rung else 0
+            self.ring = phone_ring(rate)
 
     def _listen_at(self, rate):
         self.from_microphone = Resampler(rate, INPUT_RATE)
