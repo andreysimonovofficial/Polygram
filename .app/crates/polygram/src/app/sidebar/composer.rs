@@ -275,6 +275,13 @@ pub fn render_composer(
 ) -> ComposerAction {
     let entity = state.chat_entity(target);
     let reply = entity.reply_label();
+    // Файл, перетащенный из Проводника, прикладывается к сообщению открытого чата.
+    for file in ui.input(|input| input.raw.dropped_files.clone()) {
+        let widget = crate::app::chat_actions::attachment(file.path());
+        if !state.pending_attachments.contains(&widget) {
+            state.pending_attachments.push(widget);
+        }
+    }
     // Связь или узел могли исчезнуть, пока сообщение набирали.
     let outgoing = state
         .outgoing_target

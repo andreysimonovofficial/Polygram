@@ -387,3 +387,57 @@ fn owner_leaves_the_account_only_after_a_question() {
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Приложенное уходит на сервер до начала работы, готовое возвращается в папку узла.
+#[test]
+fn files_go_to_the_server_with_the_task_and_come_back_with_the_answer() {
+    use crate::app::claude::{default_folder, run::Event, Request};
+    use std::path::PathBuf;
+    let service = Service::new();
+    let laptop = service.enter("a");
+    let remote = laptop.remote().unwrap();
+    let run = format!("trip-{}", std::process::id());
+    let here = std::env::temp_dir().join(format!("polygram_{run}"));
+    std::fs::create_dir_all(&here).unwrap();
+    let (plan, gone) = (here.join("План (1).txt"), here.join("нет.txt"));
+    let data = vec![5_u8; 900_000];
+    std::fs::write(&plan, &data).unwrap();
+    let mut request: Request = serde_json::from_value(json!({
+        "request_id": run, "target_id": "205", "chat_session": "", "system": "", "folder": "", "access": "read", "map": false, "server": true,
+        "prompt": format!("Прочти {} и {}", plan.display(), gone.display()), "own_folder": format!("Проба #{run}"),
+    })).unwrap();
+    request.attached = vec![plan.to_string_lossy().into_owned(), gone.to_string_lossy().into_owned()];
+    let (events, seen) = std::sync::mpsc::channel();
+    let stopped = Default::default();
+    let boot = remote.map(json!({ "op": "info" })).unwrap()["boot"].clone();
+    let prompt = remote.bring(&request, &boot, &stopped, &events).unwrap().unwrap();
+    assert!(!prompt.contains(&*plan.to_string_lossy()) && prompt.contains("на сервере его нет"), "{prompt}");
+    let there = PathBuf::from(prompt.strip_prefix("Прочти ").unwrap().split(" и ").next().unwrap());
+    assert!(there.starts_with(default_folder().unwrap()), "{prompt}");
+    assert_eq!(std::fs::read(&there).unwrap(), data);
+    assert!(remote.bring(&request, &json!("старый"), &stopped, &events).unwrap_err().contains("перезапустился"));
+
+    let finished = json!({ "files": [there, here.join("пропал.png")], "names": ["План (1).txt", "пропал.png"] });
+    service.server.lock().unwrap().host.finish_for_tests(&run, "a", finished);
+    seen.try_iter().for_each(drop);
+    let names = ["План (1).txt".to_owned(), "пропал.png".to_owned()];
+    remote.collect(&request, &names, &stopped, &events).unwrap();
+    let came: Vec<PathBuf> = seen.try_iter().filter_map(|event| if let Event::Wrote(path) = event { Some(path.into()) } else { None }).collect();
+    assert_eq!(came.len(), 1, "пропавший файл ответа не отменяет");
+    assert_eq!(std::fs::read(&came[0]).unwrap(), data);
+    let own = came[0].parent().unwrap().parent().unwrap();
+    assert!(own.file_name().unwrap().to_string_lossy().contains(&run));
+    // Чужому устройству файлы этой работы не отдаются.
+    let mut other = service.enter("b");
+    let mut first = laptop;
+    first.show();
+    settle(&mut first);
+    first.approve("b".to_owned());
+    settle(&mut first);
+    settle(&mut other);
+    let answer = other.remote().unwrap().map(json!({ "op": "file_get", "run": run, "index": 0, "part": 0 }));
+    assert!(matches!(answer, Err(Failure::Refused(error)) if error.contains("файла в ответе нет")));
+    for folder in [own, &here, there.parent().unwrap().parent().unwrap()] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

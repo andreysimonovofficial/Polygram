@@ -380,6 +380,24 @@ pub(super) fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Правило, которое открывает агенту ровно этот файл или папку: `C:\\План.docx` → `Read(//c/План.docx)`.
+fn read_rule(path: &str) -> Option<String> {
+    let (disk, rest) = path.split_once(":\\")?;
+    let disk = disk.chars().next().filter(|sign| disk.len() == 1 && sign.is_ascii_alphabetic())?.to_ascii_lowercase();
+    let mut name = String::new();
+    for sign in rest.replace('\\', "/").trim_end_matches('/').chars() {
+        if "[]()*?!".contains(sign) {
+            name.push('\\');
+        }
+        name.push(sign);
+    }
+    if name.is_empty() || name.contains("..") {
+        return None;
+    }
+    let inside = if Path::new(path).is_dir() { "/**" } else { "" };
+    Some(format!("Read(//{disk}/{name}{inside})"))
+}
+
 pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<String> {
     let mut arguments: Vec<String> = [
         "-p",
@@ -411,7 +429,8 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
     let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|Read|Grep|NotebookRead|WebFetch|WebSearch|Agent|Task|mcp__.*", "hooks": [hook] }] });
     let skills: serde_json::Map<_, _> = NAME_ONLY.iter().map(|name| ((*name).to_owned(), json!("name-only"))).collect();
-    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": [SHARED_RESULTS] }, "skillOverrides": skills }).to_string()]);
+    let readable: Vec<String> = std::iter::once(SHARED_RESULTS.to_owned()).chain(request.attached.iter().filter_map(|path| read_rule(path))).collect();
+    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": readable }, "skillOverrides": skills }).to_string()]);
     if let Some(budget) = request.budget {
         arguments.extend(["--max-budget-usd".to_owned(), argument(budget)]);
     }

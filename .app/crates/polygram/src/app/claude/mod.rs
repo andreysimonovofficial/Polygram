@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::sidebar::model::SidebarTarget;
 use super::sidebar::sessions::SessionStatus;
-use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
+use super::sidebar::state::{MessageRole, ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
 use super::usage::Usage;
 use super::{persistence, PolygramApp};
 use approval::Decision;
@@ -137,7 +137,8 @@ fn default_folder() -> Result<String, String> {
 fn place_instruction(server: bool) -> &'static str {
     if server {
         "\n\nТы работаешь как Claude Code на сервере пользователя, твой ответ появится в чате Polygram на другом его \
-         компьютере. Отвечай кратко. Файлы остаются на сервере: называй их полным путём."
+         компьютере. Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных \
+         кавычках: Polygram заберёт их на тот компьютер и покажет в чате."
     } else {
         "\n\nТы работаешь как Claude Code на компьютере пользователя, твой ответ появится в чате Polygram. \
          Отвечай кратко. Готовые файлы и изображения называй полным путём в обратных кавычках: \
@@ -183,6 +184,9 @@ pub struct Request {
     /// Файлы, которые агент записал во время этой работы.
     #[serde(default)]
     written: Vec<String>,
+    /// Файлы этой сессии, которые агент вправе прочитать: их приложил человек или сделал другой агент.
+    #[serde(default)]
+    attached: Vec<String>,
     /// Реплика Совещания: её тоже ждёт человек.
     #[serde(default)]
     meeting: bool,
@@ -393,6 +397,7 @@ impl PolygramApp {
             allowed: if outside { Vec::new() } else { link.allowed },
             connections: if outside { Vec::new() } else { link.connections },
             written: Vec::new(),
+            attached: Vec::new(),
             meeting: self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.of_meeting()),
             map: !server || self.claude.links.map_is_shared(),
             server,
@@ -638,6 +643,7 @@ impl PolygramApp {
                 request.prompt.clear();
             }
             request.system = self.node_rules(&target).unwrap_or_default();
+            request.attached = self.attached_files(&asked.target_id, &asked.chat_session);
             asked.before = match &start {
                 Start::New => None,
                 Start::Continue(_) => Some(session.and_then(|session| session.claude.as_ref()).map(|step| step.total).unwrap_or_default()),
@@ -669,6 +675,29 @@ impl PolygramApp {
                 Err(error) => self.finish_claude(&request, Err(error), None),
             }
         }
+    }
+
+    /// Что приложил человек, агент читает и вне своей папки. Названное агентом — только из общей папки
+    /// агентов: иначе один агент открывал бы другому любой файл компьютера.
+    fn attached_files(&self, target_id: &str, session_id: &str) -> Vec<String> {
+        let common = default_folder().unwrap_or_default();
+        let shared = |path: &str| !common.is_empty() && Path::new(path).starts_with(&common) && !path.contains("..");
+        let messages = self.sidebar.chats.get(target_id).map_or(&[][..], Vec::as_slice);
+        let mut files: Vec<String> = Vec::new();
+        for message in messages.iter().filter(|message| message.session_id.as_deref() == Some(session_id)) {
+            let person = message.role == MessageRole::User && message.source_id.is_none();
+            for widget in &message.widgets {
+                let paths = match widget {
+                    ChatWidget::Image { path, .. } | ChatWidget::File { path, .. } => vec![path],
+                    ChatWidget::Comparison { before_path, after_path, .. } => vec![before_path, after_path],
+                    _ => Vec::new(),
+                };
+                files.extend(paths.into_iter().filter(|path| person || shared(path)).cloned());
+            }
+        }
+        files.sort();
+        files.dedup();
+        files
     }
 
     /// Следующая работа: внутри сессии строго по порядку, а человек не ждёт работ,
@@ -777,8 +806,8 @@ impl PolygramApp {
                 }],
             }]
         } else if request.server {
-            // Файлы остались на сервере, одинаковый путь здесь может вести к чужому файлу.
-            Vec::new()
+            // Путь сервера здесь может вести к чужому файлу: показываются только пришедшие оттуда.
+            file_widgets("", &request.written, Path::new(""))
         } else {
             file_widgets(&text, &request.written, Path::new(&request.folder))
         };
@@ -813,7 +842,8 @@ impl PolygramApp {
 }
 
 /// Файлы, названные в ответе в обратных кавычках или записанные за эту работу, показываются прямо в чате.
-fn file_widgets(text: &str, written: &[String], folder: &Path) -> Vec<ChatWidget> {
+/// Существующие файлы, которые агент записал или назвал в ответе.
+fn named_files(text: &str, written: &[String], folder: &Path) -> Vec<std::path::PathBuf> {
     let mut found: Vec<std::path::PathBuf> = Vec::new();
     for name in text.split('`').skip(1).step_by(2).map(str::trim).chain(written.iter().map(String::as_str)) {
         // Пустые и многострочные вставки — не пути; сетевые пути не открываем.
@@ -827,6 +857,10 @@ fn file_widgets(text: &str, written: &[String], folder: &Path) -> Vec<ChatWidget
         }
     }
     found
+}
+
+fn file_widgets(text: &str, written: &[String], folder: &Path) -> Vec<ChatWidget> {
+    named_files(text, written, folder)
         .into_iter()
         .map(|path| {
             let title = path

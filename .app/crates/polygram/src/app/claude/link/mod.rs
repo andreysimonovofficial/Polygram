@@ -9,6 +9,7 @@ mod client;
 mod cloud;
 mod drive;
 mod drive_files;
+mod files;
 mod host;
 mod map;
 mod note_images;

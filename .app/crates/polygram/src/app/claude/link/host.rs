@@ -8,12 +8,13 @@ use serde_json::{json, Value as JsonValue};
 
 use super::api::Device;
 use super::client::Newcomer;
+use super::files;
 use super::secure::{give_key, random_id, Envelope, Secret, Side};
 use super::store;
 use crate::app::claude::approval::Decision;
 use crate::app::claude::connections::{ask_here, Connections};
 use crate::app::claude::run::{in_use, Event, Run};
-use crate::app::claude::{own_folder, has_place, ClaudeAccess, ClaudeStep, Request, Start};
+use crate::app::claude::{has_place, named_files, own_folder, ClaudeAccess, ClaudeStep, Request, Start};
 use crate::app::usage::Usage;
 
 const SETTINGS: &str = "claude-server.json";
@@ -68,6 +69,13 @@ pub(super) type MapCommand<'a> = &'a mut dyn FnMut(&str, &JsonValue) -> Result<J
 
 fn secret_name(device: &str) -> String {
     format!("DEVICE_FROM_{device}")
+}
+
+#[cfg(test)]
+impl Host {
+    pub(super) fn finish_for_tests(&mut self, id: &str, device: &str, finished: JsonValue) {
+        self.jobs.push(Job { id: id.to_owned(), device: device.to_owned(), run: None, finished: Some(finished) });
+    }
 }
 
 impl Host {
@@ -257,7 +265,11 @@ impl Host {
                         Ok(text) => (text, false),
                         Err(text) => (text, true),
                     };
+                    // Ноутбук спросит эти файлы по номеру: других файлов сервера он не получит.
+                    let made = if failed { Vec::new() } else { named_files(&text, &run.request.written, Path::new(&run.request.folder)) };
+                    let names: Vec<_> = made.iter().map(|path| path.file_name().unwrap_or_default().to_string_lossy()).collect();
                     job.finished = Some(json!({
+                        "files": made, "names": names,
                         "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked, "spent": run.total.cost,
                         "usage": run.total, "own": run.own, "plan": run.plan, "compacted": run.compacted,
                     }));
@@ -294,7 +306,7 @@ impl Host {
         }
         let id = text("run");
         // Спросить об ответе и остановить можно и после перезапуска: нового это не начинает.
-        let harmless = matches!(text("op").as_str(), "poll" | "stop");
+        let harmless = matches!(text("op").as_str(), "poll" | "stop" | "file_get");
         if !harmless && (self.boot.is_empty() || text("boot") != self.boot) {
             return Err("Polygram на сервере перезапустился, работа прервана. Отправьте сообщение ещё раз.".to_owned());
         }
@@ -313,6 +325,11 @@ impl Host {
                     "partial": job.run.as_ref().map(|run| run.partial.clone()),
                     "finished": job.finished,
                 }))
+            }
+            "file_put" => files::receive(&id, command),
+            "file_get" => {
+                let job = self.jobs.iter().find(|job| job.id == id && job.device == device);
+                files::give(job.and_then(|job| job.finished.as_ref()), command)
             }
             "stop" => {
                 self.jobs.retain(|job| job.id != id || job.device != device);
@@ -391,6 +408,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         allowed: serde_json::from_value(command["allowed"].clone()).unwrap_or_default(),
         connections: serde_json::from_value(command["connections"].clone()).unwrap_or_default(),
         written: Vec::new(),
+        attached: Vec::new(),
         meeting: false,
         decision,
         budget: command["budget"].as_u64(),

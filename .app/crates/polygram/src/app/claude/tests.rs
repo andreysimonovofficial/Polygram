@@ -56,6 +56,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         allowed: Vec::new(),
         connections: Vec::new(),
         written: Vec::new(),
+        attached: Vec::new(),
         meeting: false,
         decision: None,
         budget: None,
@@ -651,6 +652,29 @@ fn an_important_step_in_a_meeting_waits_there_and_stopping_refuses_it() {
     app.stop_round(&id);
     assert!(app.claude.queue.is_empty() && app.answer_step("205", &session, "toolu_1", true, Grant::Once).is_err());
     assert!(!app.sidebar.session("205", &session).unwrap().status.is_open());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn an_attached_file_is_open_to_the_agent_and_a_named_one_is_not() {
+    let (mut app, directory) = app_with_claude("claude_attached", ClaudeAccess::Read);
+    let file = |path: &str| ChatWidget::File { title: "Файл".to_owned(), path: path.to_owned(), open_label: "Открыть".to_owned() };
+    let folder = directory.to_string_lossy().into_owned();
+    app.sidebar.pending_attachments = vec![file("C:\\Мои документы\\План (1).docx"), file(&folder)];
+    let request = say(&mut app, "Прочти");
+    let session = request.chat_session.clone();
+    let common = super::default_folder().unwrap();
+    let made = format!("{common}\\Фото\\кадр.png");
+    // Агент назвал в ответе чужой файл компьютера и файл из общей папки агентов.
+    app.sidebar.append_widget_message_once("205", MessageRole::Agent, "Готово".to_owned(), "answer".to_owned(), vec![file("C:\\Тайна.txt"), file(&made)]);
+    app.sidebar.chats.get_mut("205").unwrap().last_mut().unwrap().session_id = Some(session.clone());
+    let files = app.attached_files("205", &session);
+    assert!(files.contains(&made) && !files.iter().any(|path| path.contains("Тайна")), "{files:?}");
+    assert!(app.attached_files("205", "другая").is_empty());
+    let line = arguments(&Request { attached: files, ..request }, &Start::New, Path::new("rules.txt")).join(" ");
+    assert!(line.contains(r"Read(//c/Мои документы/План \\(1\\).docx)"), "{line}");
+    assert!(line.contains(&format!("{}/**)", folder.replace('\\', "/").split_once(':').unwrap().1)), "{line}");
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

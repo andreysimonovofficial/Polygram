@@ -120,7 +120,7 @@ impl Remote {
     }
 
     /// Повторяет при обрыве связи. `None` — работу остановили здесь.
-    fn insist(&self, stopped: &AtomicBool, command: &JsonValue, events: Option<&Sender<Event>>) -> Result<Option<JsonValue>, String> {
+    pub(super) fn insist(&self, stopped: &AtomicBool, command: &JsonValue, events: Option<&Sender<Event>>) -> Result<Option<JsonValue>, String> {
         let started = Instant::now();
         loop {
             if stopped.load(Ordering::Relaxed) {
@@ -164,18 +164,19 @@ impl Remote {
         let _ = events.send(Event::Activity("подключается к серверу".to_owned()));
         if let Some(start) = start {
             let Some(info) = self.insist(stopped, &json!({ "op": "info" }), None)? else { return Ok(()) };
+            let Some(prompt) = self.bring(request, &info["boot"], stopped, events)? else { return Ok(()) };
             let start = match start {
                 Start::New => json!({ "kind": "new" }),
                 Start::Continue(session) => json!({ "kind": "continue", "session": session }),
                 Start::Branch(step) => json!({ "kind": "branch", "session": step.session, "message": step.message }),
             };
             let command = json!({
-                "op": "start", "boot": info["boot"], "run": run, "prompt": request.prompt, "system": request.system,
+                "op": "start", "boot": info["boot"], "run": run, "prompt": prompt, "system": request.system,
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
                 "autopilot": request.autopilot, "allowed": request.allowed, "connections": request.connections, "decision": request.decision,
                 "budget": request.budget, "own_folder": request.own_folder, "from_user": request.from_user,
-            "alone": request.alone, "session": request.chat_session,
+                "alone": request.alone, "session": request.chat_session,
             });
             if self.insist(stopped, &command, None)?.is_none() {
                 return Ok(());
@@ -208,6 +209,8 @@ impl Remote {
             } else {
                 Err(format!("Сервер: {}", text("text")))
             };
+            let files: Vec<String> = serde_json::from_value(finished["names"].clone()).unwrap_or_default();
+            self.collect(request, &files, stopped, events)?;
             let asked = Step::from_json(&finished["asked"]);
             // Прежние версии сервера называют только цену.
             let usage = |name: &str| serde_json::from_value::<Usage>(finished[name].clone()).unwrap_or_default();

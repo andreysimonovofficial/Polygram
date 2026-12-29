@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 
 use super::account::{background, ready};
 use super::client::{Failure, Remote};
-use super::map::{decode, encode, PART};
+use super::files::{plain, read_part, write_part};
+use super::map::{decode, encode};
 use crate::app::sidebar::notes::MAX_FILE;
 use crate::app::PolygramApp;
 
@@ -19,7 +20,6 @@ use crate::app::PolygramApp;
 const NAMES: usize = 500;
 /// Файла нет и на сервере или связь оборвалась: спросить снова можно позже.
 const AGAIN: Duration = Duration::from_secs(60);
-const UNFINISHED: &str = ".part";
 
 enum Done {
     /// Эти файлы на сервере уже есть, а этих нет.
@@ -43,12 +43,6 @@ pub(super) struct NoteImages {
     pause: Option<Instant>,
 }
 
-/// Имя файла без папок: чужой компьютер не должен писать мимо папки вложений.
-fn plain(name: &str) -> Option<&str> {
-    let safe = !name.is_empty() && !name.starts_with('.') && !name.ends_with(UNFINISHED) && !name.contains(['/', '\\', ':', '\0']);
-    safe.then_some(name)
-}
-
 fn local_files(folder: &Path) -> Vec<String> {
     let files = std::fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok);
     let files = files.filter(|file| file.metadata().is_ok_and(|data| data.is_file() && data.len() <= MAX_FILE));
@@ -57,37 +51,6 @@ fn local_files(folder: &Path) -> Vec<String> {
 
 fn unclear() -> Failure {
     Failure::Refused("Вложение пришло повреждённым.".to_owned())
-}
-
-fn read_part(path: &Path, part: u64) -> std::io::Result<(Vec<u8>, bool)> {
-    use std::io::{Read as _, Seek as _, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
-    let size = file.metadata()?.len();
-    let start = part.saturating_mul(PART as u64);
-    file.seek(SeekFrom::Start(start))?;
-    let mut data = Vec::new();
-    file.take(PART as u64).read_to_end(&mut data)?;
-    let last = start + data.len() as u64 >= size;
-    Ok((data, last))
-}
-
-/// Дописывает часть; целый файл сразу получает своё имя. Готовый файл не заменяет.
-fn write_part(folder: &Path, name: &str, part: u64, data: &[u8], last: bool) -> Result<(), String> {
-    use std::io::Write as _;
-    let fail = |error: std::io::Error| format!("Вложение не записано: {error}");
-    let (target, partial) = (folder.join(name), folder.join(format!(".{name}{UNFINISHED}")));
-    std::fs::create_dir_all(folder).map_err(fail)?;
-    let have = if part == 0 { 0 } else { std::fs::metadata(&partial).map_err(fail)?.len() };
-    if have != part.saturating_mul(PART as u64) || have + data.len() as u64 > MAX_FILE {
-        return Err("Передача вложения прервалась.".to_owned());
-    }
-    let mut file = std::fs::OpenOptions::new().create(true).write(true).append(part > 0).truncate(part == 0).open(&partial).map_err(fail)?;
-    file.write_all(data).map_err(fail)?;
-    drop(file);
-    if !last {
-        return Ok(());
-    }
-    if target.exists() { std::fs::remove_file(&partial) } else { std::fs::rename(&partial, &target) }.map_err(fail)
 }
 
 fn ask(remote: &Remote, names: Vec<String>) -> Result<Done, Failure> {
@@ -210,34 +173,5 @@ impl PolygramApp {
                 Ok(json!({ "data": encode(&data), "last": last }))
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_travels_in_parts_and_never_leaves_its_folder() {
-        let root = std::env::temp_dir().join(format!("polygram_note_images_{}", std::process::id()));
-        let (from, to) = (root.join("a"), root.join("b"));
-        std::fs::create_dir_all(&from).unwrap();
-        let data: Vec<u8> = (0..PART * 2 + 7).map(|index| index as u8).collect();
-        std::fs::write(from.join("фото.png"), &data).unwrap();
-        for part in 0..3 {
-            let (piece, last) = read_part(&from.join("фото.png"), part).unwrap();
-            assert_eq!(last, part == 2);
-            assert!(!to.join("фото.png").exists(), "незаконченный файл не виден");
-            write_part(&to, "фото.png", part, &piece, last).unwrap();
-        }
-        assert_eq!(std::fs::read(to.join("фото.png")).unwrap(), data);
-        assert!(write_part(&to, "фото.png", 5, b"x", true).is_err(), "оборванная передача не склеивается");
-        write_part(&to, "фото.png", 0, b"x", true).unwrap();
-        assert_eq!(std::fs::read(to.join("фото.png")).unwrap(), data, "готовый файл не заменяется");
-        assert_eq!(local_files(&to), ["фото.png"]);
-        for name in ["../карта.json", "a\\b", "C:x", ".скрытый", ""] {
-            assert_eq!(plain(name), None, "{name}");
-        }
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
