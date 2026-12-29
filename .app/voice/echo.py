@@ -2,7 +2,10 @@
 
 import difflib
 import json
+import queue
 import re
+import threading
+import time
 from collections import deque
 from pathlib import Path
 
@@ -10,6 +13,8 @@ from pathlib import Path
 WAIT = "wait"
 SUPPRESS = "suppress"
 BARGE_IN = "barge_in"
+# Прямая просьба остановиться: ей верят и тогда, когда громкость эха ещё неизвестна.
+STOP = "stop"
 # Одного такого слова хватает, чтобы остановить речь Поли.
 STOP_WORDS = {"стоп", "хватит", "подожди", "погоди", "остановись", "тихо", "дальше", "подробнее"}
 
@@ -55,7 +60,9 @@ def speech_decision(text, assistant_text):
     new = [word for word in words if not _was_said(word, assistant_words)]
     if not new:
         return SUPPRESS
-    if STOP_WORDS.intersection(new) or (len(new) >= 2 and len(new) * 2 >= len(words)):
+    if STOP_WORDS.intersection(new):
+        return STOP
+    if len(new) >= 2 and len(new) * 2 >= len(words):
         return BARGE_IN
     return WAIT
 
@@ -94,20 +101,33 @@ class EchoLevel:
         if most >= self.SILENCE:
             self.shares.append(sum(self.heard) / self.WINDOW / most)
 
+    def known(self):
+        """Обычная громкость эха уже измерена."""
+        return len(self.shares) >= self.KNOWN + self.DELAY
+
     def person_speaks(self):
-        """Пока обычная громкость эха неизвестна, решают только слова."""
+        """Пока обычная громкость эха неизвестна, ошибка распознавания съела бы первую фразу Поли."""
+        if not self.known():
+            return False
         usual = sorted(list(self.shares)[:-self.DELAY])
-        if len(usual) < self.KNOWN:
-            return True
         return max(list(self.shares)[-self.DELAY:]) > usual[len(usual) * 3 // 4] * self.LOUDER
 
 
 class EchoGate:
-    """Vosk-gate; при отсутствии модели использует осторожный energy fallback."""
+    """Vosk-gate; при отсутствии модели использует осторожный energy fallback.
+
+    Конец фразы Vosk разбирает до 0,4 с. В основном цикле это останавливало приём речи Поли,
+    и её голос пропадал, поэтому слова разбирает отдельный поток.
+    """
+
+    # Более старый ответ относится к уже законченной речи.
+    FRESH = 1.0
 
     def __init__(self):
         self.recognizer = None
         self.loud_chunks = 0
+        self.heard = queue.Queue()
+        self.decided = queue.Queue()
 
     def start(self):
         model_path = Path(__file__).resolve().parent / "models" / "vosk-model-small-ru-0.22"
@@ -122,20 +142,45 @@ class EchoGate:
             self.recognizer = KaldiRecognizer(load_model(model_path), 16000)
         except Exception:
             self.recognizer = None
+            return
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def close(self):
+        self.heard.put(None)
+
+    def _work(self):
+        while (item := self.heard.get()) is not None:
+            data, assistant_text, received = item
+            decision = self._recognize(data, assistant_text)
+            if decision != WAIT:
+                self.decided.put((received, decision))
 
     def process(self, data, assistant_text):
+        """Отдаёт звук на разбор и сразу возвращает то, что уже решено о прежнем."""
         if self.recognizer is None:
             return self._energy_decision(data)
+        now = time.monotonic()
+        self.heard.put((data, assistant_text, now))
+        while True:
+            try:
+                received, decision = self.decided.get_nowait()
+            except queue.Empty:
+                return WAIT
+            if now - received <= self.FRESH:
+                return decision
+
+    def _recognize(self, data, assistant_text):
         if self.recognizer.AcceptWaveform(data):
             text = json.loads(self.recognizer.Result()).get("text", "")
             self.recognizer.Reset()
             self.loud_chunks = 0
             return speech_decision(text, assistant_text)
         partial = json.loads(self.recognizer.PartialResult()).get("partial", "")
-        if speech_decision(partial, assistant_text) == BARGE_IN:
+        decision = speech_decision(partial, assistant_text)
+        if decision in (BARGE_IN, STOP):
             self.recognizer.Reset()
             self.loud_chunks = 0
-            return BARGE_IN
+            return decision
         return WAIT
 
     def _energy_decision(self, data):

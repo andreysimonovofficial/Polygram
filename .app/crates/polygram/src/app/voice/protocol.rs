@@ -44,6 +44,8 @@ pub(super) struct CallSpec {
     /// Последние слова разговора в чате: звонок его продолжает.
     pub(super) words: String,
     pub(super) voice: &'static str,
+    /// С этим собеседником сегодня уже здоровались: достаточно «Алло».
+    pub(super) greeted: bool,
 }
 
 fn default_poly_target() -> String {

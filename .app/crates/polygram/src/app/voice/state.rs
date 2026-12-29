@@ -52,6 +52,8 @@ pub struct VoiceState {
     /// Помощник, загруженный заранее для следующего поручения.
     pub(super) helper: Option<text_request::Helper>,
     pub(super) helper_started: Option<Instant>,
+    /// С кем уже созванивались после запуска Polygram.
+    pub(super) greeted: std::collections::BTreeSet<String>,
     pub(crate) quick: QuickCall,
     pub(super) dictation: Option<Dictation>,
     /// Чат, в котором нажали «Диктовать», пока распознаются слова для другого.
@@ -108,6 +110,7 @@ impl Default for VoiceState {
             text_request: None,
             helper: None,
             helper_started: None,
+            greeted: Default::default(),
             quick: QuickCall::default(),
             dictation: None,
             next_dictation: None,

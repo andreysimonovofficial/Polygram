@@ -538,6 +538,7 @@ impl PolygramApp {
             node_instruction: self.node_system_instruction(target, None),
             words: self.call_words(&target.id),
             voice: self.voice_of(&target.id),
+            greeted: !self.voice.greeted.insert(target.id.clone()),
         };
         self.voice.start(&call);
     }

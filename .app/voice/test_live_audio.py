@@ -162,6 +162,19 @@ class LiveAudioTests(unittest.IsolatedAsyncioTestCase):
         self.audio._output_callback(output, 1200, None, None)
         self.assertEqual(max(output), 1, "короткий ответ не ждёт вечно")
 
+    async def test_a_gap_inside_an_answer_grows_the_lead(self):
+        self.audio.lead = 0.25
+        piece = b"\x01\x01" * 12000
+        self.audio.play(piece)
+        self.audio._output_callback(bytearray(len(piece)), 12000, None, None)
+        self.assertFalse(self.audio.playback_active)
+        self.audio.play(piece)
+        self.assertEqual((self.audio.quality["gaps"], self.audio.lead), (1, 0.5))
+        self.audio.end_turn()
+        self.audio.clear_playback()
+        self.audio.play(piece)
+        self.assertEqual((self.audio.quality["gaps"], self.audio.lead), (1, 0.5), "новый ответ не обрыв")
+
     async def test_playback_pads_missing_pcm_with_silence(self):
         self.audio.play(b"\x01\x02")
         output = bytearray(6)

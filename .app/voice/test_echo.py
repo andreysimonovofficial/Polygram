@@ -1,9 +1,11 @@
 """Регрессии self-echo и пользовательского barge-in."""
 
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from echo import BARGE_IN, SUPPRESS, WAIT, EchoLevel, is_self_echo, speech_decision
+from echo import BARGE_IN, STOP, SUPPRESS, WAIT, EchoGate, EchoLevel, is_self_echo, speech_decision
 from live_audio import LiveAudio
 
 
@@ -31,8 +33,8 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
         for heard in ("отдел", "маркетинг", "внутри два", "реклама отдел", "ага"):
             self.assertNotEqual(speech_decision(heard, spoken), BARGE_IN, heard)
         self.assertEqual(speech_decision("", spoken), WAIT)
-        for heard in ("стоп", "расскажи про продажи", "подробнее"):
-            self.assertEqual(speech_decision(heard, spoken), BARGE_IN, heard)
+        for heard, decision in (("стоп", STOP), ("подробнее", STOP), ("расскажи про продажи", BARGE_IN)):
+            self.assertEqual(speech_decision(heard, spoken), decision, heard)
 
     def test_speakers_do_not_interrupt_but_a_louder_person_does(self):
         import random
@@ -62,8 +64,44 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(audio.playback_active)
         audio.close()
 
+    async def test_first_phrase_is_not_eaten_while_the_echo_is_unknown(self):
+        audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([BARGE_IN]))
+        audio.play(b"model1")
+        audio.set_assistant_text("Здравствуйте")
+        audio._route_input(b"echo")
+        self.assertFalse(audio.barging)
+        self.assertFalse(audio.playback_chunks.empty())
+        audio.close()
+
+    async def test_stop_is_believed_from_the_first_word(self):
+        audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([STOP]))
+        audio.play(b"model1")
+        audio.set_assistant_text("Здравствуйте")
+        audio._route_input(b"echo")
+        self.assertTrue(audio.barging)
+        audio.close()
+
+    async def test_slow_recognition_does_not_stop_the_call(self):
+        gate = EchoGate()
+        gate.recognizer = object()
+        gate._recognize = lambda data, text: time.sleep(0.2) or BARGE_IN
+        worker = threading.Thread(target=gate._work, daemon=True)
+        worker.start()
+        started = time.monotonic()
+        self.assertEqual(gate.process(b"ab", "слова"), WAIT)
+        self.assertLess(time.monotonic() - started, 0.1)
+        time.sleep(0.3)
+        self.assertEqual(gate.process(b"ab", "слова"), BARGE_IN, "решение приходит следующим фрагментом")
+        gate.FRESH = 0.05
+        time.sleep(0.4)
+        self.assertEqual(gate.process(b"ab", "слова"), WAIT, "решение о прошлой речи не действует")
+        gate.close()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+
     async def test_rest_of_interrupted_answer_is_not_played(self):
         audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([BARGE_IN]))
+        audio.echo_level.person_speaks = lambda: True
         audio.play(b"first")
         audio.set_assistant_text("Поли слушает вас")
         audio._route_input(b"user")
@@ -90,6 +128,7 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_echo_is_suppressed_but_user_barge_in_clears_playback(self):
         audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([SUPPRESS, BARGE_IN]))
+        audio.echo_level.person_speaks = lambda: True
         audio.play(b"model")
         audio.set_assistant_text("Поли слушает вас")
         audio._route_input(b"echo")

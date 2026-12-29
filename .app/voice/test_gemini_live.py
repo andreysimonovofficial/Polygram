@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import gemini_live
-from gemini_live import GREETING, GeminiLiveSession, safe_error
+from gemini_live import GREETING, GREETING_AGAIN, GeminiLiveSession, safe_error
 
 
 class FakeStatus:
@@ -284,6 +284,10 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             await gemini_live.run_gemini_live(FakeBridge(), self.status)
             self.assertEqual(steps, ["microphone", "connected", "connected", "closed"])
             self.assertEqual(session.texts, [GREETING])
+            session.texts.clear()
+            with patch.dict(os.environ, {"POLYGRAM_CALL_GREETED": "1"}):
+                await gemini_live.run_gemini_live(FakeBridge(), self.status)
+            self.assertEqual(session.texts, [GREETING_AGAIN], "второй раз за день не представляются")
             # Человек заговорил раньше соединения: Поли отвечает ему, а не здоровается поверх.
             session.texts.clear()
             CallAudio.speaking = True

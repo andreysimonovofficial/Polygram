@@ -5,9 +5,11 @@ import queue
 import threading
 import time
 from functools import partial
+from pathlib import Path
 
 from audio import Loudness, Resampler, open_stream, pcm16_level, pcm16_rms, phone_ring, without_ring
-from echo import BARGE_IN, SUPPRESS, WAIT, EchoGate, EchoLevel
+from echo import BARGE_IN, STOP, SUPPRESS, WAIT, EchoGate, EchoLevel
+from status import write_json_atomic
 
 
 # Звук из колонок доходит до микрофона с опозданием: столько ждём после конца речи.
@@ -28,6 +30,10 @@ SPEECH_CHUNKS = 5
 RING_ECHO = 0.5
 # Столько речи копится до начала: иначе каждая задержка сети слышна как обрыв.
 LEAD = 0.25
+# После обрыва запас растёт до этого: связь у человека медленнее обычной.
+MOST_LEAD = 1.0
+# Более долгая тишина внутри ответа — это работа инструмента, а не обрыв звука.
+GAP = 1.5
 # Больше устройство не задерживает; невозможное значение драйвера не должно глушить микрофон.
 MOST_DELAY = 0.5
 
@@ -54,6 +60,11 @@ class LiveAudio:
         self.hold_until = 0.0
         self.buffered = 0
         self.playback_active = False
+        # Ответ ещё не закончен, хотя его звук мог уже кончиться.
+        self.turn_open = False
+        self.started = time.monotonic()
+        # Как прошёл звонок: только числа, без слов.
+        self.quality = {"gaps": 0, "longest_gap": 0.0, "interruptions": 0, "ignored_echo": 0, "dropped_seconds": 0.0}
         self.assistant_text = ""
         self.previous_text = ""
         self.playback_ended = 0.0
@@ -111,7 +122,11 @@ class LiveAudio:
 
     def close(self):
         """Останавливает оба аудиопотока и отбрасывает ещё не сыгранный ответ."""
+        if self.active:
+            self._save_quality()
         self.active = False
+        if close := getattr(self.echo_gate, "close", None):
+            close()
         for stream in (self.input_stream, self.output_stream):
             if stream is not None:
                 try:
@@ -122,6 +137,19 @@ class LiveAudio:
         self.input_stream = None
         self.output_stream = None
         self.clear_playback()
+
+    def _save_quality(self):
+        """Рядом с состоянием звонка: по этим числам видно, почему пропадал голос."""
+        path = getattr(self.status, "path", None)
+        if not path or self.input_stream is None:
+            return
+        numbers = {name: round(value, 2) for name, value in self.quality.items()}
+        try:
+            write_json_atomic(Path(path).with_name("voice-quality.json"), {
+                **numbers, "seconds": round(time.monotonic() - self.started), "lead": self.lead, "delay": round(self.delay, 2),
+            })
+        except OSError:
+            pass
 
     def stop_ringing(self):
         """Ответили или человек заговорил сам."""
@@ -142,13 +170,20 @@ class LiveAudio:
         if not self.speech_enabled or not self.active or not data:
             return
         if time.monotonic() < self.discard_until:
+            self.quality["dropped_seconds"] += len(data) / 2 / OUTPUT_RATE
             return
         self.discard_until = 0.0
         self.stop_ringing()
         if not self.playback_active:
+            gap = time.monotonic() - self.playback_ended
+            if self.turn_open and self.lead and gap < GAP:
+                self.quality["gaps"] += 1
+                self.quality["longest_gap"] = max(self.quality["longest_gap"], gap)
+                self.lead = min(MOST_LEAD, self.lead * 2)
             self.barge_buffer.clear()
             self.hold_until = time.monotonic() + self.lead if self.lead else 0.0
         self.playback_active = True
+        self.turn_open = True
         self.barging = False
         data = bytes(data)
         if self.loudness:
@@ -160,7 +195,10 @@ class LiveAudio:
 
     def end_turn(self):
         """Ответ закончен или прерван сервером: следующий звук относится к новому."""
+        self.turn_open = False
         self.discard_until = 0.0
+        # Завершённый звонок Polygram закрывает сразу, поэтому числа пишутся после каждого ответа.
+        self._save_quality()
 
     async def wait_until_played(self, timeout=30.0):
         """Ждёт конца уже полученной речи; False означает, что человек её перебил."""
@@ -232,11 +270,16 @@ class LiveAudio:
         )
         if self.playback_active:
             self.echo_level.add(pcm16_rms(data) if len(data) % 2 == 0 else 0.0)
+        believed = decision == STOP and not self.echo_level.known()
+        if decision == STOP:
+            decision = BARGE_IN
         if decision == BARGE_IN and self.playback_active and not self.assistant_text.strip():
             decision = WAIT
-        if decision == BARGE_IN and self.playback_active and not self.echo_level.person_speaks():
+        if decision == BARGE_IN and self.playback_active and not (believed or self.echo_level.person_speaks()):
+            self.quality["ignored_echo"] += 1
             decision = WAIT
         if decision == BARGE_IN:
+            self.quality["interruptions"] += 1
             self.barging = True
             buffered = self.barge_buffer[-10:]
             self.barge_buffer.clear()
