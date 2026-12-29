@@ -469,7 +469,7 @@ pub(crate) fn render_key(app: &mut PolygramApp, ui: &mut Ui) -> bool {
             }
         }
     });
-    design::muted(ui, &theme, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows.");
+    design::muted(ui, &theme, voice::key_store::WHERE_KEPT);
     show_notice(ui, &theme, connect);
     let Some(own_key) = own_key else { return false };
     connect.key_input.clear();

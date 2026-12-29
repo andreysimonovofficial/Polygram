@@ -18,6 +18,7 @@ impl PolygramApp {
         self.claude.tick_link(ctx);
         self.tick_shared_map(ctx);
         self.tick_note_images(ctx);
+        self.tick_shared_keys(ctx);
         self.tick_internet_backups(ctx);
         self.tick_drive(ctx);
         self.tick_sources();
@@ -93,6 +94,7 @@ impl PolygramApp {
         self.claude.tick_link(ui.ctx());
         self.tick_shared_map(ui.ctx());
         self.tick_note_images(ui.ctx());
+        self.tick_shared_keys(ui.ctx());
         self.tick_internet_backups(ui.ctx());
         self.tick_drive(ui.ctx());
         self.tick_claude();

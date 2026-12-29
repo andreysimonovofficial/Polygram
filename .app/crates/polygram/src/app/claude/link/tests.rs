@@ -257,6 +257,8 @@ fn the_laptop_and_the_server_keep_one_map() {
     let (calls, waiting) = channel::<(String, Sender<String>)>();
     let online = Arc::new(Mutex::new(true));
     let seen = online.clone();
+    let letters = Arc::new(Mutex::new(String::new()));
+    let post = letters.clone();
     laptop.claude.links.account.api = Some(Api::with_transport(Arc::new(move |path, body| {
         let online = *seen.lock().unwrap();
         let mut devices = vec![device("s", true), device("a", false)];
@@ -269,16 +271,19 @@ fn the_laptop_and_the_server_keep_one_map() {
         }
         let (answer, ready) = channel();
         calls.send((body["body"].as_str().unwrap().to_owned(), answer)).unwrap();
-        Ok(json!({ "body": ready.recv().unwrap() }))
+        let reply = ready.recv().unwrap();
+        post.lock().unwrap().push_str(&format!("{body}{reply}"));
+        Ok(json!({ "body": reply }))
     })));
     let context = egui::Context::default();
-    let mut run = |laptop: &mut PolygramApp, server: &mut PolygramApp| {
+    let run = |laptop: &mut PolygramApp, server: &mut PolygramApp| {
         laptop.claude.links.show();
         laptop.claude.links.map.wake();
         for _ in 0..150 {
             laptop.claude.tick_link(&context);
             laptop.tick_shared_map(&context);
             laptop.tick_note_images(&context);
+            laptop.tick_shared_keys(&context);
             for (body, answer) in waiting.try_iter() {
                 let reply = server.account_message(&json!({ "kind": "device", "from": { "id": "a", "name": "Ноутбук" }, "body": body }));
                 answer.send(reply["body"].as_str().unwrap().to_owned()).unwrap();
@@ -292,6 +297,31 @@ fn the_laptop_and_the_server_keep_one_map() {
     run(&mut laptop, &mut server);
     assert_eq!(names(&server), ["Отдел ноутбука"], "{}", laptop.claude.links.map.notice);
     assert!(laptop.claude.links.map.synced);
+
+    // YouTube подключили на сервере, ключ Поли ввели на ноутбуке: оба ключа есть на обоих, ничего не вводят повторно.
+    const YOUTUBE: &str = "SOURCE_SECRET:youtube";
+    const POLY: &str = "GEMINI_API_KEY";
+    let mut source = crate::app::sources::catalog::Service::YouTube.config();
+    source.auth_secret_ref = "youtube".to_owned();
+    server.sources.registry_mut().add_source(source);
+    crate::app::persistence::save_now(&mut server);
+    server.set_key_for_tests(YOUTUBE, Some("key-of-youtube"));
+    laptop.set_key_for_tests(POLY, Some("key-of-poly"));
+    run(&mut laptop, &mut server);
+    run(&mut laptop, &mut server);
+    assert_eq!(laptop.key_for_tests(YOUTUBE).as_deref(), Some("key-of-youtube"));
+    assert_eq!(server.key_for_tests(POLY).as_deref(), Some("key-of-poly"));
+    // Замена и удаление тоже общие, а ключи самой связи сервер не отдаёт.
+    laptop.set_key_for_tests(YOUTUBE, Some("new-key-of-youtube"));
+    server.set_key_for_tests(POLY, None);
+    server.set_key_for_tests("DEVICE_FROM_a", Some("key-of-link"));
+    run(&mut laptop, &mut server);
+    assert_eq!(server.key_for_tests(YOUTUBE).as_deref(), Some("new-key-of-youtube"));
+    assert_eq!(laptop.key_for_tests(POLY), None);
+    let asked = server.key_command(&json!({ "op": "map_keys_get", "names": ["DEVICE_FROM_a", YOUTUBE] })).unwrap();
+    assert_eq!(asked["secrets"], json!({ YOUTUBE: "new-key-of-youtube" }));
+    assert!(server.key_command(&json!({ "op": "map_keys_put", "salt": "", "name": "DEVICE_FROM_a", "secret": "x" })).is_err());
+    assert!(!letters.lock().unwrap().contains("key-of-"), "сервис аккаунта ключей не видит");
 
     // Без связи каждый работает со своей копией, потом правки соединяются.
     *online.lock().unwrap() = false;

@@ -23,3 +23,5 @@ claude-server.json
 Thumbs.db
 /Заметки/
 /crates/polygram/Заметки/
+polygram.keys.json
+polygram.keys.json.tmp

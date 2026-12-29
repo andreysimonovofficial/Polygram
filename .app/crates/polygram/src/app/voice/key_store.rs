@@ -17,68 +17,27 @@ pub struct LoadedGeminiKey {
     pub origin: GeminiKeyOrigin,
 }
 
-/// Сначала читает системное хранилище, затем совместимые переменные среды.
-pub fn load() -> LoadedGeminiKey {
-    #[cfg(windows)]
-    if let Ok(entry) = entry() {
-        if let Ok(secret) = entry.get_password() {
-            if !secret.trim().is_empty() {
-                return LoadedGeminiKey {
-                    secret,
-                    origin: GeminiKeyOrigin::CredentialManager,
-                };
-            }
-        }
-    }
-    for variable in ["GEMINI_API_KEY", "GOOGLE_API_KEY"] {
-        if let Ok(secret) = std::env::var(variable) {
-            if !secret.trim().is_empty() {
-                return LoadedGeminiKey {
-                    secret,
-                    origin: GeminiKeyOrigin::Environment,
-                };
-            }
-        }
-    }
-    LoadedGeminiKey::default()
+/// Записи хранилища Windows, которые относятся к моделям. Ключи сервисов называются `SOURCE_SECRET:…`.
+pub(crate) const GEMINI: &str = "GEMINI_API_KEY";
+pub(crate) const LITELLM: &str = "LITELLM_API_KEY";
+pub(crate) const CLAUDE: &str = "ANTHROPIC_API_KEY";
+const AGENT: &str = "AGENT_ACCESS_KEY";
+/// Что сказать человеку там, где он вводит ключ.
+pub(crate) const WHERE_KEPT: &str =
+    "Ключ хранится в защищённом хранилище Windows. Если Вы вошли в аккаунт Polygram, он появится и на других Ваших компьютерах, в пути он зашифрован.";
+
+/// Подключение пришло с общей картой, а его ключ ещё нет.
+pub(crate) const NO_SOURCE_KEY: &str = "На этом компьютере нет ключа этого подключения.";
+
+/// Растёт при каждом изменении ключа: обмен между компьютерами начинается сразу.
+static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn changes() -> u64 {
+    CHANGES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Сохранить новый ключ в Диспетчере учётных данных Windows.
-pub fn save(secret: &str) -> Result<(), String> {
-    if secret.trim().is_empty() {
-        return Err("Введите ключ Gemini API".to_owned());
-    }
-    #[cfg(windows)]
-    {
-        entry()?
-            .set_password(secret.trim())
-            .map_err(|error| format!("Не удалось сохранить ключ: {error}"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = secret;
-        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
-    }
-}
-
-/// Удалить сохранённый ключ; отсутствующая запись не считается ошибкой.
-pub fn delete() -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        match entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(format!("Не удалось удалить ключ: {error}")),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
-    }
-}
-
-#[cfg(windows)]
-fn entry() -> Result<keyring::Entry, String> {
-    entry_named("GEMINI_API_KEY")
+pub(crate) fn source_name(reference: &str) -> String {
+    format!("SOURCE_SECRET:{reference}")
 }
 
 #[cfg(windows)]
@@ -87,16 +46,123 @@ fn entry_named(account: &str) -> Result<keyring::Entry, String> {
         .map_err(|error| format!("Диспетчер учётных данных недоступен: {error}"))
 }
 
-pub fn load_litellm() -> String {
+/// `None` — такого ключа нет. Ошибка хранилища отсутствием ключа не считается.
+pub(crate) fn read(name: &str) -> Result<Option<String>, String> {
     #[cfg(windows)]
-    if let Ok(entry) = entry_named("LITELLM_API_KEY") {
-        if let Ok(secret) = entry.get_password() {
-            if !secret.trim().is_empty() {
-                return secret;
-            }
-        }
+    match entry_named(name)?.get_password() {
+        Ok(secret) => Ok(Some(secret)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(format!("Не удалось прочитать ключ: {error}")),
     }
-    std::env::var("LITELLM_API_KEY").unwrap_or_default()
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
+}
+
+pub(crate) fn write(name: &str, secret: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        entry_named(name)?.set_password(secret).map_err(|error| format!("Не удалось сохранить ключ: {error}"))?;
+        CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, secret);
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
+}
+
+/// Отсутствующая запись не считается ошибкой.
+pub(crate) fn remove(name: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    match entry_named(name)?.delete_credential() {
+        Ok(()) => {
+            CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+        Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!("Не удалось удалить ключ: {error}")),
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    }
+}
+
+/// Когда ключ записан, в единицах времени Windows. Ноль — записи нет.
+#[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn written(name: &str) -> u64 {
+    use std::ffi::c_void;
+    /// Начало структуры CREDENTIALW: дальше времени записи читать нечего.
+    #[repr(C)]
+    struct Credential {
+        flags: u32,
+        kind: u32,
+        target: *mut u16,
+        comment: *mut u16,
+        time_low: u32,
+        time_high: u32,
+    }
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn CredReadW(target: *const u16, kind: u32, flags: u32, credential: *mut *mut Credential) -> i32;
+        fn CredFree(credential: *mut c_void);
+    }
+    const GENERIC: u32 = 1;
+    // Так запись называет библиотека keyring.
+    let target: Vec<u16> = format!("{name}.Polygram").encode_utf16().chain([0]).collect();
+    let mut found = std::ptr::null_mut();
+    unsafe {
+        if CredReadW(target.as_ptr(), GENERIC, 0, &mut found) == 0 || found.is_null() {
+            return 0;
+        }
+        let time = u64::from((*found).time_high) << 32 | u64::from((*found).time_low);
+        CredFree(found.cast());
+        time
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn written(_name: &str) -> u64 {
+    0
+}
+
+fn known(name: &str) -> Option<String> {
+    read(name).ok().flatten().filter(|secret| !secret.trim().is_empty())
+}
+
+/// Сначала читает системное хранилище, затем совместимые переменные среды.
+pub fn load() -> LoadedGeminiKey {
+    known(GEMINI).map(|secret| LoadedGeminiKey { secret, origin: GeminiKeyOrigin::CredentialManager }).unwrap_or_else(from_environment)
+}
+
+fn from_environment() -> LoadedGeminiKey {
+    let mut variables = ["GEMINI_API_KEY", "GOOGLE_API_KEY"].into_iter().filter_map(|name| std::env::var(name).ok());
+    variables
+        .find(|secret| !secret.trim().is_empty())
+        .map(|secret| LoadedGeminiKey { secret, origin: GeminiKeyOrigin::Environment })
+        .unwrap_or_default()
+}
+
+/// Сохранить новый ключ в Диспетчере учётных данных Windows.
+pub fn save(secret: &str) -> Result<(), String> {
+    if secret.trim().is_empty() {
+        return Err("Введите ключ Gemini API".to_owned());
+    }
+    write(GEMINI, secret.trim())
+}
+
+pub fn delete() -> Result<(), String> {
+    remove(GEMINI)
+}
+
+pub fn load_litellm() -> String {
+    known(LITELLM).unwrap_or_else(|| std::env::var("LITELLM_API_KEY").unwrap_or_default())
 }
 
 pub fn save_litellm(secret: &str) -> Result<(), String> {
@@ -106,137 +172,53 @@ pub fn save_litellm(secret: &str) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    #[cfg(windows)]
-    {
-        entry_named("LITELLM_API_KEY")?
-            .set_password(secret.trim())
-            .map_err(|error| format!("Не удалось сохранить ключ LiteLLM: {error}"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = secret;
-        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
-    }
+    write(LITELLM, secret.trim())
 }
 
 pub fn delete_litellm() -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        match entry_named("LITELLM_API_KEY")?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(format!("Не удалось удалить ключ LiteLLM: {error}")),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
-    }
+    remove(LITELLM)
 }
 
 /// Собственный ключ пользователя для Claude Code.
 pub(crate) fn load_claude_key() -> Option<String> {
-    #[cfg(windows)]
-    return entry_named("ANTHROPIC_API_KEY").ok()?.get_password().ok();
-    #[cfg(not(windows))]
-    None
+    read(CLAUDE).ok().flatten()
 }
 
 pub(crate) fn save_claude_key(key: &str) -> Result<(), String> {
     if key.trim().is_empty() {
         return Err("Введите ключ API".to_owned());
     }
-    #[cfg(windows)]
-    {
-        entry_named("ANTHROPIC_API_KEY")?
-            .set_password(key.trim())
-            .map_err(|error| format!("Не удалось сохранить ключ: {error}"))
-    }
-    #[cfg(not(windows))]
-    Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    write(CLAUDE, key.trim())
 }
 
 pub(crate) fn delete_claude_key() -> Result<(), String> {
-    #[cfg(windows)]
-    match entry_named("ANTHROPIC_API_KEY")?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(format!("Не удалось удалить ключ: {error}")),
-    }
-    #[cfg(not(windows))]
-    Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
+    remove(CLAUDE)
 }
 
-/// Ключ, по которому агент находит этот Polygram через интернет.
+/// Ключ, по которому агент находит этот Polygram через интернет. У каждого компьютера он свой.
 pub(crate) fn load_agent_key() -> Option<String> {
-    #[cfg(windows)]
-    return entry_named("AGENT_ACCESS_KEY").ok()?.get_password().ok();
-    #[cfg(not(windows))]
-    None
+    read(AGENT).ok().flatten()
 }
 
 pub(crate) fn save_agent_key(key: &str) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        entry_named("AGENT_ACCESS_KEY")?
-            .set_password(key)
-            .map_err(|error| format!("Не удалось сохранить ключ агента: {error}"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = key;
-        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
-    }
+    write(AGENT, key)
 }
 
-/// Секрет связи ноутбука с Claude Code на сервере.
+/// Секрет связи ноутбука с Claude Code на сервере. У каждого компьютера он свой.
 pub(crate) fn load_link_secret(name: &str) -> Option<String> {
-    #[cfg(windows)]
-    return entry_named(name).ok()?.get_password().ok();
-    #[cfg(not(windows))]
-    {
-        let _ = name;
-        None
-    }
+    read(name).ok().flatten()
 }
 
 pub(crate) fn save_link_secret(name: &str, secret: &str) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        entry_named(name)?
-            .set_password(secret)
-            .map_err(|error| format!("Не удалось сохранить ключ связи: {error}"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (name, secret);
-        Err("Системное хранилище ключей поддерживается только на Windows".to_owned())
-    }
+    write(name, secret)
 }
 
 pub(crate) fn delete_link_secret(name: &str) -> Result<(), String> {
-    #[cfg(windows)]
-    match entry_named(name)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(format!("Не удалось удалить ключ связи: {error}")),
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = name;
-        Ok(())
-    }
+    remove(name)
 }
 
 pub(crate) fn load_source_secret(reference: &str) -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        entry_named(&format!("SOURCE_SECRET:{reference}"))?
-            .get_password()
-            .map_err(|error| format!("Не удалось прочитать секрет подключения: {error}"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = reference;
-        Err("Системное хранилище секретов поддерживается только на Windows".to_owned())
-    }
+    read(&source_name(reference))?.ok_or_else(|| NO_SOURCE_KEY.to_owned())
 }
 
 pub(crate) fn save_source_secret(reference: &str, secret: &str) -> Result<(), String> {
@@ -246,17 +228,7 @@ pub(crate) fn save_source_secret(reference: &str, secret: &str) -> Result<(), St
     if secret.trim().is_empty() {
         return Err("Введите секрет перед сохранением.".to_owned());
     }
-    #[cfg(windows)]
-    {
-        entry_named(&format!("SOURCE_SECRET:{reference}"))?
-            .set_password(secret.trim())
-            .map_err(|error| format!("Не удалось сохранить секрет подключения: {error}"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (reference, secret);
-        Err("Системное хранилище секретов поддерживается только на Windows".to_owned())
-    }
+    write(&source_name(reference), secret.trim())
 }
 
 pub(crate) fn has_source_secret(reference: &str) -> bool {
@@ -264,21 +236,24 @@ pub(crate) fn has_source_secret(reference: &str) -> bool {
 }
 
 pub(crate) fn delete_source_secret(reference: &str) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        match entry_named(&format!("SOURCE_SECRET:{reference}"))?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(format!("Не удалось удалить секрет подключения: {error}")),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = reference;
-        Err("Системное хранилище секретов поддерживается только на Windows".to_owned())
-    }
+    remove(&source_name(reference))
 }
 
 impl super::VoiceState {
+    /// Ключ модели пришёл с другого компьютера или удалён на нём. `None` — ключа больше нет.
+    pub(crate) fn key_arrived(&mut self, name: &str, secret: Option<String>) {
+        match name {
+            GEMINI => {
+                let loaded = secret.map_or_else(from_environment, |secret| LoadedGeminiKey { secret, origin: GeminiKeyOrigin::CredentialManager });
+                (self.gemini_key, self.key_origin) = (loaded.secret, loaded.origin);
+                self.status.error.clear();
+                self.models.reset();
+            }
+            LITELLM => self.litellm_key = secret.unwrap_or_default(),
+            _ => {}
+        }
+    }
+
     /// Сохранить введённый ключ только в системном менеджере учётных данных.
     pub(super) fn save_gemini_key(&mut self) -> bool {
         let secret = self.key_input.trim().to_owned();

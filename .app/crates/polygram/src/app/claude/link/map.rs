@@ -15,7 +15,7 @@ use super::client::{Failure, Remote};
 use super::secure::random_id;
 use crate::app::backups::BackupKind;
 use crate::app::shared_map::{self, difference, hash, manifest, merge, update, Doc, COMMANDS};
-use crate::app::{persistence, PolygramApp};
+use crate::app::{persistence, voice::key_store, PolygramApp};
 
 /// Меняется вместе с составом общей карты: разные версии Polygram её друг другу не портят.
 const VERSION: u64 = 4;
@@ -73,6 +73,8 @@ pub(super) struct SharedMap {
     downloads: HashMap<String, Vec<u8>>,
     told: Option<BTreeMap<String, String>>,
     told_at: u64,
+    /// Изменения ключей, о которых уже сообщили.
+    told_keys: u64,
     checked: Option<Instant>,
 }
 
@@ -374,6 +376,7 @@ impl PolygramApp {
                 Ok(json!({}))
             }
             Some("map_put") => self.take_map(device, command),
+            Some("map_keys" | "map_keys_get" | "map_keys_put") => self.key_command(command),
             Some("map_files" | "map_file_put" | "map_file_get") => self.image_command(command),
             _ => Err("Сервер не знает эту команду. Обновите на нём Polygram.".to_owned()),
         }
@@ -444,7 +447,9 @@ impl PolygramApp {
     /// Сервер сообщает остальным, что карта изменилась. Самой карты в сообщении нет.
     fn tell_about_map(&mut self) {
         let links = &self.claude.links;
-        if !links.host.settings.server || links.map.saved.hosted.is_empty() || self.persistence.saves() == links.map.told_at {
+        let keys = key_store::changes();
+        let same = self.persistence.saves() == links.map.told_at && keys == links.map.told_keys;
+        if !links.host.settings.server || links.map.saved.hosted.is_empty() || same {
             return;
         }
         if links.map.checked.is_some_and(|checked| checked.elapsed() < PAUSE) {
@@ -454,7 +459,8 @@ impl PolygramApp {
         let links = &mut self.claude.links;
         links.map.checked = Some(Instant::now());
         links.map.told_at = self.persistence.saves();
-        if links.map.told.as_ref() == Some(&now) {
+        let same_keys = std::mem::replace(&mut links.map.told_keys, keys) == keys;
+        if same_keys && links.map.told.as_ref() == Some(&now) {
             return;
         }
         links.map.told = Some(now);

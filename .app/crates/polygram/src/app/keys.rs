@@ -46,6 +46,7 @@ pub(crate) struct Keys {
     /// Ключи подключений, которые есть на этом компьютере; `None`, пока хранилище читается.
     present: Option<HashSet<String>>,
     reading: Option<Receiver<HashSet<String>>>,
+    stale: bool,
     search: String,
     service: Option<&'static str>,
     only_trouble: bool,
@@ -58,6 +59,11 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
+    /// Ключ пришёл с другого компьютера: список перечитывает хранилище, набранное человеком остаётся.
+    pub(crate) fn read_again(&mut self) {
+        self.stale = true;
+    }
+
     /// Открыта страница одного ключа, а не список.
     pub(crate) fn has_page(&self) -> bool {
         self.open.is_some() || self.adding.is_some()
@@ -67,9 +73,15 @@ impl Keys {
 impl PolygramApp {
     /// Открывает раздел заново и перечитывает хранилище, не задерживая окно.
     pub(crate) fn refresh_keys(&mut self) {
+        self.keys = Keys::default();
+        self.read_keys();
+    }
+
+    fn read_keys(&mut self) {
         let references = self.sources.registry().key_references();
         let (sender, receiver) = channel();
-        self.keys = Keys { reading: Some(receiver), ..Keys::default() };
+        self.keys.reading = Some(receiver);
+        self.keys.stale = false;
         std::thread::spawn(move || {
             let _ = sender.send(references.into_iter().filter(|reference| key_store::has_source_secret(reference)).collect());
         });
@@ -133,6 +145,9 @@ fn service_name(service: &str) -> String {
 }
 
 pub(super) fn render(app: &mut PolygramApp, ui: &mut Ui) {
+    if app.keys.stale && app.keys.reading.is_none() {
+        app.read_keys();
+    }
     if let Some(present) = app.keys.reading.as_ref().and_then(|reading| reading.try_recv().ok()) {
         app.keys.present = Some(present);
         app.keys.reading = None;
@@ -302,7 +317,7 @@ fn render_one(app: &mut PolygramApp, ui: &mut Ui, kind: &Kind) {
     }
     secret(ui, &mut app.keys.input, "Вставьте новый ключ");
     if app.keys.removing {
-        design::label(ui, &theme, "Удалить ключ? Подключения с ним перестанут обновляться, последние значения останутся на карте.");
+        design::label(ui, &theme, "Удалить ключ на всех Ваших компьютерах? Подключения с ним перестанут обновляться, последние значения останутся на карте.");
     }
     ui.horizontal(|ui| {
         if app.keys.removing {
@@ -382,7 +397,7 @@ fn render_new(app: &mut PolygramApp, ui: &mut Ui) {
             Err(error) => app.keys.notice = error,
         }
     }
-    design::muted(ui, &theme, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows. Его можно выбрать в любом подключении этого сервиса.");
+    design::muted(ui, &theme, format!("{} Его можно выбрать в любом подключении этого сервиса.", key_store::WHERE_KEPT));
     if !app.keys.notice.is_empty() {
         design::label(ui, &theme, &app.keys.notice);
     }

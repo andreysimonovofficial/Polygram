@@ -65,7 +65,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             kit::heading(ui, "Ключ");
             let saved = !draft.config.auth_secret_ref.is_empty();
             secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Новый заменит его везде, где он используется" } else { "Ключ" });
-            kit::note(ui, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows");
+            kit::note(ui, crate::app::voice::key_store::WHERE_KEPT);
         }
         let steps = service.key_steps();
         if !steps.is_empty() && draft.config.auth_secret_ref.is_empty() {

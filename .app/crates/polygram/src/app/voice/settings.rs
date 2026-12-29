@@ -108,7 +108,7 @@ pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &The
         guide::mark(ui, "key:field", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
     });
     ui.add_space(8.0);
-    design::muted(ui, theme, "Ключ хранится только на этом компьютере, в защищённом хранилище Windows.");
+    design::muted(ui, theme, key_store::WHERE_KEPT);
     design::muted(
         ui,
         theme,
@@ -135,7 +135,7 @@ pub(crate) fn render_litellm(ui: &mut Ui, state: &mut VoiceState, theme: &Theme)
         save = crate::app::controls::main(ui, "Подключить").clicked();
         delete = known && crate::app::controls::plain(ui, "Удалить ключ").clicked();
     });
-    design::muted(ui, theme, "Ключ хранится только на этом компьютере. После подключения выберите модель в разделе «Поли».");
+    design::muted(ui, theme, format!("{} После подключения выберите модель в разделе «Поли».", key_store::WHERE_KEPT));
     if delete {
         state.delete_litellm_key();
     }

@@ -11,6 +11,7 @@ mod drive;
 mod drive_files;
 mod files;
 mod host;
+mod keys;
 mod map;
 mod note_images;
 mod secure;
@@ -58,6 +59,7 @@ pub(super) struct ClaudeLinks {
     account: Account,
     map: map::SharedMap,
     images: note_images::NoteImages,
+    keys: keys::SharedKeys,
     cloud: cloud::Cloud,
     drive: drive::Drive,
     /// Ключ сервера, с которым этот компьютер уже познакомился.
@@ -355,6 +357,7 @@ impl PolygramApp {
         if message["step"] == "changed" {
             if self.claude.links.server().is_some_and(|server| server.id == device) {
                 self.claude.links.map.wake();
+                self.claude.links.keys.wake();
             }
             return json!({ "body": "{}" });
         }

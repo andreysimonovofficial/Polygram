@@ -282,7 +282,7 @@ pub fn explain(error: &str) -> String {
 
 /// Нужен новый ключ или вход: без человека подключение не заработает.
 pub fn needs_key(error: &str) -> bool {
-    ["HTTP 401", "API key not valid", "invalid_grant"].iter().any(|part| error.contains(part))
+    ["HTTP 401", "API key not valid", "invalid_grant", crate::app::voice::key_store::NO_SOURCE_KEY].iter().any(|part| error.contains(part))
 }
 
 #[cfg(test)]
