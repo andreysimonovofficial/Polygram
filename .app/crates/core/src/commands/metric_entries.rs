@@ -256,6 +256,24 @@ pub fn handle_set_required(
     Ok(Applied::default())
 }
 
+pub fn handle_set_supplied(
+    engine: &mut Engine,
+    object: &str,
+    entry: &str,
+    value: MetricValue,
+) -> Result<Applied> {
+    let (_, e) = engine.find_entry_in_direction(object, entry, Direction::Request)?;
+    if crate::engine::same_val(&engine.vals.given[e.idx()], &value) {
+        return Ok(Applied::default());
+    }
+    engine.vals.given[e.idx()] = value;
+    engine.vals.mark_in(e);
+    engine
+        .pending
+        .push(crate::event::EventKind::MetricChanged { metric: e.0 });
+    Ok(Applied::default())
+}
+
 pub fn handle_set_max(
     engine: &mut Engine,
     object: &str,

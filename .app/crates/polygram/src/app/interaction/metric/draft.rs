@@ -47,6 +47,8 @@ pub struct Draft {
     pub unit: String,
     pub from: From,
     pub formula: String,
+    /// Запрос больше не берёт число из сервиса.
+    pub leaves_service: bool,
     /// Число, процент и текст, как их напечатал человек.
     text: String,
     flag: Option<bool>,
@@ -187,6 +189,7 @@ impl Draft {
             unit: String::new(),
             from: From::Me,
             formula: String::new(),
+            leaves_service: false,
             text: String::new(),
             flag: None,
             minutes: None,
@@ -269,9 +272,12 @@ impl Draft {
     }
 
     /// Откуда берётся значение. `true` — человек выбрал внешний сервис.
-    pub fn from_ui(&mut self, ui: &mut Ui, side: Direction, service: Option<&str>) -> bool {
-        if matches!(self.kind, MetricKind::Repeat | MetricKind::Deadline) || side == Direction::Request {
+    pub fn from_ui(&mut self, ui: &mut Ui, side: Direction, service: Option<&str>, linked: bool) -> bool {
+        if matches!(self.kind, MetricKind::Repeat | MetricKind::Deadline) {
             return false;
+        }
+        if side == Direction::Request {
+            return self.supply_ui(ui, service, linked);
         }
         heading(ui, "Откуда значение");
         let mut open = false;
@@ -286,6 +292,30 @@ impl Draft {
                 self.from = From::Formula;
             }
         });
+        open
+    }
+
+    /// Откуда Запрос узнаёт, сколько уже есть: по связи на карте или из сервиса.
+    fn supply_ui(&mut self, ui: &mut Ui, service: Option<&str>, linked: bool) -> bool {
+        // Время наступает само.
+        if self.kind == MetricKind::Date {
+            return false;
+        }
+        heading(ui, "Откуда значение: сколько уже есть");
+        let from_service = service.is_some() && !self.leaves_service && !linked;
+        let mut open = false;
+        row(ui, |ui| {
+            if controls::tab(ui, "По связи на карте", !from_service) {
+                self.leaves_service = service.is_some();
+            }
+            if !linked && controls::tab(ui, service.unwrap_or("Из сервиса"), from_service) {
+                // Прежний сервис возвращается одним нажатием, повторное открывает выбор.
+                open = !std::mem::take(&mut self.leaves_service);
+            }
+        });
+        if linked {
+            note(ui, "Число приходит по связи. Чтобы брать его из сервиса, уберите связь на карте.");
+        }
         open
     }
 

@@ -58,7 +58,8 @@ impl PolygramApp {
             .into_iter()
             .map(|entry| {
                 // Число из сервиса меняется при каждом обновлении: важно только, удовлетворён ли Запрос.
-                let outside = hierarchy.in_entries(entry).any(|edge| {
+                let own = hierarchy.object_metric(entry).ext_id.as_str();
+                let outside = from_service.contains(&(process_id, own)) || hierarchy.in_entries(entry).any(|edge| {
                     let from = hierarchy.edge(edge).from;
                     let owner = entry_owner(hierarchy, from);
                     from_service.contains(&(owner.as_str(), hierarchy.object_metric(from).ext_id.as_str()))

@@ -9,6 +9,8 @@ pub struct Values {
     pub value: Vec<MetricValue>,
     /// Совместимое представление Факта Запроса для существующих представлений.
     pub supplied: Vec<MetricValue>,
+    /// Число, которое Запросу прислал сервис. Действует, пока у Запроса нет связи на карте.
+    pub given: Vec<MetricValue>,
     /// План записи. У Результата вычисляется по исходящим Запросам целей.
     pub required: Vec<MetricValue>,
     pub max: Vec<Option<MetricValue>>,
@@ -32,6 +34,7 @@ impl Values {
             let old = self.value.len();
             self.value.resize(object_metrics, MetricValue::Null);
             self.supplied.resize(object_metrics, MetricValue::Null);
+            self.given.resize(object_metrics, MetricValue::Null);
             self.required.resize(object_metrics, MetricValue::Null);
             self.max.resize(object_metrics, None);
             self.fact.resize(object_metrics, MetricValue::Null);
@@ -52,6 +55,7 @@ impl Values {
         let i = e.idx();
         self.value[i] = MetricValue::Null;
         self.supplied[i] = MetricValue::Null;
+        self.given[i] = MetricValue::Null;
         self.required[i] = MetricValue::Null;
         self.max[i] = None;
         self.fact[i] = MetricValue::Null;
@@ -225,11 +229,13 @@ impl Values {
             return;
         }
 
+        let given = Some(&self.given[i]).filter(|value| !value.is_null() && h.in_entries(e).next().is_none()).cloned();
         if is_numeric(kind) {
             // Процент передачи намеренно не применяется: связь всегда полная.
             let fact: f64 = h
                 .in_entries(e)
                 .map(|edge| self.value[h.edge(edge).from.idx()].as_f64().unwrap_or(0.0))
+                .chain(given.as_ref().and_then(MetricValue::as_f64))
                 .sum();
             let computed = numeric_value(kind, fact);
             self.value[i] = computed.clone();
@@ -249,8 +255,10 @@ impl Values {
         if kind == MetricKind::Binary {
             let incoming: Vec<bool> = h
                 .in_entries(e)
-                .filter_map(|edge| match self.value[h.edge(edge).from.idx()] {
-                    MetricValue::Binary(value) => Some(value),
+                .map(|edge| &self.value[h.edge(edge).from.idx()])
+                .chain(&given)
+                .filter_map(|value| match value {
+                    MetricValue::Binary(value) => Some(*value),
                     _ => None,
                 })
                 .collect();
@@ -281,6 +289,7 @@ impl Values {
         let incoming: Vec<MetricValue> = h
             .in_entries(e)
             .map(|edge| self.value[h.edge(edge).from.idx()].clone())
+            .chain(given)
             .collect();
         let computed = incoming.first().cloned().unwrap_or(MetricValue::Null);
         let agrees = incoming.iter().all(|value| same_val(value, &computed));

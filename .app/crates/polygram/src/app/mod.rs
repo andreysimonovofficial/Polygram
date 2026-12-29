@@ -308,7 +308,7 @@ impl PolygramApp {
             let current = if entry.direction == Direction::Result {
                 &self.engine.values().value[entry_ix.idx()]
             } else {
-                &self.engine.values().required[entry_ix.idx()]
+                &self.engine.values().given[entry_ix.idx()]
             };
             if *current == value {
                 continue;
@@ -320,11 +320,11 @@ impl PolygramApp {
                     value,
                 }
             } else {
-                // Внешний источник может задавать План Запроса, но не его Факт.
-                Command::SetRequired {
+                // Сервис говорит, сколько уже есть. Сколько нужно, решает человек.
+                Command::SetSupplied {
                     object: update.object,
                     entry: update.entry,
-                    required: value,
+                    value,
                 }
             });
         }

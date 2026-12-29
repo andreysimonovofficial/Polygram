@@ -16,6 +16,7 @@ fn references_skipped_entry(
         Command::SetValue { object, entry, .. }
         | Command::SetFact { object, entry, .. }
         | Command::SetRequired { object, entry, .. }
+        | Command::SetSupplied { object, entry, .. }
         | Command::SetMax { object, entry, .. }
         | Command::RemoveMetricEntry { object, entry }
         | Command::RenameMetricEntry { object, entry, .. }
@@ -143,6 +144,7 @@ impl Engine {
                         Command::SetValue { .. }
                         | Command::SetFact { .. }
                         | Command::SetRequired { .. }
+                        | Command::SetSupplied { .. }
                         | Command::SetMax { .. }
                         | Command::SetInProcess { .. }
                         | Command::RemoveMetricEntry { .. }

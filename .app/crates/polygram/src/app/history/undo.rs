@@ -27,6 +27,15 @@ fn past_value(past: &[Command], object: &str, entry: &str) -> MetricValue {
     .unwrap_or(MetricValue::Null)
 }
 
+fn past_supply(past: &[Command], object: &str, entry: &str) -> MetricValue {
+    before(past, |command| match command {
+        Command::SetSupplied { object: o, entry: e, value } if o == object && e == entry => Some(value.clone()),
+        Command::AddMetricEntry { object: o, id, .. } if o == object && is(id, entry) => Some(MetricValue::Null),
+        _ => None,
+    })
+    .unwrap_or(MetricValue::Null)
+}
+
 fn past_plan(past: &[Command], object: &str, entry: &str) -> MetricValue {
     before(past, |command| match command {
         Command::SetRequired { object: o, entry: e, required } if o == object && e == entry => Some(required.clone()),
@@ -91,6 +100,9 @@ pub(super) fn inverse(journal: &[Command], index: usize) -> Vec<Command> {
         }
         Command::SetValue { object, entry, .. } => {
             Some(Command::SetValue { object: object.clone(), entry: entry.clone(), value: past_value(past, object, entry) })
+        }
+        Command::SetSupplied { object, entry, .. } => {
+            Some(Command::SetSupplied { object: object.clone(), entry: entry.clone(), value: past_supply(past, object, entry) })
         }
         Command::SetRequired { object, entry, .. } => {
             Some(Command::SetRequired { object: object.clone(), entry: entry.clone(), required: past_plan(past, object, entry) })
@@ -185,6 +197,7 @@ fn entry_of(command: &Command) -> Option<(&String, &String)> {
         | Command::RenameMetricEntry { object, entry, .. }
         | Command::SetValue { object, entry, .. }
         | Command::SetRequired { object, entry, .. }
+        | Command::SetSupplied { object, entry, .. }
         | Command::SetMax { object, entry, .. }
         | Command::SetFact { object, entry, .. }
         | Command::SetInProcess { object, entry, .. }
@@ -213,14 +226,14 @@ fn objects(command: &Command) -> Vec<&String> {
 /// Команда записала число в показатель.
 pub(super) fn fact_of(command: &Command) -> Option<String> {
     match command {
-        Command::SetValue { object, entry, value } if !value.is_null() => Some(origin_key(object, entry)),
+        Command::SetValue { object, entry, value } | Command::SetSupplied { object, entry, value } if !value.is_null() => Some(origin_key(object, entry)),
         _ => None,
     }
 }
 
 /// Обе команды меняют одно и то же поле.
 pub(super) fn same_field(one: &Command, other: &Command, values: bool) -> bool {
-    use Command::{MoveObject, RenameMetricEntry, RenameObject, SetEntryDescription, SetFormula, SetObjectDescription, SetRequired, SetValue};
+    use Command::{MoveObject, RenameMetricEntry, RenameObject, SetEntryDescription, SetFormula, SetObjectDescription, SetRequired, SetSupplied, SetValue};
     match (one, other) {
         (RenameObject { object: a, .. }, RenameObject { object: b, .. })
         | (MoveObject { object: a, .. }, MoveObject { object: b, .. })
@@ -228,7 +241,7 @@ pub(super) fn same_field(one: &Command, other: &Command, values: bool) -> bool {
         (RenameMetricEntry { .. }, RenameMetricEntry { .. })
         | (SetFormula { .. }, SetFormula { .. })
         | (SetEntryDescription { .. }, SetEntryDescription { .. }) => entry_of(one) == entry_of(other),
-        (SetValue { .. }, SetValue { .. }) | (SetRequired { .. }, SetRequired { .. }) => values && entry_of(one) == entry_of(other),
+        (SetValue { .. }, SetValue { .. }) | (SetSupplied { .. }, SetSupplied { .. }) | (SetRequired { .. }, SetRequired { .. }) => values && entry_of(one) == entry_of(other),
         _ => false,
     }
 }
@@ -236,7 +249,8 @@ pub(super) fn same_field(one: &Command, other: &Command, values: bool) -> bool {
 /// Описание нескольких правок одного поля: от первого значения к последнему.
 pub(super) fn joined(app: &PolygramApp, first: &Command, last: &Command) -> Option<String> {
     match (first, last) {
-        (Command::SetValue { object, entry, value: old }, Command::SetValue { value: new, .. }) => {
+        (Command::SetValue { object, entry, value: old }, Command::SetValue { value: new, .. })
+        | (Command::SetSupplied { object, entry, value: old }, Command::SetSupplied { value: new, .. }) => {
             Some(format!("{}: {} → {}", title(app, object, entry), shown(app, object, entry, old), shown(app, object, entry, new)))
         }
         (Command::SetRequired { object, entry, required: old }, Command::SetRequired { required: new, .. }) => {
@@ -298,6 +312,13 @@ pub(super) fn describe(app: &PolygramApp, command: &Command, index: usize) -> Op
         Command::RenameMetricEntry { object, entry, name } => (object.clone(), renamed(&title(object, entry), name)),
         Command::SetValue { object, entry, value } => {
             let old = past_value(past, object, entry);
+            if old == *value {
+                return None;
+            }
+            (object.clone(), format!("{}: {} → {}", title(object, entry), shown(object, entry, &old), shown(object, entry, value)))
+        }
+        Command::SetSupplied { object, entry, value } => {
+            let old = past_supply(past, object, entry);
             if old == *value {
                 return None;
             }

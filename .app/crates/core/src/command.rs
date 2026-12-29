@@ -128,6 +128,12 @@ pub enum Command {
         entry: String,
         required: MetricValue,
     },
+    /// Сколько уже есть у Запроса по данным сервиса. Связь на карте важнее.
+    SetSupplied {
+        object: String,
+        entry: String,
+        value: MetricValue,
+    },
     SetMax {
         object: String,
         entry: String,

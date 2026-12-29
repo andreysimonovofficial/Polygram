@@ -4,7 +4,7 @@ use crate::app::sources::catalog::{metric, Service};
 use crate::app::sources::editor::SourceDraft;
 use crate::app::sources::model::{FetchOutcome, FetchPurpose, MetricBinding};
 use crate::app::sources::SourcesState;
-use polygram_core::{Command, Engine, MetricValue, NodeKind, Scope};
+use polygram_core::{Command, Direction, Engine, MetricKind, MetricValue, NodeKind, Scope};
 
 fn app(name: &str) -> PolygramApp {
     let folder = std::env::temp_dir().join(crate::app::id::unique_id(name));
@@ -72,6 +72,44 @@ fn chosen_value_appears_on_the_map() {
     app.sources.add_binding(&id, &source.metrics[1].id, binding);
     let bound: Vec<_> = app.sources.registry().get(&id).unwrap().metrics.iter().map(|metric| metric.bindings.len()).collect();
     assert_eq!(bound, [0, 1]);
+}
+
+#[test]
+fn a_request_takes_what_is_already_there_from_a_service() {
+    use crate::app::interaction::metric::{Draft, MetricDialog};
+    let mut app = app("polygram_source_request");
+    let id = connected(&mut app);
+    let mut draft = Draft::of(MetricKind::Number, &MetricValue::Number(1200.0), String::new());
+    draft.name = "Нужно подписчиков".into();
+    let mut dialog = MetricDialog { object_id: "p".into(), direction: Direction::Request, entry_id: None, draft, error: None };
+    let entry = app.save_metric(&dialog).unwrap();
+    let state = |app: &PolygramApp| {
+        let (_, ix) = app.engine.find_entry("p", &entry).unwrap();
+        let values = app.engine.values();
+        (values.value[ix.idx()].clone(), values.required[ix.idx()].clone(), values.status[ix.idx()] == polygram_core::StatusCode::Ok)
+    };
+    let binding = MetricBinding { object: "p".into(), entry: entry.clone() };
+    let subs = app.sources.registry().get(&id).unwrap().metrics[1].id.clone();
+    app.sources.add_binding(&id, &subs, binding);
+    app.tick_sources();
+    // Сервис присылает, сколько есть. Сколько нужно, остаётся за человеком.
+    assert_eq!(state(&app), (MetricValue::Number(1118.0), MetricValue::Number(1200.0), false));
+    let journal = app.engine.command_journal().to_vec();
+    let (again, _) = polygram_core::Engine::from_command_journal(journal).map(|engine| (engine, ())).unwrap();
+    let (_, ix) = again.find_entry("p", &entry).unwrap();
+    assert_eq!(again.values().value[ix.idx()], MetricValue::Number(1118.0), "после перезапуска число на месте");
+
+    dialog.entry_id = Some(entry.clone());
+    dialog.draft = Draft::of(MetricKind::Number, &MetricValue::Number(1000.0), String::new());
+    dialog.draft.name = "Нужно подписчиков".into();
+    app.save_metric(&dialog).unwrap();
+    assert!(state(&app).2, "набралось нужное");
+    // Человек вернул связь на карте: числа сервиса здесь больше нет.
+    dialog.draft.leaves_service = true;
+    app.save_metric(&dialog).unwrap();
+    app.tick_sources();
+    assert_eq!(state(&app), (MetricValue::Number(0.0), MetricValue::Number(1000.0), false));
+    assert!(app.sources.registry().get(&id).unwrap().metrics.iter().all(|metric| metric.bindings.is_empty()));
 }
 
 #[test]

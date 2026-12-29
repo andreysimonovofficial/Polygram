@@ -153,6 +153,10 @@ impl PolygramApp {
         if dialog.direction == Direction::Result {
             commands.push(Command::SetFormula { object: object.clone(), entry: entry.clone(), formula });
         }
+        let leaves = dialog.direction == Direction::Request && draft.leaves_service;
+        if leaves {
+            commands.push(Command::SetSupplied { object: object.clone(), entry: entry.clone(), value: MetricValue::Null });
+        }
         if let Some(value) = value {
             commands.push(match dialog.direction {
                 Direction::Request => Command::SetRequired { object: object.clone(), entry: entry.clone(), required: value },
@@ -167,6 +171,9 @@ impl PolygramApp {
         });
         let result = self.engine.apply_batch(Scope::Root, commands);
         self.sync_canvas_from_engine();
+        if leaves && result.is_ok() {
+            self.sources.unbind(&MetricBinding { object: object.clone(), entry: entry.clone() });
+        }
         persistence::save_now_result(self)?;
         result.map_err(|(_, error)| format!("Не получилось сохранить: {error}"))?;
         self.log_event(LogCategory::State, "save_metric", Some(object), format!("Показатель «{entry}» сохранён"), None, None, true);
@@ -180,6 +187,10 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
     // Процесс могли удалить с другого устройства, пока окно открыто.
     let Some(owner) = owner else { return };
     let service = dialog.entry_id.as_ref().and_then(|entry| app.service_of(&dialog.object_id, entry));
+    let linked = dialog.entry_id.as_ref().is_some_and(|entry| {
+        let found = app.engine.find_entry_in_direction(&dialog.object_id, entry, Direction::Request);
+        dialog.direction == Direction::Request && found.is_ok_and(|(_, ix)| app.engine.hierarchy().in_entries(ix).next().is_some())
+    });
     let side = if dialog.direction == Direction::Request { "Запрос" } else { "Результат" };
     let (mut close, mut save, mut open_service) = (false, false, false);
     let typing = ctx.text_edit_focused();
@@ -214,7 +225,7 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
                 if dialog.entry_id.is_none() {
                     dialog.draft.kinds_ui(ui, dialog.direction);
                 }
-                open_service = dialog.draft.from_ui(ui, dialog.direction, service.as_deref());
+                open_service = dialog.draft.from_ui(ui, dialog.direction, service.as_deref(), linked);
                 ui.add_space(4.0);
                 dialog.draft.value_ui(ui, dialog.direction, &dialog.object_id, &app.engine, service.is_some());
                 kit::heading(ui, "Описание");

@@ -131,6 +131,7 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             entry,
             required,
         } => handle_set_required(engine, &object, &entry, required),
+        Command::SetSupplied { object, entry, value } => metric_entries::handle_set_supplied(engine, &object, &entry, value),
         Command::SetMax { object, entry, max } => handle_set_max(engine, &object, &entry, max),
         Command::SetFact {
             object,
