@@ -16,6 +16,8 @@ pub struct SourceDraft {
     /// Вход в Google начат из этого черновика и ещё не продолжен.
     pub google_pending: bool,
     pub oauth_client_secret_input: String,
+    /// Способ, который нашла Поли.
+    pub found: Option<super::finder::Found>,
 }
 
 impl SourceDraft {
@@ -30,6 +32,7 @@ impl SourceDraft {
             oauth_authorization_in_flight: false,
             google_pending: false,
             oauth_client_secret_input: String::new(),
+            found: None,
         }
     }
 

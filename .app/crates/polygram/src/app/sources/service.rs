@@ -147,7 +147,8 @@ fn fetch_json_with_oauth_endpoint(
             },
         ),
     };
-    service.read(&answer(response, &[&secret, &stored_secret])?)
+    let found = service.read(&answer(response, &[&secret, &stored_secret])?)?;
+    Ok(super::finder::name_values(config, found))
 }
 
 fn agent() -> ureq::Agent {

@@ -270,6 +270,7 @@ impl PolygramApp {
 
     /// Обрабатывает ответы источников и применяет значения к привязанным показателям.
     fn tick_sources(&mut self) {
+        self.tick_finder();
         // Открытые источники опрашивает сервер, а источники с ключом — компьютер, где ключ введён.
         let updates = self.sources.tick(self.claude.server_refreshes_sources());
         let mut services: std::collections::BTreeMap<String, Vec<_>> = std::collections::BTreeMap::new();

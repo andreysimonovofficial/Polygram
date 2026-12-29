@@ -3,6 +3,7 @@
 mod buffer;
 pub mod catalog;
 pub mod editor;
+pub mod finder;
 pub mod model;
 mod oauth;
 pub mod service;
@@ -42,6 +43,11 @@ pub struct SourcesUiState {
     /// Пусто — окно закрыто.
     pub window: Option<Step>,
     pub editor: Option<SourceDraft>,
+    /// Название сервиса, которое человек пишет сам.
+    pub wanted: String,
+    pub finder: Option<finder::Finder>,
+    /// Найденный способ ждёт, когда человек откроет окно.
+    pub ready: Option<SourceDraft>,
     /// Показатель карты, для которого выбирают значение.
     pub pending_binding: Option<MetricBinding>,
     /// Процесс, в котором показывать выбранные значения.
@@ -381,6 +387,15 @@ impl SourcesState {
                 Some(url) => config.url = url,
                 None => {
                     draft.error = Some("Напишите имя канала, например @polygram, или вставьте ссылку на него.".to_owned());
+                    return;
+                }
+            }
+        }
+        if let Some(found) = &draft.found {
+            match found.address() {
+                Ok(url) => config.url = url,
+                Err(error) => {
+                    draft.error = Some(error);
                     return;
                 }
             }

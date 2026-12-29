@@ -201,6 +201,9 @@ pub struct SourceConfig {
     pub ttl_seconds: Option<u64>,
     pub enabled: bool,
     pub deleted: bool,
+    /// Числа, которые Поли назвала при подключении.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<super::finder::KnownValue>,
     #[serde(default)]
     pub metrics: Vec<ExternalMetric>,
     pub last_sync: Option<DateTime<Utc>>,
@@ -260,6 +263,7 @@ impl SourceConfig {
             ttl_seconds: None,
             enabled: true,
             deleted: false,
+            values: Vec::new(),
             metrics: Vec::new(),
             last_sync: None,
             last_attempt: None,

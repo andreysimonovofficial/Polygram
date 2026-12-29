@@ -59,6 +59,7 @@ fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Re
     let mut changes: Vec<(&str, &str, String)> = Vec::new();
     match method {
         "ask_agent" => return Some(required_str(params, "task").and_then(|task| app.ask_helper(task))),
+        "connect_service" => return Some(app.connect_service(params)),
         "list_tools" => return Some(app.tools_for_poly(node)),
         "offer_tools" => return Some(app.offer_tools(node, params)),
         "show_place" => return Some(required_str(params, "place").and_then(|place| app.show_by_poly(place, node))),

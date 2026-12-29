@@ -31,6 +31,12 @@ pub enum Step {
 /// Текущий шаг; исчезнувшее подключение возвращает к списку.
 fn current(app: &mut PolygramApp) -> Option<Step> {
     connect::advance(app);
+    if app.sources.ui.window == Some(Step::New) {
+        if let Some(draft) = app.sources.ui.ready.take() {
+            app.sources.ui.editor = Some(draft);
+            app.sources.ui.window = Some(Step::Connect);
+        }
+    }
     let gone = |id: &String| app.sources.registry().get(id).is_none();
     Some(match app.sources.ui.window.clone()? {
         Step::Values(id) | Step::Remove(id) if gone(&id) => Step::List,

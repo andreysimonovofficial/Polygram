@@ -379,7 +379,7 @@ impl PolygramApp {
     }
 
     /// Ключ API, если работа оплачивается им, а не подпиской.
-    pub(super) fn claude_key(&self) -> Result<Option<String>, String> {
+    pub(crate) fn claude_key(&self) -> Result<Option<String>, String> {
         if !self.sidebar.claude_own_key {
             return Ok(None);
         }

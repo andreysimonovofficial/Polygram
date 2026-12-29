@@ -13,6 +13,7 @@
 # Инструменты
 
 - `save_skill(name,description,instructions)` — навык библиотеки; `remember(add?,forget?)` — память узла, у Поли её нет: [[Навыки и память агентов.md]].
+- `connect_service(name,object_id?,entry_id?)` — только Поли, открывает окно и ищет способ: [[Подключение сервиса по названию.md]].
 - `list_tools(object_id)`, `offer_tools(object_id,plugins?,skills_on?,skills_off?)` — только Поли, набор выдаёт человек: [[Инструменты агентов.md]].
 - `find_notes(query?,object_id?)`, `read_note(note_id?,title?)`, `write_note(text,note_id?,title?,object_id?,append?)`, `delete_note(note_id?,title?)` — [[Заметки.md]] пользователя и узлов.
 - `create_image(prompt,input_path,name)` — создать или изменить изображение; инструмент ждёт готовый файл.

@@ -335,6 +335,12 @@ _DECLARATIONS = [
         ["title"],
     ),
     _tool(
+        "connect_service",
+        "Подключить сервис по названию, чтобы брать из него числа: YouTube, Vimeo, Stripe и любой другой. Открывает окно, где Polygram сам находит способ, а человек вставляет ключ в форму и выбирает числа. Если число нужно известному показателю, передай object_id и entry_id.",
+        {"name": {"type": "STRING", "description": "Название сервиса, как его назвал человек."}, "object_id": {"type": "STRING", "nullable": True}, "entry_id": {"type": "STRING", "nullable": True}},
+        ["name"],
+    ),
+    _tool(
         "add_source",
         "Добавить HTTP/JSON-источник для чтения данных; endpoint должен возвращать JSON. Для GA4 сначала добавь источник с auth_mode=oauth2_refresh, OAuth client ID и scope analytics.readonly, затем вызови authorize_source и проверь get_google_oauth_status. Только если Google явно требует client_secret, запроси его через request_secret, установи вернувшийся auth_secret_ref через update_source и повтори авторизацию. Никогда не проси секрет сообщением. Google Admin API вернёт доступные ресурсы; выбери нужный, затем настрой POST runReport. Не используй write-only endpoint: Google Error Reporting events:report отправляет событие, требует serviceContext и message и возвращает пустой ответ, поэтому не подходит для источника показателей.",
         _SOURCE_FIELDS,
@@ -360,7 +366,7 @@ _DECLARATIONS = [
 POLY = "agent-poly"
 # Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
 # увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
-ONLY_POLY = {"ask_agent", "show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "list_tools", "offer_tools"}
+ONLY_POLY = {"ask_agent", "show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "list_tools", "offer_tools", "connect_service"}
 
 # Память Поли ведёт программа после разговора, а у агента узла она своя.
 ONLY_NODE = {"remember"}

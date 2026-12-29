@@ -108,21 +108,56 @@ pub(super) fn ago(time: DateTime<Utc>, now: DateTime<Utc>) -> String {
     }
 }
 
+/// Любой сервис по названию. Готовые ниже открываются сразу.
+fn render_search(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
+    if let Some(finder) = &app.sources.ui.finder {
+        let mut stop = false;
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(egui::RichText::new(format!("Поли ищет, как подключить {}", finder.name)).font(style::regular(14.0)).color(MODAL_TEXT));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| stop = controls::plain(ui, "Отмена").clicked());
+        });
+        kit::note(ui, "Обычно это занимает около минуты. Окно можно закрыть: найденное дождётся Вас здесь.");
+        if stop {
+            app.sources.ui.finder = None;
+        }
+        return;
+    }
+    let mut go = false;
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), controls::HEIGHT), Layout::right_to_left(Align::Center), |ui| {
+        go = controls::main(ui, "Найти").clicked();
+        let field = controls::field(&mut app.sources.ui.wanted).hint_text("Название сервиса, например Vimeo");
+        let field = ui.add_sized(ui.available_size(), field);
+        go |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    });
+    if go && !app.sources.ui.wanted.trim().is_empty() {
+        let name = std::mem::take(&mut app.sources.ui.wanted);
+        app.find_service(&name);
+        *next = app.sources.ui.window.clone();
+    }
+    if let Some(error) = &app.sources.ui.error {
+        super::problem(ui, error);
+    }
+}
+
 pub(super) fn render_new(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
+    render_search(ui, app, next);
+    kit::heading(ui, "Готовые");
     let gap = 8.0;
     let size = egui::vec2((ui.available_width() - gap) / 2.0, 48.0);
     ui.spacing_mut().item_spacing = egui::Vec2::splat(gap);
     for pair in Service::ALL.chunks(2) {
         ui.horizontal(|ui| {
             for service in pair {
-                if controls::tile(ui, service.icon(), service.name(), false, size).clicked() {
+                let name = if *service == Service::Other { "По ссылке" } else { service.name() };
+                if controls::tile(ui, service.icon(), name, false, size).clicked() {
                     app.sources.ui.editor = Some(SourceDraft::new(service.config()));
                     *next = Some(Step::Connect);
                 }
             }
         });
     }
-    kit::note(ui, "Или просто напишите Поли: «Подключи YouTube»");
+    kit::note(ui, "Или просто скажите Поли: «Подключи Vimeo»");
 }
 
 pub(super) fn render_remove(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Option<Step>) {

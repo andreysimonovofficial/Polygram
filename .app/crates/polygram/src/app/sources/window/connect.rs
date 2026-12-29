@@ -9,6 +9,7 @@ use crate::app::interaction::metric::kit;
 use crate::app::sidebar::style;
 use crate::app::sources::catalog::{explain, Service};
 use crate::app::sources::editor::SourceDraft;
+use crate::app::sources::finder;
 use crate::app::sources::model::{AuthMode, HttpMethod, SourceKey};
 use crate::app::PolygramApp;
 
@@ -39,13 +40,28 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
     let ready: Vec<_> = app.sources.registry().keys().iter().filter(|key| Service::by_code(&key.service).shares_key(service)).cloned().collect();
     let Some(draft) = &mut app.sources.ui.editor else { return };
 
-    ui.label(egui::RichText::new(service.explanation()).font(style::regular(14.0)).color(MODAL_TEXT));
+    let by_link = service == Service::Other && draft.found.is_none();
+    let explanation = match &draft.found {
+        Some(found) => format!("Polygram только читает числа. Запрос{} уйдёт на {}.", if draft.config.auth_mode == AuthMode::None { "" } else { " с ключом" }, finder::host(&found.url).unwrap_or_default()),
+        None => service.explanation().to_owned(),
+    };
+    ui.label(egui::RichText::new(explanation).font(style::regular(14.0)).color(MODAL_TEXT));
     ui.add_enabled_ui(!busy, |ui| {
         if service == Service::YouTube {
             kit::heading(ui, "Канал");
             ui.add(controls::field(&mut draft.channel).hint_text("@имя или ссылка на канал"));
         }
-        if service == Service::Other {
+        if let Some(found) = &mut draft.found {
+            if !found.values.is_empty() {
+                kit::heading(ui, "Что можно взять");
+                kit::note(ui, found.values.iter().map(|value| value.name.as_str()).collect::<Vec<_>>().join(", "));
+            }
+            for ask in &mut found.asks {
+                kit::heading(ui, &ask.label);
+                ui.add(controls::field(&mut ask.answer).hint_text(ask.hint.as_str()));
+            }
+        }
+        if by_link {
             ui.add(controls::field(&mut draft.config.url).hint_text("https://"));
             kit::heading(ui, "Название");
             ui.add(controls::field(&mut draft.config.name).hint_text("Например, магазин"));
@@ -67,11 +83,17 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Новый заменит его везде, где он используется" } else { "Ключ" });
             kit::note(ui, crate::app::voice::key_store::WHERE_KEPT);
         }
-        let steps = service.key_steps();
+        let found = draft.found.as_ref().filter(|_| draft.config.auth_mode != AuthMode::None);
+        let steps: Vec<&str> = found.map_or_else(|| service.key_steps().to_vec(), |found| found.steps.iter().map(String::as_str).collect());
         if !steps.is_empty() && draft.config.auth_secret_ref.is_empty() {
             kit::heading(ui, "Как получить ключ");
             for (index, step) in steps.iter().enumerate() {
                 kit::note(ui, format!("{}. {step}", index + 1));
+            }
+        }
+        if let Some(page) = found.map(|found| found.key_page.as_str()).filter(|page| !page.is_empty()) {
+            if controls::link(ui, format!("Открыть {}", finder::host(page).unwrap_or_default())).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(page));
             }
         }
         if let Some(page) = service.key_page().filter(|_| !google || !known_google) {
@@ -90,7 +112,7 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
                 }
             });
         }
-        if matches!(service, Service::Other | Service::Analytics) {
+        if by_link || service == Service::Analytics {
             crate::app::controls::section("Для разработчика")
                 .id_salt("source_developer")
                 .show(ui, |ui| developer(ui, draft));
