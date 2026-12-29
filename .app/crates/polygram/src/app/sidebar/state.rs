@@ -102,21 +102,13 @@ pub struct NodeAgentConfig {
     /// Связь чата с Claude Code на этом компьютере.
     #[serde(skip_serializing_if = "ClaudeLink::is_empty")]
     pub claude: ClaudeLink,
-    /// Образец для следующих работ этого узла.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sample: Option<WorkSample>,
+    /// Навыки из общей библиотеки, подключённые к этому узлу.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
 }
 
 /// Отправитель задания, которое Polygram составил из Запроса.
 const REQUEST_SOURCE: &str = "request";
-
-/// Ответ, отмеченный результатом: новая работа получает его вместе с поправками человека.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct WorkSample {
-    pub event_id: String,
-    /// Чем выше, тем важнее отметка: исполнитель, руководитель, человек.
-    pub rank: u8,
-}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -667,22 +659,6 @@ impl SidebarState {
         }
     }
 
-    /// Карты до 0.1.14 хранили шаг Claude Code, а не отмеченное сообщение.
-    fn migrate_samples(&mut self) {
-        for (target_id, config) in &mut self.node_configs {
-            let Some(step) = config.claude.success.take() else { continue };
-            let marked = self.chats.get(target_id).and_then(|messages| {
-                let same = |message: &&SidebarMessage| {
-                    message.claude.as_ref().is_some_and(|known| known.session == step.session && known.message == step.message)
-                };
-                messages.iter().rfind(same)?.event_id.clone()
-            });
-            if config.sample.is_none() {
-                config.sample = marked.map(|event_id| WorkSample { event_id, rank: 1 });
-            }
-        }
-    }
-
     pub fn set_node_config(&mut self, target_id: &str, config: NodeAgentConfig) {
         self.node_configs.insert(target_id.to_owned(), config);
     }
@@ -1159,7 +1135,6 @@ impl SidebarState {
         self.evidence.clear();
         self.pending_replies.clear();
         let migrated = self.migrate_legacy_messages();
-        self.migrate_samples();
         self.number_sessions();
         migrated
     }

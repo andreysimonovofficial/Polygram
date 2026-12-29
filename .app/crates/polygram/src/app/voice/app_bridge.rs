@@ -26,7 +26,9 @@ impl PolygramApp {
         events.retain(|event| {
             let memory = event.target_id == MEMORY;
             if memory {
-                self.remember(&event.event_id, &event.response);
+                if !self.learn_tool_names(&event.event_id, &event.response) {
+                    self.remember(&event.event_id, &event.response);
+                }
                 self.voice.ack_event(&event.event_id);
             }
             !memory

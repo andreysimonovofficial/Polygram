@@ -89,7 +89,7 @@ impl PolygramApp {
         queued
     }
 
-    /// То, что Процесс знал бы о себе сам: описание, показатели и образец.
+    /// То, что Процесс знал бы о себе сам: описание, показатели, навыки и память.
     fn work_brief(&self, process_id: &str, session_id: &str) -> String {
         let process = self.canvas.objects.iter().find(|object| object.id == process_id);
         let (name, description) = process.map_or(("", ""), |process| (process.name.as_str(), process.description.trim()));
@@ -101,9 +101,7 @@ impl PolygramApp {
             if description.is_empty() { "Не задано" } else { description },
             process.map(|process| self.metric_lines(process)).unwrap_or_default(),
         );
-        if let Some(sample) = self.work_sample(process_id, session_id) {
-            brief.push_str(&format!("\n{sample}\n"));
-        }
+        brief.push_str(&format!("\n{}\n", self.experience(process_id)));
         brief
     }
 

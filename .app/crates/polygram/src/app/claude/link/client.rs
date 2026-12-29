@@ -10,7 +10,7 @@ use serde_json::{json, Value as JsonValue};
 
 use super::secure::{random_id, Envelope, Secret, Side};
 use crate::app::claude::approval::Step;
-use crate::app::claude::connections::Connection;
+use crate::app::claude::connections::Inventory;
 use crate::app::claude::run::Event;
 use crate::app::claude::{Request, Start};
 use crate::app::usage::Usage;
@@ -74,13 +74,13 @@ impl Remote {
         serde_json::from_value(info).map_err(|_| Failure::Refused("Сервер ответил непонятно. Обновите на нём Polygram.".to_owned()))
     }
 
-    /// Подключения Claude на сервере; `None` — сервер ещё спрашивает.
-    pub(in crate::app::claude) fn connections(&self) -> Result<Option<Vec<Connection>>, String> {
+    /// Плагины и навыки Claude на сервере; `None` — сервер ещё спрашивает.
+    pub(in crate::app::claude) fn connections(&self) -> Result<Option<Inventory>, String> {
         let reply = self.call(&json!({ "op": "connections" })).map_err(Failure::text)?;
         if let Some(error) = reply["failed"].as_str() {
             return Err(error.to_owned());
         }
-        Ok(serde_json::from_value(reply["list"].clone()).unwrap_or_default())
+        Ok(reply["list"].is_array().then(|| serde_json::from_value(reply).unwrap_or_default()))
     }
 
     /// Владелец узнал свой новый компьютер.
@@ -174,7 +174,7 @@ impl Remote {
                 "op": "start", "boot": info["boot"], "run": run, "prompt": prompt, "system": request.system,
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
-                "autopilot": request.autopilot, "allowed": request.allowed, "connections": request.connections, "decision": request.decision,
+                "autopilot": request.autopilot, "allowed": request.allowed, "connections": request.connections, "skills_off": request.skills_off, "decision": request.decision,
                 "budget": request.budget, "own_folder": request.own_folder, "from_user": request.from_user,
                 "alone": request.alone, "session": request.chat_session,
             });

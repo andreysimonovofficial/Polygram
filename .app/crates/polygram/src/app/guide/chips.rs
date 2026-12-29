@@ -99,8 +99,8 @@ pub(crate) fn render_change(ui: &mut Ui, change: &Change, stale: bool, actions: 
                 if main_button(ui, change.yes(), true) {
                     push(change.yes(), ChatActionKind::AnswerChange { id: id.clone(), yes: true });
                 }
-                if plain_button(ui, "Не надо") {
-                    push("Не надо", ChatActionKind::AnswerChange { id, yes: false });
+                if plain_button(ui, change.no()) {
+                    push(change.no(), ChatActionKind::AnswerChange { id, yes: false });
                 }
             });
         }

@@ -140,6 +140,7 @@ impl PolygramApp {
         let parts = [
             part(&ABOUT, "ЧТО ТЫ ЗНАЕШЬ О ЧЕЛОВЕКЕ", ABOUT_LIMIT),
             part(&BEGUN, "НАЧАТОЕ И НЕ ЗАКОНЧЕННОЕ", BEGUN_LIMIT),
+            Some(self.skill_lines(AGENT_ROOT_ID)).filter(|lines| !lines.is_empty()),
         ];
         parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
     }

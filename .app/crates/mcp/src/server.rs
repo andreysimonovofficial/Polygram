@@ -154,6 +154,27 @@ pub struct WriteNoteArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct RememberArgs {
+    /// Новые факты: одна строка — один факт.
+    pub add: Option<Vec<String>>,
+    /// Устаревшие строки памяти, дословно.
+    pub forget: Option<Vec<String>>,
+    /// Прямой ребёнок, чью работу делаешь сам; пусто — свой узел.
+    pub object_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct SaveSkillArgs {
+    pub name: String,
+    /// Одно-два предложения: что даёт навык и в какой задаче он нужен.
+    pub description: String,
+    /// Инструкция в Markdown: шаги, как проверить готовое, частые ошибки.
+    pub instructions: String,
+    /// Прямой ребёнок, чью работу делаешь сам; пусто — свой узел.
+    pub object_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ConnectMetricsArgs {
     pub from_object: String,
     pub from_entry: String,
@@ -394,8 +415,18 @@ impl PolygramMcp {
         tool_result(self.call("write_note", serde_json::to_value(args).unwrap_or_default()))
     }
 
+    #[tool(description = "Дополнить свою память короткими фактами для следующих задач и убрать устаревшие. Человек видит её как заметку «Память».")]
+    fn remember(&self, Parameters(args): Parameters<RememberArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("remember", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(description = "Оформить удачный способ работы навыком общей библиотеки или исправить свой навык с тем же названием.")]
+    fn save_skill(&self, Parameters(args): Parameters<SaveSkillArgs>) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("save_skill", serde_json::to_value(args).unwrap_or_default()))
+    }
+
     #[tool(
-        description = "Отметить последний ответ Процесса результатом и записать значения его показателей. В ответе должна быть ссылка или готовый файл, либо показатель присылает сервис: без доказательства результат не засчитывается. Без автопилота результат ждёт, пока человек его примет. Отмечает сам Процесс, Отдел над ним, Поли или пользователь. Ответ, отмеченный человеком, становится образцом следующих работ."
+        description = "Отметить последний ответ Процесса результатом и записать значения его показателей. В ответе должна быть ссылка или готовый файл, либо показатель присылает сервис: без доказательства результат не засчитывается. Без автопилота результат ждёт, пока человек его примет. Отмечает сам Процесс, Отдел над ним, Поли или пользователь."
     )]
     fn mark_result(
         &self,

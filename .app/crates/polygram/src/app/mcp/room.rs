@@ -85,7 +85,8 @@ impl Room {
             ChatWidget::Note { id, quote: false, .. } => Some(id.clone()),
             _ => None,
         });
-        notes.collect()
+        let skills = self.children.iter().chain([&self.node]).flat_map(|node| app.skills_of(node));
+        notes.chain(skills).collect()
     }
 
     fn not_outside(&self, app: &PolygramApp) -> Result<(), String> {
@@ -119,7 +120,7 @@ impl Room {
             }
             "find_notes" | "read_note" | "write_note" => {
                 params[super::notes::VISIBLE] = self.children.iter().chain([&self.node]).cloned().collect();
-                // Заметку, приложенную к сообщению, агент читает, но не меняет.
+                // Приложенную заметку и подключённый навык агент читает, но не меняет.
                 params[super::notes::ATTACHED] = json!(if method == "read_note" { self.attached_notes(app) } else { Vec::new() });
                 if method == "write_note" {
                     self.not_outside(app)?;
@@ -128,6 +129,13 @@ impl Room {
                     }
                 }
                 if text(params, "object_id").is_some() { self.inside(params, "object_id") } else { Ok(()) }
+            }
+            "remember" | "save_skill" => {
+                self.not_outside(app)?;
+                if text(params, "object_id").is_none() {
+                    params["object_id"] = json!(self.node);
+                }
+                self.inside(params, "object_id")
             }
             "create_image" => {
                 self.not_outside(app)?;

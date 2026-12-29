@@ -1,18 +1,15 @@
 //! Что агент помнит из переписки. Она хранится в карте, поэтому Polygram сам передаёт
-//! агенту слова, которых тот не слышал, и образец прошлой работы.
+//! агенту слова, которых тот не слышал.
 //!
 //! Решение описано в `docs/DECISIONS/ADR-007-chat-sessions.md`.
 
 use super::claude::ASKED;
 use super::node_agents::message_attachment_lines;
-use super::sidebar::sessions::SessionInitiator;
-use super::sidebar::state::{MessageRole, SidebarMessage, WorkSample};
+use super::sidebar::state::{MessageRole, SidebarMessage};
 use super::PolygramApp;
 
 /// Сколько знаков разговора получает агент, который его не слышал.
 pub(crate) const WORDS_LIMIT: usize = 30_000;
-/// Образец короче: он показывает готовую работу, а не пересказывает её историю.
-const SAMPLE_LIMIT: usize = 8_000;
 /// Звонок продолжает разговор из чата и помнит его почти целиком, но начинается сразу.
 const CALL_LIMIT: usize = 20_000;
 
@@ -108,43 +105,5 @@ impl PolygramApp {
     pub(crate) fn call_words(&self, target_id: &str) -> String {
         let session = self.sidebar.conversation_session(target_id).unwrap_or_default();
         transcript(self.session_messages(target_id, &session), CALL_LIMIT)
-    }
-
-    /// Последняя принятая работа вместе с поправками. Её получает только новая работа:
-    /// разговор, который человек начал кнопкой, начинается с чистого листа.
-    pub(crate) fn work_sample(&self, target_id: &str, session_id: &str) -> Option<String> {
-        let session = self.sidebar.session(target_id, session_id)?;
-        if matches!(session.initiator, SessionInitiator::User | SessionInitiator::Voice | SessionInitiator::Meeting { .. }) {
-            return None;
-        }
-        let sample = self.sidebar.node_config(target_id).sample?;
-        let source = self.sidebar.session_of_event(target_id, &sample.event_id)?;
-        if source == session_id {
-            return None;
-        }
-        let messages: Vec<_> = self.session_messages(target_id, &source).collect();
-        let marked = messages
-            .iter()
-            .rposition(|message| message.event_id.as_deref() == Some(&sample.event_id))?;
-        let words = transcript(messages[..=marked].iter().copied(), SAMPLE_LIMIT);
-        Some(format!(
-            "Образец: последняя принятая работа вместе с поправками. Учти поправки и делай так же, \
-             если новая задача не просит другого.\n{words}"
-        ))
-    }
-
-    /// Отмеченный ответ становится образцом следующих работ.
-    pub(crate) fn remember_sample(&mut self, target_id: &str, event_id: Option<String>, marker: Marker) {
-        let Some(event_id) = event_id else { return };
-        let mut config = self.sidebar.node_config(target_id);
-        let rank = marker as u8;
-        let kept = config
-            .sample
-            .as_ref()
-            .is_some_and(|sample| sample.rank > rank && self.sidebar.session_of_event(target_id, &sample.event_id).is_some());
-        if !kept {
-            config.sample = Some(WorkSample { event_id, rank });
-            self.sidebar.set_node_config(target_id, config);
-        }
     }
 }

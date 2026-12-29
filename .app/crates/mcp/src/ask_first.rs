@@ -7,13 +7,13 @@ use std::io::Read;
 
 use serde_json::{json, Value as JsonValue};
 
-use crate::{reading, similar};
+use crate::{reading, service_action::reads, similar};
 
 /// Слова человека, который не разрешил шаг.
 const ANSWER: &str = "POLYGRAM_ANSWER";
 /// Правила «разрешать подобное», список JSON.
 const ALLOWED: &str = "POLYGRAM_ALLOWED";
-/// Подключения, выбранные для узла, список JSON.
+/// Что выдано узлу, список JSON: сервис целиком или его отдельный инструмент «сервис__инструмент».
 const CONNECTIONS: &str = "POLYGRAM_CONNECTIONS";
 
 /// Браузер человека: имя, под которым его даёт Claude Code.
@@ -63,8 +63,8 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
     if service.is_some_and(|service| service != "polygram" && service.to_lowercase().contains("polygram")) {
         return Some(("deny", "Это подключение ведёт к другой карте. Работай только со своей: инструменты mcp__polygram.".to_owned()));
     }
-    if service.is_some_and(|service| service != "polygram" && !context.connections.iter().any(|chosen| chosen == service)) {
-        return Some(("deny", "Это подключение для узла не выбрано. Его выбирает человек в настройках узла.".to_owned()));
+    if service.is_some_and(|service| service != "polygram" && !context.connections.iter().any(|chosen| chosen == service || tool.strip_prefix("mcp__") == Some(chosen))) {
+        return Some(("deny", "Этот инструмент узлу не выдан. Его выдаёт человек: скажи, какой нужен и зачем.".to_owned()));
     }
     let id = step["tool_use_id"].as_str().unwrap_or_default();
     if !id.is_empty() && argument(1) == id {
@@ -88,13 +88,16 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
         Some(_) => !reads(tool.rsplit("__").next().unwrap_or(tool)),
         None => leaves_the_computer(command),
     };
+    if argument(0) == "helper" && dangerous && service.is_some() {
+        return Some(("deny", "Помощник Поли в сервисах только читает. Напиши в ответе, что нужно сделать.".to_owned()));
+    }
     // Автопилот принимает все риски: его включил человек, и вопросов он не задаёт.
     if argument(0) == "autopilot" {
         return None;
     }
     // После чужого текста постоянное разрешение на опасный шаг не действует.
     let doubtful = dangerous && context.has_read;
-    if !doubtful && (argument(0) != "read" && similar::allowed(rules, tool, command, harmless)
+    if !doubtful && (!matches!(argument(0), "read" | "helper") && similar::allowed(rules, tool, command, harmless)
         || tool.starts_with("mcp__") && similar::allowed(rules, tool, "", harmless))
     {
         return Some(("allow", "Человек разрешил такие шаги.".to_owned()));
@@ -108,7 +111,7 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
     } else {
         match argument(0) {
             // «Только читать» команды и так отклоняет.
-            "read" => false,
+            "read" | "helper" => false,
             "auto" => dangerous,
             _ => !harmless(command),
         }
@@ -134,31 +137,6 @@ fn looks_at_page(tool: &str, input: &JsonValue) -> bool {
         "computer" => SEES.contains(&input["action"].as_str().unwrap_or_default()),
         action => LOOKS.contains(&action),
     }
-}
-
-/// Действие внешнего сервиса только читает: так начинается его название и ничего опасного в нём нет.
-fn reads(action: &str) -> bool {
-    const READS: [&str; 9] = ["get", "list", "search", "read", "fetch", "find", "describe", "view", "count"];
-    const CHANGES: [&str; 14] = [
-        "create", "update", "delete", "remove", "send", "post", "publish", "write", "edit", "set", "add", "execute", "run",
-        "upload",
-    ];
-    let mut words = Vec::new();
-    let mut word = String::new();
-    for sign in action.chars() {
-        if !sign.is_alphanumeric() || sign.is_uppercase() && !word.is_empty() {
-            words.push(std::mem::take(&mut word));
-        }
-        if sign.is_alphanumeric() {
-            word.extend(sign.to_lowercase());
-        }
-    }
-    words.push(word);
-    words.retain(|word| !word.is_empty());
-    let Some((first, rest)) = words.split_first() else { return false };
-    // «get_post» читает пост, а «get_and_delete» — нет: после «and» идёт второе действие.
-    let second = rest.iter().skip_while(|word| !matches!(word.as_str(), "and" | "or" | "then")).nth(1);
-    READS.contains(&first.as_str()) && !second.is_some_and(|word| CHANGES.contains(&word.as_str()))
 }
 
 /// Команда только смотрит или раскладывает файлы: дальше решает сам Claude Code.
@@ -269,6 +247,27 @@ mod tests {
             assert_eq!(asked(access, "mcp__claude_ai_Buffer__get_post", ""), Some("allow"));
             assert_eq!(asked(access, "mcp__shop__get_and_delete", ""), Some("defer"));
             assert_eq!(asked(access, "mcp__polygram__send_message", ""), None);
+        }
+    }
+
+    #[test]
+    fn a_single_tool_opens_only_itself_and_the_helper_only_reads() {
+        let asked = |access: &str, tool: &str, connections: &[&str]| {
+            let step = json!({ "tool_use_id": "t1", "tool_name": tool });
+            let connections = connections.iter().map(|name| (*name).to_owned()).collect();
+            decide(&[access.to_owned()], &step, &Context { connections, ..Context::default() }).map(|(answer, _)| answer)
+        };
+        let one = ["claude_ai_Buffer__list_posts"];
+        assert_eq!(asked("auto", "mcp__claude_ai_Buffer__list_posts", &one), Some("allow"));
+        for tool in ["mcp__claude_ai_Buffer__delete_post", "mcp__claude_ai_Buffer__list_posts_all", "mcp__claude_ai_Gmail__list_posts"] {
+            assert_eq!(asked("autopilot", tool, &one), Some("deny"), "{tool}");
+        }
+        assert_eq!(asked("helper", "mcp__shop__get_price", &["shop"]), Some("allow"));
+        assert_eq!(asked("helper", "mcp__shop__create_order", &["shop"]), Some("deny"));
+        assert_eq!(asked("helper", "Bash", &["shop"]), None);
+        assert!(reads("meetings-list_events") && reads("event_types-get_event_type"));
+        for tool in ["meetings-cancel_event", "create-list", "subscribe-list", "delete-get_event", "get-and-delete"] {
+            assert!(!reads(tool), "{tool}");
         }
     }
 

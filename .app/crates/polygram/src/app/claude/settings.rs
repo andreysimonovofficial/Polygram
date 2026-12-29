@@ -2,7 +2,7 @@
 
 use egui::Ui;
 
-use super::{approval::render_access, connections, ClaudeLink};
+use super::{approval::render_access, ClaudeLink, ToolsView};
 use crate::app::guide;
 use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::spending::{dollars, limit_field};
@@ -33,7 +33,12 @@ pub(crate) fn render(
     ui.add_space(8.0);
     render_access(ui, app, target_id, link);
     ui.add_space(8.0);
-    connections::render(ui, app, link);
+    design::muted(ui, &app.canvas.theme, "Инструменты");
+    let words = app.toolset_words(&app.toolset(target_id));
+    design::label(ui, &app.canvas.theme, words);
+    if crate::app::controls::plain(ui, "Выбрать инструменты").clicked() {
+        app.sidebar.attach = Some(crate::app::sidebar::Attach::Tools(ToolsView::of(target_id)));
+    }
     ui.add_space(8.0);
     let theme = app.canvas.theme;
     design::muted(ui, &theme, "Предел расходов на день, $");

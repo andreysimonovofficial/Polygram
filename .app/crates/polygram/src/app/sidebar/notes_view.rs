@@ -87,7 +87,7 @@ fn toolbar(ui: &mut Ui, notes: &mut Notes, target_id: &str) {
 }
 
 /// Строка списка: название и подпись под ним.
-pub(super) fn row(ui: &mut Ui, height: f32, title: &str, below: &str, picked: bool) -> bool {
+pub(crate) fn row(ui: &mut Ui, height: f32, title: &str, below: &str, picked: bool) -> bool {
     let (rect, row) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     if picked || row.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(4), if picked { style::HOVER_BG } else { style::INPUT_BG });

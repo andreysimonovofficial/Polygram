@@ -320,6 +320,24 @@ pub fn checkbox(ui: &mut Ui, on: &mut bool, text: impl Into<WidgetText>) -> Resp
     response
 }
 
+/// Выключатель строки: включённый белый, как галочка. `label` слышит только экранный диктор.
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let lit = response.hovered() || response.has_focus();
+    let (fill, knob) = if *on { (Color32::WHITE, Theme::dark().on_accent) } else { (style::INPUT_BG, style::TEXT_MUTED) };
+    let border = if *on { Color32::WHITE } else if lit { style::TEXT_MUTED } else { style::TEXT_DIM };
+    ui.painter().rect(rect, 11.0, fill, Stroke::new(1.0, border), StrokeKind::Inside);
+    let x = if *on { rect.right() - 11.0 } else { rect.left() + 11.0 };
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), 7.0, knob);
+    let (on, label) = (*on, label.to_owned());
+    response.widget_info(move || egui::WidgetInfo::selected(egui::WidgetType::CheckBox, true, on, &label));
+    hand(response)
+}
+
 /// Переключатель списка: выбранный отмечен фоном и рамкой.
 pub fn tab(ui: &mut Ui, label: &str, picked: bool) -> bool {
     let button = face(None, RichText::new(label).font(style::medium(14.0))).selected(picked).frame_when_inactive(picked);

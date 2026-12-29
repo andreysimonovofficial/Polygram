@@ -66,6 +66,7 @@ impl Setting {
             Self::Executor => "setting:executor",
             Self::Workplace => "setting:workplace",
             Self::InternetBackups => "setting:internet_backups",
+            Self::Tools => "setting:tools",
         }
     }
 
@@ -84,6 +85,7 @@ impl Setting {
             Self::Executor => "Кто отвечает, выбирается здесь.",
             Self::Workplace => "Где работают агенты, выбирается здесь.",
             Self::InternetBackups => "Копии в интернете включаются здесь.",
+            Self::Tools => "Инструменты выбираются здесь.",
         }
     }
 }

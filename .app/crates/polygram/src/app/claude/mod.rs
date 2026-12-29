@@ -9,6 +9,8 @@ mod link;
 mod news;
 mod run;
 mod settings;
+mod tool_names;
+mod tools;
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -27,7 +29,9 @@ pub use approval::Approval;
 pub(crate) use approval::{render_autopilot, ASKED};
 pub(crate) use connect::{render as render_executor, render_key};
 pub(crate) use link::{render_confirmation as render_device_link, render_account, render_devices, render_drive, render_internet_backups};
+pub(crate) use connections::words as plugin_words;
 pub(crate) use settings::render as render_settings;
+pub(crate) use tools::{show as show_tools, ToolsView, Toolset};
 
 /// Каждый Claude Code — отдельная программа, поэтому одновременно работают немногие.
 const MAX_RUNS: usize = 3;
@@ -89,15 +93,15 @@ pub struct ClaudeLink {
     /// Шаги, которые человек разрешил этому узлу навсегда.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub allowed: Vec<String>,
-    /// Подключения Claude, которые выбрали для этого узла. Остальных агент не видит.
+    /// Плагины Claude, выданные этому узлу: целиком или «плагин__инструмент». Остальными агент не пользуется.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
+    /// Навыки Claude, выключенные у этого узла: новый навык доступен сразу.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills_off: Vec<String>,
     /// Предел расходов узла и всех внутри него на день, в миллионных долях доллара.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_limit: Option<u64>,
-    /// Отмеченный шаг из карт до 0.1.14. При открытии карты он становится образцом.
-    #[serde(skip_serializing)]
-    pub success: Option<ClaudeStep>,
 }
 
 impl ClaudeLink {
@@ -181,6 +185,8 @@ pub struct Request {
     allowed: Vec<String>,
     #[serde(default)]
     connections: Vec<String>,
+    #[serde(default)]
+    skills_off: Vec<String>,
     /// Файлы, которые агент записал во время этой работы.
     #[serde(default)]
     written: Vec<String>,
@@ -260,6 +266,7 @@ pub struct ClaudeState {
     queue: VecDeque<Request>,
     connect: connect::Connect,
     connections: connections::Connections,
+    tool_names: tool_names::ToolNames,
     links: link::ClaudeLinks,
     /// Подписка подходит к пределу; после обновления предупреждение гаснет.
     plan_limit: Option<PlanLimit>,
@@ -397,7 +404,9 @@ impl PolygramApp {
             access: if outside { ClaudeAccess::Read } else { link.access },
             autopilot: link.autopilot && !outside,
             allowed: if outside { Vec::new() } else { link.allowed },
-            connections: if outside { Vec::new() } else { link.connections },
+            // Помощник Поли тоже пользуется её плагинами, но только читает: за этим следит проверка шага.
+            connections: if outside && target.id != AGENT_ROOT_ID { Vec::new() } else { link.connections },
+            skills_off: link.skills_off,
             written: Vec::new(),
             attached: Vec::new(),
             meeting: self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.of_meeting()),
@@ -777,7 +786,7 @@ impl PolygramApp {
                 None => (Start::New, quoted),
             };
         }
-        (Start::New, with_words(self.work_sample(target_id, session_id)))
+        (Start::New, words)
     }
 
     fn finish_claude(

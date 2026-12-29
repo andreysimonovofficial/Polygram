@@ -1,6 +1,5 @@
 use serde_json::json;
 
-use crate::app::conversation::Marker;
 use super::run::{arguments, parse, Event};
 use super::*;
 use crate::app::sidebar::state::{Grant, MessageRole, NodeAgentConfig, NodeEntityKind};
@@ -55,6 +54,7 @@ fn request(app: &PolygramApp, access: ClaudeAccess) -> Request {
         autopilot: false,
         allowed: Vec::new(),
         connections: Vec::new(),
+        skills_off: Vec::new(),
         written: Vec::new(),
         attached: Vec::new(),
         meeting: false,
@@ -123,7 +123,7 @@ fn command_never_bypasses_permissions_and_keeps_the_agent_in_its_room() {
         assert!(!arguments.iter().any(|argument| argument.contains("bypass") || argument.contains("dangerously")));
         assert!(arguments.windows(2).any(|pair| pair == ["--permission-prompts", "none"]));
         assert!(arguments.windows(2).any(|pair| pair == ["--resume", "old"]));
-        let tools = if access == ClaudeAccess::Read { "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__set_description" } else { "mcp__polygram" };
+        let tools = if access == ClaudeAccess::Read { "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__remember,mcp__polygram__save_skill,mcp__polygram__set_description" } else { "mcp__polygram" };
         assert!(arguments.windows(2).any(|pair| pair == ["--allowedTools", tools]));
         assert!(arguments.iter().any(|argument| argument.contains(r#""POLYGRAM_AGENT_NODE":"205""#)));
         assert!(arguments.iter().any(|argument| argument.contains(r#""built-in-browser":"name-only""#)));
@@ -490,7 +490,6 @@ fn conversation_continues_and_a_task_gets_the_marked_work_as_text() {
     let routed = task(&mut app);
     assert_ne!(routed.chat_session, first.chat_session);
     assert_eq!(app.sidebar.shown_session("205").unwrap().id, first.chat_session);
-    // Неотмеченный ответ образцом не становится.
     assert_eq!(app.claude_start(&routed), (Start::New, None));
     answer(&mut app, &routed, "t1");
     let back = say(&mut app, "Продолжим");
@@ -498,19 +497,11 @@ fn conversation_continues_and_a_task_gets_the_marked_work_as_text() {
     assert_eq!(app.claude_start(&back).0, Start::Continue("s2".to_owned()));
     answer(&mut app, &back, "s2");
 
-    // Отметка разговор не закрывает, а новая работа получает его текстом вместе с поправками.
-    let marked = app.sidebar.chats["205"].last().unwrap().event_id.clone();
-    app.remember_sample("205", marked, Marker::Person);
+    // Новая работа начинается с чистого листа: опыт узла лежит в навыках и памяти.
     for name in ["s3", "s4"] {
         let next = task(&mut app);
-        let (start, words) = app.claude_start(&next);
-        let words = words.unwrap();
-        assert_eq!(start, Start::New);
-        assert!(words.starts_with("Образец") && words.contains("Собеседник: И ещё логотип") && words.contains("Ты: Ответ s2"));
+        assert_eq!(app.claude_start(&next), (Start::New, None));
         answer(&mut app, &next, name);
-        // Отметку человека не заменяет отметка самого исполнителя.
-        let own = app.sidebar.chats["205"].last().unwrap().event_id.clone();
-        app.remember_sample("205", own, Marker::Worker);
     }
     // Прошлые работы видны строками, разговор человека в них не входит.
     let works = app.sidebar.last_works("205", None);
@@ -568,22 +559,6 @@ fn a_lost_session_starts_again_with_the_whole_conversation() {
     let (start, words) = app.claude_start(&second);
     assert_eq!(start, Start::New);
     assert_eq!(words.unwrap(), "Раньше в этом разговоре:\nСобеседник: да\nТы: Ответ s1\nТы: Сказано в звонке");
-    drop(app);
-    std::fs::remove_dir_all(directory).unwrap();
-}
-
-#[test]
-fn a_marked_step_of_an_old_map_becomes_the_sample() {
-    let (mut app, directory) = app_with_claude("claude_old_mark", ClaudeAccess::Edit);
-    let first = say(&mut app, "Сделай");
-    answer(&mut app, &first, "s1");
-    let marked = app.sidebar.chats["205"].last().unwrap().clone();
-    let mut saved = serde_json::to_value(app.sidebar.snapshot()).unwrap();
-    saved["node_configs"]["205"]["claude"]["success"] = json!(marked.claude);
-    app.sidebar.restore(serde_json::from_value(saved).unwrap());
-    let config = app.sidebar.node_config("205");
-    assert_eq!(config.sample.map(|sample| sample.event_id), marked.event_id);
-    assert!(config.claude.success.is_none());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

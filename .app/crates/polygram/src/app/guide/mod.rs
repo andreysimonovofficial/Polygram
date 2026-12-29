@@ -151,6 +151,11 @@ impl PolygramApp {
             let (setting, node) = (*setting, node.clone());
             self.setting(setting, &node)?;
         }
+        // Окно инструментов открывается сразу: путь к нему лежит через скрепку того же чата.
+        if let Place::Setting { setting: Setting::Tools, node } = &place {
+            self.sidebar.attach = Some(crate::app::sidebar::Attach::Tools(crate::app::claude::ToolsView::of(node)));
+            return Ok(());
+        }
         self.sidebar.full = false;
         self.sidebar.tree_hidden = false;
         self.sidebar.query.clear();

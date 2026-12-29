@@ -6,6 +6,7 @@ mod bridge;
 mod relay;
 mod remote;
 mod server;
+mod service_action;
 mod similar;
 
 #[tokio::main]

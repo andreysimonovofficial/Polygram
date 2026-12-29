@@ -241,6 +241,14 @@ impl Notes {
         id
     }
 
+    pub fn put_in_folder(&mut self, id: &str, folder: &str) {
+        if let Some(note) = self.items.get_mut(id) {
+            Arc::make_mut(note).folder = folder.to_owned();
+            self.disk.changed.insert(id.to_owned(), true);
+            self.revision += 1;
+        }
+    }
+
     pub fn write(&mut self, id: &str, text: String) {
         if let Some(note) = self.items.get_mut(id) {
             let note = Arc::make_mut(note);

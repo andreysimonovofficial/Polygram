@@ -12,7 +12,7 @@ use super::files;
 use super::secure::{give_key, random_id, Envelope, Secret, Side};
 use super::store;
 use crate::app::claude::approval::Decision;
-use crate::app::claude::connections::{ask_here, Connections};
+use crate::app::claude::connections::Connections;
 use crate::app::claude::run::{in_use, Event, Run};
 use crate::app::claude::{has_place, named_files, own_folder, ClaudeAccess, ClaudeStep, Request, Start};
 use crate::app::usage::Usage;
@@ -292,17 +292,11 @@ impl Host {
             return Ok(json!({ "boot": self.boot, "waiting": self.waiting }));
         }
         if text("op") == "connections" {
-            let reply = match self.connections.known() {
-                Some(Ok(list)) => json!({ "list": list }),
+            return Ok(match self.connections.for_device() {
+                Some(Ok(known)) => json!(known),
                 Some(Err(error)) => json!({ "failed": error }),
-                None => {
-                    self.connections.refresh(ask_here);
-                    return Ok(json!({}));
-                }
-            };
-            // Следующий вопрос получит свежий список.
-            self.connections = Connections::default();
-            return Ok(reply);
+                None => json!({}),
+            });
         }
         let id = text("run");
         // Спросить об ответе и остановить можно и после перезапуска: нового это не начинает.
@@ -407,6 +401,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         autopilot: command["autopilot"] == true,
         allowed: serde_json::from_value(command["allowed"].clone()).unwrap_or_default(),
         connections: serde_json::from_value(command["connections"].clone()).unwrap_or_default(),
+        skills_off: serde_json::from_value(command["skills_off"].clone()).unwrap_or_default(),
         written: Vec::new(),
         attached: Vec::new(),
         meeting: false,

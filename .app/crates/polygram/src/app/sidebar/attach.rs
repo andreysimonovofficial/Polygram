@@ -13,6 +13,7 @@ use super::{
     state::{ChatWidget, SidebarState},
     style,
 };
+use crate::app::claude::{show_tools, ToolsView};
 use crate::app::{chat_actions::attachment, open_path::is_network, PolygramApp};
 
 const ROW: f32 = 42.0;
@@ -28,14 +29,16 @@ impl PolygramApp {
     }
 }
 
-/// Открытое окно вложений.
+/// Открытое окно скрепки.
 pub enum Attach {
     Notes { query: String, open: Option<String>, checked: BTreeSet<String> },
     Path { text: String, error: String },
+    /// Плагины и навыки узла: к сообщению они не прикладываются.
+    Tools(ToolsView),
 }
 
 /// Скрепка. Возвращает `true`, если выбирают файлы.
-pub(super) fn plus(ui: &mut Ui, state: &mut SidebarState) -> bool {
+pub(super) fn plus(ui: &mut Ui, state: &mut SidebarState, node: &str) -> bool {
     let mut pick = false;
     controls::attach_menu(ui, "Прикрепить", |ui| {
         ui.set_width(240.0);
@@ -45,6 +48,9 @@ pub(super) fn plus(ui: &mut Ui, state: &mut SidebarState) -> bool {
         pick = controls::menu_item(ui, Some(Lucide::File), "Файл", false);
         if controls::menu_item(ui, Some(Lucide::FolderTree), "Путь к файлу или папке", false) {
             state.attach = Some(Attach::Path { text: String::new(), error: String::new() });
+        }
+        if controls::menu_item(ui, Some(Lucide::Blocks), "Инструменты", false) {
+            state.attach = Some(Attach::Tools(ToolsView::of(node)));
         }
     });
     pick
@@ -223,7 +229,11 @@ fn show_path(ui: &mut Ui, text: &mut String, error: &mut String) -> Shown {
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     let Some(mut attach) = app.sidebar.attach.take() else { return };
     let screen = ctx.content_rect();
-    let wish = if matches!(attach, Attach::Notes { .. }) { Vec2::new(860.0, 560.0) } else { Vec2::new(480.0, 0.0) };
+    let wish = match attach {
+        Attach::Notes { .. } => Vec2::new(860.0, 560.0),
+        Attach::Tools(_) => Vec2::new(640.0, 600.0),
+        Attach::Path { .. } => Vec2::new(480.0, 0.0),
+    };
     let size = Vec2::new(wish.x.min(screen.width() - 48.0), wish.y.min(screen.height() - 64.0));
     let window = egui::Modal::new(egui::Id::new("attach")).backdrop_color(egui::Color32::from_black_alpha(modal::MODAL_OVERLAY_ALPHA)).frame(modal::modal_frame());
     let window = window.show(ctx, |ui| {
@@ -234,6 +244,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
         match &mut attach {
             Attach::Notes { query, open, checked } => show_notes(ui, app, query, open, checked),
             Attach::Path { text, error } => show_path(ui, text, error),
+            Attach::Tools(view) => Shown { close: show_tools(ui, app, view), add: Vec::new() },
         }
     });
     let done = window.inner.close || !window.inner.add.is_empty() || window.should_close();

@@ -1,6 +1,8 @@
 //! Единый Sidebar: древо карты, чат выбранной цели и голосовая Поли.
 
 pub(crate) mod attach;
+pub(crate) use attach::Attach;
+pub(crate) use notes_view::row as note_row;
 pub(crate) mod catalog;
 mod chat;
 mod chat_image;

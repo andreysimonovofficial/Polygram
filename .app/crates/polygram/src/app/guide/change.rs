@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::Place;
 use crate::app::sidebar::model::{SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::state::{ChatWidget, NodeEntityKind, SidebarMessage};
+use crate::app::claude::Toolset;
 use crate::app::voice::{hotkey::Hotkey, ModelCapability, ModelProvider, VoiceMode};
 use crate::app::{autostart, id::unique_id, meetings::voices, persistence, PolygramApp};
 
@@ -32,6 +33,8 @@ pub enum Setting {
     Executor,
     Workplace,
     InternetBackups,
+    /// Плагины и навыки узла.
+    Tools,
 }
 
 impl Setting {
@@ -63,6 +66,7 @@ impl Setting {
             Self::Executor => "Кто отвечает",
             Self::Workplace => "Где работают агенты",
             Self::InternetBackups => "Копии карты в интернете",
+            Self::Tools => "Инструменты",
         }
     }
 }
@@ -198,6 +202,7 @@ impl PolygramApp {
                 }
                 code(self.sidebar.internet_backups)
             }
+            Setting::Tools => serde_json::to_string(&self.toolset(node)).map_err(|error| error.to_string())?,
         })
     }
 
@@ -241,6 +246,10 @@ impl PolygramApp {
                 value.to_owned()
             }
             Setting::Workplace => return Err("Место работы: here или server.".to_owned()),
+            Setting::Tools => {
+                let set: Toolset = serde_json::from_str(value).map_err(|_| "Набор инструментов предлагает offer_tools.".to_owned())?;
+                serde_json::to_string(&set).map_err(|error| error.to_string())?
+            }
             _ => code(switch(value)?),
         })
     }
@@ -273,6 +282,7 @@ impl PolygramApp {
                 _ => "агент для разговора",
             }
             .to_owned(),
+            Setting::Tools => serde_json::from_str(value).map_or_else(|_| "ничего".to_owned(), |set| self.toolset_words(&set)),
             Setting::Workplace if value == "here" => "на этом компьютере".to_owned(),
             Setting::Workplace => self.claude.first_server().map_or_else(|| "на сервере".to_owned(), |name| format!("на сервере {name}")),
             _ => if value == ON { "включено" } else { "выключено" }.to_owned(),
@@ -330,6 +340,7 @@ impl PolygramApp {
                 self.note_config(node, &config);
                 self.sidebar.set_node_config(node, config);
             }
+            Setting::Tools => self.set_toolset(node, serde_json::from_str(value).map_err(|_| "Набор не прочитан.".to_owned())?),
             Setting::Workplace => self.claude.work_on_server(value == "server")?,
             Setting::InternetBackups => {
                 self.sidebar.internet_backups = switch(value)?;
@@ -353,7 +364,8 @@ impl PolygramApp {
             Setting::Model => capability(node).map(|(_, title)| title).or(node_type(node).map(|(_, title)| title)).unwrap_or(setting.title()),
             _ => setting.title(),
         };
-        let name = self.canvas.objects.iter().find(|object| object.id == node).map(|object| object.name.as_str());
+        let poly = (setting == Setting::Tools && node == AGENT_ROOT_ID).then_some("Поли");
+        let name = self.canvas.objects.iter().find(|object| object.id == node).map(|object| object.name.as_str()).or(poly);
         Ok(Some(Change {
             id: unique_id("change"),
             setting,
@@ -444,7 +456,10 @@ impl PolygramApp {
 
     /// Команда Поли: поменять настройку по просьбе человека.
     pub(crate) fn change_by_poly(&mut self, code: &str, node: &str, value: &str) -> Result<serde_json::Value, String> {
-        let setting = Setting::from_code(code)?;
+        self.offer_change(Setting::from_code(code)?, node, value)
+    }
+
+    pub(crate) fn offer_change(&mut self, setting: Setting, node: &str, value: &str) -> Result<serde_json::Value, String> {
         let Some(change) = self.propose_change(setting, node, value)? else {
             return Ok(serde_json::json!({ "changed": false, "message": "Именно это значение уже стоит, ничего не изменено. Если просили другое, передайте другое значение." }));
         };
@@ -452,7 +467,7 @@ impl PolygramApp {
         self.show_change(change);
         persistence::save_now_result(self)?;
         let message = if asked {
-            "Пока ничего не изменено. В чате карточка с вопросом: решает человек кнопкой «Да». Не говорите, что сделано."
+            "Пока ничего не изменено. В чате карточка с вопросом: решает человек кнопкой в карточке. Не говорите, что сделано."
         } else {
             "Сделано. В чате карточка «было и стало» с кнопкой «Вернуть»."
         };
@@ -471,7 +486,15 @@ impl Change {
     }
 
     pub(crate) fn yes(&self) -> &'static str {
-        if self.to == ON { "Да, включить" } else { "Да" }
+        match self.setting {
+            Setting::Tools => "Выдать",
+            _ if self.to == ON => "Да, включить",
+            _ => "Да",
+        }
+    }
+
+    pub(crate) fn no(&self) -> &'static str {
+        if self.setting == Setting::Tools { "Не нужно" } else { "Не надо" }
     }
 
     /// Что Поли говорит вместе с карточкой.
@@ -480,6 +503,8 @@ impl Change {
             (Setting::MapBackground, _) if self.to == LIGHTER => "Сделала фон светлее.",
             (Setting::Autostart, true) if self.to == ON => "Polygram будет запускаться при включении компьютера. Включить?",
             (Setting::Autostart, false) if self.to == ON => "Включила. Polygram откроется вместе с Windows.",
+            (Setting::Tools, true) => "Подобрала инструменты. Выдать?",
+            (Setting::Tools, false) => "Готово, инструменты выданы.",
             (_, true) => "Поменять эту настройку?",
             (_, false) => "Готово, поменяла.",
         }

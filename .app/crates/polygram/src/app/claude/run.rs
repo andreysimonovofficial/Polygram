@@ -421,14 +421,16 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     .map(str::to_owned)
     .to_vec();
     arguments.push(rules.to_string_lossy().into_owned());
-    let access = if request.autopilot { "autopilot" } else { request.access.code() };
+    let helper = request.target_id == AGENT_ROOT_ID;
+    let access = if helper { "helper" } else if request.autopilot { "autopilot" } else { request.access.code() };
     let mut check = vec!["--ask-first".to_owned(), access.to_owned()];
     if let Some(decision) = &request.decision {
         check.extend([decision.step.clone(), if decision.allow { "allow" } else { "deny" }.to_owned()]);
     }
     let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
     let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|Read|Grep|NotebookRead|WebFetch|WebSearch|Agent|Task|mcp__.*", "hooks": [hook] }] });
-    let skills: serde_json::Map<_, _> = NAME_ONLY.iter().map(|name| ((*name).to_owned(), json!("name-only"))).collect();
+    let mut skills: serde_json::Map<_, _> = NAME_ONLY.iter().map(|name| ((*name).to_owned(), json!("name-only"))).collect();
+    skills.extend(request.skills_off.iter().map(|name| (name.clone(), json!("off"))));
     let readable: Vec<String> = std::iter::once(SHARED_RESULTS.to_owned()).chain(request.attached.iter().filter_map(|path| read_rule(path))).collect();
     arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": readable }, "skillOverrides": skills }).to_string()]);
     if let Some(budget) = request.budget {
@@ -446,9 +448,9 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
         // «Только читать» ничего не меняет, но видит комнату и передаёт задачи.
         let tools = match request.access {
             ClaudeAccess::Read if request.from_user && !request.autopilot => {
-                "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__set_description"
+                "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__remember,mcp__polygram__save_skill,mcp__polygram__set_description"
             }
-            ClaudeAccess::Read if !request.autopilot => "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message",
+            ClaudeAccess::Read if !request.autopilot => "mcp__polygram__get_workspace,mcp__polygram__find_notes,mcp__polygram__read_note,mcp__polygram__send_message,mcp__polygram__remember,mcp__polygram__save_skill",
             _ => "mcp__polygram",
         };
         arguments.extend([
@@ -458,7 +460,6 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
             tools.to_owned(),
         ]);
     }
-    let helper = request.target_id == AGENT_ROOT_ID;
     let mut denied = Vec::new();
     if request.map && !request.from_user {
         // Чужая задача не меняет правила, по которым агент живёт.
@@ -466,7 +467,7 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     }
     if helper {
         // Помощник Поли сам никому не пишет: его ответ вернётся к ней.
-        denied.push("mcp__polygram__send_message");
+        denied.extend(["mcp__polygram__send_message", "mcp__polygram__remember", "mcp__polygram__save_skill"]);
         arguments.extend(["--allowedTools".to_owned(), "WebSearch".to_owned()]);
     }
     if request.alone {

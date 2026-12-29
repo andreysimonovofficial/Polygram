@@ -24,6 +24,9 @@ pub fn execute(
         params["source_id"] = json!(if poly { crate::app::sidebar::model::AGENT_ROOT_ID } else { OUTSIDE });
     }
     let room = Room::of(app, &mut params)?;
+    if poly && method == "save_skill" {
+        params["object_id"] = json!(crate::app::sidebar::model::AGENT_ROOT_ID);
+    }
     if poly && method == "send_message" {
         // Ответ вернётся в этот же разговор.
         params["source_session"] = json!(app.poly_session());
@@ -56,6 +59,8 @@ fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Re
     let mut changes: Vec<(&str, &str, String)> = Vec::new();
     match method {
         "ask_agent" => return Some(required_str(params, "task").and_then(|task| app.ask_helper(task))),
+        "list_tools" => return Some(app.tools_for_poly(node)),
+        "offer_tools" => return Some(app.offer_tools(node, params)),
         "show_place" => return Some(required_str(params, "place").and_then(|place| app.show_by_poly(place, node))),
         "change_setting" => match required_str(params, "setting") {
             Ok(setting) => changes.push((setting, node, text("value").unwrap_or_default().to_owned())),
@@ -115,6 +120,14 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         "read_note" => notes::read(app, &params),
         "write_note" => notes::write(app, &params),
         "delete_note" => notes::delete(app, &params),
+        "remember" | "save_skill" => {
+            let node = required_str(&params, "object_id")?;
+            match method {
+                "remember" if crate::app::sidebar::model::is_root_id(&node) => Err("Память есть у Отделов и Процессов.".to_owned()),
+                "remember" => app.remember_for_node(&node, &params),
+                _ => app.save_skill(&node, &params),
+            }
+        }
         "mark_result" => app.mark_result(&params),
         "get_execution_status" => {
             let object_id = params.get("object_id").and_then(JsonValue::as_str);

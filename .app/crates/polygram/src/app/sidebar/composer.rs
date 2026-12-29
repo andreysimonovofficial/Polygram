@@ -392,7 +392,7 @@ fn render_footer(
     let size = Vec2::new(ui.available_width(), controls::HEIGHT);
     ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        action.attach_files = super::attach::plus(ui, state);
+        action.attach_files = super::attach::plus(ui, state, &target.id);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             action.send = controls::main_icon(ui, Lucide::SendHorizontal, "Отправить").clicked();
             action.dictate = dictation_button(ui, voice_data);

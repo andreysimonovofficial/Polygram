@@ -109,7 +109,7 @@ impl PolygramApp {
         self.mark_stale(&mut published);
 
         sidebar::render(self, ui, &published);
-        // Развёрнутый чат и «Сегодня» занимают место карты.
+        // Развёрнутый чат и «Заметки» занимают место карты.
         if !self.sidebar.covers_map() {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.handle_canvas_panel(ui, &published);

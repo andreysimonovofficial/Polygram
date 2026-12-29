@@ -77,6 +77,42 @@ _DECLARATIONS = [
         ["text"],
     ),
     _tool(
+        "remember",
+        "Дополнить свою память короткими фактами для следующих задач и убрать устаревшие. Человек видит её как заметку «Память».",
+        {"add": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Новые факты: одна строка — один факт."}, "forget": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Устаревшие строки памяти, дословно."}},
+    ),
+    _tool(
+        "save_skill",
+        "Оформить удачный способ работы навыком общей библиотеки или исправить свой навык с тем же названием. Только когда работа удалась и такая же повторится.",
+        {
+            "name": {"type": "STRING"},
+            "description": {"type": "STRING", "description": "Одно-два предложения: что даёт навык и в какой задаче он нужен."},
+            "instructions": {"type": "STRING", "description": "Инструкция в Markdown: шаги, как проверить готовое, частые ошибки."},
+        },
+        ["name", "description", "instructions"],
+    ),
+    _tool(
+        "list_tools",
+        "Какие плагины (почта, соцсети, календарь) и навыки можно выдать агенту и что ему уже выдано. Вызывай перед offer_tools.",
+        {"object_id": {"type": "STRING", "description": "Отдел или Процесс; agent-poly — сама Поли."}},
+        ["object_id"],
+    ),
+    _tool(
+        "offer_tools",
+        "Предложить агенту набор плагинов и навыков под его работу: только нужное, по возможности read. Набор появится карточкой в чате, выдаёт его человек кнопкой «Выдать»: пока waits_for_person=true, не говори, что выдано. Неназванное остаётся как было.",
+        {
+            "object_id": {"type": "STRING"},
+            "plugins": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                "name": {"type": "STRING"},
+                "tools": {"type": "STRING", "enum": ["all", "read", "none"]},
+                "only": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Отдельные инструменты вместо tools."},
+            }, "required": ["name"]}},
+            "skills_on": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "skills_off": {"type": "ARRAY", "items": {"type": "STRING"}},
+        },
+        ["object_id"],
+    ),
+    _tool(
         "delete_note",
         "Удалить одну заметку, только по прямой просьбе человека. Если подходит несколько, сначала уточни. Человек вернёт её из списка удалённых заметок.",
         {"note_id": {"type": "STRING"}, "title": {"type": "STRING"}},
@@ -322,11 +358,14 @@ _DECLARATIONS = [
 POLY = "agent-poly"
 # Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
 # увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
-ONLY_POLY = {"ask_agent", "show_place", "change_setting", "configure_model", "configure_node_models", "delete_note"}
+ONLY_POLY = {"ask_agent", "show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "list_tools", "offer_tools"}
+
+# Память Поли ведёт программа после разговора, а у агента узла она своя.
+ONLY_NODE = {"remember"}
 
 
 def _tools_of(node_id):
-    return [tool for tool in _DECLARATIONS if node_id in (None, POLY) or tool["name"] not in ONLY_POLY]
+    return [tool for tool in _DECLARATIONS if tool["name"] not in (ONLY_NODE if node_id in (None, POLY) else ONLY_POLY)]
 
 
 def declarations(node_id=None):

@@ -207,7 +207,7 @@ impl PolygramApp {
             self.note_user(format!("Предел расходов на день: {limit}"), id);
         }
         if was.connections != now.connections {
-            let list = if now.connections.is_empty() { "нет".to_owned() } else { now.connections.join(", ") };
+            let list = if now.connections.is_empty() { "нет".to_owned() } else { super::claude::plugin_words(&now.connections) };
             self.note_user(format!("Подключения агента: {list}"), id);
         }
     }

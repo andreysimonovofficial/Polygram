@@ -528,12 +528,6 @@ impl PolygramApp {
                 (card.lines, card.accepted_by, card.accepted_at) = (lines, acceptor.to_owned(), now_label());
             }
         }
-        let marker = match card.rank {
-            _ if acceptor == user => Marker::Person,
-            rank if rank == Marker::Supervisor as u8 => Marker::Supervisor,
-            _ => Marker::Worker,
-        };
-        self.remember_sample(&report.process_id, message.event_id.clone(), marker);
         let source_name = self
             .canvas
             .objects
