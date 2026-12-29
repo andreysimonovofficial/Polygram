@@ -179,7 +179,7 @@ fn render_workers(app: &mut PolygramApp, ui: &mut Ui) {
     let chosen = app.sidebar.poly_executes;
     if app.accounts.other_workers || chosen {
         ui.add_space(8.0);
-        choice(ui, &theme, "Модель Поли", "Отвечает и ведёт карту, без файлов и программ", false, |ui| {
+        choice(ui, &theme, "Модель Поли", "Отвечает, ведёт карту и читает приложенные файлы, программ не запускает", false, |ui| {
             let text = if chosen { "Отменить выбор" } else { "Выбрать" };
             if crate::app::controls::plain(ui, text).clicked() {
                 app.sidebar.poly_executes = !chosen;

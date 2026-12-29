@@ -152,7 +152,7 @@ fn a_person_goes_before_work_the_agents_started() {
             request_id: id.to_owned(),
             target_id: "206".to_owned(),
             text: String::new(),
-            history: Vec::new(),
+            history: Vec::new(), files: Vec::new(),
             config: app.voice.text_config(),
             system_instruction: None,
             node_state: String::new(),
@@ -193,7 +193,7 @@ fn queued_node_request_starts_after_previous_and_keeps_target() {
             request_id: "second".to_owned(),
             target_id: "206".to_owned(),
             text: "Второй запрос".to_owned(),
-            history: Vec::new(),
+            history: Vec::new(), files: Vec::new(),
             config: app.voice.text_config(),
             system_instruction: Some("Второй узел".to_owned()),
             node_state: String::new(),
@@ -854,6 +854,38 @@ fn written_part_of_the_answer_is_visible_only_in_its_chat() {
     app.tick_voice();
     assert_eq!(app.voice.partial_answer("205"), Some("Добрый"));
     assert_eq!(app.voice.partial_answer("206"), None);
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn poly_reads_files_of_this_talk_and_only_those_given_by_a_person() {
+    use crate::app::chat_actions::attachment;
+    use crate::app::sidebar::state::{MessageRole, SidebarMessage};
+    let (mut app, directory) = crate::app::test_support::test_app("voice_files");
+    let message = |session: &str, files: &[&str], source: Option<&str>| SidebarMessage {
+        role: MessageRole::User,
+        text: "Посмотри".to_owned(),
+        time: String::new(),
+        event_id: None,
+        source_name: None,
+        hop: 0,
+        claude: None,
+        result: None,
+        session_id: Some(session.to_owned()),
+        source_id: source.map(str::to_owned),
+        widgets: files.iter().map(|path| attachment(std::path::Path::new(path))).collect(),
+    };
+    let talk = vec![
+        message("прежний", &["C:/старое.pdf"], None),
+        message("этот", &["C:/план.docx", "C:/фото.png"], None),
+        message("этот", &["C:/чужое.txt"], Some("205")),
+        message("этот", &["C:/фото.png"], None),
+    ];
+    app.sidebar.chats.insert("agent-poly".to_owned(), talk);
+    let mut files = app.files_of_talk("agent-poly");
+    files.sort();
+    assert_eq!(files, ["C:/план.docx", "C:/фото.png"]);
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

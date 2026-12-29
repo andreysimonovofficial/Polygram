@@ -33,6 +33,8 @@ pub(crate) struct TextRequestSpec {
     pub target_id: String,
     pub text: String,
     pub history: Vec<TextHistoryMessage>,
+    /// Файлы, которые человек приложил в этом разговоре: модель читает их сама.
+    pub files: Vec<String>,
     pub config: MediaConfig,
     /// `None` сохраняет общий системный промпт Поли.
     pub system_instruction: Option<String>,
@@ -57,6 +59,7 @@ struct TextRequestPayload<'a> {
     provider: &'a str,
     base_url: &'a str,
     history: &'a [TextHistoryMessage],
+    files: &'a [String],
     system_instruction: Option<&'a str>,
     node_state: &'a str,
     poly_description: &'a str,
@@ -179,6 +182,7 @@ impl TextRequest {
             target_id,
             text,
             history,
+            files,
             config,
             system_instruction,
             node_state,
@@ -211,6 +215,7 @@ impl TextRequest {
             },
             base_url: &config.base_url,
             history: &history,
+            files: &files,
             system_instruction: system_instruction.as_deref(),
             node_state: &node_state,
             poly_description: &poly_description,

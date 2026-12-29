@@ -12,6 +12,7 @@ from bridge import PolygramBridge
 from gemini_live import SYSTEM_INSTRUCTION, poly_instruction, safe_error
 from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from status import VoiceStatus, write_json_atomic
+import attached
 import token_count
 
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
@@ -102,11 +103,12 @@ async def _stream_answer(models, status, visible, **request):
     return parts, text.strip()
 
 
-async def consume_text_model(models, tools, status, text, history=None, text_model=None, system_instruction=None):
+async def consume_text_model(models, tools, status, text, history=None, text_model=None, system_instruction=None, files=None):
     """Выполняет запросы к модели и function calls до финального текстового ответа."""
     from google.genai import types
 
     contents = _turns(history, text)
+    contents[-1].parts.extend(attached.for_gemini(attached.read(files or [])))
     model = text_model or os.environ.get("POLYGRAM_GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
     creation_completed = False
     tool_failed = False
@@ -151,7 +153,7 @@ async def consume_text_model(models, tools, status, text, history=None, text_mod
     raise RuntimeError("Превышено число шагов текстового поручения; команды не повторялись.")
 
 
-async def run_gemini_text(bridge, status, text, history=None, text_model=None, system_instruction=None, source_node_id=None, hop=0):
+async def run_gemini_text(bridge, status, text, history=None, text_model=None, system_instruction=None, source_node_id=None, hop=0, files=None):
     """Выполняет одно поручение."""
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         raise RuntimeError("Введите ключ Gemini в настройках Поли.")
@@ -170,10 +172,11 @@ async def run_gemini_text(bridge, status, text, history=None, text_model=None, s
         history,
         text_model=text_model,
         system_instruction=system_instruction,
+        files=files,
     )
 
 
-async def run_litellm_text(bridge, status, text, history=None, text_model=None, base_url=None, system_instruction=None, source_node_id=None, hop=0):
+async def run_litellm_text(bridge, status, text, history=None, text_model=None, base_url=None, system_instruction=None, source_node_id=None, hop=0, files=None):
     """OpenAI-compatible tool calling через LiteLLM."""
     import urllib.request
 
@@ -196,7 +199,8 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         content = str(message.get("text", "")).strip()
         if content:
             messages.append({"role": "assistant" if message.get("role") in ("model", "agent") else "user", "content": content})
-    messages.append({"role": "user", "content": text.strip()})
+    parts = attached.for_openai(attached.read(files or []))
+    messages.append({"role": "user", "content": [{"type": "text", "text": text.strip()}, *parts] if parts else text.strip()})
     tools = GeminiToolExecutor(bridge, status, source_node_id=source_node_id, hop=hop)
     creation_completed = False
     tool_failed = False
@@ -304,6 +308,8 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
             options["system_instruction"] = poly_instruction(
                 request.get("poly_description"), request.get("user_name")
             )
+        if request.get("files"):
+            options["files"] = request["files"]
         selected_runner = run_litellm_text if request.get("provider") == "litellm" and runner is run_gemini_text else runner
         if selected_runner is run_gemini_text:
             options.pop("base_url", None)

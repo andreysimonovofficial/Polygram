@@ -12,6 +12,10 @@ use super::protocol::CallSpec;
 use super::text_request::TextRequestSpec;
 use super::TextHistoryMessage;
 
+/// Из стольких последних сообщений человека Поли получает приложенные файлы.
+const LAST_ASKED: usize = 6;
+const FILES_AT_ONCE: usize = 10;
+
 pub(super) fn fixed_task_params_from_response(response: &str) -> Option<serde_json::Value> {
     if !response.to_lowercase().contains("зафиксировала") {
         return None;
@@ -381,6 +385,7 @@ impl PolygramApp {
             return Ok(false);
         }
         let history = self.node_text_history(target_id, true);
+        let files = self.files_of_talk(target_id);
         let mut text = message_text(&incoming);
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
@@ -409,6 +414,7 @@ impl PolygramApp {
             target_id: target_id.to_owned(),
             text,
             history,
+            files,
             config,
             system_instruction,
             node_state,
@@ -493,6 +499,28 @@ impl PolygramApp {
             .and_then(|message| message.session_id.as_deref());
         let length = messages.len().saturating_sub(usize::from(skip_last));
         history_messages(self.conversation(target_id, session_id, messages[..length].iter().collect()))
+    }
+
+    /// Последние файлы, которые человек сам приложил в этом разговоре: о них спрашивают и дальше.
+    /// Файл, названный агентом, сюда не попадает.
+    pub(super) fn files_of_talk(&self, target_id: &str) -> Vec<String> {
+        let messages = self.sidebar.chats.get(target_id).map_or(&[][..], Vec::as_slice);
+        let session = messages.last().and_then(|message| message.session_id.as_ref());
+        let asked = messages
+            .iter()
+            .rev()
+            .filter(|message| message.session_id.as_ref() == session && message.role == MessageRole::User && message.source_id.is_none())
+            .take(LAST_ASKED);
+        let mut files = Vec::new();
+        for widget in asked.flat_map(|message| &message.widgets) {
+            if let ChatWidget::Image { path, .. } | ChatWidget::File { path, .. } = widget {
+                if !files.contains(path) && files.len() < FILES_AT_ONCE {
+                    files.push(path.clone());
+                }
+            }
+        }
+        files.reverse();
+        files
     }
 
     /// Выбирает локальные файлы для следующего сообщения узла.

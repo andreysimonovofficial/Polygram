@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, path::PathBuf};
 
-use egui::{Align, Layout, RichText, ScrollArea, Ui, Vec2};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 use polygram_canvas::modal;
 
 use egui_lucide::Lucide;
@@ -24,18 +24,16 @@ pub enum Attach {
 }
 
 /// Скрепка. Возвращает `true`, если выбирают файлы.
-pub(super) fn plus(ui: &mut Ui, state: &mut SidebarState, files: bool) -> bool {
+pub(super) fn plus(ui: &mut Ui, state: &mut SidebarState) -> bool {
     let mut pick = false;
     controls::attach_menu(ui, "Прикрепить", |ui| {
         ui.set_width(240.0);
         if controls::menu_item(ui, Some(Lucide::NotebookPen), "Заметка", false) {
             state.attach = Some(Attach::Notes { query: String::new(), open: None, checked: BTreeSet::new() });
         }
-        if files {
-            pick = controls::menu_item(ui, Some(Lucide::File), "Файл", false);
-            if controls::menu_item(ui, Some(Lucide::Folder), "Путь к файлу или папке", false) {
-                state.attach = Some(Attach::Path { text: String::new(), error: String::new() });
-            }
+        pick = controls::menu_item(ui, Some(Lucide::File), "Файл", false);
+        if controls::menu_item(ui, Some(Lucide::FolderTree), "Путь к файлу или папке", false) {
+            state.attach = Some(Attach::Path { text: String::new(), error: String::new() });
         }
     });
     pick
@@ -94,97 +92,119 @@ struct Shown {
     add: Vec<ChatWidget>,
 }
 
-fn show_notes(ui: &mut Ui, app: &mut PolygramApp, query: &mut String, open: &mut Option<String>, checked: &mut BTreeSet<String>, size: Vec2) -> Shown {
-    let mut shown = Shown { close: crate::app::controls::head(ui, "Прикрепить заметку", "Отметьте заметки галочкой или выделите в тексте нужную цитату", None), add: Vec::new() };
-    let notes = &app.sidebar.notes;
-    let ids = notes.search(query.trim(), |_| true);
-    let height = ui.available_height() - 44.0;
-    let wide = size.x >= 560.0;
+/// Поля окна: шапка отступает так же.
+const EDGE: Margin = Margin { left: 24, top: 4, right: 24, bottom: 20 };
+
+fn show_notes(ui: &mut Ui, app: &mut PolygramApp, query: &mut String, open: &mut Option<String>, checked: &mut BTreeSet<String>) -> Shown {
+    let mut shown = Shown { close: controls::head(ui, "Прикрепить заметку", "Отметьте заметки или выделите в тексте нужную цитату", None), add: Vec::new() };
     let mut quote = None;
-    let list = if wide { Vec2::new(290.0, height) } else { Vec2::new(ui.available_width(), height * 0.45) };
-    let layout = if wide { Layout::left_to_right(Align::Min) } else { Layout::top_down(Align::Min) };
-    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), height), layout, |ui| {
-        ui.allocate_ui_with_layout(list, Layout::top_down(Align::Min), |ui| {
-            ui.set_width(list.x);
-            controls::search(ui, query, "Найти в заметках");
-            ui.add_space(8.0);
-            if ids.is_empty() {
-                ui.label(RichText::new("Ничего не найдено").font(style::regular(12.0)).color(style::TEXT_DIM));
+    Frame::new().inner_margin(EDGE).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+        let room = ui.available_size() - Vec2::new(0.0, controls::HEIGHT + 16.0);
+        let (place, _) = ui.allocate_exact_size(room, Sense::hover());
+        // На узком окне текст заметки стоит под списком.
+        let (list, text) = if room.x >= 620.0 {
+            (Rect::from_min_size(place.min, Vec2::new(320.0, room.y)), Rect::from_min_max(place.min + Vec2::new(336.0, 0.0), place.max))
+        } else {
+            let (top, bottom) = place.split_top_bottom_at_fraction(0.5);
+            (top.with_max_y(top.bottom() - 8.0), bottom.with_min_y(bottom.top() + 8.0))
+        };
+        ui.scope_builder(UiBuilder::new().max_rect(list).layout(Layout::top_down(Align::Min)), |ui| notes_list(ui, app, query, open, checked));
+        ui.scope_builder(UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)), |ui| quote = note_text(ui, app, open.as_deref()));
+        ui.add_space(8.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let label = if checked.is_empty() { "Прикрепить".to_owned() } else { format!("Прикрепить: {}", checked.len()) };
+            if main_button(ui, &label, !checked.is_empty()) {
+                shown.add = checked.iter().filter_map(|id| app.note_widget(id, None)).collect();
             }
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ScrollArea::vertical().id_salt("attach_notes").auto_shrink([false, false]).show_rows(ui, ROW, ids.len(), |ui, range| {
-                for id in &ids[range] {
-                    let Some(note) = notes.get(id) else { continue };
-                    ui.horizontal(|ui| {
-                        let mut on = checked.contains(id);
-                        if controls::checkbox(ui, &mut on, "").changed() {
-                            if on { checked.insert(id.clone()) } else { checked.remove(id) };
-                        }
-                        let owner = app.sidebar.catalog.get(&note.owner).map(|owner| owner.name.clone()).unwrap_or_default();
-                        if row(ui, ROW, &note.name(), &owner, open.as_ref() == Some(id)) {
-                            *open = Some(id.clone());
-                        }
-                    });
+            if let Some((id, part)) = quote {
+                if plain_button(ui, "Прикрепить цитату") {
+                    shown.add = app.note_widget(&id, Some(part.trim())).into_iter().collect();
                 }
-            });
-        });
-        ui.add_space(12.0);
-        ui.allocate_ui_with_layout(ui.available_size(), Layout::top_down(Align::Min), |ui| {
-            let Some((id, note)) = open.as_ref().and_then(|id| Some((id, notes.get(id)?))) else {
-                ui.label(RichText::new("Нажмите на заметку, чтобы прочитать её здесь").font(style::regular(12.0)).color(style::TEXT_DIM));
-                return;
-            };
-            let text = super::note_orders::plain(&note.text);
-            ScrollArea::vertical().id_salt(("attach_text", id)).auto_shrink([false, false]).show(ui, |ui| {
-                let field = crate::app::controls::bare_area(&mut text.as_str())
-                    .id_salt(("attach_quote", id))
-                    .show(ui);
-                let picked = field.state.cursor.char_range().map(|range| range.as_sorted_char_range()).filter(|range| range.start != range.end);
-                if let Some(range) = picked {
-                    let part: String = text.chars().skip(range.start.0).take(range.end.0 - range.start.0).collect();
-                    quote = Some((id.clone(), part)).filter(|(_, part)| !part.trim().is_empty());
-                }
-            });
-        });
-    });
-    ui.add_space(8.0);
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let label = if checked.is_empty() { "Прикрепить".to_owned() } else { format!("Прикрепить: {}", checked.len()) };
-        if main_button(ui, &label, !checked.is_empty()) {
-            shown.add = checked.iter().filter_map(|id| app.note_widget(id, None)).collect();
-        }
-        if let Some((id, part)) = quote {
-            if plain_button(ui, "Прикрепить цитату") {
-                shown.add = app.note_widget(&id, Some(part.trim())).into_iter().collect();
             }
-        }
+        });
     });
     shown
 }
 
+fn notes_list(ui: &mut Ui, app: &PolygramApp, query: &mut String, open: &mut Option<String>, checked: &mut BTreeSet<String>) {
+    controls::search(ui, query, "Найти в заметках");
+    let notes = &app.sidebar.notes;
+    let ids = notes.search(query.trim(), |_| true);
+    if ids.is_empty() {
+        ui.label(RichText::new("Ничего не найдено").font(style::regular(14.0)).color(style::TEXT_DIM));
+        return;
+    }
+    ui.spacing_mut().item_spacing.y = 4.0;
+    ScrollArea::vertical().id_salt("attach_notes").auto_shrink([false, false]).show_rows(ui, ROW, ids.len(), |ui, range| {
+        for id in &ids[range] {
+            let Some(note) = notes.get(id) else { continue };
+            ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), ROW), Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let mut on = checked.contains(id);
+                if controls::checkbox(ui, &mut on, "").changed() {
+                    if on { checked.insert(id.clone()) } else { checked.remove(id) };
+                }
+                let owner = app.sidebar.catalog.get(&note.owner).map(|owner| owner.name.clone()).unwrap_or_default();
+                if row(ui, ROW, &note.name(), &owner, open.as_ref() == Some(id)) {
+                    *open = Some(id.clone());
+                }
+            });
+        }
+    });
+}
+
+/// Текст открытой заметки. Возвращает выделенную цитату.
+fn note_text(ui: &mut Ui, app: &PolygramApp, open: Option<&str>) -> Option<(String, String)> {
+    let room = ui.available_rect_before_wrap();
+    ui.painter().rect(room, CornerRadius::same(4), style::INPUT_BG, Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
+    let Some((id, note)) = open.and_then(|id| Some((id, app.sidebar.notes.get(id)?))) else {
+        ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::centered_and_justified(egui::Direction::TopDown)), |ui| {
+            ui.label(RichText::new("Нажмите на заметку, чтобы прочитать её").font(style::regular(14.0)).color(style::TEXT_DIM));
+        });
+        return None;
+    };
+    let text = super::note_orders::plain(&note.text);
+    let mut quote = None;
+    ui.scope_builder(UiBuilder::new().max_rect(room.shrink(12.0)).layout(Layout::top_down(Align::Min)), |ui| {
+        ScrollArea::vertical().id_salt(("attach_text", id)).auto_shrink([false, false]).show(ui, |ui| {
+            let field = controls::bare_area(&mut text.as_str()).id_salt(("attach_quote", id)).show(ui);
+            let picked = field.state.cursor.char_range().map(|range| range.as_sorted_char_range()).filter(|range| range.start != range.end);
+            if let Some(range) = picked {
+                let part: String = text.chars().skip(range.start.0).take(range.end.0 - range.start.0).collect();
+                quote = Some((id.to_owned(), part)).filter(|(_, part)| !part.trim().is_empty());
+            }
+        });
+    });
+    quote
+}
+
 fn show_path(ui: &mut Ui, text: &mut String, error: &mut String) -> Shown {
-    let mut shown = Shown { close: crate::app::controls::head(ui, "Путь к файлу или папке", "Агент откроет их сам", None), add: Vec::new() };
-    let field = ui.add(controls::field(text).hint_text("C:\\Документы\\План.docx"));
-    if field.changed() {
-        error.clear();
-    }
-    if !error.is_empty() {
-        ui.label(RichText::new(error.as_str()).font(style::regular(12.0)).color(style::LIVE_RED));
-    }
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if main_button(ui, "Прикрепить", !text.trim().is_empty()) || entered {
-            match typed_path(text) {
-                Ok(path) => shown.add = vec![attachment(&path)],
-                Err(why) => *error = why,
-            }
+    let mut shown = Shown { close: controls::head(ui, "Путь к файлу или папке", "Агент откроет их сам", None), add: Vec::new() };
+    Frame::new().inner_margin(EDGE).show(ui, |ui| {
+        let field = ui.add(controls::field(text).hint_text("C:\\Документы\\План.docx"));
+        if field.changed() {
+            error.clear();
         }
-        if plain_button(ui, "Выбрать папку") {
-            if let Some(path) = rfd::FileDialog::new().set_title("Папка для агента").pick_folder() {
-                *text = path.to_string_lossy().into_owned();
-            }
+        if !error.is_empty() {
+            ui.label(RichText::new(error.as_str()).font(style::regular(12.0)).color(style::LIVE_RED));
         }
+        ui.add_space(12.0);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if main_button(ui, "Прикрепить", !text.trim().is_empty()) || entered {
+                match typed_path(text) {
+                    Ok(path) => shown.add = vec![attachment(&path)],
+                    Err(why) => *error = why,
+                }
+            }
+            if plain_button(ui, "Выбрать папку") {
+                if let Some(path) = rfd::FileDialog::new().set_title("Папка для агента").pick_folder() {
+                    *text = path.to_string_lossy().into_owned();
+                }
+            }
+        });
     });
     shown
 }
@@ -201,7 +221,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             ui.set_height(size.y);
         }
         match &mut attach {
-            Attach::Notes { query, open, checked } => show_notes(ui, app, query, open, checked, size),
+            Attach::Notes { query, open, checked } => show_notes(ui, app, query, open, checked),
             Attach::Path { text, error } => show_path(ui, text, error),
         }
     });
