@@ -1,7 +1,7 @@
 //! Заметки узлов: текст со ссылками, как в Obsidian, поиск, вложения и загрузка готовой папки.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
     sync::Arc,
@@ -17,7 +17,7 @@ use crate::app::id::unique_id;
 pub const UNTITLED: &str = "Без названия";
 /// Больше бывают только случайно попавшие в папку данные.
 pub(super) const MAX_NOTE: u64 = 2 * 1024 * 1024;
-const MAX_FILE: u64 = 200 * 1024 * 1024;
+pub const MAX_FILE: u64 = 200 * 1024 * 1024;
 const MAX_FILES: usize = 50_000;
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -105,6 +105,10 @@ pub struct Notes {
     pub files: PathBuf,
     more_files: Vec<PathBuf>,
     pub disk: NoteFiles,
+    /// Вложения, которых на этом компьютере ещё нет: их привезёт `claude/link/note_images.rs`.
+    wanted: BTreeSet<String>,
+    /// Заметки общие с другими компьютерами: названия вложений не должны совпасть.
+    pub shared: bool,
     pub asked: Option<Asked>,
 }
 
@@ -434,12 +438,25 @@ impl Notes {
         [&self.files].into_iter().chain(&self.more_files).map(|folder| folder.join(name)).find(|path| path.is_file())
     }
 
+    /// Вложение понадобилось на экране, а файла здесь нет.
+    pub fn want(&mut self, name: &str) {
+        let name = name.split('|').next().unwrap_or_default().trim().replace('\\', "/");
+        if let Some(name) = Path::new(&name).file_name().and_then(|name| name.to_str()).filter(|_| self.shared) {
+            self.wanted.insert(name.to_owned());
+        }
+    }
+
+    pub fn take_wanted(&mut self) -> BTreeSet<String> {
+        std::mem::take(&mut self.wanted)
+    }
+
     /// Копирует выбранный файл к карте и ставит ссылку на него в конец заметки.
     pub fn attach(&mut self, id: &str, path: &Path) -> Result<(), String> {
         let fail = |error: std::io::Error| format!("Файл не добавлен: {error}");
         std::fs::create_dir_all(&self.files).map_err(fail)?;
         let part = |part: Option<&std::ffi::OsStr>| clean_title(&part.unwrap_or_default().to_string_lossy());
         let (stem, extension) = (part(path.file_stem()), path.extension().map(|text| format!(".{}", text.to_string_lossy())).unwrap_or_default());
+        let stem = if self.shared { format!("{stem} {}", chrono::Local::now().format("%Y-%m-%d %H%M%S")) } else { stem };
         let mut name = format!("{stem}{extension}");
         for number in 2.. {
             if !self.files.join(&name).exists() {
@@ -448,7 +465,7 @@ impl Notes {
             name = format!("{stem} {number}{extension}");
         }
         std::fs::copy(path, self.files.join(&name)).map_err(fail)?;
-        self.disk.attachments_changed = true;
+        self.disk.attachments_changed();
         if let Some(note) = self.get(id) {
             let text = format!("{}\n\n![[{name}]]\n", note.text.trim_end());
             self.write(id, text.trim_start().to_owned());
@@ -475,7 +492,7 @@ impl Notes {
             added += 1;
         }
         self.revision += 1;
-        self.disk.attachments_changed = true;
+        self.disk.attachments_changed();
         self.notice = format!("Загружено заметок: {added}, вложений: {}.", imported.files);
         if kept > 0 {
             self.notice += &format!(" Уже были и не изменены: {kept}.");

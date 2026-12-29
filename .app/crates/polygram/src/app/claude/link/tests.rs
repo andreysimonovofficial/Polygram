@@ -278,6 +278,7 @@ fn the_laptop_and_the_server_keep_one_map() {
         for _ in 0..150 {
             laptop.claude.tick_link(&context);
             laptop.tick_shared_map(&context);
+            laptop.tick_note_images(&context);
             for (body, answer) in waiting.try_iter() {
                 let reply = server.account_message(&json!({ "kind": "device", "from": { "id": "a", "name": "Ноутбук" }, "body": body }));
                 answer.send(reply["body"].as_str().unwrap().to_owned()).unwrap();
@@ -310,6 +311,26 @@ fn the_laptop_and_the_server_keep_one_map() {
     crate::app::persistence::save_now(&mut laptop);
     run(&mut laptop, &mut server);
     assert_eq!(server.sidebar.chats["001"].last().unwrap().text, long);
+
+    // Вложения: свои уходят на сервер сами, чужое приезжает, когда понадобилось на экране.
+    let folders = [first.join("Вложения"), second.join("Вложения")];
+    let (big, small) = (vec![7_u8; 900_000], b"server".to_vec());
+    for (folder, name, data) in [(&folders[1], "снимок.png", &big), (&folders[0], "схема.png", &small)] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(name), data).unwrap();
+    }
+    server.sidebar.notes.files.clone_from(&folders[0]);
+    laptop.sidebar.notes.files.clone_from(&folders[1]);
+    laptop.sidebar.notes.disk.attachments_changed();
+    run(&mut laptop, &mut server);
+    assert_eq!(std::fs::read(folders[0].join("снимок.png")).unwrap(), big);
+    assert!(!folders[1].join("схема.png").exists());
+    for name in ["папка/схема.png|300", "../workspace.json", "нет такой.png"] {
+        laptop.sidebar.notes.want(name);
+        run(&mut laptop, &mut server);
+    }
+    assert_eq!(std::fs::read(folders[1].join("схема.png")).unwrap(), small);
+    assert_eq!(std::fs::read_dir(&folders[1]).unwrap().count(), 2, "лишнего не приехало");
 
     // Пропавший файл карты ничего не стирает: карту возвращает другой компьютер.
     let lose = |app: &mut PolygramApp| {

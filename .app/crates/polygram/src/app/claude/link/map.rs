@@ -18,7 +18,7 @@ use crate::app::shared_map::{self, difference, hash, manifest, merge, update, Do
 use crate::app::{persistence, PolygramApp};
 
 /// Меняется вместе с составом общей карты: разные версии Polygram её друг другу не портят.
-const VERSION: u64 = 3;
+const VERSION: u64 = 4;
 const FILE: &str = "polygram.shared.json";
 /// Сервер сам говорит об изменениях, редкая проверка нужна на случай потерянного сообщения.
 const CHECK: Duration = Duration::from_secs(60);
@@ -26,7 +26,7 @@ const CHECK: Duration = Duration::from_secs(60);
 const PAUSE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(10);
 /// Сервис аккаунта принимает до 1 МБ, шифрование увеличивает часть на треть.
-const PART: usize = 400 * 1024;
+pub(super) const PART: usize = 400 * 1024;
 const MAX_MAP: usize = 256 * 1024 * 1024;
 
 /// Последняя версия, одинаковая у этого компьютера и сервера.
@@ -121,12 +121,12 @@ fn send_parts(remote: &Remote, data: &[u8]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn encode(data: &[u8]) -> String {
+pub(super) fn encode(data: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(data)
 }
 
-fn decode(value: &Value) -> Option<Vec<u8>> {
+pub(super) fn decode(value: &Value) -> Option<Vec<u8>> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.decode(value.as_str()?).ok()
 }
@@ -374,6 +374,7 @@ impl PolygramApp {
                 Ok(json!({}))
             }
             Some("map_put") => self.take_map(device, command),
+            Some("map_files" | "map_file_put" | "map_file_get") => self.image_command(command),
             _ => Err("Сервер не знает эту команду. Обновите на нём Polygram.".to_owned()),
         }
     }

@@ -11,6 +11,7 @@ mod drive;
 mod drive_files;
 mod host;
 mod map;
+mod note_images;
 mod secure;
 mod sign_in;
 mod store;
@@ -55,6 +56,7 @@ pub(super) struct ClaudeLinks {
     host: Host,
     account: Account,
     map: map::SharedMap,
+    images: note_images::NoteImages,
     cloud: cloud::Cloud,
     drive: drive::Drive,
     /// Ключ сервера, с которым этот компьютер уже познакомился.

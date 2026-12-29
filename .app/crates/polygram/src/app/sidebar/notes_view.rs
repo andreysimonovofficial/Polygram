@@ -166,8 +166,16 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
     let ctx = ui.ctx().clone();
     let (catalog, stages) = (state.catalog.clone(), stages(state, id));
     let marks = Marks { catalog: &catalog, stages: &stages };
-    let mut picture = |name: &str| note_editor::load(&ctx, state, notes.file(name));
+    let mut missing = Vec::new();
+    let mut picture = |name: &str| {
+        let path = notes.file(name);
+        if path.is_none() {
+            missing.push(name.to_owned());
+        }
+        note_editor::load(&ctx, state, path)
+    };
     let output = note_editor::show(ui, field, &mut text, 14.0, hint, &mut picture, marks);
+    missing.iter().for_each(|name| notes.want(name));
     if ctx.memory(|memory| memory.has_focus(field)) {
         notes.writing_now = Some(id.to_owned());
     }

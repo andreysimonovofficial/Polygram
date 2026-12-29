@@ -241,7 +241,8 @@ pub struct NoteFiles {
     attachments: Option<Receiver<()>>,
     /// После ошибки запись повторяется не сразу.
     retry: Option<Instant>,
-    pub(super) attachments_changed: bool,
+    attachments_changed: bool,
+    attachments_version: u64,
     pub(super) error: String,
 }
 
@@ -268,6 +269,16 @@ impl NoteFiles {
 
     pub fn path(&self, id: &str) -> Option<PathBuf> {
         self.paths.get(id).map(|path| self.root.join(path))
+    }
+
+    /// В папке вложений появился файл: его ждут копия и другие компьютеры.
+    pub fn attachments_changed(&mut self) {
+        self.attachments_changed = true;
+        self.attachments_version += 1;
+    }
+
+    pub fn attachments_version(&self) -> u64 {
+        self.attachments_version
     }
 
     pub fn attachment_folders(&self, beside_map: &Path) -> [PathBuf; 3] {
@@ -306,7 +317,7 @@ impl NoteFiles {
                 }
             }
         }
-        self.attachments_changed = true;
+        self.attachments_changed();
     }
 
     /// Папка и имя, под которыми заметка должна лежать.
@@ -492,6 +503,7 @@ impl NoteFiles {
     }
 
     /// Собирает вложения в папку заметок и держит их копию. Существующие файлы не меняет.
+    /// Копия — второе имя того же файла: удаление она переживает, а места не занимает. На другом диске это обычная копия.
     pub fn copy_attachments(&mut self, beside_map: &Path) {
         if self.attachments.as_ref().is_some_and(|work| matches!(work.try_recv(), Err(TryRecvError::Empty))) || !std::mem::take(&mut self.attachments_changed) {
             return;
@@ -506,6 +518,9 @@ impl NoteFiles {
                         continue;
                     }
                     let partial = to.join(format!(".{}.tmp", unique_id("file")));
+                    if std::fs::create_dir_all(to).and_then(|()| std::fs::hard_link(file.path(), &target)).is_ok() {
+                        continue;
+                    }
                     let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(file.path(), &partial)).and_then(|_| std::fs::rename(&partial, &target));
                     if let Err(error) = copied {
                         let _ = std::fs::remove_file(&partial);
