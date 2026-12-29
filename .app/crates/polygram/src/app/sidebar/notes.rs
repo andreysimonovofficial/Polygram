@@ -31,6 +31,19 @@ pub struct Note {
     pub folder: String,
     pub text: String,
     pub changed: DateTime<Utc>,
+    /// Место в списке после перетаскивания; без него заметка стоит по времени создания.
+    #[serde(skip_serializing_if = "no_place")]
+    pub place: i64,
+}
+
+fn no_place(place: &i64) -> bool {
+    *place == 0
+}
+
+/// Чем больше, тем выше в списке. Время создания записано в номере заметки.
+fn height(id: &str, note: &Note) -> i64 {
+    let made = || id.split('_').skip(1).filter_map(|part| part.parse::<i64>().ok()).sum();
+    if note.place == 0 { made() } else { note.place }
 }
 
 impl Note {
@@ -80,11 +93,13 @@ pub struct Notes {
     revision: u64,
     index: Index,
     marks: HashMap<String, Marks>,
-    found: Option<((u64, String, String, Vec<String>), Vec<String>)>,
+    found: Option<((u64, bool, String, String, Vec<String>), Vec<String>)>,
     pub(super) open: Option<String>,
     pub(super) query: String,
     /// Показать только заметки с этой отметкой.
     pub(super) filter: Option<String>,
+    /// Список стоит по дням изменения, а не в порядке человека.
+    pub by_day: bool,
     /// Список собран по датам из текста.
     pub(super) by_dates: bool,
     pub(super) term: Term,
@@ -237,7 +252,10 @@ impl Notes {
     pub fn add(&mut self, owner: &str, title: &str, text: &str) -> String {
         let id = unique_id("note");
         let note = Note { owner: owner.to_owned(), title: clean_title(title), text: text.to_owned(), changed: Utc::now(), ..Note::default() };
-        self.set(id.clone(), Some(Arc::new(note)));
+        // Часы второго компьютера могут спешить: новая заметка всё равно встаёт первой.
+        let top = self.items.iter().map(|(id, note)| height(id, note)).max().unwrap_or_default();
+        let place = if top >= height(&id, &note) { top + 1_000_000 } else { 0 };
+        self.set(id.clone(), Some(Arc::new(Note { place, ..note })));
         id
     }
 
@@ -413,14 +431,57 @@ impl Notes {
         }
     }
 
-    /// Заметки узла и те, где он отмечен; у «Я» — всей карты: сначала совпавшие названием, затем недавно изменённые.
+    /// Порядок задаёт человек: найденное и список по дням не перетаскивают.
+    pub(super) fn movable(&self) -> bool {
+        !self.by_day && self.query.trim().is_empty()
+    }
+
+    /// Ставит заметку над строкой `at` списка `ids`; `at` за последней строкой — в самый низ.
+    pub(super) fn put(&mut self, id: &str, ids: &[String], at: usize) {
+        const STEP: i64 = 1_000_000;
+        if !self.items.contains_key(id) || ids.get(at).is_some_and(|there| there == id) {
+            return;
+        }
+        let now = |notes: &Self, id: &String| notes.items.get(id).map(|note| height(id, note));
+        let (above, below) = ids.split_at(at.min(ids.len()));
+        let above: Vec<&String> = above.iter().filter(|other| *other != id).collect();
+        let upper = above.last().and_then(|other| now(self, other));
+        let lower = below.iter().find(|other| *other != id).and_then(|other| now(self, other));
+        let mut place = match (upper, lower) {
+            (Some(upper), Some(lower)) if upper - lower > 1 => lower + (upper - lower) / 2,
+            (_, Some(lower)) => lower + STEP,
+            (Some(upper), None) => upper - STEP,
+            (None, None) => return,
+        };
+        self.set_place(id, place);
+        // Между соседями не осталось места: верхние немного поднимаются.
+        for other in above.into_iter().rev() {
+            if now(self, other).is_none_or(|height| height > place) {
+                break;
+            }
+            place += STEP;
+            self.set_place(other, place);
+        }
+    }
+
+    fn set_place(&mut self, id: &str, place: i64) {
+        if let Some(note) = self.items.get_mut(id) {
+            Arc::make_mut(note).place = place;
+            self.revision += 1;
+        }
+    }
+
+    /// Заметки узла и те, где он отмечен; у «Я» — всей карты: в порядке человека, а в поиске и по дням — недавно изменённые.
     /// `marks` — номера, под которыми отмечают узел.
     pub(super) fn list(&mut self, owner: &str, marks: &[String]) -> &[String] {
-        let key = (self.revision, owner.to_owned(), self.query.trim().to_lowercase(), marks.to_vec());
+        let key = (self.revision, self.by_day, owner.to_owned(), self.query.trim().to_lowercase(), marks.to_vec());
         if self.found.as_ref().is_none_or(|(known, _)| *known != key) {
             let index = self.marked();
             let marked: HashSet<String> = marks.iter().filter_map(|mark| index.get(mark)).flatten().cloned().collect();
-            let ids = self.search_by(&key.2, |id, note| owner == USER_ROOT_ID || note.owner == owner || marked.contains(id));
+            let mut ids = self.search_by(&key.3, |id, note| owner == USER_ROOT_ID || note.owner == owner || marked.contains(id));
+            if self.movable() {
+                ids.sort_by_cached_key(|id| std::cmp::Reverse((height(id, &self.items[id]), id.clone())));
+            }
             self.found = Some((key, ids));
         }
         self.found.as_ref().map_or(&[], |(_, ids)| ids)
@@ -566,6 +627,7 @@ pub fn read_folder(root: &Path, files: &Path) -> Result<Imported, String> {
                 folder: folder.strip_prefix(root).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/"),
                 text: text.trim_start_matches('\u{feff}').replace("\r\n", "\n"),
                 changed: data.modified().map_or_else(|_| Utc::now(), DateTime::from),
+                place: 0,
             });
         }
     }
@@ -630,6 +692,39 @@ mod tests {
         };
         assert_eq!(titles(&mut notes, "a"), ["Цены", "Склад"]);
         assert_eq!(titles(&mut notes, USER_ROOT_ID).len(), 3);
+    }
+
+    #[test]
+    fn a_dragged_note_keeps_its_place() {
+        let mut notes = Notes::default();
+        let [c, b, a] = ["В", "Б", "А"].map(|title| notes.add("a", title, ""));
+        let order = |notes: &mut Notes| -> String {
+            let ids = notes.list("a", &[]).to_vec();
+            ids.iter().map(|id| notes.get(id).unwrap().title.clone()).collect()
+        };
+        assert_eq!(order(&mut notes), "АБВ", "новая стоит сверху");
+        notes.write(&c, "Правка".to_owned());
+        assert_eq!(order(&mut notes), "АБВ", "правка порядок не меняет");
+        let mut drag = |id: &str, at: usize| {
+            let ids = notes.list("a", &[]).to_vec();
+            notes.put(id, &ids, at);
+            order(&mut notes)
+        };
+        assert_eq!(drag(&c, 0), "ВАБ");
+        assert_eq!(drag(&c, 3), "АБВ");
+        assert_eq!(drag(&a, 0), "АБВ");
+        assert_eq!(drag(&a, 1), "АБВ");
+        // Место между соседями кончается, а порядок остаётся верным.
+        for _ in 0..100 {
+            assert_eq!(drag(&c, 1), "АВБ");
+            assert_eq!(drag(&b, 1), "АБВ");
+        }
+        let saved: Note = serde_json::from_value(serde_json::to_value(notes.get(&b).unwrap()).unwrap()).unwrap();
+        assert!(saved.place != 0 && &saved == notes.get(&b).unwrap());
+        notes.add("a", "Новая", "");
+        assert!(order(&mut notes).starts_with("Новая"));
+        notes.by_day = true;
+        assert!(!notes.movable());
     }
 
     #[test]

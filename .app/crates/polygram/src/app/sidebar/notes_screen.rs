@@ -1,4 +1,4 @@
-//! Экран «Заметки»: список по дням и открытая заметка.
+//! Экран «Заметки»: список в порядке человека или по дням и открытая заметка.
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use egui::{Align2, Frame, Label, Margin, RichText, ScrollArea, Sense, Ui, Vec2};
@@ -9,7 +9,7 @@ use super::{
     model::{NOTES_ID, USER_ROOT_ID},
     note_dates::{say, Term},
     notes::{Asked, Notes},
-    notes_view::{article, notice, part, place, row},
+    notes_view::{article, notice, own_row, part, place, put_down, row, scroll_near_edge},
     process::{header_button, HEADER},
     state::SidebarState,
     style,
@@ -140,9 +140,20 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
         if controls::toggle(ui, Lucide::CalendarDays, "Заметки по датам", notes.by_dates).clicked() {
             notes.by_dates ^= true;
         }
-        if controls::button(ui, Some(Lucide::Trash), "Удалённые").on_hover_text("Удалённые заметки можно вернуть").clicked() {
-            notes.asked = Some(Asked::History { note: None });
-        }
+        const OWN: &str = "Мой порядок";
+        const DAYS: &str = "По дням";
+        controls::menu(ui, Some(Lucide::ArrowUpDown), RichText::new(if notes.by_day { DAYS } else { OWN }).font(style::medium(14.0)), false, |ui| {
+            ui.set_width(220.0);
+            for (name, by_day) in [(OWN, false), (DAYS, true)] {
+                if controls::menu_item(ui, None, name, notes.by_day == by_day) {
+                    notes.by_day = by_day;
+                }
+            }
+            ui.separator();
+            if controls::menu_item(ui, Some(Lucide::Trash), "Удалённые заметки", false) {
+                notes.asked = Some(Asked::History { note: None });
+            }
+        });
     });
     ui.add_space(8.0);
     let mut ids = notes.list(USER_ROOT_ID, &[]).to_vec();
@@ -162,17 +173,17 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     let mut lines = Vec::new();
     let mut last = None;
     // Найденное стоит по совпадению, а не по дням.
-    let days = notes.query.trim().is_empty();
-    for id in ids {
-        let date = notes.get(&id).map(|note| day(note.changed));
+    let days = notes.by_day && notes.query.trim().is_empty();
+    for id in &ids {
+        let date = notes.get(id).map(|note| day(note.changed));
         if days && date != last {
             lines.extend(date.map(Line::Day));
             last = date;
         }
-        lines.push(Line::Note(id));
+        lines.push(Line::Note(id.clone()));
     }
     let today = Local::now().date_naive();
-    let mut opened = None;
+    let (mut opened, mut moved) = (None, None);
     ui.spacing_mut().item_spacing.y = 4.0;
     ScrollArea::vertical().id_salt("notes_screen_list").auto_shrink([false, false]).show_rows(ui, ROW, lines.len(), |ui, range| {
         for line in &lines[range] {
@@ -182,13 +193,16 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
                 }
                 Line::Note(id) => {
                     let Some(note) = notes.get(id) else { continue };
-                    if row(ui, ROW, &note.name(), &place(state, note, USER_ROOT_ID), notes.open.as_ref() == Some(id)) {
+                    let picked = notes.open.as_ref() == Some(id);
+                    if own_row(ui, ROW, id, &note.name(), &place(state, note, USER_ROOT_ID), picked, notes.movable(), &mut moved) {
                         opened = Some(id.clone());
                     }
                 }
             }
         }
+        scroll_near_edge(ui);
     });
+    put_down(notes, &ids, moved);
     if let Some(id) = opened {
         notes.show(&id);
     }
@@ -310,6 +324,44 @@ mod tests {
         let session = app.sidebar.session_of_event("504", "two").unwrap();
         assert_eq!(read(&mut app, &session, serde_json::json!({})).unwrap()["text"], "Текст заметки");
         assert!(read(&mut app, &session, serde_json::json!({ "text": "Чужая правка", "attached_notes": [id] })).is_err());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_note_is_dragged_with_the_mouse() {
+        let (mut app, directory) = app("notes_drag");
+        let [low, _, top] = ["Нижняя", "Средняя", "Верхняя"].map(|title| app.sidebar.notes.add(USER_ROOT_ID, title, ""));
+        app.select_node(NOTES_ID);
+        let context = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&context);
+        let mut seen: Vec<(String, egui::Pos2)> = Vec::new();
+        let mut from = egui::Pos2::ZERO;
+        let mut to = egui::Pos2::ZERO;
+        for frame in 0..12 {
+            let mut input = crate::app::test_support::viewport_input(false, false, [0.0, 0.0], [1600.0, 900.0]);
+            input.time = Some(f64::from(frame) * 0.05);
+            let at = |name: &str| seen.iter().find(|(text, _)| text == name).map(|(_, at)| *at).unwrap();
+            let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            if frame == 3 {
+                (from, to) = (at("Нижняя"), at("Верхняя") - Vec2::new(0.0, 6.0));
+            }
+            input.events = match frame {
+                3 => vec![egui::Event::PointerMoved(from), press(from, true)],
+                4..=8 => vec![egui::Event::PointerMoved(from + (to - from) * ((frame - 3) as f32 / 5.0))],
+                9 => vec![press(to, false)],
+                _ => Vec::new(),
+            };
+            let mut output = context.run_ui(input, |ui| assert!(show(&mut app, ui)));
+            output.textures_delta.clear();
+            let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos + text.galley.size() * 0.5)),
+                _ => None,
+            });
+            seen = texts.collect();
+        }
+        assert_eq!(app.sidebar.notes.list(USER_ROOT_ID, &[])[..2], [low, top]);
+        assert!(app.sidebar.notes.open.is_none(), "перенос заметку не открывает");
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

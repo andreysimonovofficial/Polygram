@@ -387,6 +387,8 @@ pub struct SidebarSnapshot {
     pub note_root: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub note_files: BTreeMap<String, String>,
+    #[serde(default)]
+    pub notes_by_day: bool,
     pub metric_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unread: BTreeSet<String>,
@@ -430,6 +432,7 @@ impl Default for SidebarSnapshot {
             notes: NoteMap::new(),
             note_root: String::new(),
             note_files: BTreeMap::new(),
+            notes_by_day: false,
             metric_ids: BTreeMap::new(),
             unread: BTreeSet::new(),
             full: false,
@@ -1081,6 +1084,7 @@ impl SidebarState {
             notes: self.notes.items().clone(),
             note_root: self.notes.disk.root().to_string_lossy().into_owned(),
             note_files: self.notes.disk.paths().clone(),
+            notes_by_day: self.notes.by_day,
             metric_ids: self.metric_ids.clone(),
             unread: self.unread.clone(),
             full: self.full,
@@ -1118,6 +1122,7 @@ impl SidebarState {
         self.internet_backups = snapshot.internet_backups;
         self.poly_memory = snapshot.poly_memory;
         self.notes.replace(snapshot.notes);
+        self.notes.by_day = snapshot.notes_by_day;
         self.metric_ids = snapshot.metric_ids;
         self.catalog = std::sync::Arc::default();
         self.unread = snapshot.unread;

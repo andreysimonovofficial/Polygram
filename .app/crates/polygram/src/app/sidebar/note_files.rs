@@ -489,10 +489,11 @@ impl NoteFiles {
             let owner = names.iter().find(|(_, name)| !first.is_empty() && file_name(name).eq_ignore_ascii_case(first)).map(|(id, _)| id.clone());
             let folder = if owner.is_some() { rest } else { folder }.to_owned();
             let owner = owner.unwrap_or_else(|| super::model::USER_ROOT_ID.to_owned());
-            let note = Note { owner, title, folder, text, changed: stamp.0.into() };
+            let mut note = Note { owner, title, folder, text, changed: stamp.0.into(), place: 0 };
             // Тот же текст под другим именем: файл переименовали или перенесли.
             let renamed = missing.iter().position(|id| !note.text.is_empty() && items.get(id).is_some_and(|old| old.text == note.text));
             let id = renamed.map_or_else(|| unique_id("note"), |at| missing.swap_remove(at));
+            note.place = items.get(&id).map_or(0, |old| old.place);
             self.paths.insert(id.clone(), path.clone());
             self.stamps.insert(id.clone(), *stamp);
             result.push((id, note));

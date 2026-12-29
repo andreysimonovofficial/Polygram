@@ -103,6 +103,59 @@ pub(crate) fn row(ui: &mut Ui, height: f32, title: &str, below: &str, picked: bo
     row.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+/// Заметка, которую переносят по списку.
+struct Carried(String);
+
+/// Куда опустили: какую заметку, у какой строки и ниже ли её середины.
+pub(super) type Moved = Option<(String, String, bool)>;
+
+/// Строка заметки в порядке человека: её берут мышью и ставят между другими.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn own_row(ui: &mut Ui, height: f32, id: &str, title: &str, below: &str, picked: bool, movable: bool, moved: &mut Moved) -> bool {
+    if !movable {
+        return row(ui, height, title, below, picked);
+    }
+    let area = Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), height));
+    let grip = Rect::from_center_size(egui::pos2(area.left() + 9.0, area.center().y), Vec2::splat(14.0));
+    // Строка поверх берёт нажатие, а перенос достаётся этой области.
+    let handle = ui.interact(area, ui.id().with(("note_row", id)), Sense::drag());
+    let line = ui.scope_builder(egui::UiBuilder::new().max_rect(area.with_min_x(area.left() + 18.0)), |ui| row(ui, height, title, below, picked));
+    crate::app::icons::paint_lucide_image(ui, grip, Lucide::GripVertical, style::TEXT_DIM);
+    if handle.dragged() {
+        handle.dnd_set_drag_payload(Carried(id.to_owned()));
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        if let Some(at) = ui.ctx().pointer_interact_pos() {
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("carried_note")));
+            painter.text(at + Vec2::new(14.0, 0.0), egui::Align2::LEFT_CENTER, title, style::medium(14.0), style::TEXT);
+        }
+    }
+    let lower = ui.ctx().pointer_interact_pos().is_some_and(|at| at.y > area.center().y);
+    if handle.dnd_hover_payload::<Carried>().is_some_and(|carried| carried.0 != id) {
+        let y = if lower { area.bottom() + 2.0 } else { area.top() - 2.0 };
+        ui.painter().hline(area.x_range(), y, egui::Stroke::new(2.0, style::TEXT));
+    }
+    if let Some(carried) = handle.dnd_release_payload::<Carried>() {
+        *moved = Some((carried.0.clone(), id.to_owned(), lower));
+    }
+    line.inner
+}
+
+pub(super) fn put_down(notes: &mut Notes, ids: &[String], moved: Moved) {
+    let Some((id, there, lower)) = moved else { return };
+    if let Some(at) = ids.iter().position(|other| *other == there).filter(|_| id != there) {
+        notes.put(&id, ids, at + usize::from(lower));
+    }
+}
+
+/// У края списка он прокручивается сам, пока заметку держат.
+pub(super) fn scroll_near_edge(ui: &mut Ui) {
+    let Some(at) = ui.ctx().pointer_interact_pos().filter(|_| egui::DragAndDrop::has_payload_of_type::<Carried>(ui.ctx())) else { return };
+    let seen = ui.clip_rect();
+    let speed = if at.y < seen.top() + 32.0 { 8.0 } else if at.y > seen.bottom() - 32.0 { -8.0 } else { return };
+    ui.scroll_with_delta(Vec2::new(0.0, speed));
+    ui.ctx().request_repaint();
+}
+
 /// Чья заметка и в какой папке лежит; у заметки открытого узла имя узла не повторяется.
 pub(super) fn place(state: &SidebarState, note: &Note, target_id: &str) -> String {
     let owner = (target_id == USER_ROOT_ID || note.owner != target_id).then(|| state.catalog.get(&note.owner)).flatten();
@@ -118,15 +171,18 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, target_id: &str, m
         return;
     }
     ui.spacing_mut().item_spacing.y = 4.0;
-    let mut opened = None;
+    let (mut opened, mut moved) = (None, None);
     egui::ScrollArea::vertical().id_salt(("notes_list", target_id)).auto_shrink([false, false]).show_rows(ui, ROW, ids.len(), |ui, range| {
         for id in &ids[range] {
             let Some(note) = notes.get(id) else { continue };
-            if row(ui, ROW, &note.name(), &place(state, note, target_id), notes.open.as_ref() == Some(id)) {
+            let picked = notes.open.as_ref() == Some(id);
+            if own_row(ui, ROW, id, &note.name(), &place(state, note, target_id), picked, notes.movable(), &mut moved) {
                 opened = Some(id.clone());
             }
         }
+        scroll_near_edge(ui);
     });
+    put_down(notes, &ids, moved);
     if let Some(id) = opened {
         notes.show(&id);
     }
