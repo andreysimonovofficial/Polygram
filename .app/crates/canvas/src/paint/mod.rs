@@ -17,5 +17,6 @@ pub mod row;
 pub mod status;
 pub mod style;
 
+pub use background::DotGrid;
 pub use object::{paint_process, ProcessPaintResult};
 pub use row::paint_add_row;

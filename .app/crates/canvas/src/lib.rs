@@ -49,6 +49,7 @@ pub struct Canvas {
     pub edges: Vec<EdgeGeom>,
     /// Кэш маршрутов линий связи (не сериализуется).
     edge_layer: routing::EdgeLayer,
+    dot_grid: paint::DotGrid,
     /// Подсвеченный показатель: (id объекта, направление, имя показателя).
     pub highlighted_metric: Option<(String, Direction, String)>,
     /// Выделенный контейнер: (id родительского процесса, направление).
@@ -81,6 +82,7 @@ impl Canvas {
             objects: Vec::new(),
             edges: Vec::new(),
             edge_layer: routing::EdgeLayer::new(),
+            dot_grid: Default::default(),
             add_metric_hotspots: Vec::new(),
             highlighted_metric: None,
             selected_container: None,

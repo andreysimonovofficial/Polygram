@@ -44,6 +44,7 @@ impl Canvas {
             &self.theme,
             &self.camera,
             self.cell_size,
+            &mut self.dot_grid,
         );
         self.paint_department_frames(ui, dynamic, selected_objects, drag_visual, pointer_pos);
 
