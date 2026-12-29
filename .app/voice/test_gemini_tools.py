@@ -118,7 +118,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bridge.calls, [("show_place", {"place": "backups", "agent_node": "agent-poly"})])
         worker = GeminiToolExecutor(self.bridge, FakeStatus(), source_node_id="205")
         own = {tool["name"] for tool in declarations("205")[0]["function_declarations"]}
-        for name in ("show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "delete_task"):
+        for name in ("show_place", "change_setting", "configure_model", "configure_node_models", "delete_note"):
             self.assertIn("не разрешён", (await worker.execute(name, {}))["error"])
             self.assertNotIn(name, own)
 
@@ -248,7 +248,7 @@ class GeminiToolTests(unittest.IsolatedAsyncioTestCase):
             ["request", "result"],
         )
         names[0]["name"] = "changed"
-        self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "fix_task")
+        self.assertEqual(declarations()[0]["function_declarations"][0]["name"], "find_notes")
 
 
 if __name__ == "__main__":

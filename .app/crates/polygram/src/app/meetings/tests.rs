@@ -174,10 +174,9 @@ fn a_forgotten_command_is_not_a_summary() {
     reply(&mut app, &id, "Пять уже есть.");
     assert_eq!(reply(&mut app, &id, "Есть спор, входят ли пять в план.").1, Part::Lead);
     assert!(app.sidebar.meetings[&id].proposal().is_none(), "утверждать ещё нечего");
-    let (_, part, asked) = reply(&mut app, &id, "Предлагаем собрать двадцать.\nЗАДАЧА: #3 | собрать | 2027-01-15");
+    let (_, part, asked) = reply(&mut app, &id, "Предлагаем собрать двадцать.");
     assert!(part == Part::Sum && asked.contains("подведи итог"));
-    let proposal = app.sidebar.meetings[&id].proposal().unwrap();
-    assert_eq!((proposal.tasks.len(), app.sidebar.meetings[&id].round.is_none()), (1, true));
+    assert!(app.sidebar.meetings[&id].proposal().is_some() && app.sidebar.meetings[&id].round.is_none());
     let _ = std::fs::remove_dir_all(directory);
 }
 
@@ -374,34 +373,28 @@ fn a_report_of_an_older_helper_is_readable() {
 }
 
 #[test]
-fn an_approved_summary_gives_tasks_to_their_owners() {
+fn a_summary_becomes_a_decision_when_approved() {
     let (mut app, directory) = company("meeting_approve");
     let id = meet(&mut app, &["2", "3"], AGENT_ROOT_ID);
     app.say_in_meeting(&id, "Что делаем?", None);
-    let words = "ИТОГ\nПредлагаем рекламу. Утверждаете?\nЗАДАЧА: #2 | Запустить рекламу | 2027-01-15\nЗАДАЧА: #99 | Дать бюджет | ";
-    let summary = |part| if part == Part::Lead { words } else { "Мнение." };
+    let summary = |part| if part == Part::Lead { "ИТОГ\nМаркетинг запускает рекламу до 15 января. Утверждаете?" } else { "Мнение." };
     reply_with(&mut app, &id, summary);
     reply_with(&mut app, &id, summary);
     let (_, _, asked) = reply_with(&mut app, &id, summary);
-    assert!(asked.contains("#2 «Маркетинг»") && asked.contains("ЗАДАЧА:"), "{asked}");
+    assert!(asked.contains("кто что сделает и к какому сроку"), "{asked}");
     let line = app.sidebar.meetings[&id].proposal().unwrap().clone();
-    assert_eq!(line.text, "Предлагаем рекламу. Утверждаете?");
-    assert!(app.sidebar.todos.is_empty(), "до утверждения это только предложение");
+    assert_eq!(line.text, "Маркетинг запускает рекламу до 15 января. Утверждаете?");
     app.approve_summary(&id, &line.id, "Анна").unwrap();
-    app.approve_summary(&id, &line.id, "Анна").unwrap();
-    let task = &app.sidebar.todos["2"];
-    assert_eq!((task.len(), task[0].title.as_str(), task[0].due.unwrap().to_string().as_str()), (1, "Запустить рекламу", "2027-01-15 00:00:00"));
-    assert_eq!(app.sidebar.todos[USER_ROOT_ID][0].title, "Дать бюджет");
+    app.approve_summary(&id, &line.id, "Другой").unwrap();
+    assert_eq!(app.sidebar.meetings[&id].messages.last().unwrap().approved, "Анна");
     assert!(app.sidebar.meetings[&id].proposal().is_none());
 
     // На автопилоте Поли итог не ждёт человека.
     app.set_autopilot(AGENT_ROOT_ID, true);
     app.say_in_meeting(&id, "А ещё?", None);
-    let words = "ИТОГ\nНужен склад.\nЗАДАЧА: #3 | Найти склад | ";
     for _ in 0..3 {
-        reply_with(&mut app, &id, |part| if part == Part::Lead { words } else { "Мнение." });
+        reply_with(&mut app, &id, |part| if part == Part::Lead { "ИТОГ\nНужен склад." } else { "Мнение." });
     }
-    assert_eq!(app.sidebar.todos["3"][0].title, "Найти склад");
     assert_eq!(app.sidebar.meetings[&id].messages.last().unwrap().approved, "Поли на автопилоте");
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
@@ -449,7 +442,6 @@ fn a_meeting_keeps_the_width_of_its_panel() {
                 meeting.push(author, "Маркетинг", kind, "Готово.".to_owned(), extra.clone().into_iter().collect());
                 let line = meeting.messages.last_mut().unwrap();
                 line.time = "проба".to_owned();
-                line.tasks = vec![super::approve::Task { title: title.to_owned(), name: title.to_owned(), ..Default::default() }];
             }
         }
         match screen {

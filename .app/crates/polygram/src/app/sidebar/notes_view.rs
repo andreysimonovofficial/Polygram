@@ -1,22 +1,19 @@
 //! Список заметок и открытая заметка: общие для вкладки узла и экрана «Заметки».
 
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 
-use egui::{CornerRadius, CursorIcon, Frame, Label, Margin, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{CornerRadius, CursorIcon, Label, Rect, RichText, Sense, Ui, Vec2};
 
 use egui_lucide::Lucide;
 
-use crate::app::controls::{self, main_button, plain_button};
+use crate::app::controls::{self, plain_button};
 use super::{
     markdown::Link,
     model::USER_ROOT_ID,
     note_editor,
-    note_mention::Marks,
-    note_orders::{self, Order},
-    notes::{Asked, Notes},
+    notes::{Asked, Note, Notes},
     state::SidebarState,
     style, text,
-    todo::Stage,
 };
 
 /// Уже этой ширины список и заметка показываются по очереди.
@@ -50,10 +47,10 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
                     list(ui, state, &mut notes, target_id, &marks);
                 });
             });
-            ui.vertical(|ui| article(ui, state, &mut notes, None, true));
+            ui.vertical(|ui| article(ui, state, &mut notes, None));
         });
     } else if notes.open.is_some() {
-        article(ui, state, &mut notes, Some("Все заметки"), true);
+        article(ui, state, &mut notes, Some("Все заметки"));
     } else {
         list(ui, state, &mut notes, target_id, &marks);
     }
@@ -106,6 +103,13 @@ pub(super) fn row(ui: &mut Ui, height: f32, title: &str, below: &str, picked: bo
     row.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+/// Чья заметка и в какой папке лежит; у заметки открытого узла имя узла не повторяется.
+pub(super) fn place(state: &SidebarState, note: &Note, target_id: &str) -> String {
+    let owner = (target_id == USER_ROOT_ID || note.owner != target_id).then(|| state.catalog.get(&note.owner)).flatten();
+    let parts = [owner.map(|owner| owner.name.as_str()), note.folder.rsplit('/').next()].into_iter().flatten().filter(|text| !text.is_empty());
+    parts.collect::<Vec<_>>().join(" / ")
+}
+
 fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, target_id: &str, marks: &[String]) {
     let ids = notes.list(target_id, marks).to_vec();
     if ids.is_empty() {
@@ -118,37 +122,13 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, target_id: &str, m
     egui::ScrollArea::vertical().id_salt(("notes_list", target_id)).auto_shrink([false, false]).show_rows(ui, ROW, ids.len(), |ui, range| {
         for id in &ids[range] {
             let Some(note) = notes.get(id) else { continue };
-            let owner = (target_id == USER_ROOT_ID || note.owner != target_id).then(|| state.catalog.get(&note.owner)).flatten();
-            let place = [owner.map(|owner| owner.name.as_str()), note.folder.rsplit('/').next()].into_iter().flatten().filter(|text| !text.is_empty());
-            let place = place.collect::<Vec<_>>().join(" / ");
-            if row(ui, ROW, &note.name(), &place, notes.open.as_ref() == Some(id)) {
+            if row(ui, ROW, &note.name(), &place(state, note, target_id), notes.open.as_ref() == Some(id)) {
                 opened = Some(id.clone());
             }
         }
     });
     if let Some(id) = opened {
         notes.show(&id);
-    }
-}
-
-/// Как идут задачи, которые уже передали из заметки.
-fn stages(state: &SidebarState, note: &str) -> HashMap<String, Stage> {
-    let items = state.todos.values().flatten().filter(|item| item.note.as_deref() == Some(note));
-    items.map(|item| (item.id.clone(), state.stage(item))).collect()
-}
-
-/// Правка строки заметки меняет и задачу, которой эта строка стала.
-fn follow_edit(state: &mut SidebarState, before: &str, after: &str) {
-    let catalog = state.catalog.clone();
-    let old = note_orders::orders(before, &catalog);
-    for order in note_orders::orders(after, &catalog) {
-        let Some(todo) = &order.todo else { continue };
-        let changed = old.iter().any(|known| known.todo.as_ref() == Some(todo) && known.text != order.text);
-        if changed && !order.text.is_empty() {
-            if let Some(item) = state.todo_mut(todo) {
-                item.title = order.text;
-            }
-        }
     }
 }
 
@@ -164,8 +144,7 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
     }
     let mut text = now.to_owned();
     let ctx = ui.ctx().clone();
-    let (catalog, stages) = (state.catalog.clone(), stages(state, id));
-    let marks = Marks { catalog: &catalog, stages: &stages };
+    let catalog = state.catalog.clone();
     let mut missing = Vec::new();
     let mut picture = |name: &str| {
         let path = notes.file(name);
@@ -174,13 +153,10 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
         }
         note_editor::load(&ctx, state, path)
     };
-    let output = note_editor::show(ui, field, &mut text, 14.0, hint, &mut picture, marks);
+    let output = note_editor::show(ui, field, &mut text, 14.0, hint, &mut picture, &catalog);
     missing.iter().for_each(|name| notes.want(name));
     if ctx.memory(|memory| memory.has_focus(field)) {
         notes.writing_now = Some(id.to_owned());
-    }
-    if output.changed {
-        follow_edit(state, now, &text);
     }
     if let Some(link) = output.link {
         notes.asked = Some(Asked::Follow { link, note: Some(id.to_owned()) });
@@ -192,7 +168,7 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
 }
 
 /// Открытая заметка. `back` — подпись кнопки возврата к списку, когда он не виден рядом.
-pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, back: Option<&str>, orders_below: bool) {
+pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, back: Option<&str>) {
     let Some((id, note)) = notes.open.clone().and_then(|id| Some((id.clone(), notes.items().get(&id)?.clone()))) else {
         ui.label(RichText::new("Выберите заметку слева").font(style::regular(12.0)).color(style::TEXT_DIM));
         return;
@@ -231,7 +207,7 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
                 .font(style::semibold(16.0))
                 .text_color(style::TEXT),
         );
-        let shown = |note: &super::notes::Note| if note.untitled() { String::new() } else { note.title.clone() };
+        let shown = |note: &Note| if note.untitled() { String::new() } else { note.title.clone() };
         if title.lost_focus() || !title.has_focus() && notes.title_input != shown(&note) {
             let title = notes.title_input.clone();
             notes.rename(&id, &title);
@@ -248,10 +224,6 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
         if let Some(text) = text_field(ui, state, notes, &id, &note.text, focus, hint) {
             notes.write(&id, text);
         }
-        if orders_below {
-            ui.add_space(24.0);
-            orders_panel(ui, state, notes, &id);
-        }
         let sources = notes.linked_from(&id);
         if !sources.is_empty() {
             ui.add_space(16.0);
@@ -265,90 +237,6 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
         }
         ui.add_space(24.0);
     });
-}
-
-fn faint(ui: &mut Ui, text: impl Into<String>) {
-    ui.add(Label::new(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
-}
-
-fn order_card(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, id: &str, order: &Order) {
-    let item = order.todo.as_ref().and_then(|todo| state.todo(todo)).map(|(_, item)| item);
-    let stage = item.map(|item| state.stage(item));
-    Frame::new().fill(style::INPUT_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(8.0).inner_margin(Margin::same(12)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 4.0;
-        let target = state.catalog.get(&order.mark);
-        ui.add(Label::new(RichText::new(target.map(|target| target.label()).unwrap_or_default()).font(style::medium(12.0)).color(style::TEXT_MUTED)).truncate());
-        if order.text.is_empty() {
-            faint(ui, "Напишите, что сделать");
-        } else {
-            ui.add(Label::new(RichText::new(&order.text).font(style::regular(14.0)).color(style::TEXT)).wrap());
-        }
-        if let Some(stage) = stage {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                let color = if stage == Stage::Waiting { style::LIVE_RED } else { style::TEXT_MUTED };
-                style::paint_icon(ui, rect, stage.icon(), color);
-                ui.label(RichText::new(stage.title()).font(style::regular(12.0)).color(if stage == Stage::Waiting { style::TEXT } else { style::TEXT_MUTED }));
-            });
-        }
-        let todo = order.todo.clone().filter(|_| item.is_some());
-        let waits = stage == Some(Stage::Waiting);
-        let work = item.and_then(|item| item.work.clone());
-        if todo.is_none() && order.text.is_empty() {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| match todo {
-            None => {
-                if plain_button(ui, "Передать Поли") {
-                    notes.asked = Some(Asked::Send { note: id.to_owned(), only: Some(order.range.clone()) });
-                }
-            }
-            Some(todo) => {
-                if waits && main_button(ui, "Принять", true) {
-                    notes.asked = Some(Asked::Accept(todo));
-                }
-                if let Some(work) = work.filter(|_| stage != Some(Stage::Done)) {
-                    if plain_button(ui, if waits { "Вернуть" } else { "Открыть чат" }) {
-                        notes.asked = Some(Asked::Work { link: work, answer: waits });
-                    }
-                }
-            }
-        });
-    });
-    ui.add_space(4.0);
-}
-
-/// Поручения заметки: кому, что и на каком шаге.
-pub(super) fn orders_panel(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, id: &str) {
-    let Some(text) = notes.get(id).map(|note| note.text.clone()) else { return };
-    let orders = note_orders::orders(&text, &state.catalog);
-    let title = if orders.is_empty() { "Поручений пока нет".to_owned() } else { format!("Поручения из заметки: {}", orders.len()) };
-    ui.label(RichText::new(title).font(style::semibold(14.0)).color(style::TEXT));
-    ui.add_space(4.0);
-    if orders.is_empty() {
-        faint(ui, "Знак «@» отмечает отдел, процесс или показатель, и строка становится поручением.");
-    }
-    let new = orders.iter().filter(|order| order.todo.is_none() && !order.text.is_empty()).count();
-    let sent = orders.iter().any(|order| order.todo.is_some());
-    ui.add_space(4.0);
-    if !text.trim().is_empty() {
-        let label = match (new, sent) {
-            (0, false) => "Передать Поли целиком".to_owned(),
-            (0, true) => String::new(),
-            (_, false) => "Передать Поли".to_owned(),
-            (new, true) => format!("Передать Поли новые: {new}"),
-        };
-        if label.is_empty() {
-            faint(ui, "Всё передано Поли. Можно дописывать заметку дальше.");
-        } else if if new == 0 { plain_button(ui, &label) } else { main_button(ui, &label, true) } {
-            notes.asked = Some(Asked::Send { note: id.to_owned(), only: None });
-        }
-        ui.add_space(8.0);
-    }
-    for order in &orders {
-        ui.push_id(order.range.start, |ui| order_card(ui, state, notes, id, order));
-    }
 }
 
 /// Рисует картинку из файла. `false` — её нет или она не читается: тогда видна обычная ссылка.

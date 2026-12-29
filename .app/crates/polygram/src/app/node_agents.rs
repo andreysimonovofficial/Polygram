@@ -505,9 +505,6 @@ impl PolygramApp {
             }
         }
 
-        prompt.push_str("\nОТКРЫТЫЕ ЗАДАЧИ To-Do ЭТОГО УЗЛА:\n");
-        push_lines(&mut prompt, &self.sidebar.open_todo_lines(&target.id));
-
         let notes = &self.sidebar.notes;
         let own = notes.search("", |note| note.owner == target.id);
         if !own.is_empty() {

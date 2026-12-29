@@ -17,7 +17,6 @@ use super::{
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, ChatSession, SessionInitiator, SessionLink, SessionStatus, NEW_TITLE},
     notes::{NoteMap, Notes},
-    todo::TodoItem,
 };
 
 fn default_true() -> bool {
@@ -184,16 +183,8 @@ pub enum ChatActionKind {
     RunClaudeHere {
         target_id: String,
     },
-    OpenTodo {
-        target_id: String,
-    },
     OpenNote {
         note_id: String,
-    },
-    /// Ответить агенту одной кнопкой.
-    Reply {
-        target_id: String,
-        text: String,
     },
     RepeatInBranch {
         target_id: String,
@@ -243,6 +234,12 @@ pub struct ChatAction {
     pub kind: ChatActionKind,
 }
 
+/// Кнопка, которой больше нет, не мешает открыть старую карту.
+fn known_actions<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<ChatAction>, D::Error> {
+    let actions = Vec::<serde_json::Value>::deserialize(from)?;
+    Ok(actions.into_iter().filter_map(|action| serde_json::from_value(action).ok()).collect())
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatWidget {
@@ -277,6 +274,7 @@ pub enum ChatWidget {
         configured: bool,
     },
     Actions {
+        #[serde(deserialize_with = "known_actions")]
         actions: Vec<ChatAction>,
     },
     /// Настройка, которую поменяла Поли или просит поменять.
@@ -375,8 +373,6 @@ pub struct SidebarSnapshot {
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     /// Описание Поли — её дополнительный контекст; у Отделов и Процессов оно хранится в Engine.
     pub poly_description: String,
-    /// To-Do пользователя, Отделов и Процессов.
-    pub todos: BTreeMap<String, Vec<TodoItem>>,
     /// Claude Code работает со своим ключом API; по умолчанию — с подпиской.
     #[serde(default)]
     pub claude_own_key: bool,
@@ -426,7 +422,6 @@ impl Default for SidebarSnapshot {
             viewed_sessions: BTreeMap::new(),
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
-            todos: BTreeMap::new(),
             claude_own_key: false,
             poly_executes: false,
             internet_backups: false,
@@ -448,7 +443,6 @@ impl Default for SidebarSnapshot {
 pub enum Tab {
     #[default]
     Chat,
-    Tasks,
     Notes,
 }
 
@@ -470,7 +464,6 @@ pub struct SidebarState {
     pub session_query: String,
     pub node_configs: BTreeMap<String, NodeAgentConfig>,
     pub poly_description: String,
-    pub todos: BTreeMap<String, Vec<TodoItem>>,
     pub claude_own_key: bool,
     pub poly_executes: bool,
     pub internet_backups: bool,
@@ -484,13 +477,6 @@ pub struct SidebarState {
     /// Карту или номера заменили целиком.
     pub catalog_stale: bool,
     pub note_history: Option<super::note_history::History>,
-    /// Новая задача на экране «Задачи» и кому она.
-    pub task_input: String,
-    pub task_owner: Option<String>,
-    pub task_owner_query: String,
-    pub frozen_open: bool,
-    /// Планы Поли, на которые человек ответил «Не сейчас».
-    pub declined_plans: BTreeSet<String>,
     /// Чаты с непрочитанным ответом: белая точка в древе.
     pub unread: BTreeSet<String>,
     /// Нажатая в чате ссылка.
@@ -507,15 +493,6 @@ pub struct SidebarState {
     /// Слова диктовки, которые сейчас стоят в конце поля.
     pub dictating: Option<(String, String)>,
     pub tab: Tab,
-    /// Названия узлов для общего списка задач; обновляются, пока он открыт.
-    pub node_names: BTreeMap<String, String>,
-    /// Чья новая задача сейчас набрана в поле.
-    pub todo_owner: String,
-    pub todo_done_open: bool,
-    pub todo_input: String,
-    pub todo_query: String,
-    /// Куда записана последняя задача: на этот список ведёт кнопка в ответе Поли.
-    pub last_todo_owner: String,
     /// Введённое имя пользователя; пустое показывается как «Я».
     pub user_name: String,
     pub editing_description: bool,
@@ -534,8 +511,6 @@ pub struct SidebarState {
     pub forward_message: Option<(String, usize)>,
     /// Курсор встанет в поле сообщения: человек пишет замечание к возвращённой работе.
     pub focus_composer: bool,
-    /// Сколько дел ждут человека на экране «Сегодня».
-    pub today_waiting: usize,
     /// Сообщение Процесса, которое отмечают как результат.
     pub result_report: Option<super::result_report::ResultReport>,
     pub branch_draft: Option<super::branch::BranchDraft>,
@@ -569,7 +544,6 @@ impl Default for SidebarState {
             session_query: String::new(),
             node_configs: BTreeMap::new(),
             poly_description: String::new(),
-            todos: BTreeMap::new(),
             claude_own_key: false,
             poly_executes: false,
             internet_backups: false,
@@ -579,11 +553,6 @@ impl Default for SidebarState {
             catalog: std::sync::Arc::default(),
             catalog_stale: false,
             note_history: None,
-            task_input: String::new(),
-            task_owner: None,
-            task_owner_query: String::new(),
-            frozen_open: false,
-            declined_plans: BTreeSet::new(),
             unread: BTreeSet::new(),
             follow: None,
             full: false,
@@ -594,12 +563,6 @@ impl Default for SidebarState {
             dropped_node: None,
             dictating: None,
             tab: Tab::default(),
-            node_names: BTreeMap::new(),
-            todo_owner: USER_ROOT_ID.to_owned(),
-            todo_done_open: false,
-            todo_input: String::new(),
-            todo_query: String::new(),
-            last_todo_owner: USER_ROOT_ID.to_owned(),
             user_name: String::new(),
             editing_description: false,
             description_input: String::new(),
@@ -611,7 +574,6 @@ impl Default for SidebarState {
             mention_closed: None,
             forward_message: None,
             focus_composer: false,
-            today_waiting: 0,
             result_report: None,
             branch_draft: None,
             secret_inputs: BTreeMap::new(),
@@ -1088,7 +1050,7 @@ impl SidebarState {
         self.pinned || self.process_preview || self.full
     }
 
-    /// Экран вроде «Сегодня» или развёрнутый чат занимает место карты.
+    /// Экран «Заметки» или развёрнутый чат занимает место карты.
     pub fn covers_map(&self) -> bool {
         self.full || self.meeting_draft.is_none() && self.selected_tree.as_deref().is_some_and(super::model::is_screen_id)
     }
@@ -1099,7 +1061,7 @@ impl SidebarState {
 
     /// Открыто окно, в котором мог остаться недописанный текст.
     pub fn editing_in_window(&self) -> bool {
-        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some() || !self.todo_input.trim().is_empty() || !self.task_input.trim().is_empty()
+        self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some()
     }
 
     pub fn snapshot(&self) -> SidebarSnapshot {
@@ -1119,7 +1081,6 @@ impl SidebarState {
             sessions: self.sessions.clone(),
             viewed_sessions: self.viewed_sessions.clone(),
             node_configs: self.node_configs.clone(),
-            todos: self.todos.clone(),
             poly_description: self.poly_description.clone(),
             claude_own_key: self.claude_own_key,
             poly_executes: self.poly_executes,
@@ -1160,7 +1121,6 @@ impl SidebarState {
         self.session_list_open = false;
         self.session_query.clear();
         self.node_configs = snapshot.node_configs;
-        self.todos = snapshot.todos;
         self.claude_own_key = snapshot.claude_own_key;
         self.poly_executes = snapshot.poly_executes;
         self.internet_backups = snapshot.internet_backups;
@@ -1174,9 +1134,6 @@ impl SidebarState {
         self.meeting_draft = None;
         self.reply_for = None;
         self.dropped_node = None;
-        self.todo_owner = USER_ROOT_ID.to_owned();
-        self.todo_input.clear();
-        self.todo_query.clear();
         self.result_report = None;
         self.branch_draft = None;
         self.poly_description = snapshot.poly_description;
@@ -1229,6 +1186,18 @@ mod tests {
         restored.restore(serde_json::from_str(&json).expect("snapshot"));
         assert_eq!(restored.user_name, "Андрей");
         assert!(!restored.expanded.contains(USER_ROOT_ID));
+    }
+
+    #[test]
+    fn a_map_with_former_tasks_opens_without_them() {
+        let old = r#"{"selected_tree":"today","todos":{"user-me":[{"id":"todo_1","title":"Старое","done":false}]},
+            "chats":{"agent-poly":[{"role":"agent","text":"Зафиксировала.","time":"28.12.2026 10:00","widgets":[{"type":"actions","actions":[
+            {"id":"open-todo","label":"To-Do","kind":{"open_todo":{"target_id":"user-me"}}},
+            {"id":"open-note","label":"Открыть","kind":{"open_note":{"note_id":"n1"}}}]}]}]}}"#;
+        let snapshot: SidebarSnapshot = serde_json::from_str(old).unwrap();
+        let ChatWidget::Actions { actions } = &snapshot.chats["agent-poly"][0].widgets[0] else { panic!("кнопки") };
+        assert_eq!(actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>(), ["open-note"]);
+        assert!(!serde_json::to_string(&snapshot).unwrap().contains("Старое"));
     }
 
     #[test]

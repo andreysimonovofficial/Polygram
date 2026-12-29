@@ -170,15 +170,7 @@ mod tests {
         let poly = crate::app::sidebar::model::AGENT_ROOT_ID;
         let old = ask("write_note", json!({ "title": "Старая", "text": "Черновик" }), poly).unwrap();
         ask("write_note", json!({ "title": "Нужная", "text": "Важное" }), poly).unwrap();
-        ask("fix_task", json!({ "title": "Купить лампу", "text": "Белую" }), poly).unwrap();
-        ask("fix_task", json!({ "title": "Позвонить" }), poly).unwrap();
-        let tasks = ask("get_workspace", json!({ "object_id": USER_ROOT_ID, "brief": true }), poly).unwrap();
-        let lamp = tasks["todo"][0]["id"].clone();
         ask("delete_note", json!({ "title": "старая" }), poly).unwrap();
-        let gone = ask("delete_task", json!({ "todo_id": lamp }), poly).unwrap();
-        assert_eq!((&gone["task"]["title"], &gone["task"]["details"]), (&json!("Купить лампу"), &json!("Белую")));
-        assert!(ask("delete_task", json!({ "todo_id": lamp }), poly).is_err());
-        assert_eq!(app.sidebar.todos[USER_ROOT_ID].len(), 1);
         assert_eq!(app.sidebar.notes.items().len(), 1);
         let deleted = app.sidebar.notes.disk.vault().deleted();
         assert_eq!(deleted[0].id, old["note_id"].as_str().unwrap(), "заметку можно вернуть");

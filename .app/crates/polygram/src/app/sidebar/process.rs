@@ -12,9 +12,9 @@ use super::{
     chat, composer, evidence,
     model::{SidebarTarget, SidebarTargetKind},
     notes_view, session_panel,
-    sessions::{SessionLink, SessionStatus},
+    sessions::SessionStatus,
     state::{ChatAction, ChatActionKind, NodeEntityKind, SidebarState, Tab},
-    style, text, todo,
+    style, text,
 };
 use crate::app::{
     node_agents::SupervisorChild,
@@ -55,7 +55,7 @@ pub fn show(
             action.pause = render_header(ui, state, target, Some(paused));
             render_tabs(ui, state, target);
             if state.tab != Tab::Chat {
-                action.open_session = render_page(ui, state, target);
+                render_notes(ui, state, target);
                 return;
             }
             action.description_save = render_description(ui, state, target);
@@ -199,19 +199,17 @@ pub fn show(
     action
 }
 
-/// «Я» — человек, а не агент: чата и сессий здесь нет, зато собраны задачи всей карты.
-pub fn show_user(ui: &mut Ui, state: &mut SidebarState) -> Option<SessionLink> {
+/// «Я» — человек, а не агент: чата и сессий здесь нет, только заметки.
+pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
     if !state.is_shown() {
-        return None;
+        return;
     }
     let target = SidebarTarget::user(&state.user_name);
-    let mut opened = None;
     panel(ui, state, |ui, state| {
         render_header(ui, state, &target, None);
         render_tabs(ui, state, &target);
-        opened = render_page(ui, state, &target);
+        render_notes(ui, state, &target);
     });
-    opened
 }
 
 /// Панель рядом с картой или вместо неё, если чат развёрнут.
@@ -254,29 +252,19 @@ pub(super) fn column<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) 
     .inner
 }
 
-/// Вкладки, открытые у узла: у «Я» нет чата, у Поли — своих заметок.
+/// Вкладки узла: у «Я» нет чата, у Поли — своих заметок.
 fn tabs(target: &SidebarTarget) -> &'static [Tab] {
     match target.kind {
-        SidebarTargetKind::User => &[Tab::Tasks, Tab::Notes],
-        SidebarTargetKind::Poly => &[Tab::Chat, Tab::Tasks],
-        SidebarTargetKind::Department | SidebarTargetKind::Process => &[Tab::Chat, Tab::Tasks, Tab::Notes],
+        SidebarTargetKind::User => &[Tab::Notes],
+        SidebarTargetKind::Poly => &[Tab::Chat],
+        SidebarTargetKind::Department | SidebarTargetKind::Process => &[Tab::Chat, Tab::Notes],
     }
 }
 
-fn render_page(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) -> Option<SessionLink> {
-    let notes = state.tab == Tab::Notes;
-    let width = if notes { NOTES } else { COLUMN };
-    column(ui, width, |ui| {
-        Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-            if notes {
-                notes_view::render_tab(ui, state, &target.id);
-                None
-            } else {
-                todo::render_tab(ui, state, &target.id)
-            }
-        })
-        .inner
-    })
+fn render_notes(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
+    column(ui, NOTES, |ui| {
+        Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| notes_view::render_tab(ui, state, &target.id));
+    });
 }
 
 fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
@@ -284,18 +272,19 @@ fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
     if !tabs.contains(&state.tab) {
         state.tab = tabs[0];
     }
+    // Одну вкладку выбирать не из чего.
+    if tabs.len() == 1 {
+        return;
+    }
     let shown = state.tab;
     let row = Frame::new().inner_margin(Margin { left: 12, right: 12, top: 0, bottom: 0 }).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for tab in tabs {
-                let open = if *tab == Tab::Tasks { state.open_todo_count(&target.id) } else { 0 };
                 let text = match tab {
-                    Tab::Chat => "Чат".to_owned(),
-                    Tab::Tasks if open > 0 => format!("Задачи {open}"),
-                    Tab::Tasks => "Задачи".to_owned(),
-                    Tab::Notes => "Заметки".to_owned(),
+                    Tab::Chat => "Чат",
+                    Tab::Notes => "Заметки",
                 };
                 let picked = *tab == shown;
                 let color = if picked { style::TEXT } else { style::TEXT_MUTED };

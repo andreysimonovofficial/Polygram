@@ -53,9 +53,6 @@ pub struct Line {
     pub to: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<ChatWidget>,
-    /// Задачи, которые предлагает итог.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tasks: Vec<approve::Task>,
     /// Кто утвердил итог; пусто — это ещё предложение.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub approved: String,
@@ -475,7 +472,6 @@ impl PolygramApp {
             part,
             choice,
             left: MAX_REPLIES - replies.min(MAX_REPLIES),
-            workers: self.workers(&meeting.people()),
             call: self.in_meeting_call(id),
             introduce: part == Part::Speak && self.introduces(id, &node),
         });
@@ -520,7 +516,6 @@ impl PolygramApp {
             .filter_map(|id| Some(Person { name: self.person_name(id)?, id: id.clone(), human: !self.is_agent(id) }))
             .collect();
         let text = talk::without_name(&text, &name);
-        let (workers, user) = (self.workers(&meeting.people()), self.user_shown());
         let Some(meeting) = self.sidebar.meetings.get_mut(id) else { return false };
         let Some(round) = &mut meeting.round else { return false };
         round.turn = None;
@@ -552,12 +547,8 @@ impl PolygramApp {
                 Lead::Word(said, _) | Lead::Summary(said) | Lead::Unclear(said) => (LineKind::Summary, said),
             },
         };
-        let (text, tasks) = if kind == LineKind::Summary { approve::split(&text, &workers, &user) } else { (text, Vec::new()) };
-        if !text.is_empty() || !tasks.is_empty() {
+        if !text.is_empty() {
             let line = meeting.push(&turn.node, &name, kind, text.clone(), widgets);
-            if let Some(last) = meeting.messages.last_mut() {
-                last.tasks = tasks;
-            }
             let rest = self.unspoken(&turn.asked, &text).to_owned();
             self.speak_line(id, &turn.node, &line, &rest);
             if kind == LineKind::Summary {

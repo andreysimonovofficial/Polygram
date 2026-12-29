@@ -6,7 +6,7 @@ use chrono::{Local, NaiveDateTime};
 use egui_lucide::Lucide;
 use polygram_core::NodeKind;
 
-use crate::app::{backups::BackupKind, design, persistence, sidebar::today, PolygramApp};
+use crate::app::{backups::BackupKind, design, persistence, sidebar::day, PolygramApp};
 
 /// Столько последних копий проверяется: чтение всех двухсот задержало бы экран.
 const SHOWN: usize = 12;
@@ -144,7 +144,7 @@ impl PolygramApp {
 /// Копия карточкой: выбирается нажатием в любом месте.
 fn copy_card(ui: &mut egui::Ui, theme: &polygram_canvas::Theme, copy: &Copy, chosen: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 60.0), egui::Sense::click());
-    let title = format!("{}, {}", today::day_line(copy.time.date(), Local::now().date_naive()), copy.time.format("%H:%M"));
+    let title = format!("{}, {}", day::day_line(copy.time.date(), Local::now().date_naive()), copy.time.format("%H:%M"));
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, chosen, &title));
     let border = if chosen { egui::Stroke::new(1.5, theme.text) } else { egui::Stroke::new(1.0, theme.card_border) };
     let fill = if response.hovered() || chosen { theme.hover_bg } else { theme.input_bg };

@@ -107,7 +107,7 @@ impl Catalog {
         &self.targets
     }
 
-    /// `mark` — номер из отметки: `370` или `370/todo_1`, если поручение уже передано.
+    /// `mark` — номер из отметки: `370` или `370/todo_1` в прежних заметках.
     pub fn get(&self, mark: &str) -> Option<&Target> {
         self.index.get(mark.split('/').next().unwrap_or_default()).map(|index| &self.targets[*index])
     }

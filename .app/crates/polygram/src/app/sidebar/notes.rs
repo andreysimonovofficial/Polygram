@@ -10,7 +10,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{markdown::Link, model::USER_ROOT_ID, note_files::{file_name, Names, NoteFiles, Vault, ATTACHMENTS}, note_orders, sessions::SessionLink};
+use super::{markdown::Link, model::USER_ROOT_ID, note_files::{file_name, Names, NoteFiles, Vault, ATTACHMENTS}, note_orders};
 use crate::app::id::unique_id;
 
 /// Заметка, которой не дали названия, показывается по первой строке.
@@ -54,12 +54,6 @@ pub enum Asked {
     Mark(String),
     /// Версии заметки, а без неё удалённые заметки.
     History { note: Option<String> },
-    /// Передать Поли одно поручение или все новые.
-    Send { note: String, only: Option<Range<usize>> },
-    /// Принять работу по задаче.
-    Accept(String),
-    /// Открыть чат, где выполняют задачу; `answer` — сразу писать ответ.
-    Work { link: SessionLink, answer: bool },
     Follow { link: Link, note: Option<String> },
 }
 

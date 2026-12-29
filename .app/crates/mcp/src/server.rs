@@ -18,7 +18,7 @@ pub struct PolygramMcp;
 
 /// Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
 /// увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
-const ONLY_POLY: [&str; 6] = ["show_place", "change_setting", "configure_model", "delete_note", "delete_task", "list_devices"];
+const ONLY_POLY: [&str; 5] = ["show_place", "change_setting", "configure_model", "delete_note", "list_devices"];
 
 impl PolygramMcp {
     pub fn new() -> Self {
@@ -117,33 +117,11 @@ pub struct SendMessageArgs {
     /// Получатель из списка recipients инструмента get_workspace.
     pub target_id: String,
     pub text: String,
-    /// Задача из заметки, которую этот получатель будет выполнять.
-    pub todo_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct FixTaskArgs {
-    /// Краткое название задачи.
-    pub title: String,
-    /// Точная формулировка пользователя; необязательные поля цели, результата и ограничений сохраняются только если переданы.
-    pub text: Option<String>,
-    pub append: Option<bool>,
-    /// Отдел или Процесс, чей это To-Do; без него задача попадает в To-Do пользователя.
-    pub object_id: Option<String>,
-    /// true — задача выполнена, false — снова открыта.
-    pub done: Option<bool>,
-    /// Срок: «2026-12-28», «2026-12-28T15:00» или словами «завтра в 9». Пустая строка убирает срок.
-    pub due: Option<String>,
-    /// open — открыта, waiting — дальше может только человек, frozen — заморожена.
-    pub state: Option<String>,
-    pub goal: Option<String>,
-    pub result: Option<String>,
-    pub constraints: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct WorkspaceArgs {
-    /// Отдел или Процесс; user-me — дела пользователя, agent-poly — дела Поли.
+    /// Отдел или Процесс.
     pub object_id: Option<String>,
     /// Слова из названия, описания или показателя, либо номер.
     pub query: Option<String>,
@@ -343,12 +321,6 @@ pub struct SetDescriptionArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct DeleteTaskArgs {
-    /// ID задачи из get_workspace.
-    pub todo_id: String,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct DeleteObjectsArgs {
     pub object_ids: Vec<String>,
 }
@@ -384,20 +356,10 @@ pub struct ActionIdArgs {
 #[tool_router]
 impl PolygramMcp {
     #[tool(
-        description = "Прочитать живую карту. Без параметров — обзор: иерархия, статусы, открытые задачи; большая карта показана кратко. С object_id — узел подробно вместе со всем внутри: показатели, значения, связи, работа. С query — поиск по номеру, названию, описанию и показателям. Подробности читай только у нужных узлов. Пустые поля не приводятся, секретов подключений API здесь нет."
+        description = "Прочитать живую карту. Без параметров — обзор: иерархия, статусы; большая карта показана кратко. С object_id — узел подробно вместе со всем внутри: показатели, значения, связи, работа. С query — поиск по номеру, названию, описанию и показателям. Подробности читай только у нужных узлов. Пустые поля не приводятся, секретов подключений API здесь нет."
     )]
     fn get_workspace(&self, Parameters(args): Parameters<WorkspaceArgs>) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("get_workspace", json!({ "brief": true, "object_id": args.object_id, "query": args.query })))
-    }
-
-    #[tool(
-        description = "Зафиксировать задачу в To-Do: по умолчанию пользователя «Я», с object_id — Отдела или Процесса, agent-poly — Поли. done=true отмечает её выполненной."
-    )]
-    fn fix_task(
-        &self,
-        Parameters(args): Parameters<FixTaskArgs>,
-    ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("fix_task", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(
@@ -699,13 +661,6 @@ impl PolygramMcp {
     )]
     fn delete_note(&self, Parameters(args): Parameters<ReadNoteArgs>) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("delete_note", serde_json::to_value(args).unwrap_or_default()))
-    }
-
-    #[tool(
-        description = "Удалить одну задачу, только по прямой просьбе человека. Выполненную не удаляй: отметь done в fix_task. Ответ содержит задачу целиком: если человек передумал, запиши её снова через fix_task."
-    )]
-    fn delete_task(&self, Parameters(args): Parameters<DeleteTaskArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("delete_task", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(description = "Запросить модальное подтверждение удаления объектов и их потомков.")]

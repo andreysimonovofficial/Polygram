@@ -1,13 +1,12 @@
 //! Список за знаком «@» в тексте заметки: отделы, процессы и показатели.
 
-use std::{collections::HashMap, ops::Range};
+use std::ops::Range;
 
 use egui::{Align2, CornerRadius, CursorIcon, Frame, Id, Key, Margin, Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 
 use super::{
     catalog::{Catalog, Target, TargetKind},
     note_orders, style, text,
-    todo::Stage,
 };
 
 const COLUMN: f32 = 250.0;
@@ -18,19 +17,6 @@ const METRIC_ROW: f32 = 48.0;
 const QUERY: usize = 40;
 /// Остальное находят набором.
 const SHOWN: usize = 60;
-
-/// Что редактор знает о карте: кого можно отметить и как идут переданные поручения.
-#[derive(Clone, Copy)]
-pub struct Marks<'a> {
-    pub catalog: &'a Catalog,
-    pub stages: &'a HashMap<String, Stage>,
-}
-
-impl Marks<'_> {
-    pub fn stage(&self, mark: &str) -> Option<Stage> {
-        self.stages.get(mark.split_once('/')?.1).copied()
-    }
-}
 
 #[derive(Clone, Default)]
 struct Menu {
@@ -115,7 +101,7 @@ fn put(text: &mut String, place: Range<usize>, mark: &str) -> usize {
     let space = !text[place.end..].starts_with(|sign: char| sign.is_whitespace() || ",.;:!?)".contains(sign));
     let new = if space { format!("{mark} ") } else { mark.to_owned() };
     text.replace_range(place.clone(), &new);
-    // Курсор встаёт за пробел: дальше пишут само поручение.
+    // Курсор встаёт за пробел: дальше пишут саму мысль.
     place.start + new.len() + usize::from(!space && text[place.start + new.len()..].starts_with(' '))
 }
 

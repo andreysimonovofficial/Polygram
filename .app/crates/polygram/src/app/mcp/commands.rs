@@ -5,9 +5,7 @@ use serde_json::{Value as JsonValue, json};
 use super::{brief::Brief, descriptions, metrics, notes, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
-use crate::app::sidebar::model::{USER_ROOT_ID, is_root_id};
 use crate::app::sidebar::state::ChatWidget;
-use crate::app::sidebar::todo::TodoState;
 use crate::app::sources::catalog::Service;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
@@ -108,12 +106,10 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         // Сообщение от ноутбука пользователя: что в нём, знают только он и этот сервер.
         "account_message" => Ok(app.account_message(&params)),
         "list_devices" => app.list_devices(),
-        "fix_task" => fix_task(app, &params),
         "find_notes" => notes::find(app, &params),
         "read_note" => notes::read(app, &params),
         "write_note" => notes::write(app, &params),
         "delete_note" => notes::delete(app, &params),
-        "delete_task" => delete_task(app, &params),
         "mark_result" => app.mark_result(&params),
         "get_execution_status" => {
             let object_id = params.get("object_id").and_then(JsonValue::as_str);
@@ -144,9 +140,6 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
                 app.outside_message = params.get("source_session").is_none();
                 let routed =
                     app.route_node_message(source_id, session, target_id, text, widgets, hop, event_id)?;
-                if let Some(todo) = optional_str(&params, "todo_id")? {
-                    app.hand_todo(&todo, &routed.target_id, &routed.event_id);
-                }
                 return Ok(json!({
                     "source_id": source_id,
                     "target_id": routed.target_id,
@@ -227,82 +220,6 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         }
         _ => Err(format!("Unknown Polygram command: {method}")),
     }
-}
-
-/// Срок от агента: дата, время по RFC3339 или слова «завтра в 9». Пустая строка убирает срок.
-fn read_due(text: &str) -> Result<Option<chrono::NaiveDateTime>, String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    if let Ok(moment) = chrono::DateTime::parse_from_rfc3339(text) {
-        return Ok(Some(moment.with_timezone(&chrono::Local).naive_local()));
-    }
-    if let Ok(date) = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d") {
-        return Ok(Some(date.and_time(chrono::NaiveTime::MIN)));
-    }
-    for format in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
-        if let Ok(moment) = chrono::NaiveDateTime::parse_from_str(text, format) {
-            return Ok(Some(moment));
-        }
-    }
-    let (date, time) = crate::app::interaction::metric::moment::read_words(text, chrono::Local::now().naive_local())
-        .ok_or_else(|| format!("Непонятный срок «{text}». Например: 2026-12-28, завтра в 9, в пятницу"))?;
-    Ok(Some(date.and_time(time.unwrap_or_default())))
-}
-
-/// Записывает задачу в To-Do: пользователя «Я» либо указанного Отдела, Процесса или Поли.
-pub(crate) fn fix_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    let title = required_str(params, "title")?.trim().to_owned();
-    if title.is_empty() {
-        return Err("Название задачи не должно быть пустым.".to_owned());
-    }
-    let owner = optional_str(params, "object_id")?
-        .filter(|id| !id.trim().is_empty())
-        .unwrap_or_else(|| USER_ROOT_ID.to_owned());
-    if !is_root_id(&owner) && !app.canvas.objects.iter().any(|object| object.id == owner) {
-        return Err(format!("Отдел или Процесс не найден: {owner}"));
-    }
-    let mut details = Vec::new();
-    for (key, label) in [
-        ("text", ""),
-        ("goal", "Цель: "),
-        ("result", "Требуемый результат: "),
-        ("constraints", "Ограничения: "),
-    ] {
-        let value = optional_str(params, key)?.unwrap_or_default();
-        let value = value.trim();
-        if !value.is_empty() && value != title {
-            details.push(format!("{label}{value}"));
-        }
-    }
-    let append = optional_bool(params, "append")?.unwrap_or(false);
-    let done = optional_bool(params, "done")?;
-    let due = optional_str(params, "due")?.map(|text| read_due(&text)).transpose()?;
-    let state = optional_str(params, "state")?.map(|code| TodoState::from_code(&code)).transpose()?;
-    let item = app.sidebar.record_todo(&owner, &title, &details.join("\n"), append, done);
-    if let Some(due) = due {
-        item.set_due(due, chrono::Local::now().naive_local());
-    }
-    if let Some(state) = state {
-        item.state = state;
-    }
-    app.voice.mark_notes_changed();
-    persistence::save_now_result(app)?;
-    Ok(json!({
-        "saved": true,
-        "object_id": owner,
-        "title": title,
-        "done": done.unwrap_or(false),
-    }))
-}
-
-/// Удалённую задачу не возвращает ничего, поэтому агент получает её целиком и может записать снова.
-fn delete_task(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
-    let item = app.sidebar.remove_todo(&required_str(params, "todo_id")?).ok_or("Такой задачи нет. ID задач есть в get_workspace.")?;
-    app.voice.mark_notes_changed();
-    persistence::save_now_result(app)?;
-    Ok(json!({ "deleted": true, "task": item }))
 }
 
 fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {

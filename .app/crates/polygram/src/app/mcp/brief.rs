@@ -7,8 +7,6 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value as JsonValue};
 
-use crate::app::sidebar::model::{AGENT_ROOT_ID, USER_ROOT_ID};
-
 /// Карта до этого размера отдаётся целиком: второй запрос обошёлся бы дороже.
 const WHOLE: usize = 12_000;
 
@@ -31,12 +29,6 @@ impl Brief {
     }
 
     pub(super) fn answer(&self, mut map: JsonValue) -> Result<JsonValue, String> {
-        for (id, list) in [(USER_ROOT_ID, "my_todo"), (AGENT_ROOT_ID, "poly_todo")] {
-            // В комнате агента этих списков нет.
-            if self.node.as_deref() == Some(id) && map.get(list).is_some() {
-                return Ok(json!({ "rev": map["rev"], "id": id, "todo": map[list] }));
-            }
-        }
         let objects = map["objects"].as_array().cloned().unwrap_or_default();
         let whole = self.node.is_none() && self.query.is_none();
         let chosen: Vec<&JsonValue> = match &self.node {
@@ -87,9 +79,6 @@ impl Brief {
         if whole {
             let sources = list(&map["sources"]).into_iter().filter(|source| source["deleted"] != true);
             result["sources"] = sources.map(|source| json!({ "id": source["id"], "name": source["name"], "last_error": source["last_error"] })).collect();
-            for name in ["my_todo", "poly_todo"] {
-                result[name] = list(&map[name]).into_iter().filter(|todo| todo["done"] != true).collect();
-            }
             result["node_models"] = map["node_models"].take();
         }
         for name in ["agent_id", "recipients"] {
@@ -134,7 +123,6 @@ fn line(object: &JsonValue, objects: &[JsonValue], map: &JsonValue) -> JsonValue
     let inside = objects.iter().filter(|other| within(objects, other, id(object)));
     let status: BTreeSet<&str> = inside.flat_map(entries).filter_map(|entry| entry["status_text"].as_str()).collect();
     let work = map["execution"]["processes"].as_array().into_iter().flatten().find(|work| work["process_id"] == object["id"]);
-    let open = object["todo"].as_array().into_iter().flatten().filter(|todo| todo["done"] != true).count();
     without_empty(json!({
         "id": object["id"],
         "name": object["name"],
@@ -143,7 +131,6 @@ fn line(object: &JsonValue, objects: &[JsonValue], map: &JsonValue) -> JsonValue
         "brief": true,
         "status": status,
         "state": work.map(|work| work["state"].clone()),
-        "open_tasks": (open > 0).then_some(open),
     }))
 }
 
@@ -184,8 +171,8 @@ mod tests {
     fn map(processes: usize) -> JsonValue {
         let entry = |name: &str| json!({ "id": format!("m-{name}"), "name": name, "description": "Сколько готово за неделю", "value": 3, "required": 5, "max": null, "status_text": "Ожидается" });
         let mut objects = vec![
-            json!({ "id": "1", "name": "Видео", "kind": "department", "parent_id": null, "todo": [{ "title": "Старое", "done": true }], "requests": [], "results": [] }),
-            json!({ "id": "2", "name": "Бухгалтерия", "kind": "department", "parent_id": null, "todo": null, "requests": [], "results": [] }),
+            json!({ "id": "1", "name": "Видео", "kind": "department", "parent_id": null, "requests": [], "results": [] }),
+            json!({ "id": "2", "name": "Бухгалтерия", "kind": "department", "parent_id": null, "requests": [], "results": [] }),
         ];
         objects.extend((0..processes).map(|index| json!({
             "id": format!("p{index}"), "name": format!("Ролик {index}"), "kind": "process", "parent_id": "1", "description": "", "model_override": "",
@@ -194,7 +181,7 @@ mod tests {
         json!({
             "rev": 7, "objects": objects,
             "edges": [{ "from_object": "p0", "to_object": "p1" }, { "from_object": "p2", "to_object": "p3" }],
-            "my_todo": [{ "title": "Моё", "done": false }, { "title": "Готово", "done": true }], "poly_todo": [], "sources": [], "node_models": {},
+            "sources": [], "node_models": {},
             "execution": { "processes": (0..processes).map(|index| json!({ "process_id": format!("p{index}"), "state": "paused" })).collect::<Vec<_>>() },
         })
     }
@@ -217,7 +204,6 @@ mod tests {
         assert!(full(&overview).is_empty() && overview["note"].is_string());
         assert_eq!(overview["objects"][0]["status"], json!(["Ожидается"]));
         assert_eq!(overview["objects"][5]["state"], "paused");
-        assert_eq!(overview["my_todo"].as_array().unwrap().len(), 1);
         assert!(overview.to_string().len() * 3 < large.to_string().len());
 
         let one = ask(&large, json!({ "object_id": "#p1" })).unwrap();
@@ -229,12 +215,11 @@ mod tests {
         // Большой Отдел: он сам виден подробно, дети — строками.
         let department = ask(&large, json!({ "object_id": "1" })).unwrap();
         assert_eq!(department["objects"].as_array().unwrap().len(), 61);
-        assert!(department["objects"][0]["todo"].is_array() && department["note"].is_string());
+        assert!(department["objects"][0].get("brief").is_none() && department["note"].is_string());
 
         assert_eq!(full(&ask(&large, json!({ "query": "сценарий 42" })).unwrap()), ["p42"]);
         assert!(ask(&large, json!({ "query": "нет такого" })).unwrap()["note"].as_str().unwrap().starts_with("Ничего"));
         assert!(ask(&large, json!({ "object_id": "нет" })).is_err());
-        assert_eq!(ask(&large, json!({ "object_id": USER_ROOT_ID })).unwrap()["todo"].as_array().unwrap().len(), 2);
     }
 
     #[test]

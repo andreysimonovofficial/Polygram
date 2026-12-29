@@ -3,9 +3,8 @@ use crate::app::id::unique_id;
 use crate::app::persistence;
 use crate::app::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
 use crate::app::sidebar::sessions::SessionStatus;
-use crate::app::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
+use crate::app::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind, SidebarMessage};
 use crate::app::PolygramApp;
-use serde_json::json;
 
 use super::config::VoiceMode;
 use super::protocol::CallSpec;
@@ -15,50 +14,6 @@ use super::TextHistoryMessage;
 /// Из стольких последних сообщений человека Поли получает приложенные файлы.
 const LAST_ASKED: usize = 6;
 const FILES_AT_ONCE: usize = 10;
-
-pub(super) fn fixed_task_params_from_response(response: &str) -> Option<serde_json::Value> {
-    if !response.to_lowercase().contains("зафиксировала") {
-        return None;
-    }
-
-    let title_start = response.find('«')?;
-    let title = response[title_start + '«'.len_utf8()..]
-        .split('»')
-        .next()?
-        .trim()
-        .to_owned();
-    if title.is_empty() {
-        return None;
-    }
-
-    let after_marker = |text: &str, marker: &str| {
-        let start = text.find(marker)?;
-        let value = text[start + marker.len()..].split(['.', ',', '»']).next()?;
-        let value = value.trim();
-        (!value.is_empty()).then(|| value.to_owned())
-    };
-
-    let goal = after_marker(response, "Цель —")?;
-    let result = after_marker(response, "результат —")?;
-    let folded = response.to_lowercase();
-    let constraints = if folded.contains("ограничения отсутствуют")
-        || folded.contains("ограничений нет")
-        || folded.contains("ограничения нет")
-    {
-        "не указаны".to_owned()
-    } else {
-        after_marker(response, "ограничения —").unwrap_or_else(|| "не указаны".to_owned())
-    };
-
-    Some(json!({
-        "title": title,
-        "text": response,
-        "append": false,
-        "goal": goal,
-        "result": result,
-        "constraints": constraints,
-    }))
-}
 
 impl PolygramApp {
     /// Принимает финальные сообщения и удаляет JSON только после durable-сохранения.
@@ -74,40 +29,12 @@ impl PolygramApp {
             for event in &events {
                 let others = std::mem::take(&mut changed);
                 if event.target_id == AGENT_ROOT_ID {
-                    let mut recorded = self.voice.consume_notes_change();
-                    if event.error.is_empty() && !recorded {
-                        // Поли сказала «Зафиксировала», но инструмент не вызвала.
-                        if let Some(params) = fixed_task_params_from_response(&event.response) {
-                            match crate::app::mcp::commands::fix_task(self, &params) {
-                                Ok(_) => recorded = self.voice.consume_notes_change(),
-                                Err(error) => {
-                                    eprintln!("Не удалось повторно зафиксировать задачу: {error}")
-                                }
-                            }
-                        }
-                    }
-                    let widgets = if event.error.is_empty()
-                        && event.response.to_lowercase().contains("зафиксиров")
-                        && recorded
-                    {
-                        vec![ChatWidget::Actions {
-                            actions: vec![ChatAction {
-                                id: "open-todo".to_owned(),
-                                label: "To-Do".to_owned(),
-                                kind: ChatActionKind::OpenTodo {
-                                    target_id: self.sidebar.last_todo_owner.clone(),
-                                },
-                            }],
-                        }]
-                    } else {
-                        Vec::new()
-                    };
                     changed |= self.sidebar.append_voice_turn_with_widgets(
                         &event.event_id,
                         &event.last_heard,
                         &event.response,
                         &event.error,
-                        widgets,
+                        Vec::new(),
                     );
                 } else if event.call {
                     changed |= self.sidebar.append_call_turn(
@@ -386,12 +313,9 @@ impl PolygramApp {
         }
         let history = self.node_text_history(target_id, true);
         let files = self.files_of_talk(target_id);
-        let mut text = message_text(&incoming);
+        let text = message_text(&incoming);
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
-        if target_id == AGENT_ROOT_ID {
-            text += &self.note_orders_context(&session_id);
-        }
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
         // В звонке отвечает быстрая модель: собеседники не ждут запуска Claude Code.
         if self.sidebar.node_config(target_id).claude.enabled && !self.speaks_in_call(target_id, &session_id) {

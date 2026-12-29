@@ -65,44 +65,6 @@ class VoiceAgent:
 
     def _execute_command(self, text):
         folded = text.casefold()
-        supplement_match = re.search(
-            r"(?:дополни|добавь к|добавить к|уточни)\s+задачу\s+(.+)",
-            text,
-            flags=re.IGNORECASE,
-        )
-        if supplement_match:
-            rest = supplement_match.group(1).strip(" \t\r\n.,:;!?-—")
-            if ":" in rest:
-                title, addition = rest.split(":", 1)
-                title = title.strip()
-                addition = addition.strip()
-            else:
-                title = rest
-                addition = rest
-            try:
-                self.bridge.call(
-                    "fix_task",
-                    {"title": title, "text": addition, "append": True},
-                )
-                return AgentReply("Зафиксировала.", True)
-            except RuntimeError as exc:
-                return AgentReply(f"Не удалось дополнить задачу. {exc}")
-        if "зафиксируй задачу" in folded or "фиксируй задачу" in folded:
-            title = re.sub(
-                r"(?i)^(?:поли\s*)?(?:зафиксируй|фиксируй)\s+задачу(?:\s*:)?\s*",
-                "",
-                text,
-            ).strip(" \t\r\n.,:;!?-—")
-            if not title:
-                return AgentReply("Какую задачу нужно зафиксировать?")
-            try:
-                self.bridge.call(
-                    "fix_task",
-                    {"title": title, "text": title, "append": False},
-                )
-                return AgentReply("Зафиксировала.", True)
-            except RuntimeError as exc:
-                return AgentReply(f"Не удалось зафиксировать задачу. {exc}")
         if "экскурс" in folded:
             return self._start_tour(text)
         if any(marker in folded for marker in ("статус", "как дела", "проверь выполнение", "проверь результат")):

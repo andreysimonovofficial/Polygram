@@ -9,8 +9,7 @@ use egui_lucide::Lucide;
 use crate::app::{controls, guide};
 use super::{
     composer, markdown, result_card,
-    model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID},
-    note_send::{PLAN, PLAN_YES},
+    model::{SidebarTarget, SidebarTargetKind},
     state::{ChatAction, ChatActionKind, ChatWidget, Grant, MessageRole, SidebarMessage, SidebarState},
     style, text,
 };
@@ -57,19 +56,6 @@ pub fn render_messages(
             *message_index,
             &mut actions,
         );
-    }
-    let plan = messages.last().filter(|(_, message)| target_id == AGENT_ROOT_ID && message.role == MessageRole::Agent && message.text.trim_end().ends_with(PLAN));
-    if let Some(event) = plan.and_then(|(_, message)| message.event_id.as_ref()).filter(|event| !state.declined_plans.contains(*event)) {
-        ui.horizontal(|ui| {
-            if controls::main_button(ui, "Добавить на карту", true) {
-                let kind = ChatActionKind::Reply { target_id: target_id.to_owned(), text: PLAN_YES.to_owned() };
-                actions.push(ChatAction { id: format!("plan:{event}"), label: "Добавить на карту".to_owned(), kind });
-            }
-            if controls::plain_button(ui, "Не сейчас") {
-                state.declined_plans.insert(event.clone());
-            }
-        });
-        ui.add_space(8.0);
     }
     actions
 }

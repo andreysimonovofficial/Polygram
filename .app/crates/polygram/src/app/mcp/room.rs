@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use polygram_core::NodeKind;
 use serde_json::{json, Value as JsonValue};
 
-use crate::app::sidebar::model::{AGENT_ROOT_ID, USER_ROOT_ID};
+use crate::app::sidebar::model::{AGENT_ROOT_ID};
 use crate::app::sidebar::state::{ChatWidget, MessageRole};
 use crate::app::PolygramApp;
 
@@ -134,8 +134,6 @@ impl Room {
                 params["object_id"] = json!(self.node);
                 Ok(())
             }
-            // Без получателя задача попадает человеку.
-            "fix_task" if text(params, "object_id").is_none_or(|id| id == USER_ROOT_ID) => Ok(()),
             "get_execution_status" if text(params, "object_id").is_none() => {
                 params["object_id"] = json!(self.node);
                 Ok(())
@@ -144,7 +142,7 @@ impl Room {
             "update_metric" if self.writes_result(app, params) => {
                 Err("Число в Результате появляется после приёма работы. Отметь ответ через mark_result и приложи доказательство.".to_owned())
             }
-            "fix_task" | "get_execution_status" | "control_execution" | "set_description" | "focus_object" | "add_metric"
+            "get_execution_status" | "control_execution" | "set_description" | "focus_object" | "add_metric"
             | "update_metric" | "delete_metric" | "rename_object" | "set_object_icon" | "configure_node"
             | "bind_source_metric" => self.inside(params, "object_id"),
             "connect_metrics" | "disconnect_metrics" => {
@@ -224,10 +222,6 @@ impl Room {
         result["agent_id"] = json!(self.node);
         result["recipients"] = recipients.iter().map(|target| json!({ "id": target.id, "name": target.name })).collect();
         result["execution"] = app.execution_status(Some(&self.node));
-        if let Some(fields) = result.as_object_mut() {
-            fields.remove("my_todo");
-            fields.remove("poly_todo");
-        }
     }
 
     fn hide_bindings(&self, value: &mut JsonValue) {
@@ -289,7 +283,6 @@ mod tests {
         let seen = ask(&mut app, "marketing", "get_workspace", json!({})).unwrap();
         assert_eq!(ids(&seen["objects"]), BTreeSet::from(["marketing", "youtube", "ads"]));
         assert_eq!(ids(&seen["recipients"]), BTreeSet::from(["youtube", "ads"]));
-        assert!(seen.get("my_todo").is_none());
         let seen = ask(&mut app, "youtube", "get_workspace", json!({})).unwrap();
         assert_eq!(ids(&seen["objects"]), BTreeSet::from(["youtube"]));
         assert_eq!(ids(&seen["recipients"]), BTreeSet::from(["marketing"]));
@@ -311,7 +304,6 @@ mod tests {
             ("move_object", json!({ "object_id": "youtube", "parent_id": "dev" })),
             ("move_object", json!({ "object_id": "marketing" })),
             ("delete_objects", json!({ "object_ids": ["youtube", "app"] })),
-            ("fix_task", json!({ "object_id": "app", "title": "Чужая задача" })),
             ("mark_result", json!({ "object_id": "app", "source_id": "agent-poly" })),
             ("send_message", json!({ "target_id": "app", "text": "Привет", "source_id": "dev" })),
             ("configure_model", json!({ "capability": "text", "provider": "gemini", "model": "x" })),
@@ -320,8 +312,6 @@ mod tests {
             assert!(ask(&mut app, "marketing", method, params.clone()).is_err(), "{method} {params}");
         }
         ask(&mut app, "marketing", "rename_object", json!({ "object_id": "youtube", "name": "Видео" })).unwrap();
-        ask(&mut app, "marketing", "fix_task", json!({ "object_id": "ads", "title": "Сделать баннер" })).unwrap();
-        ask(&mut app, "marketing", "fix_task", json!({ "title": "Решить человеку" })).unwrap();
         let foreign = app.sidebar.notes.add("app", "Чужая", "секрет соседа");
         let mine = ask(&mut app, "marketing", "write_note", json!({ "title": "План", "text": "Первый шаг" })).unwrap();
         let find = json!({ "query": "", "visible_nodes": ["app"] });
@@ -333,7 +323,6 @@ mod tests {
             ("write_note", json!({ "note_id": foreign, "text": "x" })),
             // Удаляет только Поли по просьбе человека.
             ("delete_note", json!({ "title": "План" })),
-            ("delete_task", json!({ "todo_id": "x" })),
             ("write_note", json!({ "title": "Новая", "text": "x", "object_id": "app" })),
             // Совпавшее название не затирает готовый текст.
             ("write_note", json!({ "title": "план", "text": "x" })),
@@ -343,8 +332,6 @@ mod tests {
         ask(&mut app, "marketing", "write_note", json!({ "title": "План", "text": "Второй", "append": true })).unwrap();
         let read = ask(&mut app, "marketing", "read_note", json!({ "title": "план" })).unwrap();
         assert_eq!(read["text"], "Первый шаг\n\nВторой");
-        assert_eq!(app.sidebar.todos["ads"][0].title, "Сделать баннер");
-        assert_eq!(app.sidebar.todos[USER_ROOT_ID][0].title, "Решить человеку");
         // Сообщение подписано самим агентом, а не тем, кем он назвался.
         ask(&mut app, "marketing", "send_message", json!({ "target_id": "youtube", "text": "Сними видео", "source_id": "dev" })).unwrap();
         assert_eq!(app.sidebar.chats["youtube"].last().unwrap().source_id.as_deref(), Some("marketing"));

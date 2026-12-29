@@ -145,7 +145,7 @@ fn folders_runs_and_sessions_stay_with_their_computer() {
 fn a_damaged_section_changes_nothing() {
     let (one, mut two, _, directories) = pair("shared_damaged");
     let before = capture_on(&two, "СЕРВЕР");
-    let changes = Doc::from([(PROFILE.to_owned(), json!({ "user_name": "Другое" })), ("todo/001".to_owned(), json!("мусор"))]);
+    let changes = Doc::from([(PROFILE.to_owned(), json!({ "user_name": "Другое" })), ("chat/001".to_owned(), json!("мусор"))]);
     assert!(apply_on(&mut two, changes, "СЕРВЕР").is_err());
     assert_eq!(capture_on(&two, "СЕРВЕР"), before);
     finish((one, two), directories);
@@ -175,5 +175,18 @@ fn both_computers_see_who_changed_what() {
     assert_eq!((last.who.as_str(), last.what.as_str()), ("Агент «Рубка»", "Название: «Рубка» → «Рубка леса»"));
     two.return_change(&last.id).unwrap();
     assert_eq!(names(&two), ["Рубка"]);
+    finish((one, two), directories);
+}
+
+/// Задач больше нет: прежний раздел пропускается, а общая карта от него освобождается.
+#[test]
+fn tasks_of_an_older_version_leave_the_shared_map() {
+    let (one, mut two, base, directories) = pair("shared_tasks");
+    let todo = ("todo/001".to_owned(), json!([{ "id": "todo_1", "title": "Старое", "done": false }]));
+    apply_on(&mut two, Doc::from([todo.clone()]), "СЕРВЕР").unwrap();
+    assert!(!capture_on(&two, "СЕРВЕР").contains_key("todo/001"));
+    let mut old = base;
+    old.extend([todo]);
+    assert_eq!(difference(&old, &capture_on(&one, "НОУТБУК"))["todo/001"], Value::Null);
     finish((one, two), directories);
 }

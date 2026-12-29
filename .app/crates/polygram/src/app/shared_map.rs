@@ -24,7 +24,6 @@ const PROFILE: &str = "profile";
 const CHAT: &str = "chat/";
 const SESSIONS: &str = "sessions/";
 const NODE: &str = "node/";
-const TODO: &str = "todo/";
 const NOTE: &str = "note/";
 /// Видимые номера показателей.
 const METRIC_IDS: &str = "metric_ids";
@@ -34,7 +33,7 @@ const SOURCE: &str = "source/";
 const HISTORY: &str = "history/";
 const ORIGINS: &str = "origins";
 /// Разделы одного Отдела или Процесса: при смене его номера переезжают вместе с ним.
-const OF_NODE: [&str; 4] = [CHAT, SESSIONS, NODE, TODO];
+const OF_NODE: [&str; 3] = [CHAT, SESSIONS, NODE];
 
 /// У каждого компьютера свои: какой Запрос он уже видел и время последнего запроса.
 const OWN_PRODUCTION: [&str; 1] = ["seen"];
@@ -145,9 +144,6 @@ pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
             claude.remove("folder");
         }
         doc.insert(format!("{NODE}{id}"), section);
-    }
-    for (id, items) in &sidebar.todos {
-        doc.insert(format!("{TODO}{id}"), value(items));
     }
     for (id, note) in sidebar.notes.items() {
         doc.insert(format!("{NOTE}{id}"), value(note));
@@ -285,10 +281,6 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
             let file = app.history_file();
             app.history.adopt(&day, &of_computer, entries, &file);
         }));
-    }
-    if let Some(id) = of(TODO) {
-        let items = if gone { None } else { Some(read(name, section)?) };
-        return Ok(Box::new(move |app| set(&mut app.sidebar.todos, id, items)));
     }
     if let Some(id) = of(NOTE) {
         let note = if gone { None } else { Some(read(name, section)?) };

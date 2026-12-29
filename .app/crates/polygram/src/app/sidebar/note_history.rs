@@ -9,7 +9,7 @@ use super::{
     note_files::{Deleted, Version},
     note_orders, style,
     notes_view::row,
-    today::day_line,
+    day::day_line,
 };
 use crate::app::{persistence, PolygramApp};
 

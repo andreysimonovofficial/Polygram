@@ -26,7 +26,6 @@ pub struct Meter {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Press {
-    Today,
     Limit,
     NewSession,
 }
@@ -219,14 +218,9 @@ fn details(ui: &mut Ui, session: &ChatSession, meter: &Meter, pressed: &mut Opti
             bar(ui, (meter.day.counted as f64 / limit as f64) as f32);
         }
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if plain_button(ui, "Открыть «Сегодня»") {
-                *pressed = Some(Press::Today);
-            }
-            if near.is_some() && plain_button(ui, "Изменить предел") {
-                *pressed = Some(Press::Limit);
-            }
-        });
+        if plain_button(ui, if limit.is_some() { "Изменить предел" } else { "Задать предел" }) {
+            *pressed = Some(Press::Limit);
+        }
     }
 }
 

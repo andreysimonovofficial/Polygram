@@ -1,17 +1,6 @@
 use super::*;
 
 #[test]
-fn fixed_task_response_fallback_extracts_complete_fields() {
-    let params = super::app_bridge::fixed_task_params_from_response(
-        "Предлагаю зафиксировать задачу «Тестирование системы». Цель — проверить работу помощника, результат — успешная запись, ограничения отсутствуют. Зафиксировала.",
-    )
-    .expect("task params");
-    assert_eq!(params["title"], "Тестирование системы");
-    assert_eq!(params["goal"], "проверить работу помощника");
-    assert_eq!(params["result"], "успешная запись");
-    assert_eq!(params["constraints"], "не указаны");
-}
-#[test]
 fn reads_python_diagnostic_status() {
     let status: VoiceStatus = serde_json::from_str(
         r#"{"mode":"gemini","state":"listening","last_heard":"Поли","response":"Слушаю","error":"","level":0.25,"pid":42,"updated_at":"now"}"#,

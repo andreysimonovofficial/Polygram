@@ -469,28 +469,16 @@ fn said(
     });
 }
 
-/// Задачи итога и кнопка, после которой они появляются у исполнителей.
+/// Кто утвердил итог или кнопка, которой его утверждают.
 fn render_decision(ui: &mut Ui, view: &View, line: &Line, pressed: &mut Pressed) {
     ui.add_space(8.0);
-    for task in &line.tasks {
-        let due = if task.due.is_empty() { "без срока".to_owned() } else { format!("до {}", shown_date(&task.due)) };
-        ui.add(egui::Label::new(RichText::new(&task.title).font(style::regular(14.0)).color(style::TEXT)).wrap());
-        ui.label(RichText::new(format!("{} · {due}", task.name)).font(style::regular(12.0)).color(style::TEXT_MUTED));
-        ui.add_space(8.0);
-    }
     if !line.approved.is_empty() {
-        let text = if line.tasks.is_empty() { format!("Утверждено: {}", line.approved) } else { format!("Утверждено: {}. Задачи у исполнителей", line.approved) };
-        ui.label(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED));
+        ui.label(RichText::new(format!("Утверждено: {}", line.approved)).font(style::regular(12.0)).color(style::TEXT_MUTED));
     } else if view.meeting.proposal().is_some_and(|last| last.id == line.id) {
-        let label = if line.tasks.is_empty() { "Утвердить" } else { "Утвердить и раздать задачи" };
-        if main_button(ui, label, true) {
+        if main_button(ui, "Утвердить", true) {
             pressed.approve = Some(line.id.clone());
         }
     }
-}
-
-fn shown_date(due: &str) -> String {
-    chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d").map_or_else(|_| due.to_owned(), |date| date.format("%d.%m.%Y").to_string())
 }
 
 fn render_line(ui: &mut Ui, state: &mut SidebarState, view: &View, index: usize, line: &Line, pressed: &mut Pressed) {

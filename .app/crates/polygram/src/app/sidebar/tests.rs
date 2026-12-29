@@ -101,7 +101,10 @@ fn user_row_opens_settings_where_the_name_is_changed() {
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
     output.textures_delta.clear();
-    assert!(text.contains("Новая задача"), "{text}");
+    assert!(text.contains("Заметок пока нет"), "{text}");
+    for gone in ["Сегодня", "Задачи", "Ждут Вас"] {
+        assert!(!text.lines().any(|line| line == gone), "{gone}: {text}");
+    }
     assert!(crate::app::test_support::labelled(&output, "Отправить").is_none(), "{text}");
     let position = |name: &str| text.lines().position(|line| line == name);
     assert!(position("Я") < position("Поли"), "{text}");

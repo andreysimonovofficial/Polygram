@@ -5,13 +5,13 @@ pub(crate) mod catalog;
 mod chat;
 mod chat_image;
 mod composer;
+pub(crate) mod day;
 mod evidence;
 pub(crate) mod markdown;
 pub(crate) mod meeting;
 mod mention;
 pub(crate) mod note_files;
 pub(crate) mod note_history;
-pub(crate) mod note_send;
 pub(crate) mod notes;
 mod note_editor;
 pub(crate) mod note_mention;
@@ -19,7 +19,6 @@ pub(crate) mod note_orders;
 mod note_text;
 pub(crate) mod notes_screen;
 mod notes_view;
-mod tasks_screen;
 pub(crate) mod model;
 mod process;
 pub(crate) mod branch;
@@ -31,10 +30,9 @@ mod settings;
 pub(crate) mod state;
 pub(crate) mod style;
 pub(crate) mod text;
-pub(crate) mod todo;
-pub(crate) mod today;
 mod tree;
 pub(crate) mod usage_panel;
+mod waiting;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -61,12 +59,14 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     app.sidebar
         .update_hover_previews(ctx.input(|input| input.pointer.hover_pos()));
 
-    app.settle_todos();
-    app.sidebar.today_waiting = today::waiting(app).len();
     if let Some(action) = tree::show(ui, &mut app.sidebar, &published.geometry.objects) {
         app.highlighted_metric = None;
         app.selected_container = None;
-        app.select_node(&action.object_id);
+        if action.kind == model::SidebarNodeKind::Waiting {
+            app.open_next_waiting();
+        } else {
+            app.select_node(&action.object_id);
+        }
     }
 
     note_history::render(app, &ctx);
@@ -75,13 +75,11 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.serve_notes(&ctx, model::USER_ROOT_ID);
         return;
     }
-    if meeting::show(app, ui) || today::show(app, ui) || tasks_screen::show(app, ui) {
+    if meeting::show(app, ui) {
         return;
     }
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
-        if let Some(link) = process::show_user(ui, &mut app.sidebar) {
-            app.open_session(&link);
-        }
+        process::show_user(ui, &mut app.sidebar);
         app.serve_notes(&ctx, model::USER_ROOT_ID);
         return;
     }
@@ -161,10 +159,6 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.append_agent_chat(&target.id, text, "pause", Vec::new());
     }
     match action.usage {
-        Some(usage_panel::Press::Today) => {
-            app.select_node(model::TODAY_ID);
-            app.sidebar.pinned = true;
-        }
         Some(usage_panel::Press::Limit) => app.open_settings(super::settings_window::Section::Agents),
         Some(usage_panel::Press::NewSession) => app.sidebar.start_session(&target.id),
         None => {}
@@ -294,13 +288,6 @@ impl PolygramApp {
                 }
             }
             Some(notes::Asked::History { note }) => self.open_note_history(note),
-            Some(notes::Asked::Send { note, only }) => self.send_note_to_poly(&note, only),
-            Some(notes::Asked::Accept(todo)) => self.accept_todo(&todo),
-            Some(notes::Asked::Work { link, answer }) => {
-                self.open_session(&link);
-                self.sidebar.pinned = true;
-                self.sidebar.focus_composer = answer;
-            }
             Some(notes::Asked::Follow { link, note }) => self.follow_link(ctx, link, node, note.as_deref()),
             None => {}
         }
@@ -474,15 +461,8 @@ fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     app.sidebar
         .node_configs
         .retain(|id, _| live_objects.contains(id.as_str()));
-    app.sidebar
-        .todos
-        .retain(|id, _| model::is_root_id(id) || live_objects.contains(id.as_str()));
     let meetings = &app.sidebar.meetings;
     app.sidebar.unread.retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()) || meetings.contains_key(id));
-    if app.sidebar.tab != state::Tab::Chat {
-        let names = published.geometry.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
-        app.sidebar.node_names = names.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect();
-    }
     if app
         .sidebar
         .outgoing_target

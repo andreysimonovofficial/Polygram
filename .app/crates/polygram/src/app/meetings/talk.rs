@@ -1,6 +1,6 @@
 //! Слова, которыми Polygram ведёт Совещание: что слышит участник и как понят ответ ведущего.
 
-use super::{approve, Line, LineKind, Part};
+use super::{Line, LineKind, Part};
 
 /// Столько знаков прежнего разговора получает участник, который его не слышал.
 const TALK_LIMIT: usize = 30_000;
@@ -32,8 +32,6 @@ pub(super) struct Turn<'a> {
     /// Кому ведущий может дать слово.
     pub choice: Vec<&'a Person>,
     pub left: usize,
-    /// Кому итог может дать задачу.
-    pub workers: Vec<(String, String)>,
     pub call: bool,
     /// Первая реплика в звонке: участник представляется.
     pub introduce: bool,
@@ -101,17 +99,17 @@ pub(super) fn prompt(turn: &Turn) -> String {
                  Последней строкой напиши ровно «{WORD} #номер».\n\
                  2. Просьба выполнена, участники повторяются или не хватает того, что может дать только человек или подключение: подведи итог, нового круга не начинай. {}\n\
                  Осталось ответов: {}. Слово можно дать:\n{}",
-                summary_rules(turn),
+                summary_rules(),
                 turn.left,
                 choice.join("\n")
             ));
         }
-        Part::Sum => text.push_str(&format!("Обсуждение закончено, подведи итог. {}", summary_rules(turn))),
+        Part::Sum => text.push_str(&format!("Обсуждение закончено, подведи итог. {}", summary_rules())),
     }
     if turn.call {
         text.push_str(
             "\n\nИдёт голосовой звонок, твои слова прозвучат вслух: одна-три короткие живые фразы, без списков, разметки, \
-             ссылок и номеров узлов. Строки «ЗАДАЧА:» вслух не звучат, поэтому в итоге они нужны и здесь.",
+             ссылок и номеров узлов.",
         );
     }
     if turn.introduce {
@@ -124,13 +122,12 @@ pub(super) fn prompt(turn: &Turn) -> String {
     text
 }
 
-fn summary_rules(turn: &Turn) -> String {
-    let words = format!(
+fn summary_rules() -> String {
+    format!(
         "Первой строкой напиши ровно «{SUMMARY}», дальше коротко: что предлагаем, на каких данных это стоит, кто что сделает и к какому сроку, \
          в чём разошлись, чего не хватает и чьего ответа ждём. Чего нет, не упоминай: без «никто не возражает». Это предложение, а не решение: не пиши «решили», «утвердили», «договорились», пока человек \
          сам не утвердил это в разговоре. Закончи вопросом, утверждает ли он предложение. Не приписывай участникам того, чего они не говорили."
-    );
-    words + &approve::rules(&turn.workers)
+    )
 }
 
 fn transcript(lines: &[&Line], turn: &Turn) -> String {
@@ -143,8 +140,7 @@ fn transcript(lines: &[&Line], turn: &Turn) -> String {
             LineKind::Failed => continue,
             LineKind::Summary => {
                 let state = if line.approved.is_empty() { "предложение, ещё не утверждено".to_owned() } else { format!("утвердил {}", line.approved) };
-                let tasks: String = line.tasks.iter().map(|task| format!("\nЗадача для «{}»: {}. {}", task.name, task.title, task.due)).collect();
-                format!("{}, итог ({state}): {}{tasks}", line.name, line.text)
+                format!("{}, итог ({state}): {}", line.name, line.text)
             }
             LineKind::Speech => match person(&line.to) {
                 Some(to) => format!("{} (вопрос только к «{}»): {}", line.name, to.name, line.text),
@@ -171,7 +167,7 @@ pub(super) fn visible(text: &str) -> String {
     let service = |line: &str| {
         let line = line.trim().trim_matches(['*', '#', '`', '«', '»', ':', ' ']).to_uppercase();
         // Последнее слово ещё пишется: «СЛО» — это начало команды.
-        !line.is_empty() && (WORD.starts_with(&line) || SUMMARY.starts_with(&line) || line.starts_with(WORD) || "ЗАДАЧА:".starts_with(&line) || approve::is_task_line(&line))
+        !line.is_empty() && (WORD.starts_with(&line) || SUMMARY.starts_with(&line) || line.starts_with(WORD))
     };
     let shown: Vec<&str> = text.trim().lines().filter(|line| !service(line)).map(|line| line.split(WORD).next().unwrap_or("")).collect();
     shown.join("\n").trim().to_owned()
@@ -213,8 +209,7 @@ pub(super) fn lead(text: &str, choice: &[&Person]) -> Lead {
     // Команда к тому, кого в Совещании нет, человеку не видна.
     let shown: Vec<&str> = rest.lines().filter(|line| !line.contains(WORD)).collect();
     let shown = shown.join("\n").trim().to_owned();
-    // Поручения бывают только в итоге.
-    if summary || marked.is_some() || text.lines().any(approve::is_task_line) { Lead::Summary(shown) } else { Lead::Unclear(shown) }
+    if summary || marked.is_some() { Lead::Summary(shown) } else { Lead::Unclear(shown) }
 }
 
 /// Модель иногда подписывает реплику своим именем, а оно уже стоит над ней.

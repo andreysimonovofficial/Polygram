@@ -16,6 +16,17 @@ use super::{
 use crate::app::{chat_actions::attachment, open_path::is_network, PolygramApp};
 
 const ROW: f32 = 42.0;
+/// Более длинную заметку агент дочитывает сам.
+const INSIDE: usize = 20_000;
+
+impl PolygramApp {
+    /// Заметка или цитата из неё для сообщения в чате.
+    pub(crate) fn note_widget(&self, id: &str, quote: Option<&str>) -> Option<ChatWidget> {
+        let note = self.sidebar.notes.get(id)?;
+        let text = quote.unwrap_or(&note.text);
+        Some(ChatWidget::Note { id: id.to_owned(), title: note.name(), text: text.chars().take(INSIDE).collect(), quote: quote.is_some() })
+    }
+}
 
 /// Открытое окно вложений.
 pub enum Attach {

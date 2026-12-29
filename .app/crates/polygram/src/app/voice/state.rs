@@ -65,7 +65,6 @@ pub struct VoiceState {
     pub(super) pending_events: Vec<VoiceMessageEvent>,
     pub(super) events_path: PathBuf,
     pub(super) requests_path: PathBuf,
-    notes_revision: u64,
 }
 
 impl Default for VoiceState {
@@ -120,7 +119,6 @@ impl Default for VoiceState {
             pending_events: Vec::new(),
             events_path: PathBuf::from("logs/poly-events"),
             requests_path: PathBuf::from("logs/poly-requests"),
-            notes_revision: 0,
         }
     }
 }
@@ -136,19 +134,6 @@ impl VoiceState {
     pub(crate) fn stop_choosing_hotkey(&mut self) {
         if self.quick.choosing {
             self.quick.choose(false);
-        }
-    }
-
-    pub(crate) fn mark_notes_changed(&mut self) {
-        self.notes_revision = self.notes_revision.saturating_add(1);
-    }
-
-    pub(crate) fn consume_notes_change(&mut self) -> bool {
-        if self.notes_revision == 0 {
-            false
-        } else {
-            self.notes_revision = 0;
-            true
         }
     }
 

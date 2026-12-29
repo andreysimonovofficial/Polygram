@@ -8,7 +8,7 @@ use polygram_core::ObjectGeom;
 
 use crate::app::{controls, guide};
 use super::{
-    model::{SidebarNode, SidebarNodeKind, NOTES_ID, TASKS_ID, TODAY_ID, build_tree, flatten_visible},
+    model::{SidebarNode, SidebarNodeKind, NOTES_ID, build_tree, flatten_visible},
     state::SidebarState,
     style, text,
 };
@@ -66,16 +66,12 @@ pub fn show(ui: &mut Ui, state: &mut SidebarState, objects: &[ObjectGeom]) -> Op
                         })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            // Число показывает, сколько ждёт человека.
-                            let count = |count: usize| if count > 0 { count.to_string() } else { String::new() };
-                            for (id, icon, name, waits) in [
-                                (TODAY_ID, "sun", "Сегодня", count(state.today_waiting)),
-                                (NOTES_ID, "notebook-pen", "Заметки", String::new()),
-                                (TASKS_ID, "list-checks", "Задачи", count(state.today_waiting)),
-                            ] {
-                                if line(ui, state, state.shows(id), icon, name, &waits) {
-                                    action = Some(TreeAction { object_id: id.to_owned(), kind: SidebarNodeKind::Screen });
-                                }
+                            let waits = state.waiting().len();
+                            if waits > 0 && line(ui, state, false, "bell", "Ждут Вас", &waits.to_string()) {
+                                action = Some(TreeAction { object_id: String::new(), kind: SidebarNodeKind::Waiting });
+                            }
+                            if line(ui, state, state.shows(NOTES_ID), "notebook-pen", "Заметки", "") {
+                                action = Some(TreeAction { object_id: NOTES_ID.to_owned(), kind: SidebarNodeKind::Screen });
                             }
                             ui.add_space(8.0);
                             // Совещания стоят над древом: они не входят в иерархию.
