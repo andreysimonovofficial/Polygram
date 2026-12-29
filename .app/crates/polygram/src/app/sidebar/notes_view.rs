@@ -177,7 +177,7 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
         if back.is_some_and(|label| controls::button(ui, Some(Lucide::ArrowLeft), label).clicked()) {
             notes.open = None;
         }
-        if controls::icon(ui, Lucide::AtSign, "Отметить отдел, процесс или показатель. То же самое делает знак «@»").clicked() {
+        if controls::icon(ui, Lucide::AtSign, "Поставить дату или отметить отдел, процесс, показатель. То же самое делает знак «@»").clicked() {
             let mut text = note.text.clone();
             note_editor::begin_mention(ui.ctx(), text_id(&id), &mut text);
             notes.write(&id, text);
@@ -220,7 +220,7 @@ pub(super) fn article(ui: &mut Ui, state: &mut SidebarState, notes: &mut Notes, 
     ui.add_space(8.0);
     egui::ScrollArea::vertical().id_salt(("note", &id)).auto_shrink([false, false]).show(ui, |ui| {
         let focus = std::mem::take(&mut notes.focus);
-        let hint = "Просто пишите. Знак «@» выбирает отдел, процесс или показатель, «## » делает заголовок.";
+        let hint = "Просто пишите. Знак «@» ставит дату или выбирает отдел, процесс, показатель, «## » делает заголовок.";
         if let Some(text) = text_field(ui, state, notes, &id, &note.text, focus, hint) {
             notes.write(&id, text);
         }

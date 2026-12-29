@@ -39,6 +39,7 @@ mod keys;
 mod log;
 mod log_panel;
 mod lost_map;
+mod calendar;
 mod poly_helper;
 mod poly_memory;
 mod map_settings;

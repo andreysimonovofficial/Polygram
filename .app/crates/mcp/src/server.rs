@@ -388,7 +388,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Создать заметку или изменить её по note_id. Текст в Markdown: сразу суть, без повтора названия, абзацы и разделы (## Раздел) через одну пустую строку, списки через «- » без пустых строк между пунктами. Ссылка на другую заметку — [[Название]]. append=true дописывает в конец."
+        description = "Создать заметку или изменить её по note_id. Текст в Markdown: сразу суть, без повтора названия, абзацы и разделы (## Раздел) через одну пустую строку, списки через «- » без пустых строк между пунктами. Ссылка на другую заметку — [[Название]]. Дату ставь отметкой: [@29 декабря](polygram:date/2026-12-29), несколько дней — [@28–30 декабря](polygram:date/2026-12-28..2026-12-30). append=true дописывает в конец."
     )]
     fn write_note(&self, Parameters(args): Parameters<WriteNoteArgs>) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("write_note", serde_json::to_value(args).unwrap_or_default()))

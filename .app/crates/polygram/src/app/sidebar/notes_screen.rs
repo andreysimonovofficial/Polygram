@@ -7,13 +7,14 @@ use egui_lucide::Lucide;
 use super::{
     day::day_line,
     model::{NOTES_ID, USER_ROOT_ID},
+    note_dates::{say, Term},
     notes::{Asked, Notes},
     notes_view::{article, notice, part, place, row},
     process::{header_button, HEADER},
     state::SidebarState,
     style,
 };
-use crate::app::{controls, PolygramApp};
+use crate::app::{calendar::Span, controls, PolygramApp};
 
 const ROW: f32 = 46.0;
 /// Уже этой ширины список и заметка показываются по очереди.
@@ -54,11 +55,91 @@ fn filter(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     }
 }
 
+/// Строки заметок с датами, собранные по дням.
+fn dates(ui: &mut Ui, notes: &mut Notes, ids: &[String]) {
+    let today = Local::now().date_naive();
+    ui.horizontal_wrapped(|ui| {
+        for (term, name) in Term::ALL {
+            let own = notes.own_term.filter(|_| term == Term::Own).map(|own| say(own, today));
+            if controls::tab(ui, own.as_deref().unwrap_or(name), notes.term == term) {
+                notes.picking = (term == Term::Own && notes.picking.is_none()).then(Span::default);
+                notes.term = term;
+            }
+        }
+    });
+    if let Some(mut span) = notes.picking.take() {
+        ui.add_space(8.0);
+        let chosen = span.ui(ui, notes.own_term, today);
+        let done = chosen.is_some_and(|(_, done)| done);
+        notes.own_term = chosen.map(|(own, _)| own).or(notes.own_term);
+        notes.picking = (!done).then_some(span);
+    }
+    ui.add_space(8.0);
+    let (term, own) = (notes.term, notes.own_term);
+    if term == Term::Own && own.is_none() {
+        return;
+    }
+    let shown: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let all = notes.dated().filter(|(_, id)| shown.contains(id));
+    let found: Vec<_> = term.choose(own, today, all).into_iter().map(|(dated, id)| (dated.clone(), id.to_owned())).collect();
+    if found.is_empty() {
+        let text = "На этот срок дат нет. Дату в заметке ставит знак «@».";
+        ui.add(Label::new(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_DIM)).wrap());
+        return;
+    }
+    let mut lines = Vec::new();
+    let mut last = String::new();
+    for (index, (dated, _)) in found.iter().enumerate() {
+        let (from, to) = dated.dates;
+        let day = match () {
+            () if to < today => format!("{}, прошло", day_line(from, today)),
+            () if from < today => "Идёт сейчас".to_owned(),
+            () => day_line(from, today),
+        };
+        if day != last {
+            lines.push(Err(day.clone()));
+            last = day;
+        }
+        lines.push(Ok(index));
+    }
+    let mut opened = None;
+    ui.spacing_mut().item_spacing.y = 4.0;
+    ScrollArea::vertical().id_salt("notes_dates").auto_shrink([false, false]).show_rows(ui, ROW, lines.len(), |ui, range| {
+        for line in &lines[range] {
+            match line {
+                Err(day) => day_title(ui, day),
+                Ok(index) => {
+                    let (dated, id) = &found[*index];
+                    let Some(note) = notes.get(id) else { continue };
+                    let name = note.name();
+                    let several = (dated.dates.0 != dated.dates.1).then(|| say(dated.dates, today));
+                    let (title, below) = if dated.line.is_empty() || dated.line == name { (name, String::new()) } else { (dated.line.clone(), name) };
+                    let below = [several, Some(below)].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" / ");
+                    if row(ui, ROW, &title, &below, notes.open.as_ref() == Some(id)) {
+                        opened = Some(id.clone());
+                    }
+                }
+            }
+        }
+    });
+    if let Some(id) = opened {
+        notes.show(&id);
+    }
+}
+
+fn day_title(ui: &mut Ui, day: &str) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::hover());
+    ui.painter().text(rect.left_bottom() + Vec2::new(8.0, -8.0), Align2::LEFT_BOTTOM, day, style::medium(12.0), style::TEXT_MUTED);
+}
+
 fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     super::notes_view::search_and_new(ui, notes, USER_ROOT_ID);
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         filter(ui, state, notes);
+        if controls::toggle(ui, Lucide::CalendarDays, "Заметки по датам", notes.by_dates).clicked() {
+            notes.by_dates ^= true;
+        }
         if controls::button(ui, Some(Lucide::Trash), "Удалённые").on_hover_text("Удалённые заметки можно вернуть").clicked() {
             notes.asked = Some(Asked::History { note: None });
         }
@@ -68,6 +149,10 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
     if let Some(mark) = notes.filter.clone() {
         let with = notes.marked().get(&mark).cloned().unwrap_or_default();
         ids.retain(|id| with.contains(id));
+    }
+    if notes.by_dates {
+        dates(ui, notes, &ids);
+        return;
     }
     if ids.is_empty() {
         let all = notes.query.trim().is_empty() && notes.filter.is_none();
@@ -93,8 +178,7 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes) {
         for line in &lines[range] {
             match line {
                 Line::Day(date) => {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::hover());
-                    ui.painter().text(rect.left_bottom() + Vec2::new(8.0, -8.0), Align2::LEFT_BOTTOM, day_line(*date, today), style::medium(12.0), style::TEXT_MUTED);
+                    day_title(ui, &day_line(*date, today));
                 }
                 Line::Note(id) => {
                     let Some(note) = notes.get(id) else { continue };
@@ -249,7 +333,7 @@ mod tests {
             }
             let mut output = context.run_ui(input, |ui| assert!(show(&mut app, ui)));
             output.textures_delta.clear();
-            if let Some(pos) = labelled(&output, "Отметить отдел") {
+            if let Some(pos) = labelled(&output, "Поставить дату или") {
                 mark = Some(pos);
             }
             let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {

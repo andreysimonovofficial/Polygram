@@ -10,6 +10,7 @@ mod evidence;
 pub(crate) mod markdown;
 pub(crate) mod meeting;
 mod mention;
+pub(crate) mod note_dates;
 pub(crate) mod note_files;
 pub(crate) mod note_history;
 pub(crate) mod notes;

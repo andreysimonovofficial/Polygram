@@ -10,8 +10,8 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{markdown::Link, model::USER_ROOT_ID, note_files::{file_name, Names, NoteFiles, Vault, ATTACHMENTS}, note_orders};
-use crate::app::id::unique_id;
+use super::{markdown::Link, model::USER_ROOT_ID, note_dates::{self, Dated, Dates, Term}, note_files::{file_name, Names, NoteFiles, Vault, ATTACHMENTS}, note_orders};
+use crate::app::{calendar::Span, id::unique_id};
 
 /// Заметка, которой не дали названия, показывается по первой строке.
 pub const UNTITLED: &str = "Без названия";
@@ -66,11 +66,12 @@ struct Index {
     marked: BTreeMap<String, Vec<String>>,
 }
 
-/// Отметки одной заметки. Разбор текста дорог, поэтому при наборе читается только изменившаяся заметка.
+/// Отметки и даты одной заметки. Разбор текста дорог, поэтому при наборе читается только изменившаяся заметка.
 struct Marks {
     changed: DateTime<Utc>,
     size: usize,
     marks: Vec<String>,
+    dates: Vec<Dated>,
 }
 
 #[derive(Default)]
@@ -84,6 +85,12 @@ pub struct Notes {
     pub(super) query: String,
     /// Показать только заметки с этой отметкой.
     pub(super) filter: Option<String>,
+    /// Список собран по датам из текста.
+    pub(super) by_dates: bool,
+    pub(super) term: Term,
+    /// Свой срок и его открытый календарь.
+    pub(super) own_term: Option<Dates>,
+    pub(super) picking: Option<Span>,
     /// Поставить курсор в текст открытой заметки.
     pub(super) focus: bool,
     pub(super) title_input: String,
@@ -310,7 +317,7 @@ impl Notes {
         self.index.linked_from = linked_from;
         self.marks.retain(|id, _| self.items.contains_key(id));
         for (id, note) in &self.items {
-            let read = || Marks { changed: note.changed, size: note.text.len(), marks: note_orders::marked(&note.text) };
+            let read = || Marks { changed: note.changed, size: note.text.len(), marks: note_orders::marked(&note.text), dates: note_dates::dated(&note.text) };
             let known = self.marks.entry(id.clone()).or_insert_with(read);
             if known.changed != note.changed || known.size != note.text.len() {
                 *known = read();
@@ -325,6 +332,12 @@ impl Notes {
     pub fn marked(&mut self) -> &BTreeMap<String, Vec<String>> {
         self.refresh();
         &self.index.marked
+    }
+
+    /// Строки с датами и заметки, где они стоят.
+    pub(super) fn dated(&mut self) -> impl Iterator<Item = (&Dated, &str)> {
+        self.refresh();
+        self.marks.iter().flat_map(|(id, marks)| marks.dates.iter().map(move |dated| (dated, id.as_str())))
     }
 
     /// Узел или показатель переименовали: в заметках его отметка называется так же.

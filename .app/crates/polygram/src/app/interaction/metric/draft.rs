@@ -1,6 +1,7 @@
 //! Черновик показателя: то, что человек видит в окне, и значение, которое из этого получится.
 
 use egui_lucide::Lucide;
+use crate::app::calendar::DAYS;
 use crate::app::controls;
 use chrono::{DateTime, NaiveTime, Timelike, Utc};
 use egui::{vec2, Ui};
@@ -15,7 +16,7 @@ use polygram_core::{
 use super::{
     kinds::{metric_kind_icon, parse_metric_value},
     kit::{heading, note, row},
-    moment::{clock, show_date, show_time, Moment, DAYS},
+    moment::{clock, show_date, show_time, Moment},
 };
 use crate::app::sidebar::style;
 

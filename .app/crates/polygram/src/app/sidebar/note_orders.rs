@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use super::{
     catalog::plain_name,
+    note_dates,
     note_text::{self, Line, Role, MENTION},
 };
 
@@ -14,9 +15,17 @@ pub fn mark(id: &str, name: &str) -> String {
     format!("[@{}]({MENTION}{id})", plain_name(name))
 }
 
-fn mentions(line: &Line) -> impl Iterator<Item = (Range<usize>, &str)> {
+pub(super) fn mentions(line: &Line) -> impl Iterator<Item = (Range<usize>, &str)> {
     let targets = line.pieces.iter().filter_map(|piece| if let Role::Mention(id) = &piece.role { Some(id.as_str()) } else { None });
     note_text::atoms(line).into_iter().zip(targets)
+}
+
+/// Отметка, которая начинается с этого места.
+pub(super) fn mention_at(text: &str, start: usize) -> Option<(Range<usize>, String)> {
+    let lines = note_text::parse(text);
+    let line = lines.get(note_text::line_at(&lines, start))?;
+    let found = mentions(line).find(|(range, _)| range.start == start).map(|(range, id)| (range, id.to_owned()));
+    found
 }
 
 /// Видимый текст строки без знаков разметки.
@@ -31,7 +40,8 @@ pub fn marked(text: &str) -> Vec<String> {
         return Vec::new();
     }
     let lines = note_text::parse(text);
-    let mut found: Vec<String> = lines.iter().flat_map(|line| mentions(line).map(|(_, id)| id.split('/').next().unwrap_or(id).to_owned())).collect();
+    let ids = lines.iter().flat_map(mentions).map(|(_, id)| id).filter(|id| !note_dates::is_date(id));
+    let mut found: Vec<String> = ids.map(|id| id.split('/').next().unwrap_or(id).to_owned()).collect();
     found.sort();
     found.dedup();
     found

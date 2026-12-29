@@ -1,19 +1,12 @@
 //! Выбор даты и времени: словами («завтра в 9»), кнопками или по календарю.
 
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
-use egui::{vec2, Sense, Ui};
-use egui_lucide::Lucide;
-use polygram_canvas::modal::MODAL_TEXT_MUTED;
+use egui::{vec2, Ui};
 
 use super::kit::{note, row};
-use crate::app::controls;
-use crate::app::sidebar::style;
+use crate::app::{calendar, controls};
+use crate::app::sidebar::{day::MONTHS, style};
 
-const MONTHS: [&str; 12] =
-    ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-const MONTH_TITLES: [&str; 12] =
-    ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
-pub const DAYS: [&str; 7] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const DAY_STEMS: [&str; 7] = ["понедельник", "вторник", "сред", "четверг", "пятниц", "суббот", "воскресен"];
 
 /// Выбранный момент и то, что человек сейчас печатает.
@@ -101,47 +94,8 @@ impl Moment {
     }
 
     fn calendar(&mut self, ui: &mut Ui, today: NaiveDate) {
-        const CELL: egui::Vec2 = vec2(38.0, controls::HEIGHT);
-        let first = self.month.unwrap_or_else(|| self.date.unwrap_or(today)).with_day(1).unwrap_or(today);
-        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        ui.horizontal(|ui| {
-            let title = format!("{} {}", MONTH_TITLES[first.month0() as usize], first.year());
-            let (rect, _) = ui.allocate_exact_size(vec2(CELL.x * 7.0 + 4.0 * 5.0 - 2.0 * 32.0, 32.0), Sense::hover());
-            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, title, style::semibold(14.0), egui::Color32::WHITE);
-            for (icon, next, name) in [(Lucide::ChevronLeft, false, "Предыдущий месяц"), (Lucide::ChevronRight, true, "Следующий месяц")] {
-                let button = controls::icon(ui, icon, name);
-                if button.clicked() {
-                    self.month = if next { first.checked_add_months(Months::new(1)) } else { first.checked_sub_months(Months::new(1)) };
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            for day in DAYS {
-                let (rect, _) = ui.allocate_exact_size(vec2(CELL.x, 20.0), Sense::hover());
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, day, style::regular(12.0), MODAL_TEXT_MUTED);
-            }
-        });
-        let shift = first.weekday().num_days_from_monday() as usize;
-        let days = first.checked_add_months(Months::new(1)).map_or(31, |next| (next - first).num_days()) as usize;
-        // Шесть недель всегда: окно не прыгает при листании.
-        for week in 0..6_usize {
-            ui.horizontal(|ui| {
-                for column in 0..7 {
-                    let Some(day) = (week * 7 + column + 1).checked_sub(shift).filter(|day| (1..=days).contains(day)) else {
-                        ui.allocate_exact_size(CELL, Sense::hover());
-                        continue;
-                    };
-                    let date = first + Days::new(day as u64 - 1);
-                    let cell = controls::day(ui, &day.to_string(), self.date == Some(date), CELL);
-                    if date == today && self.date != Some(date) {
-                        let dot = cell.rect.center_bottom() - vec2(0.0, 5.0);
-                        ui.painter().circle_filled(dot, 1.5, egui::Color32::WHITE);
-                    }
-                    if cell.clicked() {
-                        self.set_date(date);
-                    }
-                }
-            });
+        if let Some(date) = calendar::month(ui, &mut self.month, self.date.map(|date| (date, date)), today) {
+            self.set_date(date);
         }
     }
 }

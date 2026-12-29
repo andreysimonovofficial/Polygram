@@ -12,7 +12,7 @@ use egui_lucide::Lucide;
 use super::{
     catalog::Catalog,
     markdown::Link,
-    note_mention,
+    note_dates, note_mention,
     note_text::{self, Block, Insert, Line, Look, Paragraph, Role},
     style,
 };
@@ -70,7 +70,7 @@ const INSERT: [Item; 6] = [
 ];
 const GROUPS: [(&str, Lucide, &[Item]); 3] =
     [("Форматирование", Lucide::Type, &FORMAT), ("Абзац", Lucide::Pilcrow, &PARAGRAPH), ("Вставка", Lucide::Plus, &INSERT)];
-const MENTION: &str = "Отметить отдел, процесс, показатель";
+const MENTION: &str = "Поставить дату, отметить отдел, процесс, показатель";
 const PLAIN: [Item; 4] = [
     ("Вырезать", Lucide::Scissors, Command::Cut),
     ("Копировать", Lucide::Copy, Command::Copy),
@@ -218,7 +218,13 @@ fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, size: f32, 
             if matches!(line.block, Block::Image(_)) {
                 end.line_height = format.line_height;
             }
-            job.append(&text[piece.range.clone()], 0.0, format);
+            let mut shown = piece.range.clone();
+            if date_mark(&piece.role) {
+                // На месте «@» нарисован календарь.
+                job.append(&text[shown.start..shown.start + 1], 0.0, TextFormat { color: Color32::TRANSPARENT, ..format.clone() });
+                shown.start += 1;
+            }
+            job.append(&text[shown], 0.0, format);
         }
         if index + 1 < lines.len() {
             job.append("\n", 0.0, end);
@@ -228,6 +234,10 @@ fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, size: f32, 
         job.append("", 0.0, format(Look::default(), &Role::Text, &Block::Text, size));
     }
     job
+}
+
+fn date_mark(role: &Role) -> bool {
+    matches!(role, Role::Mention(mark) if note_dates::is_date(mark))
 }
 
 fn fit(size: Vec2, width: f32) -> Vec2 {
@@ -343,6 +353,13 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     let (left, right) = (origin.x, origin.x + response.rect.width());
     let mut checked = None;
     for (index, line) in known.iter().enumerate() {
+        for piece in line.pieces.iter().filter(|piece| date_mark(&piece.role)) {
+            let sign = starts[index] + text[line.range.start..piece.range.start].chars().count();
+            let (at, next) = (place(sign), place(sign + 1));
+            if clip.intersects(at) {
+                style::paint_icon(ui, Rect::from_center_size(egui::pos2((at.left() + next.left()) / 2.0 - 1.0, at.center().y), Vec2::splat(size * 0.85)), "calendar", style::TEXT);
+            }
+        }
         if matches!(line.block, Block::Text | Block::Heading(_) | Block::Number | Block::Table) {
             continue;
         }
@@ -413,8 +430,17 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         let local = pointer - origin;
         // Пустое место справа от строки — не ссылка.
         let inside = local.y >= from.top() && local.y <= to.bottom() && (from.top() != to.top() || (from.left()..=to.right()).contains(&local.x));
-        (inside && (open || matches!(piece.role, Role::Mention(_)))).then(|| piece.role.clone())
+        (inside && (open || matches!(piece.role, Role::Mention(_)))).then(|| (piece.role.clone(), line, at))
     });
+    let pressed = pressed.map(|(role, line, at)| (role, note_text::atoms(line).into_iter().find(|atom| atom.start <= at && at <= atom.end).map_or(at, |atom| atom.start)));
+    if let Some(start) = note_dates::opened(&ctx, id).filter(|start| text.is_char_boundary(*start)) {
+        let chip = place(text[..start].chars().count());
+        if note_dates::show(ui, id, text, chip, chrono::Local::now().date_naive()) {
+            select(&ctx, id, text, &(start..start));
+            result.changed = true;
+            return result;
+        }
+    }
     if menu.is_none() {
         let caret = after.as_ref().map_or(Rect::NOTHING, |range| place(text[..range.start].chars().count()));
         if let Some(at) = note_mention::show(ui, id, text, after.as_ref(), response.has_focus(), caret, catalog) {
@@ -425,7 +451,7 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         }
     }
 
-    if let Some(role) = pressed {
+    if let Some((role, start)) = pressed {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
         let target = match &role {
             Role::Link(Link::Url(target) | Link::File(target) | Link::Note(target)) => target.clone(),
@@ -436,6 +462,7 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         if response.clicked() {
             match role {
                 Role::Link(link) => result.link = Some(link),
+                Role::Mention(mark) if note_dates::of_mark(&mark).is_some() => note_dates::open(&ctx, id, start),
                 Role::Mention(id) => result.mention = Some(id),
                 _ => {}
             }
@@ -730,5 +757,22 @@ mod tests {
         assert!(page.text.contains("- [x] дело"), "{}", page.text);
         page.click(egui::pos2(20.0, 55.0), egui::PointerButton::Primary);
         assert_eq!(page.output.mention.as_deref(), Some("370"));
+    }
+
+    #[test]
+    fn a_date_is_typed_after_the_sign_and_changed_in_the_calendar() {
+        let mut page = Page::new("Эфир ");
+        page.write("@1.1.2027");
+        page.key(Key::Enter);
+        assert_eq!(page.text.trim_end(), "Эфир [@1 января 2027](polygram:date/2027-01-01)");
+        page.click(egui::pos2(70.0, 11.0), egui::PointerButton::Primary);
+        // Первый кадр окна только измеряет его.
+        page.frame(Vec::new());
+        page.frame(Vec::new());
+        assert!(page.output.mention.is_none() && page.found.iter().any(|text| text == "Январь 2027"), "{:?}", page.found);
+        assert!(page.found.iter().any(|text| text.starts_with("Один день")));
+        page.key(Key::Escape);
+        page.frame(Vec::new());
+        assert!(!page.found.iter().any(|text| text == "Январь 2027"));
     }
 }

@@ -6,7 +6,7 @@ use egui::{Align2, CornerRadius, CursorIcon, Frame, Id, Key, Margin, Modifiers, 
 
 use super::{
     catalog::{Catalog, Target, TargetKind},
-    note_orders, style, text,
+    note_dates::{self, Offer}, note_orders, style, text,
 };
 
 const COLUMN: f32 = 250.0;
@@ -55,6 +55,18 @@ fn groups<'a>(catalog: &'a Catalog, query: &str) -> [(&'static str, usize, Vec<&
     })
 }
 
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// Ставит выбранную дату, а для «Выбрать дату» открывает её календарь.
+fn put_date(ctx: &egui::Context, id: Id, text: &mut String, place: Range<usize>, offer: &Offer) -> usize {
+    if offer.pick {
+        note_dates::open(ctx, id, place.start);
+    }
+    put(text, place, &note_dates::mark(offer.dates, today()))
+}
+
 /// Клавиши открытого списка. Вызывается до поля текста, иначе Enter начал бы новую строку. Возвращает новое место курсора.
 pub(super) fn keys(ui: &Ui, id: Id, text: &mut String, cursor: &Range<usize>, catalog: &Catalog) -> Option<usize> {
     let (start, query) = typed(text, cursor.start).filter(|_| cursor.is_empty())?;
@@ -65,7 +77,9 @@ pub(super) fn keys(ui: &Ui, id: Id, text: &mut String, cursor: &Range<usize>, ca
     }
     let groups = groups(catalog, query);
     let items: Vec<&Target> = groups.iter().flat_map(|(_, _, found)| found.iter().copied()).collect();
-    if items.is_empty() {
+    let offers = note_dates::offers(query, today());
+    let count = offers.len() + items.len();
+    if count == 0 {
         return None;
     }
     if menu.query != query {
@@ -76,14 +90,14 @@ pub(super) fn keys(ui: &Ui, id: Id, text: &mut String, cursor: &Range<usize>, ca
     if pressed(Key::Escape) {
         menu.closed = Some(start);
     } else if pressed(Key::ArrowDown) {
-        menu.picked = (menu.picked + 1) % items.len();
+        menu.picked = (menu.picked + 1) % count;
         menu.moved = true;
     } else if pressed(Key::ArrowUp) {
-        menu.picked = (menu.picked + items.len() - 1) % items.len();
+        menu.picked = (menu.picked + count - 1) % count;
         menu.moved = true;
     } else if pressed(Key::Tab) {
-        let mut at = 0;
-        let mut starts = Vec::new();
+        let mut at = offers.len();
+        let mut starts = Vec::from_iter((at > 0).then_some(0));
         for (_, _, found) in &groups {
             starts.extend((!found.is_empty()).then_some(at));
             at += found.len();
@@ -91,7 +105,11 @@ pub(super) fn keys(ui: &Ui, id: Id, text: &mut String, cursor: &Range<usize>, ca
         menu.picked = starts.into_iter().find(|start| *start > menu.picked).unwrap_or(0);
         menu.moved = true;
     } else if pressed(Key::Enter) {
-        chosen = items.get(menu.picked).map(|target| note_orders::mark(&target.id, &target.name));
+        if let Some(offer) = offers.get(menu.picked) {
+            let place = start..cursor.start;
+            return Some(put_date(ui.ctx(), id, text, place, offer));
+        }
+        chosen = items.get(menu.picked - offers.len()).map(|target| note_orders::mark(&target.id, &target.name));
     }
     ui.data_mut(|data| data.insert_temp(menu_id, menu));
     chosen.map(|mark| put(text, start..cursor.start, &mark))
@@ -152,7 +170,9 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
         return None;
     }
     let groups = groups(catalog, query);
-    if groups.iter().all(|(_, _, found)| found.is_empty()) {
+    let offers = note_dates::offers(query, today());
+    let found = groups.iter().any(|(_, _, found)| !found.is_empty());
+    if !found && offers.is_empty() {
         return None;
     }
     if menu.query != query {
@@ -160,16 +180,27 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
     }
     let screen = ui.ctx().content_rect();
     let wide = screen.width() >= 3.0 * COLUMN + 40.0;
-    let columns = if wide { 3.0 } else { 1.0 };
-    let size = Vec2::new(columns * COLUMN + 24.0, HEIGHT + 48.0);
+    let columns = if wide && found { 3.0 } else { 1.0 };
+    let size = Vec2::new(columns * COLUMN + 24.0, if found { HEIGHT + 90.0 } else { 56.0 });
     let under = caret.bottom() + 8.0 + size.y <= screen.bottom();
     let pos = egui::pos2(caret.left().min(screen.right() - size.x - 8.0).max(8.0), if under { caret.bottom() + 8.0 } else { (caret.top() - 8.0 - size.y).max(8.0) });
     let moved = std::mem::take(&mut menu.moved);
     let mut chosen = None;
+    let mut dated = None;
     let area = egui::Area::new(menu_id).order(egui::Order::Foreground).fixed_pos(pos).constrain(false).show(ui.ctx(), |ui| {
         Frame::new().fill(style::PAUSE_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(8)).show(ui, |ui| {
             ui.set_width(columns * COLUMN + 6.0);
-            let mut offset = 0;
+            ui.horizontal_wrapped(|ui| {
+                for (index, offer) in offers.iter().enumerate() {
+                    if crate::app::controls::tab(ui, &offer.label, menu.picked == index) {
+                        dated = Some(offer.clone());
+                    }
+                }
+            });
+            if !found {
+                return;
+            }
+            let mut offset = offers.len();
             let mut starts = [0; 4];
             for (index, (_, _, found)) in groups.iter().enumerate() {
                 starts[index] = offset;
@@ -227,8 +258,13 @@ pub(super) fn show(ui: &Ui, id: Id, text: &mut String, cursor: Option<&Range<usi
     });
     menu.rect = Some(area.response.rect);
     ui.data_mut(|data| data.insert_temp(menu_id, menu));
+    if dated.is_some() || chosen.is_some() {
+        ui.data_mut(|data| data.remove::<Menu>(menu_id));
+    }
+    if let Some(offer) = dated {
+        return Some(put_date(ui.ctx(), id, text, start..at, &offer));
+    }
     let mark = chosen?;
-    ui.data_mut(|data| data.remove::<Menu>(menu_id));
     Some(put(text, start..at, &mark))
 }
 
