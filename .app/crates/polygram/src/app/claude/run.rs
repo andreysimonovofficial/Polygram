@@ -415,7 +415,10 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
     if let Some(budget) = request.budget {
         arguments.extend(["--max-budget-usd".to_owned(), argument(budget)]);
     }
-    if connections::given(&request.connections).is_empty() {
+    if connections::with_chrome(&request.connections) {
+        arguments.push("--chrome".to_owned());
+    }
+    if !connections::with_services(&request.connections) {
         // Личные подключения человека агенту не достаются. Выбранные проверяет та же проверка шага.
         arguments.push("--strict-mcp-config".to_owned());
     }

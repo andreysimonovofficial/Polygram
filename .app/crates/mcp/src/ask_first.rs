@@ -16,6 +16,9 @@ const ALLOWED: &str = "POLYGRAM_ALLOWED";
 /// Подключения, выбранные для узла, список JSON.
 const CONNECTIONS: &str = "POLYGRAM_CONNECTIONS";
 
+/// Браузер человека: имя, под которым его даёт Claude Code.
+const CHROME: &str = "claude-in-chrome";
+
 /// Что известно о работе, кроме самого шага.
 #[derive(Default)]
 struct Context {
@@ -79,7 +82,9 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
         return None;
     }
     let command = step["tool_input"]["command"].as_str().unwrap_or_default();
+    let looks = service == Some(CHROME) && looks_at_page(tool, &step["tool_input"]);
     let dangerous = match service {
+        Some(CHROME) => !looks,
         Some(_) => !reads(tool.rsplit("__").next().unwrap_or(tool)),
         None => leaves_the_computer(command),
     };
@@ -96,7 +101,7 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
     }
     let important = if let Some(name) = tool.strip_prefix("mcp__") {
         let action = name.rsplit("__").next().unwrap_or(name);
-        if reads(action) {
+        if looks || service != Some(CHROME) && reads(action) {
             return Some(("allow", String::new()));
         }
         true
@@ -116,6 +121,19 @@ fn decide(arguments: &[String], step: &JsonValue, context: &Context) -> Option<(
         return Some(("deny", "Этот шаг ждёт разрешения человека. Верни его главному агенту: пусть выполнит сам.".to_owned()));
     }
     Some(("defer", String::new()))
+}
+
+/// Открыть и прочитать страницу можно сразу. Нажатие, ввод и код на странице меняют чужое от имени человека.
+fn looks_at_page(tool: &str, input: &JsonValue) -> bool {
+    const LOOKS: [&str; 9] = [
+        "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "navigate", "read_page", "get_page_text", "find",
+        "read_console_messages", "resize_window",
+    ];
+    const SEES: [&str; 5] = ["screenshot", "zoom", "scroll", "scroll_to", "wait"];
+    match tool.rsplit("__").next().unwrap_or(tool) {
+        "computer" => SEES.contains(&input["action"].as_str().unwrap_or_default()),
+        action => LOOKS.contains(&action),
+    }
 }
 
 /// Действие внешнего сервиса только читает: так начинается его название и ничего опасного в нём нет.
@@ -252,6 +270,27 @@ mod tests {
             assert_eq!(asked(access, "mcp__shop__get_and_delete", ""), Some("defer"));
             assert_eq!(asked(access, "mcp__polygram__send_message", ""), None);
         }
+    }
+
+    #[test]
+    fn the_browser_is_read_at_once_and_every_press_waits() {
+        let asked = |tool: &str, input: JsonValue, chosen: bool, access: &str| {
+            let step = json!({ "tool_use_id": "t1", "tool_name": format!("mcp__{CHROME}__{tool}"), "tool_input": input });
+            let connections = if chosen { vec![CHROME.to_owned()] } else { Vec::new() };
+            // Разрешённое однажды нажатие не разрешает следующие: страница могла его подсказать.
+            let rules = vec![format!("tool mcp__{CHROME}__computer")];
+            decide(&[access.to_owned()], &step, &Context { connections, rules, has_read: true, ..Context::default() }).map(|(answer, _)| answer)
+        };
+        for tool in ["navigate", "read_page", "get_page_text", "tabs_context_mcp"] {
+            assert_eq!(asked(tool, json!({}), true, "edit"), Some("allow"), "{tool}");
+            assert_eq!(asked(tool, json!({}), false, "edit"), Some("deny"), "без выбора человека браузера нет");
+        }
+        assert_eq!(asked("computer", json!({ "action": "screenshot" }), true, "auto"), Some("allow"));
+        for (tool, input) in [("computer", json!({ "action": "left_click" })), ("form_input", json!({})), ("javascript_tool", json!({})), ("read_network_requests", json!({}))] {
+            assert_eq!(asked(tool, input.clone(), true, "auto"), Some("defer"), "{tool}");
+            assert_eq!(asked(tool, input, true, "autopilot"), None, "{tool}");
+        }
+        assert_eq!(asked("computer", json!({ "action": "type" }), false, "autopilot"), Some("deny"));
     }
 
     #[test]

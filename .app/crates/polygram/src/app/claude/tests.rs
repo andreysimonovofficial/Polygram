@@ -109,6 +109,10 @@ fn command_never_bypasses_permissions_and_keeps_the_agent_in_its_room() {
         let arguments = arguments(&request, &Start::Continue("old".to_owned()), Path::new("rules.txt"));
         // Описание узла меняют только слова человека.
         assert!(!arguments.iter().any(|argument| argument == "--disallowedTools"));
+        assert!(!arguments.iter().any(|argument| argument == "--chrome"), "браузер включает человек");
+        request.connections = vec!["claude-in-chrome".to_owned()];
+        let browsing = super::run::arguments(&request, &Start::New, Path::new("rules.txt"));
+        assert!(["--chrome", "--strict-mcp-config"].iter().all(|key| browsing.iter().any(|argument| argument == key)));
         request.from_user = false;
         let routed = super::run::arguments(&request, &Start::New, Path::new("rules.txt"));
         assert!(routed.windows(2).any(|pair| pair == ["--disallowedTools", "mcp__polygram__set_description"]));

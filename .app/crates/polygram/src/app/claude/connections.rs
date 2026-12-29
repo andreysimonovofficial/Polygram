@@ -18,6 +18,9 @@ pub(super) struct Connection {
     pub(super) ready: bool,
 }
 
+/// Chrome человека с расширением Claude. Claude Code подключает его сам, в списке `mcp list` его нет.
+const CHROME: &str = "claude-in-chrome";
+
 type Listed = Result<Vec<Connection>, String>;
 
 #[derive(Default)]
@@ -79,6 +82,16 @@ pub(super) fn given(chosen: &[String]) -> Vec<String> {
     chosen.iter().filter(|name| !leads_to_a_map(name)).map(|name| key(name)).collect()
 }
 
+/// Агенту дали браузер.
+pub(super) fn with_chrome(chosen: &[String]) -> bool {
+    chosen.iter().any(|name| name == CHROME)
+}
+
+/// Кроме браузера, выбран хотя бы один сервис.
+pub(super) fn with_services(chosen: &[String]) -> bool {
+    given(chosen).iter().any(|name| name != CHROME)
+}
+
 /// Строка списка: «имя: адрес - состояние».
 fn parse(text: &str) -> Vec<Connection> {
     text.lines()
@@ -96,6 +109,9 @@ pub(super) fn key(name: &str) -> String {
 }
 
 fn title(name: &str) -> &str {
+    if name == CHROME {
+        return "Браузер Chrome";
+    }
     name.strip_prefix("claude.ai ").unwrap_or(name)
 }
 
@@ -109,11 +125,12 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) 
     }
     design::muted(ui, &theme, "Подключения");
     let known = connections.known().cloned();
-    let mut shown: Vec<Connection> = link.connections.iter().map(|name| Connection { name: name.clone(), ready: true }).collect();
+    let mut shown: Vec<Connection> = link.connections.iter().filter(|name| *name != CHROME).map(|name| Connection { name: name.clone(), ready: true }).collect();
     if let Some(Ok(list)) = &known {
         shown.retain(|chosen| !list.iter().any(|other| other.name == chosen.name));
         shown.extend(list.iter().cloned());
     }
+    shown.insert(0, Connection { name: CHROME.to_owned(), ready: true });
     for connection in &shown {
         let mut on = link.connections.contains(&connection.name);
         let title = title(&connection.name);
@@ -124,6 +141,14 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, link: &mut ClaudeLink) 
                 link.connections.push(connection.name.clone());
             }
         }
+    }
+    if with_chrome(&link.connections) {
+        design::muted(
+            ui,
+            &theme,
+            "Агент открывает и читает страницы в Вашем Chrome, под Вашими входами. Каждое нажатие и ввод ждут «Разрешить». \
+             Нужны открытый Chrome и расширение Claude на компьютере, где работает агент.",
+        );
     }
     let about = match &known {
         Some(Err(error)) => error.as_str(),
@@ -166,6 +191,8 @@ mod tests {
         let ready: Vec<_> = list.iter().map(|connection| (connection.name.as_str(), connection.ready)).collect();
         assert_eq!(ready, [("claude.ai Buffer", true), ("claude.ai Figma", false)], "чужую карту выбрать нельзя");
         assert_eq!(given(&["claude.ai Polygram MCP".to_owned(), "claude.ai Buffer".to_owned()]), ["claude_ai_Buffer"]);
+        let chrome = [CHROME.to_owned()];
+        assert!(with_chrome(&chrome) && !with_services(&chrome) && with_services(&["claude.ai Buffer".to_owned()]));
         assert_eq!((key("claude.ai Buffer"), title("claude.ai Buffer")), ("claude_ai_Buffer".to_owned(), "Buffer"));
     }
 }

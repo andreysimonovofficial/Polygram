@@ -85,7 +85,9 @@ impl Step {
             let action = parts.next().unwrap_or_default();
             // Подключения аккаунта могут называться длинным номером: человеку он ничего не говорит.
             let place = if service.len() > 30 { String::new() } else { format!(" в {service}") };
-            let title = if action.contains("post") && action.contains("create") {
+            let title = if self.name.starts_with("mcp__claude-in-chrome__") {
+                "Нажать, ввести или выполнить действие на странице в Chrome.".to_owned()
+            } else if action.contains("post") && action.contains("create") {
                 format!("Опубликовать пост{place}.")
             } else if action.contains("send") {
                 format!("Отправить сообщение{place}.")
