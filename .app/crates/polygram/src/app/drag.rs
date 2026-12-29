@@ -312,6 +312,8 @@ impl PolygramApp {
             self.drag_start_screen = None;
             return;
         }
+        // Мышь отпустили: дальше место узла решает карта.
+        self.drag_start_screen = None;
         let drag_set: HashSet<&str> =
             self.drag_objects.iter().map(|s| s.as_str()).collect();
 
@@ -564,5 +566,61 @@ impl PolygramApp {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::test_support::test_app;
+    use polygram_core::{Command, NodeKind};
+
+    /// Значение из подключения, ответ агента или карта с сервера приходят и посреди перетаскивания.
+    #[test]
+    fn a_change_from_outside_does_not_throw_the_dragged_process_back() {
+        let (mut app, directory) = test_app("drag_outside_change");
+        let add = |id: &str, kind, parent: Option<&str>| Command::AddObject {
+            id: Some(id.to_owned()),
+            name: id.to_owned(),
+            kind,
+            author: None,
+            at: Some([0, 0]),
+            parent: parent.map(str::to_owned),
+            direction: None,
+            icon: None,
+            description: None,
+        };
+        app.apply_cmd(add("7", NodeKind::Process, None));
+        let place = |app: &crate::app::PolygramApp| {
+            let object = app.canvas.objects.iter().find(|object| object.id == "7").unwrap();
+            (object.rect.x, object.rect.y)
+        };
+        let start = place(&app);
+        let context = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&context);
+        let grab = app.canvas.cell_to_screen(start.0, start.1);
+        app.start_drag_objects(vec!["7".to_owned()], grab);
+        let goal = app.canvas.cell_to_screen(start.0 + 9, start.1 + 4);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| app.update_drag_objects(ui, goal));
+        output.textures_delta.clear();
+        let moved = place(&app);
+        assert_eq!(moved, (start.0 + 9, start.1 + 4));
+
+        app.apply_cmd(add("8", NodeKind::Process, None));
+        assert_eq!(place(&app), moved, "процесс прыгнул назад посреди перетаскивания");
+        app.end_drag_objects();
+        assert_eq!(place(&app), moved);
+        let saved = app.engine.geometry();
+        let saved = saved.objects.iter().find(|object| object.id == "7").unwrap();
+        assert_eq!((saved.rect.x, saved.rect.y), moved, "новое место сохранено");
+
+        // Отменённое перетаскивание возвращает процесс туда, откуда его взяли.
+        app.start_drag_objects(vec!["7".to_owned()], goal);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| app.update_drag_objects(ui, grab));
+        output.textures_delta.clear();
+        app.apply_cmd(add("9", NodeKind::Process, None));
+        app.cancel_drag();
+        assert_eq!(place(&app), moved);
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

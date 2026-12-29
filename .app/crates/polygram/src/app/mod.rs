@@ -358,6 +358,14 @@ impl PolygramApp {
                 self.sidebar.assign_new_node(&object.id);
             }
         }
+        // Карту меняют и посреди перетаскивания: подключение, агент. То, что держат мышью, остаётся под курсором.
+        if self.drag_start_screen.is_some() && self.drag_object_dir.is_none() {
+            for object in geometry.objects.iter_mut().filter(|object| self.drag_visual_ids.contains(&object.id)) {
+                if let Some(held) = self.canvas.objects.iter().find(|held| held.id == object.id) {
+                    (object.rect.x, object.rect.y) = (held.rect.x, held.rect.y);
+                }
+            }
+        }
         self.canvas.edges = geometry.edges;
         self.canvas.objects = geometry.objects;
         self.cached_geometry = None;
