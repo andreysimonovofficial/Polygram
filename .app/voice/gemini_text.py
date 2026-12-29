@@ -270,7 +270,7 @@ def serve_text_request(stream):
     if order.get("call"):
         from gemini_live import serve_call
 
-        return serve_call()
+        return serve_call(stream)
     if order.get("dictation"):
         from dictation import serve_dictation
 

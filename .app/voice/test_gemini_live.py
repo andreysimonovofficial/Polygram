@@ -1,6 +1,7 @@
 """События Gemini Live проверяются на модельных ответах без облака и микрофона."""
 
 import asyncio
+import io
 import os
 import unittest
 from types import SimpleNamespace
@@ -158,6 +159,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             "Создай процесс",
             "Процесс создан",
             interrupted=False,
+            told=[],
             usage=None,
         )
 
@@ -185,6 +187,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             "Создай процесс Маркетинг",
             "Готово.",
             interrupted=False,
+            told=[],
             usage=None,
         )
         self.assertEqual(self.status.response, "Готово.")
@@ -269,7 +272,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             aio=SimpleNamespace(live=SimpleNamespace(connect=lambda **_: Connection()))
         )
 
-        async def two_connections(bridge, status, audio):
+        async def two_connections(bridge, status, audio, news):
             live = GeminiLiveSession(bridge, status, audio)
             live._send_audio = finished
             live._receive = finished
@@ -299,6 +302,43 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             CallAudio.speaking = True
             await gemini_live.run_gemini_live(FakeBridge(), self.status)
         self.assertEqual(session.texts, [])
+
+    async def test_agent_answer_is_told_when_both_are_silent(self):
+        class Session:
+            def __init__(self):
+                self.texts = []
+
+            async def send_realtime_input(self, text):
+                self.texts.append(text)
+
+        session = Session()
+        audio = FakeAudio()
+        audio.playback_active = False
+        with patch.object(gemini_live, "NEWS_PAUSE", 0.05), patch.object(gemini_live, "NEWS_WAIT", 0.5):
+            stream = io.StringIO('{"id": "a1", "from": "Помощник", "text": "Лучше второй"}\n')
+            live = GeminiLiveSession(FakeBridge(), self.status, audio, gemini_live.listen_to_news(stream))
+            live.input_open = True
+            task = asyncio.create_task(live._tell_news(session, audio))
+            await asyncio.sleep(0.3)
+            self.assertEqual(session.texts, [], "человека не перебивают")
+            live.input_open = False
+            await asyncio.sleep(0.3)
+            self.assertEqual(len(session.texts), 1)
+            self.assertIn("«Помощник»", session.texts[0])
+            self.assertIn("Лучше второй", session.texts[0])
+            await asyncio.sleep(0.7)
+            self.assertEqual(len(session.texts), 2, "без ответа Поли напоминание повторяется")
+            live.creation_completed = True
+            with patch("gemini_live.write_voice_event") as write_event:
+                live.output_text = "Создала."
+                live.telling, news = None, live.telling
+                live.emit_turn(False)
+                live.telling, live.turn_emitted, live.output_text = news, False, "Лучше второй."
+                live.emit_turn(False)
+            self.assertEqual([call.args[2] for call in write_event.call_args_list], ["Готово.", "Лучше второй."])
+            self.assertEqual(write_event.call_args.kwargs["told"], ["a1"])
+            self.assertIsNone(live.telling)
+            task.cancel()
 
     async def test_missing_microphone_is_explained(self):
         class Silent(FakeAudio):

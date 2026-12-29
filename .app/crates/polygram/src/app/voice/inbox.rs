@@ -104,6 +104,7 @@ impl VoiceState {
         if exited {
             super::hang_up::play();
             self.child = None;
+            self.call_input = None;
             self.status.level = 0.0;
             if self.status.error.is_empty() {
                 self.status.state = "stopped".to_owned();
@@ -133,6 +134,7 @@ impl VoiceState {
             let Ok(event) = serde_json::from_str::<VoiceEventFile>(&text) else {
                 continue;
             };
+            self.was_told(&event.told);
             self.queue_event(VoiceMessageEvent {
                 event_id: event.event_id,
                 target_id: event.target_id,

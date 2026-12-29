@@ -38,6 +38,10 @@ pub struct VoiceState {
     pub(super) live_model_manual: bool,
     pub(super) models: models::ModelCatalog,
     pub(super) child: Option<Child>,
+    /// Сюда идущему звонку с Поли передают ответы агентов.
+    pub(super) call_input: Option<std::process::ChildStdin>,
+    /// Ответы агентов, которые Поли ещё не сказала вслух.
+    pub(super) news: Vec<super::process::News>,
     /// Микрофон занят звонком Совещания.
     pub(crate) meeting_call: bool,
     /// Кому звонят сейчас или звонили последним.
@@ -95,6 +99,8 @@ impl Default for VoiceState {
             live_model_manual: true,
             models: models::ModelCatalog::default(),
             child: None,
+            call_input: None,
+            news: Vec::new(),
             meeting_call: false,
             call_target: None,
             status: VoiceStatus {

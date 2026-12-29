@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -13,6 +14,17 @@ use super::VoiceMessageEvent;
 /// Windows ограничивает одну переменную среды 32 767 знаками.
 const INSTRUCTION_LIMIT: usize = 30_000;
 const RESTART: Duration = Duration::from_secs(5);
+
+/// Длинный ответ целиком лежит в чате, вслух нужен его смысл.
+const NEWS_LIMIT: usize = 6_000;
+
+/// Ответ агента, который Поли должна сказать вслух.
+#[derive(Clone)]
+pub(super) struct News {
+    pub(super) id: String,
+    from: String,
+    text: String,
+}
 
 /// Разговор, который разбирается для памяти Поли.
 pub(crate) struct MemoryRequest {
@@ -129,11 +141,39 @@ impl VoiceState {
                 "POLYGRAM_CALL_GREETED": if call.greeted { "1" } else { "" },
             },
         });
-        let child = Helper::ready(self.helper.take(), &self.requests_path).and_then(|helper| helper.assign(&order));
+        let child = Helper::ready(self.helper.take(), &self.requests_path).and_then(|helper| helper.assign_and_hold(&order));
         match child {
-            Ok(child) => self.started(child),
+            Ok((child, input)) => {
+                self.started(child);
+                self.call_input = Some(input);
+                if self.calls_poly() {
+                    // Прошлый звонок закончился раньше, чем Поли успела это сказать.
+                    for news in self.news.clone() {
+                        self.send_news(&news);
+                    }
+                }
+            }
             Err(error) => self.fail(error),
         }
+    }
+
+    fn send_news(&mut self, news: &News) -> bool {
+        let line = serde_json::json!({ "id": news.id, "from": news.from, "text": news.text });
+        self.call_input.as_mut().is_some_and(|input| writeln!(input, "{line}").and_then(|()| input.flush()).is_ok())
+    }
+
+    /// Ответ агента для идущего звонка: Поли скажет его, когда человек договорит. `false` — звонка с ней нет.
+    pub(crate) fn tell_poly(&mut self, id: &str, from: &str, text: &str) -> bool {
+        let news = News { id: id.to_owned(), from: from.to_owned(), text: text.chars().take(NEWS_LIMIT).collect() };
+        let told = self.calls_poly() && self.send_news(&news);
+        if told {
+            self.news.push(news);
+        }
+        told
+    }
+
+    pub(crate) fn was_told(&mut self, ids: &[String]) {
+        self.news.retain(|news| !ids.contains(&news.id));
     }
 
     /// Пока работает клавиша быстрого звонка, помощник загружен всегда. Иначе он ждёт недолго.
@@ -165,6 +205,7 @@ impl VoiceState {
     }
 
     pub(super) fn stop(&mut self) {
+        self.call_input = None;
         if let Some(mut child) = self.child.take() {
             let pid = child.id().to_string();
             let result = paths::hidden_command("taskkill")
@@ -260,6 +301,32 @@ impl VoiceState {
                 }),
             }
         }
+    }
+
+    /// Вместо звонка — программа, которая возвращает переданные ей строки.
+    #[cfg(test)]
+    pub(crate) fn call_for_tests(&mut self) -> impl FnOnce() -> String {
+        let mut child = paths::hidden_command("findstr").arg("^").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        self.call_input = child.stdin.take();
+        let mut heard = child.stdout.take().unwrap();
+        self.child = Some(child);
+        self.call_target = Some(super::super::sidebar::model::AGENT_ROOT_ID.to_owned());
+        move || {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut heard, &mut bytes).unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stop_call_for_tests(&mut self) {
+        self.call_input = None;
+        self.child.take().unwrap().wait().unwrap();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn untold(&self) -> Vec<&str> {
+        self.news.iter().map(|news| news.id.as_str()).collect()
     }
 
     pub(super) fn fail(&mut self, error: String) {

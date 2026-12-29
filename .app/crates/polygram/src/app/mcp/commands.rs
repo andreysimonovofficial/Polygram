@@ -24,6 +24,10 @@ pub fn execute(
         params["source_id"] = json!(if poly { crate::app::sidebar::model::AGENT_ROOT_ID } else { OUTSIDE });
     }
     let room = Room::of(app, &mut params)?;
+    if poly && method == "send_message" {
+        // Ответ вернётся в этот же разговор.
+        params["source_session"] = json!(app.poly_session());
+    }
     if let Some(room) = &room {
         room.check(app, method, &mut params)?;
     }
@@ -51,6 +55,7 @@ fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Re
     let node = text("object_id").unwrap_or_default();
     let mut changes: Vec<(&str, &str, String)> = Vec::new();
     match method {
+        "ask_agent" => return Some(required_str(params, "task").and_then(|task| app.ask_helper(task))),
         "show_place" => return Some(required_str(params, "place").and_then(|place| app.show_by_poly(place, node))),
         "change_setting" => match required_str(params, "setting") {
             Ok(setting) => changes.push((setting, node, text("value").unwrap_or_default().to_owned())),
@@ -137,7 +142,10 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
                 let hop = u8::try_from(hop).map_err(|_| "hop is too large".to_owned())?;
                 let session = params.get("source_session").and_then(JsonValue::as_str).filter(|id| !id.is_empty());
                 // Агенты Polygram подписаны своей сессией, внешний помощник — нет.
-                app.outside_message = params.get("source_session").is_none();
+                app.outside_message = match params.get("source_session").and_then(JsonValue::as_str) {
+                    Some(session) if params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID => !app.poly_speaks_for_person(session),
+                    session => session.is_none(),
+                };
                 let routed =
                     app.route_node_message(source_id, session, target_id, text, widgets, hop, event_id)?;
                 return Ok(json!({

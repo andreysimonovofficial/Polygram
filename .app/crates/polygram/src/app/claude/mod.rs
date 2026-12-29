@@ -15,7 +15,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::sidebar::model::SidebarTarget;
+use super::sidebar::model::{SidebarTarget, AGENT_ROOT_ID};
 use super::sidebar::sessions::SessionStatus;
 use super::sidebar::state::{MessageRole, ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
 use super::usage::Usage;
@@ -226,7 +226,7 @@ fn has_place(running: usize, own_work: usize, from_user: bool) -> bool {
 }
 
 impl Request {
-    fn in_session(&self, target_id: &str, chat_session: &str) -> bool {
+    pub(crate) fn in_session(&self, target_id: &str, chat_session: &str) -> bool {
         self.target_id == target_id && self.chat_session == chat_session
     }
 
@@ -380,7 +380,9 @@ impl PolygramApp {
         // Слова вместо кнопки «Разрешить» — отказ с пояснением.
         let decision = from_user.then(|| self.answer_with_words(&target.id, chat_session, &prompt)).flatten();
         let link = self.sidebar.node_config(&target.id).claude;
-        let outside = !from_user && self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.outside);
+        // Помощник Поли только читает и думает: менять карту и файлы может она сама или агент узла.
+        let outside = target.id == AGENT_ROOT_ID
+            || !from_user && self.sidebar.session(&target.id, chat_session).is_some_and(|session| session.outside);
         let server = self.claude.links.work_server().is_some();
         let folder = if server { self.node_folder(&target.id, true) } else { self.session_folder(&target.id, chat_session)? };
         let request = Request {
@@ -512,7 +514,7 @@ impl PolygramApp {
             return;
         }
         // Узел могли удалить с карты во время работы.
-        let alive = |id: &str| self.canvas.objects.iter().any(|object| object.id == id);
+        let alive = |id: &str| id == AGENT_ROOT_ID || self.canvas.objects.iter().any(|object| object.id == id);
         let (runs, gone): (Vec<Run>, Vec<Run>) =
             std::mem::take(&mut self.claude.runs).into_iter().partition(|run| alive(&run.request.target_id));
         self.claude.runs = runs;
@@ -642,7 +644,7 @@ impl PolygramApp {
                 // Продолжение с того же шага: новое сообщение отменило бы его.
                 request.prompt.clear();
             }
-            request.system = self.node_rules(&target).unwrap_or_default();
+            request.system = self.node_rules(&target).unwrap_or_else(|| crate::app::poly_helper::RULES.to_owned());
             request.attached = self.attached_files(&asked.target_id, &asked.chat_session);
             asked.before = match &start {
                 Start::New => None,

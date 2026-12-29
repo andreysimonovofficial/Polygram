@@ -312,6 +312,11 @@ impl PolygramApp {
         self.sidebar.poly_executes || self.claude.connect.ready(self.sidebar.claude_own_key)
     }
 
+    /// Claude Code готов работать здесь или на сервере.
+    pub(crate) fn claude_works(&self) -> bool {
+        self.claude.links.work_server().is_some() || self.claude.connect.ready(self.sidebar.claude_own_key)
+    }
+
     fn use_own_key(&mut self, own_key: bool) {
         if self.sidebar.claude_own_key != own_key {
             self.sidebar.claude_own_key = own_key;

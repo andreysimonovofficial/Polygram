@@ -234,7 +234,7 @@ impl PolygramApp {
             return;
         }
         let Some(session) = self.sidebar.session(worker_id, session_id) else { return };
-        let (SessionInitiator::Node { .. }, Some(link), false) =
+        let (SessionInitiator::Node { .. } | SessionInitiator::Helper, Some(link), false) =
             (&session.initiator, session.source.clone(), session.status.is_open())
         else {
             return;
@@ -252,12 +252,13 @@ impl PolygramApp {
             widgets: transferable_widgets(last.widgets.clone()),
             hop: hop.saturating_sub(1),
         };
-        let name = self
-            .canvas
-            .objects
-            .iter()
-            .find(|object| object.id == worker_id)
-            .map_or_else(|| worker_id.to_owned(), |object| object.name.clone());
+        let name = if worker_id == AGENT_ROOT_ID {
+            super::poly_helper::NAME.to_owned()
+        } else {
+            let worker = self.canvas.objects.iter().find(|object| object.id == worker_id);
+            worker.map_or_else(|| worker_id.to_owned(), |object| object.name.clone())
+        };
+        let (told_id, told) = (answer.event_id.clone(), answer.text.clone());
         let hop = answer.hop;
         if !self.sidebar.append_answer(&link, worker_id, &name, answer) {
             return;
@@ -272,6 +273,9 @@ impl PolygramApp {
                 Vec::new(),
                 SessionStatus::Done,
             );
+        } else if link.target_id == AGENT_ROOT_ID && self.voice.tell_poly(&told_id, &name, &told) {
+            // Звонок ещё идёт: Поли перескажет ответ голосом, писать второй раз не нужно.
+            self.sidebar.finish_session(&link.target_id, &link.session_id, SessionStatus::Done);
         } else if link.target_id == AGENT_ROOT_ID || !self.sidebar.node_entity(&link.target_id).is_person() {
             // Ошибка запуска видна в чате.
             let _ = self.queue_node_agent_reply(&link.target_id, hop);

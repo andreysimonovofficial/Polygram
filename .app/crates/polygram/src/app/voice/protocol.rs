@@ -65,6 +65,9 @@ pub(super) struct VoiceEventFile {
     pub(super) last_heard: String,
     #[serde(default)]
     pub(super) response: String,
+    /// Ответы агентов, которые Поли сказала в этой реплике.
+    #[serde(default)]
+    pub(super) told: Vec<String>,
     #[serde(default)]
     pub(super) usage: Usage,
 }

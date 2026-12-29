@@ -12,7 +12,7 @@ use serde_json::{json, Value as JsonValue};
 
 use super::{approval::Step, connect::own_account, connections, default_folder, link::Remote, ClaudeAccess, Request, Start};
 use crate::app::spending::{argument, from_dollars, REACHED};
-use crate::app::{id::unique_id, mcp::agent, paths, usage::Usage};
+use crate::app::{id::unique_id, mcp::agent, paths, sidebar::model::AGENT_ROOT_ID, usage::Usage};
 
 /// С этими словами ответ об ошибке получает кнопку «Подключить».
 pub(super) const CONNECT: &str = "разделе «Настройки → Аккаунты»";
@@ -458,10 +458,16 @@ pub(super) fn arguments(request: &Request, start: &Start, rules: &Path) -> Vec<S
             tools.to_owned(),
         ]);
     }
+    let helper = request.target_id == AGENT_ROOT_ID;
     let mut denied = Vec::new();
     if request.map && !request.from_user {
         // Чужая задача не меняет правила, по которым агент живёт.
         denied.push("mcp__polygram__set_description");
+    }
+    if helper {
+        // Помощник Поли сам никому не пишет: его ответ вернётся к ней.
+        denied.push("mcp__polygram__send_message");
+        arguments.extend(["--allowedTools".to_owned(), "WebSearch".to_owned()]);
     }
     if request.alone {
         denied.extend(["Task", "Agent"]);

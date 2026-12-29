@@ -176,6 +176,11 @@ impl ChatSession {
         matches!(self.initiator, SessionInitiator::Helper)
     }
 
+    /// Идёт рядом с разговором человека и его не заслоняет.
+    fn is_apart(&self) -> bool {
+        self.of_meeting() || self.of_helper()
+    }
+
     pub fn of_meeting(&self) -> bool {
         matches!(self.initiator, SessionInitiator::Meeting { .. })
     }
@@ -230,7 +235,7 @@ impl SidebarState {
     /// Самая новая сессия чата. Реплики Совещания разговор человека с узлом не заслоняют.
     fn last_talk(&self, target_id: &str) -> Option<&ChatSession> {
         let sessions = self.chat_sessions(target_id);
-        sessions.iter().rfind(|session| !session.of_meeting()).or(sessions.last())
+        sessions.iter().rfind(|session| !session.is_apart()).or(sessions.last())
     }
 
     /// Сессия участника Совещания: прежняя продолжается, при первом слове начинается новая.
@@ -258,7 +263,7 @@ impl SidebarState {
         let newest = self
             .chat_sessions(target_id)
             .last()
-            .is_some_and(|session| session.id == session_id && !session.of_meeting());
+            .is_some_and(|session| session.id == session_id && !session.is_apart());
         if newest {
             self.viewed_sessions.remove(target_id);
         } else {
@@ -439,6 +444,16 @@ impl SidebarState {
         true
     }
 
+    /// Дело помощнику Поли: своя сессия в её чате.
+    pub fn append_helper_task(&mut self, link: SessionLink, task: &str, event_id: String) -> String {
+        let session_id = self.push_session(AGENT_ROOT_ID, SessionInitiator::Helper, session_title(task, &[]), SessionStatus::Running);
+        if let Some(session) = self.session_mut(AGENT_ROOT_ID, &session_id) {
+            session.source = Some(link);
+        }
+        self.ask_in_session(AGENT_ROOT_ID, &session_id, AGENT_ROOT_ID, task.to_owned(), event_id);
+        session_id
+    }
+
     /// Отдел берётся за свой Процесс. Та же работа и следующий связанный Процесс продолжают прежнюю сессию,
     /// новый круг начинается с чистой.
     pub fn append_work(&mut self, target_id: &str, link: SessionLink, producers: &[String], work: Work) -> String {
@@ -504,7 +519,7 @@ impl SidebarState {
         let shown = if from_user {
             self.conversation_session(AGENT_ROOT_ID)
         } else {
-            self.last_talk(AGENT_ROOT_ID).filter(|session| !session.of_meeting()).map(|session| session.id.clone())
+            self.last_talk(AGENT_ROOT_ID).filter(|session| !session.is_apart()).map(|session| session.id.clone())
         };
         let id = shown.unwrap_or_else(|| {
             // Поли говорила только на Совещаниях.
@@ -553,8 +568,8 @@ impl SidebarState {
     pub fn conversation_session(&self, target_id: &str) -> Option<String> {
         let shown = self.shown_session(target_id)?;
         let session = match shown.initiator {
-            SessionInitiator::System | SessionInitiator::Meeting { .. } => self.chat_sessions(target_id).iter().rev().find(|session| {
-                session.initiator != SessionInitiator::System && !session.of_meeting()
+            SessionInitiator::System | SessionInitiator::Meeting { .. } | SessionInitiator::Helper => self.chat_sessions(target_id).iter().rev().find(|session| {
+                session.initiator != SessionInitiator::System && !session.is_apart()
             })?,
             _ => shown,
         };
@@ -695,6 +710,7 @@ impl SidebarState {
             .find(|session| {
                 session.status == SessionStatus::Running
                     && session.cycle_id.is_some()
+                    && !session.of_helper()
             })
             .map(|session| session.id.clone())
     }
