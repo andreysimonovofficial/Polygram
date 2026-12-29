@@ -36,7 +36,7 @@ SHORTEST_SOUND = 2_400
 # Сколько ждать начала речи и её продолжения, прежде чем текст прочитает другой голос.
 FIRST_SOUND = 5.0
 NEXT_SOUND = 4.0
-# Если голос не начался за это время, второй начинает готовить то же самое: звучит тот, кто раньше.
+# Пока сервис голоса на этот звонок не выбран, второй начинает готовить то же самое через столько секунд.
 SECOND_VOICE = 1.5
 # Запас речи до начала реплики. Здесь он больше, чем в разговоре с Поли: голос приходит неровно.
 LEAD = 0.5
@@ -124,15 +124,22 @@ class Phrases:
 
 
 class Speaker:
-    """Озвучивает реплику выбранным голосом. Если модель речи недоступна, читает модель звонка,
+    """Озвучивает реплики. Голос с одним именем у двух сервисов Gemini звучит по-разному,
 
-    а без связи с Gemini — голос Windows: реплика звучит всегда."""
+    поэтому весь звонок говорит тот, который ответил на первую реплику. Другой берётся один раз
+    и для всех, если этот замолчал. Голос Windows звучит, только если Gemini не ответил ни разу."""
 
     def __init__(self):
         from google import genai
 
         self.client = genai.Client(http_options={"api_version": "v1beta"}).aio
-        self.live_only = False
+        self._begin()
+
+    def _begin(self):
+        self.readers = [self._speech, self._read_aloud]
+        self.chosen = None
+        self.windows = False
+        self.choice = asyncio.Lock()
 
     async def __call__(self, text, voice):
         tasks = []
@@ -145,11 +152,33 @@ class Speaker:
         finally:
             for task in tasks:
                 task.cancel()
+        if self.chosen:
+            raise RuntimeError("голос не ответил, а чужим голосом участник не говорит")
+        if not self.windows:
+            print("Gemini не ответил: весь звонок читает голос Windows", flush=True)
+        self.windows = True
         yield await asyncio.to_thread(windows_speech, text)
 
     async def _first(self, text, voice, tasks):
-        """Звук того голоса, который ответил раньше, или None, если промолчали оба."""
-        readers = [self._read_aloud] if self.live_only else [self._speech, self._read_aloud]
+        """Звук выбранного на звонок сервиса или None, если он промолчал."""
+        if self.windows:
+            return None
+        if not self.chosen:
+            async with self.choice:
+                if not self.chosen and not self.windows:
+                    return await self._race(self.readers, text, voice, tasks)
+            return await self._first(text, voice, tasks)
+        # Одна заминка — ещё не повод менять голос.
+        chosen = self.chosen
+        for _ in range(2):
+            if chosen in self.readers and (sound := await self._race([chosen], text, voice, tasks)):
+                return sound
+        others = [read for read in self.readers if read != chosen]
+        # Другая реплика уже могла сменить сервис: тогда говорит он же.
+        return await self._race([self.chosen] if self.chosen != chosen else others, text, voice, tasks)
+
+    async def _race(self, readers, text, voice, tasks):
+        """Звук того сервиса, который ответил раньше. Он и говорит до конца звонка."""
         started = asyncio.Queue()
         running = 0
         for read in readers:
@@ -158,10 +187,13 @@ class Speaker:
             limit = None if read == readers[-1] else SECOND_VOICE
             while running:
                 try:
-                    sound = await asyncio.wait_for(started.get(), limit)
+                    spoke, sound = await asyncio.wait_for(started.get(), limit)
                 except TimeoutError:
                     break
                 if sound is not None:
+                    if self.chosen != spoke:
+                        self.chosen = spoke
+                        print(f"Голоса звонка: {spoke.__name__.strip('_')}", flush=True)
                     return sound
                 running -= 1
         return None
@@ -174,17 +206,17 @@ class Speaker:
                 sound.put_nowait(data)
                 if not sounded:
                     sounded = True
-                    started.put_nowait(sound)
+                    started.put_nowait((read, sound))
         except Exception as exc:
             from gemini_live import safe_error
 
             print(f"Голос Gemini не ответил: {safe_error(exc)}", flush=True)
-            if read == self._speech:
-                # Лимит или закрытый доступ за время звонка не изменятся.
-                self.live_only = any(code in str(exc) for code in ("429", "403", "404"))
+            # Лимит или закрытый доступ модели речи за время звонка не изменятся.
+            if read == self._speech and any(code in str(exc) for code in ("429", "403", "404")):
+                self.readers = [self._read_aloud]
         sound.put_nowait(None)
         if not sounded:
-            started.put_nowait(None)
+            started.put_nowait((read, None))
 
     async def _speech(self, text, voice):
         stream = await self.client.interactions.create(

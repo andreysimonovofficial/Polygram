@@ -203,7 +203,6 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
 class SpeakerTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_call_model_reads_when_speech_is_over_the_limit(self):
         speaker = Speaker.__new__(Speaker)
-        speaker.live_only = False
         asked = []
 
         async def speech(text, voice):
@@ -216,13 +215,13 @@ class SpeakerTests(unittest.IsolatedAsyncioTestCase):
             yield SOUND
 
         speaker._speech, speaker._read_aloud = speech, aloud
+        speaker._begin()
         for _ in range(2):
             self.assertEqual([data async for data in speaker("Текст", "Kore")], [SOUND])
         self.assertEqual(asked, ["speech", "Kore", "Kore"])
 
     async def test_the_second_voice_starts_when_the_first_is_slow(self):
         speaker = Speaker.__new__(Speaker)
-        speaker.live_only = False
 
         async def slow(text, voice):
             await asyncio.sleep(60)
@@ -232,14 +231,15 @@ class SpeakerTests(unittest.IsolatedAsyncioTestCase):
             yield SOUND
 
         speaker._speech, speaker._read_aloud = slow, quick
+        speaker._begin()
         with patch("meeting_call.SECOND_VOICE", 0.01):
             sound = await asyncio.wait_for(anext(speaker("Текст", "Kore")), 1)
         self.assertEqual(sound, SOUND)
-        self.assertFalse(speaker.live_only)
+        # Модель речи очнулась, но звонок уже говорит другими голосами.
+        self.assertEqual(speaker.chosen, quick)
 
     async def test_windows_reads_when_gemini_keeps_silent(self):
         speaker = Speaker.__new__(Speaker)
-        speaker.live_only = False
         texts = []
 
         async def silent(text, voice):
@@ -248,9 +248,41 @@ class SpeakerTests(unittest.IsolatedAsyncioTestCase):
             yield SOUND
 
         speaker._speech = speaker._read_aloud = silent
+        speaker._begin()
         with patch("meeting_call.FIRST_SOUND", 0.01), patch("meeting_call.windows_speech", lambda text: SOUND):
             self.assertEqual([data async for data in speaker("Я Поли, с Полиграмом", "Kore")], [SOUND])
         self.assertEqual(texts[0], "Я По\u0301ли, с Полиграмом")
+
+    async def test_one_service_speaks_for_everyone_until_the_end(self):
+        speaker = Speaker.__new__(Speaker)
+        broken = set()
+
+        async def speech(text, voice):
+            if "speech" in broken:
+                raise RuntimeError("500")
+            yield b"speech-" + voice.encode()
+
+        async def aloud(text, voice):
+            if "aloud" in broken:
+                raise RuntimeError("500")
+            yield b"aloud-" + voice.encode()
+
+        async def said(voice):
+            return b"".join([data async for data in speaker("Текст", voice)])
+
+        speaker._speech, speaker._read_aloud = speech, aloud
+        speaker._begin()
+        # Реплики готовятся сразу для нескольких участников.
+        first = await asyncio.gather(*(said(voice) for voice in ("Kore", "Puck", "Kore")))
+        self.assertEqual(first, [b"speech-Kore", b"speech-Puck", b"speech-Kore"])
+        broken.add("speech")
+        self.assertEqual(await said("Kore"), b"aloud-Kore")
+        broken.clear()
+        self.assertEqual(await said("Puck"), b"aloud-Puck")
+        # Замолчали оба: чужой голос вместо участника не звучит, его текст остаётся в чате.
+        broken.update(("speech", "aloud"))
+        with patch("meeting_call.windows_speech", lambda text: b"windows"), self.assertRaises(RuntimeError):
+            await said("Kore")
 
 
 if __name__ == "__main__":
