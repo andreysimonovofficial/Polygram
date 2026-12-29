@@ -19,10 +19,14 @@ DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
 # Чаще окно всё равно не перерисовывается.
 SHOW_EVERY = 0.1
 RETRY_DELAYS = (1, 3, 8)
+# Разбор разговора для памяти Поли: ответ читает Polygram, инструменты не нужны.
+MEMORY = "poly-memory"
 
 
 def connection_config(system_instruction=None, node_id=None):
     """GenerateContent не использует Live response_modalities и Live-only behavior."""
+    if node_id == MEMORY:
+        return {"system_instruction": system_instruction}
     tools = declarations(node_id)
     for tool in tools:
         for declaration in tool.get("function_declarations", []):
@@ -188,7 +192,7 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
         base = base[:-3]
     url = base + "/v1/chat/completions"
     declarations_flat = []
-    for group in connection_config(system_instruction, source_node_id)["tools"]:
+    for group in connection_config(system_instruction, source_node_id).get("tools", []):
         for declaration in group.get("function_declarations", []):
             declarations_flat.append({"type": "function", "function": {
                 "name": declaration["name"], "description": declaration.get("description", ""),
@@ -209,7 +213,7 @@ async def run_litellm_text(bridge, status, text, history=None, text_model=None, 
     if key:
         headers["Authorization"] = f"Bearer {key}"
     for _ in range(16):
-        payload = json.dumps({"model": model, "messages": messages, "tools": declarations_flat}).encode("utf-8")
+        payload = json.dumps({"model": model, "messages": messages, **({"tools": declarations_flat} if declarations_flat else {})}).encode("utf-8")
         http_request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
             raw = await insist(
@@ -304,9 +308,9 @@ def run_text_request(request_path, result_path, runner=run_gemini_text):
             options["system_instruction"] = request["system_instruction"]
             options["source_node_id"] = target_id
             options["hop"] = int(request.get("hop") or 0)
-        elif request.get("poly_description") or request.get("user_name"):
+        else:
             options["system_instruction"] = poly_instruction(
-                request.get("poly_description"), request.get("user_name")
+                request.get("poly_description"), request.get("user_name"), request.get("poly_memory")
             )
         if request.get("files"):
             options["files"] = request["files"]

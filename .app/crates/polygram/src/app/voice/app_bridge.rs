@@ -8,7 +8,7 @@ use crate::app::PolygramApp;
 
 use super::config::VoiceMode;
 use super::protocol::CallSpec;
-use super::text_request::TextRequestSpec;
+use super::text_request::{TextRequestSpec, MEMORY};
 use super::TextHistoryMessage;
 
 /// Из стольких последних сообщений человека Поли получает приложенные файлы.
@@ -22,7 +22,18 @@ impl PolygramApp {
             self.quick_call();
         }
         self.end_call_with_deleted_node();
-        let events = self.voice.tick();
+        let mut events = self.voice.tick();
+        events.retain(|event| {
+            let memory = event.target_id == MEMORY;
+            if memory {
+                self.remember(&event.event_id, &event.response);
+                self.voice.ack_event(&event.event_id);
+            }
+            !memory
+        });
+        if events.iter().any(|event| event.target_id == AGENT_ROOT_ID) {
+            self.poly_talked();
+        }
         if !events.is_empty() {
             let mut changed = false;
             let mut answered = Vec::new();
@@ -102,6 +113,7 @@ impl PolygramApp {
         // Только теперь ответ предыдущего запроса виден следующему в истории.
         self.refresh_queued_text_requests();
         self.voice.pump_text_requests();
+        self.tick_memory();
     }
 
     /// Цену Gemini не называет, поэтому в счёт идут только токены.
@@ -142,6 +154,7 @@ impl PolygramApp {
             })
             .collect::<Vec<_>>();
 
+        let memory = self.poly_memory();
         for spec in &mut self.voice.pending_text_requests {
             if let Some((_, text, history, system_instruction, node_state)) = updates
                 .iter()
@@ -151,6 +164,7 @@ impl PolygramApp {
                 spec.history.clone_from(history);
                 spec.system_instruction.clone_from(system_instruction);
                 spec.node_state.clone_from(node_state);
+                spec.poly_memory = if spec.target_id == AGENT_ROOT_ID { memory.clone() } else { String::new() };
                 spec.poly_description = if spec.target_id == AGENT_ROOT_ID {
                     self.sidebar.poly_description.clone()
                 } else {
@@ -354,6 +368,7 @@ impl PolygramApp {
             },
             trigger_event_id: incoming.event_id.clone(),
             hop,
+            poly_memory: if target.kind == SidebarTargetKind::Poly { self.poly_memory() } else { String::new() },
         };
         let started = self.voice.start_text_request(spec);
         self.reply_started(target_id, &session_id, &request_id, started)
@@ -486,6 +501,7 @@ impl PolygramApp {
         }
         self.end_meeting_call();
         self.voice.set_mode(VoiceMode::GeminiLive);
+        let poly = target.kind == SidebarTargetKind::Poly;
         let call = CallSpec {
             target_id: target.id.clone(),
             poly_description: self.sidebar.poly_description.clone(),
@@ -494,6 +510,8 @@ impl PolygramApp {
             words: self.call_words(&target.id),
             voice: self.voice_of(&target.id),
             greeted: !self.voice.greeted.insert(target.id.clone()),
+            poly_memory: if poly { self.poly_memory() } else { String::new() },
+            raise_begun: poly && self.begun_to_raise(),
         };
         self.voice.start(&call);
     }

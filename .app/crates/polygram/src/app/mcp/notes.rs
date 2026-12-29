@@ -92,7 +92,7 @@ pub(super) fn delete(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
 
 /// Один вид у всех заметок: без пробелов в конце строк, без лишних пустых строк, списки через «-».
 /// Код остаётся как есть.
-fn tidy(text: &str) -> String {
+pub(crate) fn tidy(text: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut code = false;
     for line in text.replace("\r\n", "\n").trim_matches('\n').lines() {

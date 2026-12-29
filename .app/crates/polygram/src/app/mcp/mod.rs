@@ -11,6 +11,8 @@ pub(crate) mod relay_bridge;
 mod room;
 mod server;
 mod state;
+
+pub(crate) use notes::tidy as tidy_note;
 #[cfg(test)]
 mod tests;
 

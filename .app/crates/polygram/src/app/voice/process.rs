@@ -7,12 +7,19 @@ use crate::app::paths;
 use super::config::{ModelProvider, VoiceMode};
 use super::protocol::{CallSpec, VoiceStatus};
 use super::state::VoiceState;
-use super::text_request::{Helper, TextRequest, TextRequestSpec};
+use super::text_request::{Helper, TextRequest, TextRequestSpec, MEMORY};
 use super::VoiceMessageEvent;
 
 /// Windows ограничивает одну переменную среды 32 767 знаками.
 const INSTRUCTION_LIMIT: usize = 30_000;
 const RESTART: Duration = Duration::from_secs(5);
+
+/// Разговор, который разбирается для памяти Поли.
+pub(crate) struct MemoryRequest {
+    pub(crate) request_id: String,
+    pub(crate) text: String,
+    pub(crate) rules: String,
+}
 
 impl VoiceState {
     pub(super) fn start(&mut self, call: &CallSpec) {
@@ -113,6 +120,8 @@ impl VoiceState {
                 "POLYGRAM_GEMINI_LIVE_MODEL": self.live_model(),
                 "POLYGRAM_POLY_DESCRIPTION": text(&call.poly_description),
                 "POLYGRAM_USER_NAME": text(&call.user_name),
+                "POLYGRAM_POLY_MEMORY": call.poly_memory,
+                "POLYGRAM_CALL_BEGUN": if call.raise_begun { "1" } else { "" },
                 "POLYGRAM_CALL_TARGET": call.target_id,
                 "POLYGRAM_NODE_INSTRUCTION": text(call.node_instruction.as_deref().unwrap_or_default()),
                 "POLYGRAM_CALL_WORDS": call.words,
@@ -174,7 +183,31 @@ impl VoiceState {
         let _ = std::fs::remove_file("logs/voice-status.json");
     }
 
+    /// Разбирает разговор для памяти Поли обычной текстовой моделью.
+    pub(crate) fn start_memory(&mut self, request: MemoryRequest) -> Result<(), String> {
+        let config = self.text_config();
+        self.start_text_request(TextRequestSpec {
+            request_id: request.request_id,
+            target_id: MEMORY.to_owned(),
+            text: request.text,
+            history: Vec::new(),
+            files: Vec::new(),
+            config,
+            system_instruction: Some(request.rules),
+            node_state: String::new(),
+            poly_description: String::new(),
+            user_name: String::new(),
+            trigger_event_id: None,
+            hop: 1,
+            poly_memory: String::new(),
+        })
+    }
+
     pub(super) fn start_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
+        // Память подождёт: она разберёт разговор позже вместе с этим сообщением.
+        if let Some(mut memory) = self.text_request.take_if(|request| request.target_id() == MEMORY) {
+            memory.stop();
+        }
         if self.text_request.is_some() {
             // Слова человека (hop 0) не ждут работ, которые агенты начали сами.
             let queue = &mut self.pending_text_requests;
@@ -194,9 +227,10 @@ impl VoiceState {
     }
 
     fn activate_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
+        let quiet = spec.of_memory();
         let request = TextRequest::spawn(spec, self.requests_path.clone(), self.helper.take())?;
         self.text_request = Some(request);
-        if !self.active() {
+        if !self.active() && !quiet {
             let _ = std::fs::remove_file("logs/voice-status.json");
             self.status.state = "executing".to_owned();
             self.status.error.clear();

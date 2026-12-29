@@ -240,7 +240,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
                 encoding="utf-8",
             )
 
-            async def runner(bridge, status, text, history, text_model=None):
+            async def runner(bridge, status, text, history, text_model=None, system_instruction=None):
                 self.assertEqual(text, "Создай")
                 self.assertEqual(text_model, "custom-text")
                 return "Выполнено"
@@ -254,7 +254,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["target_id"], "process-1")
             self.assertEqual(payload["response"], "Выполнено")
 
-            async def failing_runner(bridge, status, text, history, text_model=None):
+            async def failing_runner(bridge, status, text, history, text_model=None, system_instruction=None):
                 raise RuntimeError("bad secret-key")
 
             with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-key"}, clear=False):
@@ -309,12 +309,21 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(calls[0]), ["system_instruction"])
             self.assertIn("Ты — Поли", calls[0]["system_instruction"])
             self.assertIn("ОПИСАНИЕ ПОЛИ:\nГовори о кристаллах", calls[0]["system_instruction"])
-            self.assertEqual(calls[1], {})
+            self.assertNotIn("ОПИСАНИЕ ПОЛИ", calls[1]["system_instruction"])
 
             request.write_text(json.dumps({"request_id": "poly", "text": "Ответь", "user_name": "Андрей"}), encoding="utf-8")
             with patch("gemini_text.PolygramBridge", return_value=object()):
                 run_text_request(request, result, runner=runner)
             self.assertIn("ИМЯ ПОЛЬЗОВАТЕЛЯ: Андрей\nИногда", calls[2]["system_instruction"])
+
+            memory = "ЧТО ТЫ ЗНАЕШЬ О ЧЕЛОВЕКЕ:\n- Без списков"
+            request.write_text(json.dumps({"request_id": "poly", "text": "Ответь", "poly_memory": memory}), encoding="utf-8")
+            with patch("gemini_text.PolygramBridge", return_value=object()):
+                run_text_request(request, result, runner=runner)
+            self.assertIn(memory, calls[3]["system_instruction"])
+
+    def test_memory_gets_no_tools(self):
+        self.assertEqual(connection_config("Правила", "poly-memory"), {"system_instruction": "Правила"})
 
     def test_litellm_request_preserves_provider_and_target(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -327,7 +336,7 @@ class GeminiTextTests(unittest.IsolatedAsyncioTestCase):
                 "base_url": "http://127.0.0.1:4000",
             }), encoding="utf-8")
 
-            async def runner(bridge, status, text, history, text_model=None, base_url=None):
+            async def runner(bridge, status, text, history, text_model=None, base_url=None, system_instruction=None):
                 self.assertEqual(text_model, "local/model")
                 self.assertEqual(base_url, "http://127.0.0.1:4000")
                 return "Готово"

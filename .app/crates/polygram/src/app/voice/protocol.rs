@@ -46,6 +46,10 @@ pub(super) struct CallSpec {
     pub(super) voice: &'static str,
     /// С этим собеседником сегодня уже здоровались: достаточно «Алло».
     pub(super) greeted: bool,
+    /// Что Поли помнит о человеке; у других собеседников пусто.
+    pub(super) poly_memory: String,
+    /// Поли сама возвращается к начатому сразу после приветствия.
+    pub(super) raise_begun: bool,
 }
 
 fn default_poly_target() -> String {

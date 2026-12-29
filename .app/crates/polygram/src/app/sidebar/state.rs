@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::claude::{ClaudeLink, ClaudeStep};
 use crate::app::guide;
 use crate::app::meetings::{is_meeting, Draft, Meeting};
+use crate::app::poly_memory::MemoryMark;
 
 use super::{
     catalog::Catalog,
@@ -401,6 +402,9 @@ pub struct SidebarSnapshot {
     pub tree_hidden: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub meetings: BTreeMap<String, Meeting>,
+    /// До какого места разговоры с Поли записаны в её память.
+    #[serde(default, skip_serializing_if = "MemoryMark::is_empty")]
+    pub poly_memory: MemoryMark,
 }
 
 impl Default for SidebarSnapshot {
@@ -426,6 +430,7 @@ impl Default for SidebarSnapshot {
             poly_executes: false,
             internet_backups: false,
             user_name: None,
+            poly_memory: Default::default(),
             notes: NoteMap::new(),
             note_root: String::new(),
             note_files: BTreeMap::new(),
@@ -467,6 +472,7 @@ pub struct SidebarState {
     pub claude_own_key: bool,
     pub poly_executes: bool,
     pub internet_backups: bool,
+    pub poly_memory: MemoryMark,
     /// Результаты, отмеченные исполнителем до конца ответа.
     pub pending_results: Vec<super::result_report::PendingResult>,
     pub notes: Notes,
@@ -547,6 +553,7 @@ impl Default for SidebarState {
             claude_own_key: false,
             poly_executes: false,
             internet_backups: false,
+            poly_memory: MemoryMark::default(),
             pending_results: Vec::new(),
             notes: Notes::default(),
             metric_ids: BTreeMap::new(),
@@ -1086,6 +1093,7 @@ impl SidebarState {
             poly_executes: self.poly_executes,
             internet_backups: self.internet_backups,
             user_name: Some(self.user_name.trim().to_owned()),
+            poly_memory: self.poly_memory.clone(),
             notes: self.notes.items().clone(),
             note_root: self.notes.disk.root().to_string_lossy().into_owned(),
             note_files: self.notes.disk.paths().clone(),
@@ -1124,6 +1132,7 @@ impl SidebarState {
         self.claude_own_key = snapshot.claude_own_key;
         self.poly_executes = snapshot.poly_executes;
         self.internet_backups = snapshot.internet_backups;
+        self.poly_memory = snapshot.poly_memory;
         self.notes.replace(snapshot.notes);
         self.metric_ids = snapshot.metric_ids;
         self.catalog = std::sync::Arc::default();

@@ -2,10 +2,22 @@ use std::time::{Duration, Instant};
 
 use super::protocol::{json_files, TextResultFile, VoiceEventFile, VoiceMessageEvent, VoiceStatus};
 use super::state::VoiceState;
+use crate::app::sidebar::model::AGENT_ROOT_ID;
 
 impl VoiceState {
     pub(crate) fn active(&self) -> bool {
         self.child.is_some()
+    }
+
+    /// Идёт звонок с самой Поли.
+    pub(crate) fn calls_poly(&self) -> bool {
+        self.active() && self.call_target.as_deref() == Some(AGENT_ROOT_ID)
+    }
+
+    pub(crate) fn has_text_request(&self, request_id: &str) -> bool {
+        self.text_request.as_ref().is_some_and(|request| request.request_id() == request_id)
+            || self.pending_text_requests.iter().any(|request| request.request_id == request_id)
+            || self.pending_events.iter().any(|event| event.event_id == request_id)
     }
 
     pub(crate) fn text_request_active(&self) -> bool {

@@ -20,6 +20,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 /// Столько помощник ждёт поручения, прежде чем освободить память.
 const IDLE: Duration = Duration::from_secs(5 * 60);
 const LOG_LIMIT: u64 = 1_000_000;
+/// Вместо узла: ответ идёт в память Поли, а не в чат.
+pub(crate) const MEMORY: &str = "poly-memory";
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct TextHistoryMessage {
@@ -47,6 +49,15 @@ pub(crate) struct TextRequestSpec {
     /// Входящее, для которого строится ответ; по нему очередь обновляет контекст.
     pub trigger_event_id: Option<String>,
     pub hop: u8,
+    /// Что Поли помнит о человеке; у других узлов пусто.
+    pub poly_memory: String,
+}
+
+impl TextRequestSpec {
+    /// Разбор разговора для памяти: инструменты ему не нужны, а человек его не ждёт.
+    pub(super) fn of_memory(&self) -> bool {
+        self.target_id == MEMORY
+    }
 }
 
 #[derive(Serialize)]
@@ -64,6 +75,7 @@ struct TextRequestPayload<'a> {
     node_state: &'a str,
     poly_description: &'a str,
     user_name: &'a str,
+    poly_memory: &'a str,
     hop: u8,
 }
 
@@ -190,6 +202,7 @@ impl TextRequest {
             user_name,
             trigger_event_id: _,
             hop,
+            poly_memory,
         } = spec;
         if config.model.trim().is_empty() {
             return Err("Выберите текстовую модель в настройках Поли.".to_owned());
@@ -220,6 +233,7 @@ impl TextRequest {
             node_state: &node_state,
             poly_description: &poly_description,
             user_name: &user_name,
+            poly_memory: &poly_memory,
             hop,
         };
         let data = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;

@@ -149,6 +149,7 @@ fn a_person_goes_before_work_the_agents_started() {
             user_name: String::new(),
             trigger_event_id: None,
             hop,
+            poly_memory: String::new(),
         };
         app.voice.start_text_request(spec).expect("queue request");
     }
@@ -190,6 +191,7 @@ fn queued_node_request_starts_after_previous_and_keeps_target() {
             user_name: String::new(),
             trigger_event_id: None,
             hop: 0,
+            poly_memory: String::new(),
         })
         .expect("queue second request");
     assert_eq!(app.voice.pending_text_requests.len(), 1);

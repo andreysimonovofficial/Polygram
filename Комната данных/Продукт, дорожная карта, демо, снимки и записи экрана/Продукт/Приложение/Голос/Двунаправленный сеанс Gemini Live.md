@@ -17,7 +17,7 @@
 - для Google Analytics 4 пройти путь: временное подключение → `authorize_source` → `get_google_oauth_status` → выбор ресурса → отчёт `runReport`;
 - не добавлять как источник адрес Google Error Reporting `events:report`, который только принимает события.
 
-`poly_instruction(description)` дополняет инструкцию разделом «ОПИСАНИЕ ПОЛИ». Пустое описание инструкцию не меняет.
+`poly_instruction(description, user_name, memory)` дополняет инструкцию правилами памяти `MEMORY_RULES`, описанием Поли, именем человека и заметками из [[Память Поли.md]]. При `POLYGRAM_CALL_BEGUN` Поли после приветствия сама возвращается к начатому делу.
 
 Отдельные правила объясняют старт по Запросу и показатель `repeat`, действия start/pause/resume, одинаковые ID Запроса и Результата и запрет называть работу законченной, пока у `last_run` нет `status=done`.
 

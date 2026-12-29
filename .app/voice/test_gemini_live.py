@@ -288,6 +288,12 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             with patch.dict(os.environ, {"POLYGRAM_CALL_GREETED": "1"}):
                 await gemini_live.run_gemini_live(FakeBridge(), self.status)
             self.assertEqual(session.texts, [GREETING_AGAIN], "второй раз за день не представляются")
+            session.texts.clear()
+            with patch.dict(os.environ, {"POLYGRAM_CALL_GREETED": "1", "POLYGRAM_CALL_BEGUN": "1", "POLYGRAM_POLY_MEMORY": "НАЧАТОЕ: эфир"}):
+                await gemini_live.run_gemini_live(FakeBridge(), self.status)
+                self.assertIn("НАЧАТОЕ: эфир", gemini_live.call_instruction())
+            self.assertIn("«Алло».", session.texts[0])
+            self.assertIn("вернись к самому важному делу", session.texts[0])
             # Человек заговорил раньше соединения: Поли отвечает ему, а не здоровается поверх.
             session.texts.clear()
             CallAudio.speaking = True

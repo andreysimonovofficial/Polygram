@@ -39,6 +39,7 @@ mod keys;
 mod log;
 mod log_panel;
 mod lost_map;
+mod poly_memory;
 mod map_settings;
 mod mcp;
 mod meetings;
@@ -162,6 +163,7 @@ pub struct PolygramApp {
     claude: claude::ClaudeState,
     /// Следующее сообщение узлу пришло от внешнего помощника, а не от агента Polygram.
     outside_message: bool,
+    memory: poly_memory::Memory,
     sidebar: sidebar::SidebarState,
     pub(crate) meetings: meetings::Meetings,
     runs: runs::RunsState,
@@ -238,6 +240,7 @@ impl PolygramApp {
             voice: voice::VoiceState::default(),
             claude: claude::ClaudeState::default(),
             outside_message: false,
+            memory: poly_memory::Memory::default(),
             sidebar: sidebar::SidebarState::default(),
             meetings: meetings::Meetings::default(),
             runs: runs::RunsState::default(),
