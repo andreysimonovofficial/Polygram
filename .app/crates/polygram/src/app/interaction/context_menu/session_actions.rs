@@ -9,8 +9,8 @@ pub(super) fn apply_view_and_session(
 ) {
     if let Some(fullscreen) = actions.change_fullscreen {
         app.set_fullscreen(ctx, fullscreen);
-        app.right_click = None;
-        app.context_submenu = ContextSubmenu::None;
+        app.menu.position = None;
+        app.menu.submenu = ContextSubmenu::None;
     }
     if actions.exit_application {
         PolygramApp::close_application(ctx);

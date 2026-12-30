@@ -27,7 +27,7 @@ impl PolygramApp {
             // Ширина строки совпадает с оригинальной: card_w - 2*process_padding - 2*row_padding_x.
             let zoom = self.canvas.camera.zoom;
             let row_w = (PROCESS_CARD_W_PX - PROCESS_BODY_LEFT_PX - PROCESS_BODY_RIGHT_PX) * zoom;
-            self.drag_visual_copy = Some(DragVisualCopy::MetricRow {
+            self.drag.visual_copy = Some(DragVisualCopy::MetricRow {
                 obj_id: obj_id.clone(),
                 dir,
                 name: name.clone(),
@@ -37,8 +37,8 @@ impl PolygramApp {
             let src_id = obj_id.clone();
             let src_name = name.clone();
             let src_dir = dir;
-            self.drag_metric_source = Some((obj_id, dir, name));
-            self.drag_metric_start = Some(pos);
+            self.drag.metric_source = Some((obj_id, dir, name));
+            self.drag.metric_start = Some(pos);
 
             self.log_event(
                 LogCategory::Ui,
@@ -62,14 +62,14 @@ impl PolygramApp {
         ui: &egui::Ui,
         published: &Published,
     ) -> bool {
-        if self.drag_metric_source.is_none() {
+        if self.drag.metric_source.is_none() {
             return false;
         }
 
         if ui.input(|i| i.pointer.button_down(PointerButton::Primary)) {
             // Ещё тащим — рисуем линию
             if let Some(cur) = ui.input(|i| i.pointer.hover_pos()) {
-                if let Some((src_id, _, src_name)) = &self.drag_metric_source {
+                if let Some((src_id, _, src_name)) = &self.drag.metric_source {
                     if let Some((_, _, _, src_rect)) = self.canvas.drag_metric_hotspots.iter()
                         .find(|(id, _, name, _)| id == src_id && name == src_name)
                     {
@@ -84,9 +84,9 @@ impl PolygramApp {
         }
 
         // Завершение перетаскивания показателя
-        let (src_id, src_dir, src_name) = self.drag_metric_source.take().unwrap();
-        self.drag_metric_start = None;
-        self.drag_visual_copy = None;
+        let (src_id, src_dir, src_name) = self.drag.metric_source.take().unwrap();
+        self.drag.metric_start = None;
+        self.drag.visual_copy = None;
         if let Some(cur) = ui.input(|i| i.pointer.hover_pos()) {
             let zoom = self.canvas.camera.zoom;
             let offset = self.canvas.camera.offset;
@@ -127,7 +127,7 @@ impl PolygramApp {
                             }
                         }
                     }
-                    self.drag_metric_source = None;
+                    self.drag.metric_source = None;
                     return true;
                 }
             }

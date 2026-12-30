@@ -22,9 +22,9 @@ impl PolygramApp {
     /// Начать перетаскивание контейнера как объекта (единичная операция).
     pub(crate) fn start_drag_container(&mut self, id: String, dir: ContainerDirection, screen_pos: Pos2) {
         self.start_drag_objects(vec![id.clone()], screen_pos);
-        self.drag_object_dir = Some(dir);
-        self.drag_over = None;
-        self.drag_ghost = None;
+        self.drag.object_dir = Some(dir);
+        self.drag.over = None;
+        self.drag.ghost = None;
         // Визуальная копия контейнера со всеми показателями под курсором.
         // Если показателей нет — копию не создаём.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
@@ -44,7 +44,7 @@ impl PolygramApp {
             };
             let width = (PROCESS_CARD_W_PX - PROCESS_BODY_LEFT_PX - PROCESS_BODY_RIGHT_PX) * zoom;
             let height = polygram_canvas::paint::object::container_height(entries.len(), zoom);
-            self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
+            self.drag.visual_copy = Some(DragVisualCopy::ContainerCopy {
                 obj_id: id.clone(),
                 dir,
                 entries,
@@ -68,9 +68,9 @@ impl PolygramApp {
     /// Начать перетаскивание показателя как объекта (единичная операция).
     pub(crate) fn start_drag_metric_object(&mut self, id: String, dir: ContainerDirection, screen_pos: Pos2) {
         self.start_drag_objects(vec![id.clone()], screen_pos);
-        self.drag_object_dir = Some(dir);
-        self.drag_over = None;
-        self.drag_ghost = None;
+        self.drag.object_dir = Some(dir);
+        self.drag.over = None;
+        self.drag.ghost = None;
         // Визуальная копия контейнера со всеми показателями под курсором.
         // Если показателей нет — копию не создаём.
         if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == id).cloned() {
@@ -90,7 +90,7 @@ impl PolygramApp {
             };
             let width = (PROCESS_CARD_W_PX - PROCESS_BODY_LEFT_PX - PROCESS_BODY_RIGHT_PX) * zoom;
             let height = polygram_canvas::paint::object::container_height(entries.len(), zoom);
-            self.drag_visual_copy = Some(DragVisualCopy::ContainerCopy {
+            self.drag.visual_copy = Some(DragVisualCopy::ContainerCopy {
                 obj_id: id,
                 dir,
                 entries,
@@ -106,7 +106,7 @@ impl PolygramApp {
         &self,
         cursor: Pos2,
     ) -> (Option<String>, Option<(i32, i32)>, Option<String>) {
-        let Some(drag_id) = self.drag_objects.first().map(|s| s.as_str()) else {
+        let Some(drag_id) = self.drag.objects.first().map(|s| s.as_str()) else {
             return (None, None, None);
         };
         let zoom = self.canvas.camera.zoom;
@@ -176,18 +176,18 @@ impl PolygramApp {
     /// Завершить перетаскивание контейнера или показателя как объекта.
     /// Вычисляет команды через доменную логику и применяет их.
     pub(crate) fn end_drag_container_or_metric(&mut self) {
-        let Some(drag_id) = self.drag_objects.first().cloned() else {
+        let Some(drag_id) = self.drag.objects.first().cloned() else {
             self.clear_drag_state();
             return;
         };
-        let start_cell = self.drag_start_cells.get(0).copied().unwrap_or((0, 0));
+        let start_cell = self.drag.start_cells.get(0).copied().unwrap_or((0, 0));
         let Some(obj) = self.canvas.objects.iter().find(|o| o.id == drag_id).cloned() else {
             self.clear_drag_state();
             return;
         };
 
         // Конечная клетка.
-        let drop_cell = self.drag_ghost.unwrap_or((obj.rect.x, obj.rect.y));
+        let drop_cell = self.drag.ghost.unwrap_or((obj.rect.x, obj.rect.y));
 
         // Если позиция не изменилась — отмена.
         if drop_cell == start_cell {
@@ -214,13 +214,13 @@ impl PolygramApp {
             dragged_id: drag_id.clone(),
             start_cell,
             drop_cell,
-            over_dept: self.drag_over.clone(),
+            over_dept: self.drag.over.clone(),
             dragged_size: (obj.rect.w, obj.rect.h),
-            dragged_dir: self.drag_object_dir,
+            dragged_dir: self.drag.object_dir,
         };
         let result = compute_object_drop_commands_with_target(
             &ctx,
-            self.drag_drop_target.as_deref(),
+            self.drag.drop_target.as_deref(),
         );
 
         if !result.commands.is_empty() {
@@ -240,7 +240,7 @@ impl PolygramApp {
             self.apply_batch(result.commands);
 
             // Логируем что произошло при дропе контейнера/показателя как объекта.
-            let dir_label = match self.drag_object_dir {
+            let dir_label = match self.drag.object_dir {
                 Some(ContainerDirection::Request) => "Запрос",
                 Some(ContainerDirection::Result) => "Результат",
                 _ => "неизвестно",
@@ -273,7 +273,7 @@ impl PolygramApp {
         // Для перетаскивания контейнера/показателя как объекта НЕ перемещаем
         // исходный объект (доменная логика создаёт новый Процесс и копирует показатели).
         // Перемещаем только при обычном драге объекта без dragged_dir.
-        if self.drag_object_dir.is_none() {
+        if self.drag.object_dir.is_none() {
             if let Some(o) = self.canvas.objects.iter_mut().find(|o| o.id == drag_id) {
                 o.rect.x = result.final_cell.0;
                 o.rect.y = result.final_cell.1;

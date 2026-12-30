@@ -157,8 +157,8 @@ impl PolygramApp {
                 press("menu:Процесс", "Выберите «Процесс»."),
             ];
         }
-        let other = self.right_click.is_some()
-            && self.right_click_object.as_ref().is_some_and(|id| self.canvas.objects.iter().any(|object| object.id == *id && object.kind == NodeKind::Process));
+        let other = self.menu.position.is_some()
+            && self.menu.object.as_ref().is_some_and(|id| self.canvas.objects.iter().any(|object| object.id == *id && object.kind == NodeKind::Process));
         let text = if other {
             "Открылось меню процесса. Нажмите правой кнопкой мыши на свободном месте отдела."
         } else if show.wrong_button {

@@ -12,7 +12,7 @@ pub(super) fn render_submenu(
     output: &MainMenuOutput,
     actions: &mut MenuActions,
 ) {
-    let submenu_pos = submenu_position(app.context_submenu, items, output, &theme);
+    let submenu_pos = submenu_position(app.menu.submenu, items, output, &theme);
     let hovering_create = hovering_trigger(
         output.hover_pos,
         &output.item_rects,
@@ -35,7 +35,7 @@ pub(super) fn render_submenu(
         submenu_pos.x,
     );
 
-    match app.context_submenu {
+    match app.menu.submenu {
         ContextSubmenu::Create => super::create_submenu::render_create_submenu(
             app,
             ctx,

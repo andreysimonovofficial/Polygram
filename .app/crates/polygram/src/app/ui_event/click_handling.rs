@@ -19,8 +19,8 @@ impl PolygramApp {
         if ui.input(|i| i.pointer.secondary_clicked()) {
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                 self.selection_box_start = None;
-                self.right_click = Some(pos);
-                self.right_click_metric = self
+                self.menu.position = Some(pos);
+                self.menu.metric = self
                     .canvas
                     .drag_metric_hotspots
                     .iter()
@@ -33,10 +33,10 @@ impl PolygramApp {
                             entry_id: entry_id.clone(),
                         }
                     });
-                self.right_click_object = self.process_under(pos, &published.dynamic)
+                self.menu.object = self.process_under(pos, &published.dynamic)
                     .or_else(|| self.object_under(pos));
-                if self.right_click_metric.is_none() {
-                    if let Some(object_id) = &self.right_click_object {
+                if self.menu.metric.is_none() {
+                    if let Some(object_id) = &self.menu.object {
                         if !self.selected_objects.contains(object_id) {
                             self.selected_objects.clear();
                             self.selected_objects.push(object_id.clone());
@@ -45,8 +45,8 @@ impl PolygramApp {
                         }
                     }
                 }
-                self.context_submenu = crate::app::interaction::ContextSubmenu::None;
-                self.menu_just_opened = true;
+                self.menu.submenu = crate::app::interaction::ContextSubmenu::None;
+                self.menu.just_opened = true;
             }
         }
 
@@ -182,9 +182,9 @@ impl PolygramApp {
                     self.selected_objects.clear();
                     self.selected_container = None;
                     self.highlighted_metric = None;
-                    self.linked_processes = None;
+                    self.menu.linked = None;
                     self.cancel_drag();
-                    self.drag_metric_source = None;
+                    self.drag.metric_source = None;
                     self.selection_box_start = None;
                     self.log_event(
                         LogCategory::Ui,

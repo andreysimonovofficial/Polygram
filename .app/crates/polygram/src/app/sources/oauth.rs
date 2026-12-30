@@ -11,6 +11,11 @@ use serde::Serialize;
 use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
 
+mod callback;
+use callback::*;
+mod analytics;
+use analytics::*;
+
 const GOOGLE_AUTHORIZATION_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_ANALYTICS_ADMIN_URL: &str =
@@ -138,90 +143,6 @@ fn finish_authorization(
     exchange_authorization_code(client_id, &code, verifier, redirect_uri, client_secret)
 }
 
-enum CallbackResult {
-    Code(String),
-    Denied,
-}
-
-fn read_callback(stream: &mut TcpStream, expected_state: &str) -> Result<CallbackResult, String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .map_err(|error| format!("Не удалось прочитать OAuth callback: {error}"))?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(3)))
-        .map_err(|error| format!("Не удалось отправить OAuth callback-ответ: {error}"))?;
-    let reader = BufReader::new(
-        stream
-            .try_clone()
-            .map_err(|error| format!("Не удалось прочитать OAuth callback: {error}"))?,
-    );
-    let mut request_line = String::new();
-    reader
-        .take((MAX_CALLBACK_LINE_BYTES + 1) as u64)
-        .read_line(&mut request_line)
-        .map_err(|error| format!("Не удалось прочитать OAuth callback: {error}"))?;
-    if request_line.len() > MAX_CALLBACK_LINE_BYTES {
-        return Err("Слишком длинный OAuth callback.".to_owned());
-    }
-    let mut parts = request_line.split_whitespace();
-    if parts.next() != Some("GET") {
-        return Err("Ожидался GET-запрос OAuth callback.".to_owned());
-    }
-    let target = parts
-        .next()
-        .ok_or_else(|| "В OAuth callback отсутствует адрес.".to_owned())?;
-    let protocol = parts.next();
-    if protocol != Some("HTTP/1.1") && protocol != Some("HTTP/1.0") {
-        return Err("Некорректный HTTP-запрос OAuth callback.".to_owned());
-    }
-    let result = parse_callback_target(target, expected_state)?;
-    if matches!(result, CallbackResult::Denied) {
-        let _ = write_callback_response(stream, 200, "Авторизация отменена. Вернитесь в Polygram.");
-        return Ok(result);
-    }
-    let CallbackResult::Code(_) = &result else {
-        unreachable!("denial was returned above");
-    };
-    write_callback_response(
-        stream,
-        200,
-        "Ответ Google получен. Вернитесь в Polygram, приложение завершает подключение.",
-    )
-    .map_err(|error| format!("Не удалось подтвердить OAuth callback: {error}"))?;
-    Ok(result)
-}
-
-fn parse_callback_target(target: &str, expected_state: &str) -> Result<CallbackResult, String> {
-    let (path, query) = target
-        .split_once('?')
-        .ok_or_else(|| "В OAuth callback отсутствуют параметры.".to_owned())?;
-    if path != CALLBACK_PATH {
-        return Err("Неизвестный адрес OAuth callback.".to_owned());
-    }
-    let parameters = parse_query(query)?;
-    if parameters.get("state").map(String::as_str) != Some(expected_state) {
-        return Err("Не удалось проверить состояние OAuth callback.".to_owned());
-    }
-    if let Some(error) = parameters.get("error") {
-        let safe_error = error
-            .chars()
-            .filter(|character| character.is_ascii_alphanumeric() || *character == '_')
-            .take(80)
-            .collect::<String>();
-        return if safe_error == "access_denied" {
-            Ok(CallbackResult::Denied)
-        } else {
-            Err(format!("Google отказал в авторизации ({safe_error})."))
-        };
-    }
-    let code = parameters
-        .get("code")
-        .filter(|code| !code.trim().is_empty())
-        .cloned()
-        .ok_or_else(|| "Google не вернул код авторизации.".to_owned())?;
-    Ok(CallbackResult::Code(code))
-}
-
 fn exchange_authorization_code(
     client_id: &str,
     code: &str,
@@ -324,70 +245,6 @@ fn exchange_authorization_code_with_secret_and_endpoint(
     Ok((access_token.to_owned(), refresh_token.to_owned()))
 }
 
-fn discover_google_analytics_properties(
-    access_token: &str,
-) -> Result<Vec<GoogleAnalyticsProperty>, String> {
-    discover_properties_with_endpoint(access_token, GOOGLE_ANALYTICS_ADMIN_URL)
-}
-
-fn discover_properties_with_endpoint(
-    access_token: &str,
-    endpoint: &str,
-) -> Result<Vec<GoogleAnalyticsProperty>, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(20))
-        .build();
-    let mut page_token = None;
-    let mut properties = Vec::new();
-    let mut seen = HashSet::new();
-    for _ in 0..MAX_PROPERTY_PAGES {
-        let mut url = endpoint.to_owned();
-        url = append_query_parameter(&url, "pageSize", "200");
-        if let Some(token) = page_token.as_deref() {
-            url = append_query_parameter(&url, "pageToken", token);
-        }
-        let response = agent
-            .get(&url)
-            .set("Authorization", &format!("Bearer {access_token}"))
-            .call();
-        let response = match response {
-            Ok(response) => response,
-            Err(ureq::Error::Status(code, response)) => {
-                let detail = super::service::response_error_detail(response, &[access_token]);
-                return Err(match detail {
-                    Some(detail) => {
-                        format!("Google Analytics Admin API вернул HTTP {code}: {detail}")
-                    }
-                    None => format!("Google Analytics Admin API вернул HTTP {code}"),
-                });
-            }
-            Err(ureq::Error::Transport(error)) => {
-                let message = error.to_string().replace(access_token, "••••");
-                return Err(format!(
-                    "Ошибка соединения с Google Analytics Admin API: {message}"
-                ));
-            }
-        };
-        let response = response
-            .into_json::<JsonValue>()
-            .map_err(|_| "Google Analytics Admin API вернул некорректный JSON.".to_owned())?;
-        for property in parse_properties(&response) {
-            if seen.insert(property.property_id.clone()) {
-                properties.push(property);
-            }
-        }
-        page_token = response
-            .get("nextPageToken")
-            .and_then(JsonValue::as_str)
-            .filter(|token| !token.is_empty())
-            .map(str::to_owned);
-        if page_token.is_none() {
-            return Ok(properties);
-        }
-    }
-    Err("Слишком много страниц GA4-ресурсов; список не был полностью загружен.".to_owned())
-}
-
 fn authorization_url(
     client_id: &str,
     scope: &str,
@@ -437,71 +294,6 @@ fn form_body(fields: &[(&str, &str)]) -> String {
 fn append_query_parameter(url: &str, name: &str, value: &str) -> String {
     let separator = if url.contains('?') { "&" } else { "?" };
     format!("{url}{separator}{}", form_body(&[(name, value)]))
-}
-
-fn parse_query(query: &str) -> Result<std::collections::HashMap<String, String>, String> {
-    let mut parameters = std::collections::HashMap::new();
-    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
-        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-        parameters.insert(
-            decode_query_component(name)?,
-            decode_query_component(value)?,
-        );
-    }
-    Ok(parameters)
-}
-
-fn decode_query_component(value: &str) -> Result<String, String> {
-    let bytes = value.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'+' => {
-                decoded.push(b' ');
-                index += 1;
-            }
-            b'%' => {
-                let high = bytes.get(index + 1).and_then(|byte| hex_value(*byte));
-                let low = bytes.get(index + 2).and_then(|byte| hex_value(*byte));
-                let (Some(high), Some(low)) = (high, low) else {
-                    return Err("Некорректное кодирование OAuth callback.".to_owned());
-                };
-                decoded.push((high << 4) | low);
-                index += 3;
-            }
-            byte => {
-                decoded.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8(decoded).map_err(|_| "Некорректный UTF-8 в OAuth callback.".to_owned())
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn write_callback_response(
-    stream: &mut TcpStream,
-    status: u16,
-    message: &str,
-) -> std::io::Result<()> {
-    let reason = if status == 200 { "OK" } else { "Bad Request" };
-    let body =
-        format!("<!doctype html><meta charset=\"utf-8\"><title>Polygram</title><p>{message}</p>");
-    let response = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    stream.write_all(response.as_bytes())?;
-    stream.flush()
 }
 
 #[cfg(test)]
@@ -750,48 +542,6 @@ mod tests {
             .write_all(response.as_bytes())
             .expect("write JSON response");
     }
-}
-
-fn parse_properties(response: &JsonValue) -> Vec<GoogleAnalyticsProperty> {
-    let mut properties = Vec::new();
-    let mut seen = HashSet::new();
-    if let Some(accounts) = response
-        .get("accountSummaries")
-        .and_then(JsonValue::as_array)
-    {
-        for account in accounts {
-            let account_name = account
-                .get("displayName")
-                .and_then(JsonValue::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            if let Some(summaries) = account
-                .get("propertySummaries")
-                .and_then(JsonValue::as_array)
-            {
-                for summary in summaries {
-                    if let Some(property) = summary
-                        .get("property")
-                        .and_then(JsonValue::as_str)
-                        .and_then(|property| property.strip_prefix("properties/"))
-                    {
-                        if seen.insert(property.to_owned()) {
-                            properties.push(GoogleAnalyticsProperty {
-                                property_id: property.to_owned(),
-                                display_name: summary
-                                    .get("displayName")
-                                    .and_then(JsonValue::as_str)
-                                    .unwrap_or_default()
-                                    .to_owned(),
-                                account_name: account_name.clone(),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-    }
-    properties
 }
 
 pub(super) fn client_secret_from_stored_secret(secret: &str) -> Option<String> {

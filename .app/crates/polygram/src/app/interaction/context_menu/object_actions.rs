@@ -3,7 +3,7 @@ use crate::app::PolygramApp;
 
 /// Показатель под правой кнопкой важнее объекта, на котором он лежит.
 pub(super) fn apply_metric(app: &mut PolygramApp, actions: &MenuActions) {
-    let Some(target) = app.right_click_metric.clone() else { return };
+    let Some(target) = app.menu.metric.clone() else { return };
     if actions.edit_metric {
         app.open_metric(&target);
     }
@@ -14,7 +14,7 @@ pub(super) fn apply_metric(app: &mut PolygramApp, actions: &MenuActions) {
 
 pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
     if actions.rename {
-        if let Some(id) = &app.right_click_object {
+        if let Some(id) = &app.menu.object {
             let current_name = app
                 .canvas
                 .objects
@@ -29,26 +29,26 @@ pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
                 app.dialogs.edit_target = Some(id.clone());
                 app.dialogs.edit_input = current_name;
             } else {
-                app.rename_target = Some(id.clone());
-                app.rename_input = current_name;
+                app.rename.target = Some(id.clone());
+                app.rename.input = current_name;
             }
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
     if actions.add_metric_request {
-        if let Some(id) = app.right_click_object.clone() {
+        if let Some(id) = app.menu.object.clone() {
             app.open_new_metric(&id, polygram_core::types::Direction::Request);
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
     if actions.add_metric_result {
-        if let Some(id) = app.right_click_object.clone() {
+        if let Some(id) = app.menu.object.clone() {
             app.open_new_metric(&id, polygram_core::types::Direction::Result);
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
     if actions.open_cover_modal {
-        if let Some(id) = &app.right_click_object {
+        if let Some(id) = &app.menu.object {
             let object = app.canvas.objects.iter().find(|object| object.id == *id);
             if matches!(
                 object.map(|object| object.kind),
@@ -62,13 +62,13 @@ pub(super) fn apply_primary(app: &mut PolygramApp, actions: &MenuActions) {
                 app.dialogs.cover_modal_scrolled = false;
             }
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
 }
 
 pub(super) fn apply_secondary(app: &mut PolygramApp, actions: &MenuActions) {
-    if actions.delete_objects && app.right_click_metric.is_none() {
-        if let Some(target) = app.right_click_object.clone() {
+    if actions.delete_objects && app.menu.metric.is_none() {
+        if let Some(target) = app.menu.object.clone() {
             let object_ids = if app.selected_objects.contains(&target) {
                 app.selected_objects.clone()
             } else {
@@ -76,7 +76,7 @@ pub(super) fn apply_secondary(app: &mut PolygramApp, actions: &MenuActions) {
             };
             let _ = crate::app::actions::delete_objects_request(app, object_ids);
         }
-        app.right_click = None;
-        app.right_click_object = None;
+        app.menu.position = None;
+        app.menu.object = None;
     }
 }

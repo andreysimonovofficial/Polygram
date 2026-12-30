@@ -97,7 +97,7 @@ pub(super) fn render_create_submenu(
 
                 if response.clicked() {
                     actions.close = true;
-                    app.context_submenu = ContextSubmenu::None;
+                    app.menu.submenu = ContextSubmenu::None;
                     if *item == "Процесс" {
                         actions.submenu_create_process = true;
                     } else if *item == "Отдел" {
@@ -105,15 +105,15 @@ pub(super) fn render_create_submenu(
                     }
                 }
                 if is_hovered {
-                    app.context_submenu = ContextSubmenu::Create;
+                    app.menu.submenu = ContextSubmenu::Create;
                 }
                 ui.allocate_space(item_rect.size());
             }
         });
 
     if hovering_view {
-        app.context_submenu = ContextSubmenu::View;
+        app.menu.submenu = ContextSubmenu::View;
     } else if hovering_session {
-        app.context_submenu = ContextSubmenu::Session;
+        app.menu.submenu = ContextSubmenu::Session;
     }
 }

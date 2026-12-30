@@ -4,10 +4,10 @@ pub(super) type MenuItem = (&'static str, egui_lucide::Lucide);
 
 pub(super) fn menu_items(app: &PolygramApp) -> Vec<MenuItem> {
     let mut items = Vec::new();
-    if app.right_click_metric.is_some() {
+    if app.menu.metric.is_some() {
         items.push(("Изменить", egui_lucide::Lucide::Pencil));
         items.push(("Удалить", egui_lucide::Lucide::Trash));
-    } else if let Some(ref object_id) = app.right_click_object {
+    } else if let Some(ref object_id) = app.menu.object {
         if let Some(obj) = app.canvas.objects.iter().find(|o| o.id == *object_id) {
             if obj.kind == polygram_core::types::NodeKind::Process {
                 items.push(("Настроить иконку", egui_lucide::Lucide::Image));

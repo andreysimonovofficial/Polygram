@@ -3,12 +3,12 @@ use crate::app::PolygramApp;
 
 /// Диалог переименования отдела (модальное окно).
 pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
-    let rename_target = app.rename_target.clone();
+    let rename_target = app.rename.target.clone();
     let mut do_rename = false;
 
     // Логируем открытие модального окна переименования только один раз при открытии.
     if let Some(target) = &rename_target {
-        if !app.prev_rename_target {
+        if !app.opened.rename {
             app.log_event(
                 LogCategory::Ui,
                 "modal_open",
@@ -18,10 +18,10 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
                 None,
                 true,
             );
-            app.prev_rename_target = true;
+            app.opened.rename = true;
         }
     } else {
-        app.prev_rename_target = false;
+        app.opened.rename = false;
     }
 
     if let Some(target) = &rename_target {
@@ -42,7 +42,7 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.add_space(8.0);
                     crate::app::design::muted(ui, &theme, format!("Отдел: {target}"));
                     ui.add_space(12.0);
-                    ui.add(crate::app::controls::field(&mut app.rename_input));
+                    ui.add(crate::app::controls::field(&mut app.rename.input));
                     ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::app::controls::main(ui, "Сохранить").clicked() {
@@ -51,7 +51,7 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
                                 LogCategory::Ui,
                                 "modal_choice",
                                 Some(target),
-                                format!("Выбор в модальном окне переименования отдела «{target}»: Сохранить, новое имя «{}»", app.rename_input),
+                                format!("Выбор в модальном окне переименования отдела «{target}»: Сохранить, новое имя «{}»", app.rename.input),
                                 None,
                                 None,
                                 true,
@@ -67,23 +67,23 @@ pub fn rename_dialog(app: &mut PolygramApp, ctx: &egui::Context) {
                                 None,
                                 true,
                             );
-                            app.rename_target = None;
-                            app.rename_input.clear();
-                            app.prev_rename_target = false;
+                            app.rename.target = None;
+                            app.rename.input.clear();
+                            app.opened.rename = false;
                         }
                     });
                 });
             });
     }
-    if do_rename && !app.rename_input.is_empty() {
-        if let Some(target) = app.rename_target.clone() {
+    if do_rename && !app.rename.input.is_empty() {
+        if let Some(target) = app.rename.target.clone() {
             app.apply_cmd(polygram_core::Command::RenameObject {
                 object: target,
-                name: app.rename_input.clone(),
+                name: app.rename.input.clone(),
             });
         }
-        app.rename_target = None;
-        app.rename_input.clear();
-        app.prev_rename_target = false;
+        app.rename.target = None;
+        app.rename.input.clear();
+        app.opened.rename = false;
     }
 }

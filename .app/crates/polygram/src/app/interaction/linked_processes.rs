@@ -80,7 +80,7 @@ pub fn open(
     anchor: egui::Rect,
 ) {
     let processes = linked(&published.geometry, object_id, direction, entry_id);
-    app.linked_processes = (!processes.is_empty()).then_some(LinkedProcesses {
+    app.menu.linked = (!processes.is_empty()).then_some(LinkedProcesses {
         anchor,
         processes,
         just_opened: true,
@@ -89,7 +89,7 @@ pub fn open(
 
 /// Показать список; выбранный Процесс выделяется и попадает в центр камеры.
 pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    let Some(list) = app.linked_processes.take() else {
+    let Some(list) = app.menu.linked.take() else {
         return;
     };
     let theme = app.canvas.theme;
@@ -181,7 +181,7 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             && (input.pointer.any_pressed() || input.smooth_scroll_delta() != egui::Vec2::ZERO))
     });
     if list.just_opened || !left_list {
-        app.linked_processes = Some(LinkedProcesses {
+        app.menu.linked = Some(LinkedProcesses {
             just_opened: false,
             ..list
         });
@@ -309,7 +309,7 @@ mod tests {
         };
 
         open(&mut app, &published, "001", Direction::Result, "alone", anchor);
-        assert!(app.linked_processes.is_none());
+        assert!(app.menu.linked.is_none());
 
         open(&mut app, &published, "001", Direction::Result, "out", anchor);
         frame(&mut app, Vec::new());
@@ -319,15 +319,15 @@ mod tests {
         // Второй пункт — Процесс 003.
         let item = egui::pos2(rect.center().x, rect.bottom() - rect.height() / 4.0);
         frame(&mut app, press(item, true));
-        assert!(app.linked_processes.is_some());
+        assert!(app.menu.linked.is_some());
         frame(&mut app, press(item, false));
-        assert!(app.linked_processes.is_none());
+        assert!(app.menu.linked.is_none());
         assert_eq!(app.selected_objects, ["003"]);
 
         open(&mut app, &published, "001", Direction::Result, "out", anchor);
         frame(&mut app, Vec::new());
         frame(&mut app, press(egui::pos2(900.0, 700.0), true));
-        assert!(app.linked_processes.is_none());
+        assert!(app.menu.linked.is_none());
         assert_eq!(app.selected_objects, ["003"]);
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();

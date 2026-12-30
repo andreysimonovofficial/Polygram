@@ -56,14 +56,14 @@ impl eframe::App for PolygramApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         crate::graphics::frame_started(ui.ctx());
-        if !self.image_loaders_installed {
+        if !self.startup.image_loaders {
             egui_extras::loaders::install_image_loaders(ui.ctx());
-            self.image_loaders_installed = true;
+            self.startup.image_loaders = true;
         }
-        if !self.inter_fonts_installed {
+        if !self.startup.fonts {
             register_inter_fonts(ui.ctx());
             self.canvas.theme.apply_egui_style(ui.ctx());
-            self.inter_fonts_installed = true;
+            self.startup.fonts = true;
         }
 
         if self.render_lost_map(ui) {

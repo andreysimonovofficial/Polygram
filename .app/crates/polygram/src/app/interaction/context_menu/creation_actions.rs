@@ -12,16 +12,16 @@ pub(super) fn apply_submenu_create(
     actions: &MenuActions,
 ) {
     if actions.submenu_create_process {
-        if let Some(pos) = app.right_click {
+        if let Some(pos) = app.menu.position {
             create_process::create_process_at(app, pos, None, published);
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
     if actions.submenu_create_department {
-        if let Some(pos) = app.right_click {
+        if let Some(pos) = app.menu.position {
             create_department_at(app, pos, None, true, published);
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
 }
 
@@ -31,32 +31,32 @@ pub(super) fn apply_main_create(
     actions: &MenuActions,
 ) {
     if actions.create_department {
-        if let Some(pos) = app.right_click {
+        if let Some(pos) = app.menu.position {
             create_department_at(app, pos, None, true, published);
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
     if actions.create_process {
-        if let Some(pos) = app.right_click {
+        if let Some(pos) = app.menu.position {
             create_process::create_process_at(app, pos, None, published);
         }
-        app.right_click = None;
+        app.menu.position = None;
     }
     if actions.create_process_in_department {
-        if let Some(pos) = app.right_click {
-            create_process::create_process_at(app, pos, app.right_click_object.clone(), published);
+        if let Some(pos) = app.menu.position {
+            create_process::create_process_at(app, pos, app.menu.object.clone(), published);
         }
-        app.right_click = None;
-        app.right_click_object = None;
+        app.menu.position = None;
+        app.menu.object = None;
     }
     if actions.create_department_in_department {
-        if let Some(pos) = app.right_click {
-            if let Some(department_id) = app.right_click_object.clone() {
+        if let Some(pos) = app.menu.position {
+            if let Some(department_id) = app.menu.object.clone() {
                 create_department_at(app, pos, Some(department_id), false, published);
             }
         }
-        app.right_click = None;
-        app.right_click_object = None;
+        app.menu.position = None;
+        app.menu.object = None;
     }
 }
 

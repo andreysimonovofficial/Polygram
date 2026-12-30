@@ -6,6 +6,22 @@ use crate::app::interaction::place_object::PlaceObjectConfirmData;
 use crate::app::interaction::metric::MetricDialog;
 use polygram_core::Direction;
 
+/// Переименование узла.
+#[derive(Default)]
+pub struct RenameState {
+    pub(crate) target: Option<String>,
+    pub(crate) input: String,
+}
+
+/// Какие окна были открыты в прошлом кадре: журнал пишет только перемены.
+#[derive(Default)]
+pub struct OpenedDialogs {
+    pub(crate) cover: bool,
+    pub(crate) place_object: bool,
+    pub(crate) rename: bool,
+    pub(crate) edit: bool,
+}
+
 /// Конкретная запись Процесса, выбранная для контекстных действий.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetricTarget {

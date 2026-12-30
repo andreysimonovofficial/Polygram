@@ -26,7 +26,7 @@ pub use preview_block::preview_block;
 /// Вертикальный поток: шапка (controls::head) → тело (предпросмотр + поиск + сетка со скроллом) → подвал (controls::foot).
 pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
     if !app.dialogs.cover_modal_open {
-        app.prev_cover_modal_open = false;
+        app.opened.cover = false;
         return;
     }
 
@@ -34,13 +34,13 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
         Some(id) => id,
         None => {
             app.dialogs.reset_cover_modal();
-            app.prev_cover_modal_open = false;
+            app.opened.cover = false;
             return;
         }
     };
 
     // Логируем открытие модального окна «Настроить иконку» только один раз при открытии.
-    if !app.prev_cover_modal_open {
+    if !app.opened.cover {
         app.log_event(
             LogCategory::Ui,
             "modal_open",
@@ -50,7 +50,7 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
             None,
             true,
         );
-        app.prev_cover_modal_open = true;
+        app.opened.cover = true;
     }
 
     let object_kind = app

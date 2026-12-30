@@ -10,6 +10,8 @@ use polygram_core::geometry::{EntryGeom, Geometry, ObjectGeom};
 use polygram_core::types::{ContainerDirection, Direction, NodeKind};
 use polygram_core::{runtime::Published, types::Scope, Command, Engine};
 
+mod values_in;
+
 mod acceptance;
 mod accounts;
 mod actions;
@@ -102,18 +104,7 @@ pub struct PolygramApp {
     canvas: Canvas,
     /// Движок ядра Polygram (иерархия, значения, статусы, команды).
     engine: Engine,
-    /// Экранная позиция последнего правого клика по холсте.
-    right_click: Option<Pos2>,
-    /// Объект, на который был сделан правый клик.
-    right_click_object: Option<String>,
-    /// Конкретный показатель под правым кликом.
-    right_click_metric: Option<dialogs::MetricTarget>,
-    /// Список Процессов, связанных с нажатым показателем.
-    linked_processes: Option<interaction::linked_processes::LinkedProcesses>,
-    image_loaders_installed: bool,
-    inter_fonts_installed: bool,
-    menu_just_opened: bool,
-    context_submenu: crate::app::interaction::ContextSubmenu,
+    pub(crate) menu: interaction::MenuState,
     /// Выделенные объекты.
     pub selected_objects: Vec<String>,
     actions: actions::ActionState,
@@ -121,43 +112,22 @@ pub struct PolygramApp {
     pub highlighted_metric: Option<(String, Direction, String)>,
     /// Выделенный контейнер: (id родительского процесса, направление).
     pub selected_container: Option<(String, Direction)>,
-    drag_objects: Vec<String>,
+    pub(crate) drag: drag::DragState,
     overlap_notifications: Vec<crate::app::interaction::overlap_notification::OverlapNotification>,
-    drag_offsets: Vec<(f32, f32)>,
-    drag_start_screen: Option<Pos2>,
-    drag_start_cells: Vec<(i32, i32)>,
-    drag_over: Option<String>,
-    drag_drop_target: Option<String>,
-    drag_ghost: Option<(i32, i32)>,
-    drag_object_dir: Option<ContainerDirection>,
-    drag_visual_copy: Option<DragVisualCopy>,
-    drag_metric_source: Option<(String, Direction, String)>,
-    drag_metric_start: Option<Pos2>,
-    /// Фракционное смещение для плавной отрисовки drag без изменения сеточной геометрии.
-    drag_visual_offset: Option<(f32, f32)>,
-    drag_visual_ids: HashSet<String>,
-    pub rename_target: Option<String>,
-    pub rename_input: String,
+    pub(crate) rename: dialogs::RenameState,
     selection_box_start: Option<Pos2>,
     dialogs: dialogs::DialogState,
     log_state: log::LogState,
     log_panel_open: bool,
     log_panel_was_open: bool,
-    prev_camera_zoom: f32,
-    prev_camera_offset: egui::Vec2,
-    camera_moving: bool,
+    pub(crate) camera_seen: ui_event::CameraSeen,
     camera_navigation: navigation::CameraNavigation,
-    prev_cover_modal_open: bool,
-    prev_place_object_open: bool,
-    prev_rename_target: bool,
-    prev_edit_target: bool,
+    pub(crate) opened: dialogs::OpenedDialogs,
     cached_geometry: Option<Geometry>,
     sources: sources::SourcesState,
     /// Последняя геометрия обычного окна для восстановления после Full Screen.
     window: persistence::NativeWindowSnapshot,
-    startup_fullscreen_pending: bool,
-    /// Polygram открыли свёрнутым: вместе с Windows или после обновления.
-    startup_minimize_pending: bool,
+    pub(crate) startup: native_window::Startup,
     pub(crate) notices: notices::Notices,
     background: background::Background,
     persistence: persistence::PersistenceState,
@@ -190,52 +160,26 @@ impl PolygramApp {
         let mut app = Self {
             canvas: Canvas::new(),
             engine: Engine::new(),
-            right_click: None,
-            right_click_object: None,
-            right_click_metric: None,
-            linked_processes: None,
-            image_loaders_installed: false,
-            inter_fonts_installed: false,
-            menu_just_opened: false,
-            context_submenu: crate::app::interaction::ContextSubmenu::default(),
+            menu: interaction::MenuState::default(),
             selected_objects: Vec::new(),
             actions: actions::ActionState::default(),
             highlighted_metric: None,
             selected_container: None,
-            drag_objects: Vec::new(),
+            drag: drag::DragState::default(),
             overlap_notifications: Vec::new(),
-            drag_offsets: Vec::new(),
-            drag_start_screen: None,
-            drag_start_cells: Vec::new(),
-            drag_over: None,
-            drag_drop_target: None,
-            drag_ghost: None,
-            drag_object_dir: None,
-            drag_visual_copy: None,
-            drag_metric_source: None,
-            drag_metric_start: None,
-            drag_visual_offset: None,
-            drag_visual_ids: HashSet::new(),
-            rename_target: None,
-            rename_input: String::new(),
+            rename: dialogs::RenameState::default(),
             selection_box_start: None,
             dialogs: dialogs::DialogState::new(),
             log_state: log::LogState::new(),
             log_panel_open: false,
             log_panel_was_open: false,
-            prev_camera_zoom: 1.0,
-            prev_camera_offset: egui::Vec2::ZERO,
-            camera_moving: false,
+            camera_seen: ui_event::CameraSeen { zoom: 1.0, ..Default::default() },
             camera_navigation: navigation::CameraNavigation::default(),
-            prev_cover_modal_open: false,
-            prev_place_object_open: false,
-            prev_rename_target: false,
-            prev_edit_target: false,
+            opened: dialogs::OpenedDialogs::default(),
             cached_geometry: None,
             sources: sources::SourcesState::new(),
             window: persistence::NativeWindowSnapshot::default(),
-            startup_fullscreen_pending: true,
-            startup_minimize_pending: autostart::starts_minimized(),
+            startup: native_window::Startup { fullscreen: true, minimize: autostart::starts_minimized(), ..Default::default() },
             notices: notices::Notices::default(),
             background: background::Background::default(),
             persistence: persistence::PersistenceState::new(),
@@ -268,82 +212,6 @@ impl PolygramApp {
         app
     }
 
-    /// Обрабатывает ответы источников и применяет значения к привязанным показателям.
-    fn tick_sources(&mut self) {
-        self.tick_finder();
-        // Открытые источники опрашивает сервер, а источники с ключом — компьютер, где ключ введён.
-        let updates = self.sources.tick(self.claude.server_refreshes_sources());
-        let mut services: std::collections::BTreeMap<String, Vec<_>> = std::collections::BTreeMap::new();
-        for update in updates {
-            services.entry(update.source.clone()).or_default().push(update);
-        }
-        for (id, updates) in services {
-            let name = self.sources.registry().get(&id).map(sources::window::source_name).unwrap_or_default();
-            self.apply_updates(&name, updates);
-        }
-    }
-
-    fn apply_updates(&mut self, service: &str, updates: Vec<sources::model::BoundValueUpdate>) {
-        let mut commands = Vec::new();
-        for update in updates {
-            let result = self.engine.find_entry_in_direction(
-                &update.object,
-                &update.entry,
-                Direction::Result,
-            );
-            let request = self.engine.find_entry_in_direction(
-                &update.object,
-                &update.entry,
-                Direction::Request,
-            );
-            let resolved = match (result, request) {
-                (Ok(result), Err(_)) => Some((result.1, Direction::Result)),
-                (Err(_), Ok(request)) => Some((request.1, Direction::Request)),
-                _ => self
-                    .engine
-                    .find_entry(&update.object, &update.entry)
-                    .ok()
-                    .map(|(_, entry)| {
-                        let direction = self.engine.hierarchy().object_metric(entry).direction;
-                        (entry, direction)
-                    }),
-            };
-            let Some((entry_ix, direction)) = resolved else {
-                continue;
-            };
-            let entry = self.engine.hierarchy().object_metric(entry_ix);
-            let definition = self.engine.hierarchy().metric_def(entry.metric_def);
-            let value = sources::model::coerce_metric_value(&update.value, definition.kind);
-            let current = if entry.direction == Direction::Result {
-                &self.engine.values().value[entry_ix.idx()]
-            } else {
-                &self.engine.values().given[entry_ix.idx()]
-            };
-            if *current == value {
-                continue;
-            }
-            commands.push(if entry.direction == Direction::Result {
-                Command::SetValue {
-                    object: update.object,
-                    entry: update.entry,
-                    value,
-                }
-            } else {
-                // Сервис говорит, сколько уже есть. Сколько нужно, решает человек.
-                Command::SetSupplied {
-                    object: update.object,
-                    entry: update.entry,
-                    value,
-                }
-            });
-        }
-        if !commands.is_empty() {
-            self.record_user();
-            self.apply_batch(commands);
-            self.record_service(service);
-        }
-    }
-
     /// Выполнить команду в движке и обновить опубликованное состояние.
     pub fn apply_cmd(&mut self, cmd: Command) {
         let _ = self.engine.apply(Scope::Root, cmd);
@@ -369,8 +237,8 @@ impl PolygramApp {
             }
         }
         // Карту меняют и посреди перетаскивания: подключение, агент. То, что держат мышью, остаётся под курсором.
-        if self.drag_start_screen.is_some() && self.drag_object_dir.is_none() {
-            for object in geometry.objects.iter_mut().filter(|object| self.drag_visual_ids.contains(&object.id)) {
+        if self.drag.start_screen.is_some() && self.drag.object_dir.is_none() {
+            for object in geometry.objects.iter_mut().filter(|object| self.drag.visual_ids.contains(&object.id)) {
                 if let Some(held) = self.canvas.objects.iter().find(|held| held.id == object.id) {
                     (object.rect.x, object.rect.y) = (held.rect.x, held.rect.y);
                 }
@@ -410,7 +278,7 @@ impl PolygramApp {
 
     /// Записывает конечное положение камеры перед любым другим событием.
     pub fn flush_camera_if_moving(&mut self) {
-        if self.camera_moving {
+        if self.camera_seen.moving {
             self.log_state.log(
                 LogCategory::Ui,
                 "camera_end",
@@ -425,7 +293,7 @@ impl PolygramApp {
                 None,
                 true,
             );
-            self.camera_moving = false;
+            self.camera_seen.moving = false;
         }
     }
 

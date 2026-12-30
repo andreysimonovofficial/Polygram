@@ -151,7 +151,7 @@ impl PolygramApp {
         let Some(show) = self.guide.show.take() else { return };
         self.close_settings();
         self.sidebar.close_settings();
-        self.right_click = None;
+        self.menu.position = None;
         if let Err(error) = self.begin_show(show.place) {
             self.say(&format!("Показать не получится: {error}."), Vec::new());
         }

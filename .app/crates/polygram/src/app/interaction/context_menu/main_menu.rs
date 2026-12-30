@@ -150,11 +150,11 @@ pub(super) fn render_main_menu(
                         true,
                     );
                     if *item == "Создать" {
-                        app.context_submenu = ContextSubmenu::Create;
+                        app.menu.submenu = ContextSubmenu::Create;
                     } else if *item == "Вид" {
-                        app.context_submenu = ContextSubmenu::View;
+                        app.menu.submenu = ContextSubmenu::View;
                     } else if *item == "Сеанс" {
-                        app.context_submenu = ContextSubmenu::Session;
+                        app.menu.submenu = ContextSubmenu::Session;
                     } else {
                         actions.close = true;
                         if *item == "Создать Отдел" {
@@ -183,15 +183,15 @@ pub(super) fn render_main_menu(
                     }
                 }
 
-                if is_hovered && !app.menu_just_opened {
+                if is_hovered && !app.menu.just_opened {
                     if *item == "Создать" {
-                        app.context_submenu = ContextSubmenu::Create;
+                        app.menu.submenu = ContextSubmenu::Create;
                     } else if *item == "Вид" {
-                        app.context_submenu = ContextSubmenu::View;
+                        app.menu.submenu = ContextSubmenu::View;
                     } else if *item == "Сеанс" {
-                        app.context_submenu = ContextSubmenu::Session;
+                        app.menu.submenu = ContextSubmenu::Session;
                     } else {
-                        app.context_submenu = ContextSubmenu::None;
+                        app.menu.submenu = ContextSubmenu::None;
                     }
                 }
 

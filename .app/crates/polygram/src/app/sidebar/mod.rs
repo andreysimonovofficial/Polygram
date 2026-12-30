@@ -48,6 +48,12 @@ pub use state::{SidebarSnapshot, SidebarState};
 
 use crate::app::{persistence, runs::RunControl, PolygramApp};
 
+mod forward;
+use forward::*;
+mod note_links;
+mod live_map;
+use live_map::*;
+
 /// Нарисовать панели до CentralPanel, сохранив холст рабочим центром справа.
 pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     let ctx = ui.ctx().clone();
@@ -225,19 +231,6 @@ impl PolygramApp {
         self.sidebar.view_session(&link.target_id, &link.session_id);
     }
 
-    /// Имена узлов: так называются папки с их заметками.
-    pub(crate) fn note_names(&self) -> note_files::Names {
-        let nodes = self.canvas.objects.iter().map(|object| (object.id.clone(), object.name.clone()));
-        nodes.chain([(model::AGENT_ROOT_ID.to_owned(), "Поли".to_owned())]).collect()
-    }
-
-    /// Записывает изменённые заметки в их файлы.
-    pub(crate) fn store_notes(&mut self) {
-        let (names, map) = (self.note_names(), super::persistence::map_file(self));
-        let vault = note_files::Vault::new(self.persistence.backups.dir());
-        self.sidebar.notes.store(&names, &map, vault);
-    }
-
     /// Номера показателей и список того, что можно отметить в заметке, следуют за картой.
     fn refresh_catalog(&mut self, published: &Published) {
         let user = model::user_display_name(&self.sidebar.user_name).to_owned();
@@ -266,101 +259,6 @@ impl PolygramApp {
         self.sidebar.metric_ids.get(&definition.ext_id).cloned()
     }
 
-    /// Правки заметок из других программ и копии вложений.
-    pub(crate) fn tick_notes(&mut self, ctx: &egui::Context) {
-        if super::persistence::is_frozen(self) {
-            return;
-        }
-        let names = self.note_names();
-        self.sidebar.notes.tick(ctx, &names, &self.persistence.attachments());
-    }
-
-    /// Выполняет то, о чём попросили заметки и ссылки: диалоги, загрузку, переходы.
-    fn serve_notes(&mut self, ctx: &egui::Context, node: &str) {
-        let notes = &mut self.sidebar.notes;
-        match notes.asked.take() {
-            Some(notes::Asked::Attach { note }) => {
-                for path in rfd::FileDialog::new().pick_files().into_iter().flatten() {
-                    if let Err(error) = notes.attach(&note, &path) {
-                        notes.notice = error;
-                    }
-                }
-            }
-            Some(notes::Asked::Mark(mark)) => {
-                if let Some(id) = self.sidebar.catalog.owner(&mark).map(|target| target.id.clone()) {
-                    self.select_node(&id);
-                    self.sidebar.pinned = true;
-                }
-            }
-            Some(notes::Asked::History { note }) => self.open_note_history(note),
-            Some(notes::Asked::Follow { link, note }) => self.follow_link(ctx, link, node, note.as_deref()),
-            None => {}
-        }
-        if let Some(link) = self.sidebar.follow.take() {
-            self.follow_link(ctx, link, node, None);
-        }
-    }
-
-    /// Открывает нажатую ссылку. `note` — заметка, в которой она стоит.
-    pub(crate) fn follow_link(&mut self, ctx: &egui::Context, link: markdown::Link, node: &str, note: Option<&str>) {
-        let notes = &mut self.sidebar.notes;
-        let error = match link {
-            markdown::Link::Url(url) => {
-                ctx.open_url(egui::OpenUrl::new_tab(url));
-                return;
-            }
-            markdown::Link::Note(name) => {
-                if let Some(id) = notes.find(&name, note) {
-                    self.open_note(&id);
-                    return;
-                }
-                if let Some(path) = notes.file(&name) {
-                    super::open_path::open_path(&path.to_string_lossy())
-                } else if note.is_some() {
-                    // Как в Obsidian: ссылка на несуществующую заметку создаёт её.
-                    let owner = note.and_then(|id| notes.get(id)).map_or(node, |note| note.owner.as_str()).to_owned();
-                    let title = name.split(['|', '#']).next().unwrap_or_default().to_owned();
-                    let title = title.rsplit(['/', '\\']).next().unwrap_or_default().trim_end_matches(".md").to_owned();
-                    notes.new_note(&owner, &title);
-                    return;
-                } else {
-                    Err(format!("Заметки «{name}» нет."))
-                }
-            }
-            markdown::Link::File(name) => {
-                if let Some(id) = name.ends_with(".md").then(|| notes.find(&name, note)).flatten() {
-                    self.open_note(&id);
-                    return;
-                }
-                let path = notes.file(&name).unwrap_or_else(|| {
-                    let folder = self.sidebar.node_config(node).claude.folder;
-                    // «файл.rs:12» указывает на строку, для Windows она лишняя.
-                    let file = name.rsplit_once(':').filter(|(_, line)| !line.is_empty() && line.bytes().all(|sign| sign.is_ascii_digit()));
-                    std::path::Path::new(&folder).join(file.map_or(name.as_str(), |(file, _)| file))
-                });
-                super::open_path::open_path(&path.to_string_lossy())
-            }
-        };
-        if let Err(error) = error {
-            if note.is_some() {
-                self.sidebar.notes.notice = error;
-            } else {
-                self.append_agent_chat(node, error, "link-error", Vec::new());
-            }
-        }
-    }
-
-    /// Открывает заметку там, где человек уже читает заметки, а из других мест — на своём экране.
-    pub(crate) fn open_note(&mut self, id: &str) {
-        let Some(owner) = self.sidebar.notes.get(id).map(|note| note.owner.clone()) else { return };
-        let selected = self.sidebar.selected_tree.as_deref();
-        let here = self.sidebar.tab == state::Tab::Notes && (selected == Some(model::USER_ROOT_ID) || selected == Some(owner.as_str()));
-        if !here {
-            self.select_node(model::NOTES_ID);
-        }
-        self.sidebar.notes.show(id);
-    }
-
     /// Выбирает узел так же, как нажатие в древе.
     pub(crate) fn select_node(&mut self, id: &str) {
         if id == model::USER_ROOT_ID {
@@ -378,147 +276,6 @@ impl PolygramApp {
             self.focus_object(id.to_owned());
             self.sidebar.expanded.extend(model::ancestor_ids(&self.canvas.objects, id));
         }
-    }
-}
-
-fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) {
-    let Some((source_id, message_index)) = app.sidebar.forward_message.clone() else {
-        return;
-    };
-    let targets = app.allowed_message_targets(&source_id);
-    let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-    let mut selected = None;
-    egui::Modal::new(egui::Id::unique("forward_message_window"))
-        .backdrop_color(egui::Color32::from_black_alpha(
-            polygram_canvas::modal::MODAL_OVERLAY_ALPHA,
-        ))
-        .frame(polygram_canvas::modal::modal_frame())
-        .show(ctx, |ui| {
-            ui.set_min_size(egui::vec2(440.0, 220.0));
-            ui.set_max_size(egui::vec2(520.0, 440.0));
-            if crate::app::controls::head(
-                ui,
-                "Передать сообщение",
-                "Только разрешённые иерархией и связями получатели",
-                None,
-            ) {
-                close = true;
-            }
-            if targets.is_empty() {
-                ui.label("Нет разрешённых получателей для этого узла.");
-            } else {
-                egui::ScrollArea::vertical()
-                    .max_height(300.0)
-                    .show(ui, |ui| {
-                        for target in &targets {
-                            if crate::app::controls::list_item(ui, None, &format!("{}  #{}", target.name, target.id), false).clicked()
-                            {
-                                selected = Some(target.id.clone());
-                            }
-                        }
-                    });
-            }
-            if crate::app::controls::foot(ui, "Готово") {
-                close = true;
-            }
-        });
-    if let Some(target_id) = selected {
-        if let Err(error) = app.forward_message_to(&source_id, message_index, &target_id) {
-            app.append_agent_chat(
-                &source_id,
-                format!("Не удалось передать сообщение: {error}"),
-                "forward-error",
-                Vec::new(),
-            );
-            persistence::save_now(app);
-        }
-    }
-    if close {
-        app.sidebar.forward_message = None;
-    }
-}
-
-/// Синхронизировать выбор и удалить ссылки на исчезнувшие объекты после restore/удаления.
-fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
-    let live_objects: BTreeSet<&str> = published
-        .geometry
-        .objects
-        .iter()
-        .filter(|object| matches!(object.kind, NodeKind::Department | NodeKind::Process))
-        .map(|object| object.id.as_str())
-        .collect();
-
-    if app.runs.retain_live(&live_objects) {
-        persistence::save_now(app);
-    }
-    app.sidebar
-        .expanded
-        .retain(|id| model::is_root_id(id) || id == tree::MEETINGS || live_objects.contains(id.as_str()));
-    app.sidebar
-        .chats
-        .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
-    app.sidebar
-        .sessions
-        .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
-    app.sidebar
-        .viewed_sessions
-        .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
-    app.sidebar
-        .node_configs
-        .retain(|id, _| live_objects.contains(id.as_str()));
-    let meetings = &app.sidebar.meetings;
-    app.sidebar.unread.retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()) || meetings.contains_key(id));
-    if app
-        .sidebar
-        .outgoing_target
-        .as_deref()
-        .is_some_and(|id| id != model::AGENT_ROOT_ID && !live_objects.contains(id))
-    {
-        app.sidebar.outgoing_target = None;
-    }
-    if app
-        .sidebar
-        .result_report
-        .as_ref()
-        .is_some_and(|report| !live_objects.contains(report.process_id.as_str()))
-    {
-        app.sidebar.result_report = None;
-    }
-    if app.sidebar.branch_draft.as_ref().is_some_and(|draft| {
-        !model::is_root_id(&draft.target_id) && !live_objects.contains(draft.target_id.as_str())
-    }) {
-        app.sidebar.branch_draft = None;
-    }
-    if app
-        .sidebar
-        .settings_target
-        .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && !live_objects.contains(id))
-    {
-        app.sidebar.close_settings();
-    }
-    if app
-        .sidebar
-        .selected_tree
-        .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && !model::is_screen_id(id) && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
-    {
-        app.sidebar.select_poly();
-    }
-    if app.sidebar.selected_tree.is_none() {
-        app.sidebar.select_poly();
-    }
-
-    if let Some(object_id) = app
-        .selected_objects
-        .iter()
-        .find(|id| live_objects.contains(id.as_str()))
-        .cloned()
-    {
-        app.sidebar.select_target(object_id.clone());
-        app.sidebar
-            .expanded
-            .extend(model::ancestor_ids(&published.geometry.objects, &object_id));
     }
 }
 

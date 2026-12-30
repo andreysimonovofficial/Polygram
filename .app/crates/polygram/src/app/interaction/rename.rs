@@ -9,20 +9,20 @@ use egui::{Context, Key, Pos2, Rect, Vec2};
 /// Инлайн-редактор названия объекта (процесса/отдела) прямо на холсте.
 pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &Published) {
     let Some(target) = app.dialogs.edit_target.clone() else {
-        app.prev_edit_target = false;
+        app.opened.edit = false;
         return;
     };
     let object = match app.canvas.objects.iter().find(|o| o.id == target) {
         Some(o) => o.clone(),
         None => {
             app.dialogs.edit_target = None;
-            app.prev_edit_target = false;
+            app.opened.edit = false;
             return;
         }
     };
 
     // Логируем открытие инлайн-редактора переименования только один раз при открытии.
-    if !app.prev_edit_target {
+    if !app.opened.edit {
         app.log_event(
             LogCategory::Ui,
             "modal_open",
@@ -32,7 +32,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
             None,
             true,
         );
-        app.prev_edit_target = true;
+        app.opened.edit = true;
     }
 
     let zoom = app.canvas.camera.zoom;
@@ -108,7 +108,7 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
         }
         app.dialogs.edit_target = None;
         app.dialogs.edit_input.clear();
-        app.prev_edit_target = false;
+        app.opened.edit = false;
     } else if cancel {
         app.log_event(
             LogCategory::Ui,
@@ -124,6 +124,6 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
         );
         app.dialogs.edit_target = None;
         app.dialogs.edit_input.clear();
-        app.prev_edit_target = false;
+        app.opened.edit = false;
     }
 }

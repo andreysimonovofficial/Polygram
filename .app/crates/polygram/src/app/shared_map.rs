@@ -179,8 +179,8 @@ pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
 /// Перерисовка карты во время перетаскивания сбила бы его.
 pub(crate) fn busy(app: &PolygramApp) -> bool {
     persistence::is_frozen(app)
-        || app.drag_start_screen.is_some()
-        || app.drag_metric_start.is_some()
+        || app.drag.start_screen.is_some()
+        || app.drag.metric_start.is_some()
         || app.selection_box_start.is_some()
 }
 

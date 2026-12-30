@@ -2,10 +2,10 @@ use crate::app::log::LogCategory;
 use crate::app::PolygramApp;
 
 pub(super) fn log_open(app: &mut PolygramApp) {
-    if !app.menu_just_opened {
+    if !app.menu.just_opened {
         return;
     }
-    if let Some(metric) = app.right_click_metric.clone() {
+    if let Some(metric) = app.menu.metric.clone() {
         app.log_event(
             LogCategory::Ui,
             "context_menu_open",
@@ -15,7 +15,7 @@ pub(super) fn log_open(app: &mut PolygramApp) {
             None,
             true,
         );
-    } else if let Some(object_id) = app.right_click_object.clone() {
+    } else if let Some(object_id) = app.menu.object.clone() {
         app.log_event(
             LogCategory::Ui,
             "context_menu_open",

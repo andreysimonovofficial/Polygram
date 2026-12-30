@@ -301,7 +301,7 @@ impl PolygramApp {
             || (self.settings_window.is_open() && self.updates.last_activity.elapsed() < SETTINGS_INTERVAL)
             || self.sidebar.editing_in_window()
             || self.actions.waiting()
-            || self.rename_target.is_some()
+            || self.rename.target.is_some()
             || self.sidebar.settings_target.is_some()
             || self.sidebar.editing_description
             || !self.sidebar.composer.trim().is_empty()

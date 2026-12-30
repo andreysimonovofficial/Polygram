@@ -1,5 +1,15 @@
 use crate::app::PolygramApp;
 
+/// Что ещё надо сделать при первом показе окна.
+#[derive(Default)]
+pub struct Startup {
+    pub(crate) fullscreen: bool,
+    /// Polygram открыли свёрнутым: вместе с Windows или после обновления.
+    pub(crate) minimize: bool,
+    pub(crate) image_loaders: bool,
+    pub(crate) fonts: bool,
+}
+
 impl PolygramApp {
     /// Сбрасывает рассинхронизированный нативный флаг и заново применяет размер монитора.
     fn force_fullscreen(ctx: &egui::Context) {
@@ -16,10 +26,10 @@ impl PolygramApp {
         if self.handle_fullscreen_shortcut(ctx) {
             return;
         }
-        if self.startup_fullscreen_pending {
+        if self.startup.fullscreen {
             Self::force_fullscreen(ctx);
             if ctx.input(|input| input.viewport().fullscreen) == Some(true) {
-                self.startup_fullscreen_pending = false;
+                self.startup.fullscreen = false;
             }
             return;
         }
@@ -30,8 +40,8 @@ impl PolygramApp {
     /// Сворачивает окно, только когда графика проверена: без первых кадров
     /// Polygram решил бы, что окно не открылось, и перезапустился.
     fn minimize_after_start(&mut self, ctx: &egui::Context, drawn: bool) {
-        if self.startup_minimize_pending && drawn {
-            self.startup_minimize_pending = false;
+        if self.startup.minimize && drawn {
+            self.startup.minimize = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
     }
@@ -43,7 +53,7 @@ impl PolygramApp {
             return false;
         }
 
-        let fullscreen = self.startup_fullscreen_pending
+        let fullscreen = self.startup.fullscreen
             || ctx.input(|input| input.viewport().fullscreen == Some(true));
         self.set_fullscreen(ctx, !fullscreen);
         true
@@ -84,8 +94,8 @@ impl PolygramApp {
 
     /// Переключает borderless Full Screen и восстанавливает сохранённую оконную геометрию.
     pub fn set_fullscreen(&mut self, ctx: &egui::Context, fullscreen: bool) {
-        let startup_was_pending = self.startup_fullscreen_pending;
-        self.startup_fullscreen_pending = false;
+        let startup_was_pending = self.startup.fullscreen;
+        self.startup.fullscreen = false;
         let current = ctx.input(|input| input.viewport().fullscreen);
         if fullscreen {
             self.track_native_window(ctx);
@@ -132,7 +142,7 @@ mod tests {
     #[test]
     fn f11_toggles_fullscreen_and_restores_window_geometry() {
         let (mut app, directory) = test_app("f11_fullscreen");
-        app.startup_fullscreen_pending = false;
+        app.startup.fullscreen = false;
         let expected = persistence::NativeWindowSnapshot {
             position: Some([130.0, 90.0]),
             size: [1440.0, 900.0],
@@ -196,7 +206,7 @@ mod tests {
                 egui::ViewportCommand::OuterPosition(egui::pos2(130.0, 90.0)),
                 egui::ViewportCommand::InnerSize(egui::vec2(1440.0, 900.0)),
             ]));
-        assert!(!app.startup_fullscreen_pending);
+        assert!(!app.startup.fullscreen);
 
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove startup F11 test directory");
@@ -262,7 +272,7 @@ mod tests {
                 egui::ViewportCommand::Fullscreen(false),
                 egui::ViewportCommand::Fullscreen(true),
             ]));
-        assert!(app.startup_fullscreen_pending);
+        assert!(app.startup.fullscreen);
         assert_eq!(app.window, expected);
 
         let fullscreen = viewport_input(true, false, [0.0, 0.0], [2048.0, 864.0]);
@@ -275,7 +285,7 @@ mod tests {
                 egui::ViewportCommand::Fullscreen(false),
                 egui::ViewportCommand::Fullscreen(true),
             ]));
-        assert!(!app.startup_fullscreen_pending);
+        assert!(!app.startup.fullscreen);
         assert_eq!(app.window, expected);
 
         let output = run_ui(&context, fullscreen.clone(), |ctx| {
@@ -313,7 +323,7 @@ mod tests {
                 .contains(&egui::ViewportCommand::Minimized(true))
         };
         assert!(!minimized(&mut app, true), "обычный запуск не сворачивается");
-        app.startup_minimize_pending = true;
+        app.startup.minimize = true;
         assert!(!minimized(&mut app, false));
         assert!(minimized(&mut app, true));
         assert!(!minimized(&mut app, true), "развёрнутое окно больше не сворачивается");

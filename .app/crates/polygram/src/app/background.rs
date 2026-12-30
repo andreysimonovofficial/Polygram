@@ -37,8 +37,8 @@ impl PolygramApp {
     pub(crate) fn start_in_background(&mut self) {
         if self.claude.is_server() && self.lost_map.is_none() {
             self.background = Background::Entering;
-            self.startup_fullscreen_pending = false;
-            self.startup_minimize_pending = false;
+            self.startup.fullscreen = false;
+            self.startup.minimize = false;
         }
     }
 
@@ -76,7 +76,7 @@ impl PolygramApp {
     pub(super) fn leave_background(&mut self, ctx: &egui::Context) {
         self.background = Background::Off;
         ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
-        self.startup_fullscreen_pending = true;
+        self.startup.fullscreen = true;
         ctx.request_repaint();
     }
 
@@ -136,7 +136,7 @@ mod tests {
         assert!(!commands.contains(&ViewportCommand::CancelClose));
 
         app.leave_background(&ctx);
-        assert!(!app.in_background() && app.startup_fullscreen_pending);
+        assert!(!app.in_background() && app.startup.fullscreen);
         // Крестик карты возвращает маленькое окно и закрывает настройки: иначе обновление ждало бы их.
         app.open_settings(crate::app::settings_window::Section::Map);
         let (commands, state) = frame(&mut app, &ctx, true);

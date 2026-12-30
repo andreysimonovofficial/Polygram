@@ -20,6 +20,14 @@ pub(crate) mod click_handling;
 pub(crate) mod metric_drag;
 pub(crate) mod selection_box;
 
+/// Камера прошлого кадра: по ней виден конец движения.
+#[derive(Default)]
+pub struct CameraSeen {
+    pub(crate) zoom: f32,
+    pub(crate) offset: egui::Vec2,
+    pub(crate) moving: bool,
+}
+
 impl PolygramApp {
     /// Обработать весь блок CentralPanel: интеракцию с холстом,
     /// перетаскивание объектов, панорамирование камеры, выделение рамкой.
@@ -35,11 +43,11 @@ impl PolygramApp {
         self.canvas.handle_camera(ui.ctx(), &canvas_response, ui);
 
         // Логирование изменений камеры (зум/панорамирование) — только начало и конец движения.
-        let zoom_changed = (self.canvas.camera.zoom - self.prev_camera_zoom).abs() > 0.001;
-        let pan_changed = (self.canvas.camera.offset - self.prev_camera_offset).length() > 0.001;
+        let zoom_changed = (self.canvas.camera.zoom - self.camera_seen.zoom).abs() > 0.001;
+        let pan_changed = (self.canvas.camera.offset - self.camera_seen.offset).length() > 0.001;
 
         if zoom_changed || pan_changed {
-            if !self.camera_moving {
+            if !self.camera_seen.moving {
                 // Камера только начала двигаться — логируем начальное положение.
                 self.log_state.log(
                     LogCategory::Ui,
@@ -55,11 +63,11 @@ impl PolygramApp {
                     None,
                     true,
                 );
-                self.camera_moving = true;
+                self.camera_seen.moving = true;
             }
-            self.prev_camera_zoom = self.canvas.camera.zoom;
-            self.prev_camera_offset = self.canvas.camera.offset;
-        } else if self.camera_moving {
+            self.camera_seen.zoom = self.canvas.camera.zoom;
+            self.camera_seen.offset = self.canvas.camera.offset;
+        } else if self.camera_seen.moving {
             // Камера остановилась — логируем конечное положение.
             self.log_state.log(
                 LogCategory::Ui,
@@ -75,11 +83,11 @@ impl PolygramApp {
                 None,
                 true,
             );
-            self.camera_moving = false;
+            self.camera_seen.moving = false;
         }
 
         // Геометрия с учётом перетаскивания, кэшируется в простое.
-        let geometry = if self.drag_objects.is_empty() {
+        let geometry = if self.drag.objects.is_empty() {
             if let Some(ref cached) = self.cached_geometry {
                 cached.clone()
             } else {
@@ -94,8 +102,8 @@ impl PolygramApp {
         } else {
             crate::app::departments::geometry_with_predictions(
                 &self.canvas.objects,
-                self.drag_objects.first().map(|s| s.as_str()),
-                self.drag_over.as_deref(),
+                self.drag.objects.first().map(|s| s.as_str()),
+                self.drag.over.as_deref(),
             )
         };
         self.canvas.objects = geometry.objects;
@@ -105,9 +113,9 @@ impl PolygramApp {
         // фракцию клетки, чтобы двигаться плавно, а не прыгать по клеткам.
         let cell_px = self.canvas.cell_px();
         let drag_shift = self
-            .drag_visual_offset
+            .drag.visual_offset
             .map(|(ox, oy)| egui::Vec2::new(ox * cell_px, oy * cell_px));
-        let drag_ids = &self.drag_visual_ids;
+        let drag_ids = &self.drag.visual_ids;
         // Синхронизируем выделение показателя и контейнера с холстом для отрисовки.
         self.canvas.highlighted_metric = self.highlighted_metric.clone();
         self.canvas.selected_container = self.selected_container.clone();
@@ -119,17 +127,17 @@ impl PolygramApp {
             .filter_map(|n| n.target_cell.map(|(tx, ty)| (n.object_id.clone(), tx, ty)))
             .collect();
 
-        let drag_visual_object = self.drag_visual_copy.as_ref().and_then(|c| match c {
+        let drag_visual_object = self.drag.visual_copy.as_ref().and_then(|c| match c {
             DragVisualCopy::Object(obj, pos) => Some((obj, *pos)),
             DragVisualCopy::MetricRow { .. } | DragVisualCopy::ContainerCopy { .. } => None,
         });
-        let drag_visual_metric = self.drag_visual_copy.as_ref().and_then(|c| match c {
+        let drag_visual_metric = self.drag.visual_copy.as_ref().and_then(|c| match c {
             DragVisualCopy::MetricRow { obj_id, dir, name, row_w, pos } => {
                 Some((obj_id.as_str(), *dir, name.as_str(), *row_w, *pos))
             }
             _ => None,
         });
-        let drag_visual_container = self.drag_visual_copy.as_ref().and_then(|c| match c {
+        let drag_visual_container = self.drag.visual_copy.as_ref().and_then(|c| match c {
             DragVisualCopy::ContainerCopy { obj_id, dir, entries, width, height, pos } => {
                 Some((obj_id.as_str(), *dir, entries.clone(), *width, *height, *pos))
             }
@@ -139,10 +147,10 @@ impl PolygramApp {
         self.canvas.paint(
             ui,
             &published.dynamic,
-            self.right_click_object.as_deref(),
+            self.menu.object.as_deref(),
             &self.selected_objects,
             drag_shift.map(|shift| (shift, drag_ids)),
-            !self.drag_objects.is_empty(),
+            !self.drag.objects.is_empty(),
             &overlap_notifications,
             drag_visual_object,
             drag_visual_metric,
@@ -186,8 +194,8 @@ impl PolygramApp {
         // новые клики и драги холста не обрабатываются; уже начатый драг продолжается.
         let navigation_hovered = self.render_navigation_buttons(ui, &published.dynamic);
         if navigation_hovered
-            && self.drag_objects.is_empty()
-            && self.drag_metric_source.is_none()
+            && self.drag.objects.is_empty()
+            && self.drag.metric_source.is_none()
             && self.selection_box_start.is_none()
         {
             return;
@@ -219,8 +227,8 @@ impl PolygramApp {
 
         // ---- Начало взаимодействия: драг отдела/процесса за шапку, драг контейнера, драг показателя или selection box ----
         if canvas_response.drag_started_by(PointerButton::Primary)
-            && self.drag_objects.is_empty()
-            && self.drag_metric_source.is_none()
+            && self.drag.objects.is_empty()
+            && self.drag.metric_source.is_none()
             && self.dialogs.metric.is_none()
         {
             if let Some(pos) = canvas_response.interact_pointer_pos() {
@@ -265,7 +273,7 @@ impl PolygramApp {
         {
             if let Some(cur) = canvas_response.interact_pointer_pos() {
                 // Обновить позицию визуальной копии под курсором.
-                if let Some(copy) = &mut self.drag_visual_copy {
+                if let Some(copy) = &mut self.drag.visual_copy {
                     match copy {
                         DragVisualCopy::Object(_, copy_pos) => *copy_pos = cur,
                         DragVisualCopy::MetricRow { pos: copy_pos, .. } => *copy_pos = cur,
@@ -273,15 +281,15 @@ impl PolygramApp {
                     }
                 }
 
-                if !self.drag_objects.is_empty() {
-                    if self.drag_object_dir.is_some() {
+                if !self.drag.objects.is_empty() {
+                    if self.drag.object_dir.is_some() {
                         // Драг контейнера/показателя как объекта (включая шапку контейнера внутри карточка процесса).
                         // Исходный объект НЕ перемещается — доменная логика создаёт новые объекты.
                         // Вычисляем только отделы под курсором и призрака.
                         let (over, ghost, target) = self.object_drag_preview(cur);
-                        self.drag_over = over.clone();
-                        self.drag_ghost = ghost;
-                        self.drag_drop_target = target;
+                        self.drag.over = over.clone();
+                        self.drag.ghost = ghost;
+                        self.drag.drop_target = target;
                     } else {
                         self.update_drag_objects(ui, cur);
                     }
@@ -295,18 +303,18 @@ impl PolygramApp {
         }
 
         // ---- Завершение перетаскивания объекта ----
-        if !self.drag_objects.is_empty()
+        if !self.drag.objects.is_empty()
             && !ui.input(|i| i.pointer.button_down(PointerButton::Primary))
         {
             // Если открыт диалог — отменяем драг без перемещения объекта.
-            if self.dialogs.metric.is_some() || self.right_click_object.is_some() {
+            if self.dialogs.metric.is_some() || self.menu.object.is_some() {
                 self.cancel_drag();
             } else {
-                if self.drag_object_dir.is_some() {
+                if self.drag.object_dir.is_some() {
                     // Драг контейнера/показателя как объекта (включая шапку контейнера внутри карточка процесса).
                     self.end_drag_container_or_metric();
                 } else {
-                    let just_dragged = self.drag_objects.clone();
+                    let just_dragged = self.drag.objects.clone();
                     self.end_drag_objects();
                     super::interaction::overlap_notification::compute_and_set_notifications(
                         self,
@@ -318,7 +326,7 @@ impl PolygramApp {
         }
 
         // Завершение перетаскивания показателя (вынесено в metric_drag)
-        if self.drag_metric_source.is_some()
+        if self.drag.metric_source.is_some()
             && !ui.input(|i| i.pointer.button_down(PointerButton::Primary))
         {
             let _ = self.handle_metric_drag(ui, published);

@@ -26,7 +26,7 @@ pub fn context_menu(
     theme: polygram_canvas::Theme,
     _screen_bounds: &ScreenCellBounds,
 ) {
-    let Some(pos) = app.right_click else {
+    let Some(pos) = app.menu.position else {
         return;
     };
 

@@ -13,6 +13,12 @@ use serde::{Deserialize, Serialize};
 use super::{markdown::Link, model::USER_ROOT_ID, note_dates::{self, Dated, Dates, Term}, note_files::{file_name, Names, NoteFiles, Vault, ATTACHMENTS}, note_orders};
 use crate::app::{calendar::Span, id::unique_id};
 
+mod links;
+pub(super) use links::*;
+mod order;
+mod disk;
+pub use disk::*;
+
 /// Заметка, которой не дали названия, показывается по первой строке.
 pub const UNTITLED: &str = "Без названия";
 /// Больше бывают только случайно попавшие в папку данные.
@@ -126,61 +132,6 @@ pub struct Notes {
     /// Заметки общие с другими компьютерами: названия вложений не должны совпасть.
     pub shared: bool,
     pub asked: Option<Asked>,
-}
-
-/// Прочитанная папка с заметками.
-#[derive(Debug, Default)]
-pub struct Imported {
-    notes: Vec<Note>,
-    files: usize,
-    skipped: usize,
-}
-
-impl Imported {
-    /// Заметки из копии Polygram возвращаются к своим узлам: папка первого уровня названа по узлу.
-    pub fn at_home(mut self, names: &Names) -> Self {
-        for note in &mut self.notes {
-            let (top, rest) = note.folder.split_once('/').unwrap_or((&note.folder, ""));
-            if let Some((id, _)) = names.iter().filter(|(_, name)| !top.is_empty() && file_name(name) == top).min() {
-                (note.owner, note.folder) = (id.clone(), rest.to_owned());
-            }
-        }
-        self
-    }
-}
-
-pub(super) fn clean_title(title: &str) -> String {
-    let title = title.replace(['[', ']', '|', '\n', '\r'], " ");
-    if title.trim().is_empty() { UNTITLED.to_owned() } else { title.trim().to_owned() }
-}
-
-/// Содержимое каждой ссылки `[[…]]`.
-fn link_ranges(text: &str) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut from = 0;
-    while let Some(start) = text[from..].find("[[").map(|at| from + at + 2) {
-        let Some(length) = text[start..].find("]]") else { break };
-        if !text[start..start + length].contains('\n') {
-            ranges.push(start..start + length);
-        }
-        from = start + length;
-    }
-    ranges
-}
-
-/// Папка и название из `папка/Название.md#раздел|подпись`.
-fn split_link(link: &str) -> (&str, &str) {
-    let path = link.split(['|', '#']).next().unwrap_or_default().trim();
-    let path = path.strip_suffix(".md").unwrap_or(path);
-    path.rsplit_once(['/', '\\']).unwrap_or(("", path))
-}
-
-/// Подпись ссылки в тексте.
-pub(super) fn link_label(link: &str) -> &str {
-    match link.split_once('|') {
-        Some((_, label)) if !label.trim().is_empty() => label.trim(),
-        _ => split_link(link).1,
-    }
 }
 
 impl Notes {
@@ -323,37 +274,6 @@ impl Notes {
         self.confirm_delete = false;
     }
 
-    fn refresh(&mut self) {
-        if self.index.revision == Some(self.revision) {
-            return;
-        }
-        let mut titles: HashMap<String, Vec<String>> = HashMap::new();
-        for (id, note) in &self.items {
-            titles.entry(note.title.to_lowercase()).or_default().push(id.clone());
-        }
-        self.index = Index { revision: Some(self.revision), titles, ..Index::default() };
-        let mut linked_from: HashMap<String, Vec<String>> = HashMap::new();
-        for (id, note) in &self.items {
-            let targets: HashSet<String> =
-                link_ranges(&note.text).into_iter().filter_map(|range| self.resolve(&note.text[range], Some(note))).collect();
-            for target in targets.into_iter().filter(|target| target != id) {
-                linked_from.entry(target).or_default().push(id.clone());
-            }
-        }
-        self.index.linked_from = linked_from;
-        self.marks.retain(|id, _| self.items.contains_key(id));
-        for (id, note) in &self.items {
-            let read = || Marks { changed: note.changed, size: note.text.len(), marks: note_orders::marked(&note.text), dates: note_dates::dated(&note.text) };
-            let known = self.marks.entry(id.clone()).or_insert_with(read);
-            if known.changed != note.changed || known.size != note.text.len() {
-                *known = read();
-            }
-            for mark in &known.marks {
-                self.index.marked.entry(mark.clone()).or_default().push(id.clone());
-            }
-        }
-    }
-
     /// Отметки, которые есть в заметках, и сами заметки.
     pub fn marked(&mut self) -> &BTreeMap<String, Vec<String>> {
         self.refresh();
@@ -364,146 +284,6 @@ impl Notes {
     pub(super) fn dated(&mut self) -> impl Iterator<Item = (&Dated, &str)> {
         self.refresh();
         self.marks.iter().flat_map(|(id, marks)| marks.dates.iter().map(move |dated| (dated, id.as_str())))
-    }
-
-    /// Узел или показатель переименовали: в заметках его отметка называется так же.
-    pub fn rename_mentions(&mut self, mark: &str, name: &str) {
-        for id in self.marked().get(mark).cloned().unwrap_or_default() {
-            if let Some(text) = self.get(&id).and_then(|note| note_orders::rename(&note.text, mark, name)) {
-                self.write(&id, text);
-            }
-        }
-    }
-
-    /// Из одноимённых заметок ближе та, чья папка указана в ссылке, затем заметка того же узла и папки.
-    fn resolve(&self, link: &str, from: Option<&Note>) -> Option<String> {
-        let (folder, name) = split_link(link);
-        let folder = folder.replace('\\', "/").to_lowercase();
-        let same = self.index.titles.get(&name.to_lowercase())?;
-        same.iter()
-            .filter_map(|id| Some((id, self.items.get(id)?)))
-            .max_by_key(|(_, note)| {
-                (
-                    !folder.is_empty() && note.folder.to_lowercase().ends_with(&folder),
-                    from.is_some_and(|from| from.owner == note.owner),
-                    from.is_some_and(|from| from.folder == note.folder),
-                )
-            })
-            .map(|(id, _)| id.clone())
-    }
-
-    /// Заметка, на которую ведёт `[[ссылка]]`.
-    pub fn find(&mut self, link: &str, from: Option<&str>) -> Option<String> {
-        self.refresh();
-        self.resolve(link, from.and_then(|id| self.get(id)))
-    }
-
-    pub fn linked_from(&mut self, id: &str) -> Vec<String> {
-        self.refresh();
-        self.index.linked_from.get(id).cloned().unwrap_or_default()
-    }
-
-    /// Меняет название вместе со ссылками на заметку.
-    pub fn rename(&mut self, id: &str, title: &str) {
-        let title = clean_title(title);
-        let Some(note) = self.get(id) else { return };
-        if note.title == title {
-            return;
-        }
-        let name = title.replace('#', " ");
-        for source in self.linked_from(id) {
-            let Some(note) = self.get(&source) else { continue };
-            let mut text = note.text.clone();
-            for range in link_ranges(&note.text).into_iter().rev() {
-                let link = &note.text[range.clone()];
-                if self.resolve(link, Some(note)).as_deref() != Some(id) {
-                    continue;
-                }
-                let old = split_link(link).1;
-                let start = range.start + (old.as_ptr() as usize - link.as_ptr() as usize);
-                text.replace_range(start..start + old.len(), &name);
-            }
-            self.rewrite(&source, text);
-        }
-        if let Some(note) = self.items.get_mut(id) {
-            Arc::make_mut(note).title = title;
-            self.revision += 1;
-        }
-    }
-
-    /// Порядок задаёт человек: найденное и список по дням не перетаскивают.
-    pub(super) fn movable(&self) -> bool {
-        !self.by_day && self.query.trim().is_empty()
-    }
-
-    /// Ставит заметку над строкой `at` списка `ids`; `at` за последней строкой — в самый низ.
-    pub(super) fn put(&mut self, id: &str, ids: &[String], at: usize) {
-        const STEP: i64 = 1_000_000;
-        if !self.items.contains_key(id) || ids.get(at).is_some_and(|there| there == id) {
-            return;
-        }
-        let now = |notes: &Self, id: &String| notes.items.get(id).map(|note| height(id, note));
-        let (above, below) = ids.split_at(at.min(ids.len()));
-        let above: Vec<&String> = above.iter().filter(|other| *other != id).collect();
-        let upper = above.last().and_then(|other| now(self, other));
-        let lower = below.iter().find(|other| *other != id).and_then(|other| now(self, other));
-        let mut place = match (upper, lower) {
-            (Some(upper), Some(lower)) if upper - lower > 1 => lower + (upper - lower) / 2,
-            (_, Some(lower)) => lower + STEP,
-            (Some(upper), None) => upper - STEP,
-            (None, None) => return,
-        };
-        self.set_place(id, place);
-        // Между соседями не осталось места: верхние немного поднимаются.
-        for other in above.into_iter().rev() {
-            if now(self, other).is_none_or(|height| height > place) {
-                break;
-            }
-            place += STEP;
-            self.set_place(other, place);
-        }
-    }
-
-    fn set_place(&mut self, id: &str, place: i64) {
-        if let Some(note) = self.items.get_mut(id) {
-            Arc::make_mut(note).place = place;
-            self.revision += 1;
-        }
-    }
-
-    /// Заметки узла и те, где он отмечен; у «Я» — всей карты: в порядке человека, а в поиске и по дням — недавно изменённые.
-    /// `marks` — номера, под которыми отмечают узел.
-    pub(super) fn list(&mut self, owner: &str, marks: &[String]) -> &[String] {
-        let key = (self.revision, self.by_day, owner.to_owned(), self.query.trim().to_lowercase(), marks.to_vec());
-        if self.found.as_ref().is_none_or(|(known, _)| *known != key) {
-            let index = self.marked();
-            let marked: HashSet<String> = marks.iter().filter_map(|mark| index.get(mark)).flatten().cloned().collect();
-            let mut ids = self.search_by(&key.3, |id, note| owner == USER_ROOT_ID || note.owner == owner || marked.contains(id));
-            if self.movable() {
-                ids.sort_by_cached_key(|id| std::cmp::Reverse((height(id, &self.items[id]), id.clone())));
-            }
-            self.found = Some((key, ids));
-        }
-        self.found.as_ref().map_or(&[], |(_, ids)| ids)
-    }
-
-    pub fn search(&self, query: &str, allowed: impl Fn(&Note) -> bool) -> Vec<String> {
-        self.search_by(query, |_, note| allowed(note))
-    }
-
-    fn search_by(&self, query: &str, allowed: impl Fn(&str, &Note) -> bool) -> Vec<String> {
-        let query = query.trim().to_lowercase();
-        let mut found: Vec<_> = self
-            .items
-            .iter()
-            .filter(|(id, note)| allowed(id, note))
-            .filter_map(|(id, note)| {
-                let by_title = note.title.to_lowercase().contains(&query);
-                (by_title || note.text.to_lowercase().contains(&query)).then_some((by_title, note.changed, id))
-            })
-            .collect();
-        found.sort_by(|left, right| (right.0, right.1).cmp(&(left.0, left.1)).then(left.2.cmp(right.2)));
-        found.into_iter().map(|(_, _, id)| id.clone()).collect()
     }
 
     /// Полный путь вложения: по названию рядом с картой или как записан в тексте.
@@ -526,133 +306,6 @@ impl Notes {
         std::mem::take(&mut self.wanted)
     }
 
-    /// Копирует выбранный файл к карте и ставит ссылку на него в конец заметки.
-    pub fn attach(&mut self, id: &str, path: &Path) -> Result<(), String> {
-        let fail = |error: std::io::Error| format!("Файл не добавлен: {error}");
-        std::fs::create_dir_all(&self.files).map_err(fail)?;
-        let part = |part: Option<&std::ffi::OsStr>| clean_title(&part.unwrap_or_default().to_string_lossy());
-        let (stem, extension) = (part(path.file_stem()), path.extension().map(|text| format!(".{}", text.to_string_lossy())).unwrap_or_default());
-        let stem = if self.shared { format!("{stem} {}", chrono::Local::now().format("%Y-%m-%d %H%M%S")) } else { stem };
-        let mut name = format!("{stem}{extension}");
-        for number in 2.. {
-            if !self.files.join(&name).exists() {
-                break;
-            }
-            name = format!("{stem} {number}{extension}");
-        }
-        std::fs::copy(path, self.files.join(&name)).map_err(fail)?;
-        self.disk.attachments_changed();
-        if let Some(note) = self.get(id) {
-            let text = format!("{}\n\n![[{name}]]\n", note.text.trim_end());
-            self.write(id, text.trim_start().to_owned());
-        }
-        Ok(())
-    }
-
-    /// Добавляет загруженные заметки. Уже загруженные раньше не трогает: их могли изменить здесь.
-    pub fn adopt(&mut self, owner: &str, imported: Imported) {
-        let known: HashSet<(String, String, String)> =
-            self.items.values().map(|note| (note.owner.clone(), note.folder.clone(), note.title.clone())).collect();
-        let (mut added, mut kept) = (0, 0);
-        for mut note in imported.notes {
-            if note.owner.is_empty() {
-                owner.clone_into(&mut note.owner);
-            }
-            if known.contains(&(note.owner.clone(), note.folder.clone(), note.title.clone())) {
-                kept += 1;
-                continue;
-            }
-            let id = unique_id("note");
-            self.disk.changed.insert(id.clone(), false);
-            self.items.insert(id, Arc::new(note));
-            added += 1;
-        }
-        self.revision += 1;
-        self.disk.attachments_changed();
-        self.notice = format!("Загружено заметок: {added}, вложений: {}.", imported.files);
-        if kept > 0 {
-            self.notice += &format!(" Уже были и не изменены: {kept}.");
-        }
-        if imported.skipped > 0 {
-            self.notice += &format!(" Не прочитано файлов: {}.", imported.skipped);
-        }
-    }
-}
-
-/// Читает папку с файлами Markdown и копирует вложения, на которые ссылаются заметки. Саму папку не меняет.
-pub fn read_folder(root: &Path, files: &Path) -> Result<Imported, String> {
-    let mut result = Imported::default();
-    let mut others: HashMap<String, PathBuf> = HashMap::new();
-    let mut folders = vec![root.to_path_buf()];
-    let mut seen = 0;
-    while let Some(folder) = folders.pop() {
-        let entries = match std::fs::read_dir(&folder) {
-            Ok(entries) => entries,
-            Err(error) if folder == root => return Err(format!("Папка не открывается: {error}")),
-            Err(_) => {
-                result.skipped += 1;
-                continue;
-            }
-        };
-        for entry in entries.filter_map(Result::ok) {
-            let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
-            let Ok(data) = entry.metadata() else { continue };
-            // Ссылки на другие папки не обходятся: они могут вести по кругу.
-            if name.starts_with('.') || data.file_type().is_symlink() {
-                continue;
-            }
-            if data.is_dir() {
-                if !["node_modules", "target"].contains(&name.as_str()) {
-                    folders.push(path);
-                }
-                continue;
-            }
-            seen += 1;
-            if seen > MAX_FILES {
-                return Err("В папке слишком много файлов. Выберите папку с заметками.".to_owned());
-            }
-            if path.extension().is_none_or(|extension| !extension.eq_ignore_ascii_case("md")) {
-                others.insert(name.to_lowercase(), path);
-                continue;
-            }
-            let bytes = if data.len() > MAX_NOTE { None } else { std::fs::read(&path).ok() };
-            let Some(bytes) = bytes else {
-                result.skipped += 1;
-                continue;
-            };
-            let text = String::from_utf8_lossy(&bytes);
-            result.notes.push(Note {
-                owner: String::new(),
-                title: clean_title(&path.file_stem().unwrap_or_default().to_string_lossy()),
-                folder: folder.strip_prefix(root).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/"),
-                text: text.trim_start_matches('\u{feff}').replace("\r\n", "\n"),
-                changed: data.modified().map_or_else(|_| Utc::now(), DateTime::from),
-                place: 0,
-            });
-        }
-    }
-    let mut wanted: HashSet<String> = HashSet::new();
-    for note in &result.notes {
-        let wiki = link_ranges(&note.text).into_iter().map(|range| note.text[range].split(['|', '#']).next().unwrap_or_default().to_owned());
-        let plain = note.text.split("](").skip(1).filter_map(|rest| rest.split_once(')')).map(|(target, _)| super::markdown::decoded(target));
-        for link in wiki.chain(plain) {
-            wanted.insert(link.rsplit(['/', '\\']).next().unwrap_or_default().trim().to_lowercase());
-        }
-    }
-    for (name, path) in others.into_iter().filter(|(name, _)| wanted.contains(name)) {
-        let target = files.join(path.file_name().unwrap_or_default());
-        if target.exists() {
-            continue;
-        }
-        let small = std::fs::metadata(&path).is_ok_and(|data| data.len() <= MAX_FILE);
-        if small && std::fs::create_dir_all(files).is_ok() && std::fs::copy(&path, &target).is_ok() {
-            result.files += 1;
-        } else {
-            eprintln!("Вложение заметки не скопировано: {name}");
-            result.skipped += 1;
-        }
-    }
-    Ok(result)
 }
 
 #[cfg(test)]

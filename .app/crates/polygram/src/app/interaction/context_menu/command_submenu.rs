@@ -27,7 +27,7 @@ pub(super) fn render_command_submenu(
     hovering_view: bool,
     hovering_session: bool,
 ) {
-    let is_view_submenu = app.context_submenu == ContextSubmenu::View;
+    let is_view_submenu = app.menu.submenu == ContextSubmenu::View;
     let (submenu_id, sub_items): (&str, Vec<(&str, egui_lucide::Lucide)>) = if is_view_submenu {
         (
             "context_submenu_view",
@@ -119,7 +119,7 @@ pub(super) fn render_command_submenu(
 
                 if response.clicked() {
                     actions.close = true;
-                    app.context_submenu = ContextSubmenu::None;
+                    app.menu.submenu = ContextSubmenu::None;
                     if is_view_submenu {
                         actions.change_fullscreen = Some(*item == "Полноэкранный");
                     } else if *item == "Завершить" {
@@ -131,7 +131,7 @@ pub(super) fn render_command_submenu(
                     }
                 }
                 if is_hovered {
-                    app.context_submenu = if is_view_submenu {
+                    app.menu.submenu = if is_view_submenu {
                         ContextSubmenu::View
                     } else {
                         ContextSubmenu::Session
@@ -142,11 +142,11 @@ pub(super) fn render_command_submenu(
         });
 
     if hovering_create {
-        app.context_submenu = ContextSubmenu::Create;
+        app.menu.submenu = ContextSubmenu::Create;
     } else if hovering_view {
-        app.context_submenu = ContextSubmenu::View;
+        app.menu.submenu = ContextSubmenu::View;
     } else if hovering_session {
-        app.context_submenu = ContextSubmenu::Session;
+        app.menu.submenu = ContextSubmenu::Session;
     }
 }
 
