@@ -230,12 +230,21 @@ pub(super) fn panel(ui: &mut Ui, state: &mut SidebarState, contents: impl FnOnce
     let panel_id = ui.scope_id().with_salt(egui::IdSalt::new("workspace_process_sidebar"));
     let minimum_width = available_width.min(320.0);
     let maximum_width = available_width.min(720.0).max(minimum_width);
+    // Наружная половина края достаётся карте, поэтому внутренняя шире обычной.
+    let grab = std::mem::replace(&mut ui.style_mut().interaction.resize_grab_radius_side, 6.0);
     Panel::left("workspace_process_sidebar")
         .default_size(state.process_width.min(maximum_width))
         .size_range(minimum_width..=maximum_width)
         .resizable(true)
         .frame(frame)
-        .show(ui, |ui| contents(ui, state));
+        .show(ui, |ui| {
+            // Панель запоминает размер содержимого. При дробном масштабе Windows он округляется вверх,
+            // и без своей неподвижной области панель росла бы с каждым кадром.
+            let room = ui.max_rect();
+            ui.allocate_rect(room, egui::Sense::hover());
+            contents(&mut ui.new_child(egui::UiBuilder::new().max_rect(room)), state);
+        });
+    ui.style_mut().interaction.resize_grab_radius_side = grab;
     let width = egui::containers::panel::PanelState::load(ui.ctx(), panel_id)
         .map(|panel| panel.outer_rect.width())
         .unwrap_or_else(|| available_width.min(state.process_width));
@@ -320,5 +329,67 @@ mod tests {
                 state.process_width
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod width_tests {
+    use egui::{pos2, vec2, Event, PointerButton, Pos2, RawInput, Rect, ViewportId};
+
+    use crate::app::{sidebar::model::AGENT_ROOT_ID, test_support::test_app, PolygramApp};
+
+    const WINDOW: egui::Vec2 = vec2(1536.0, 864.0);
+
+    fn frame(context: &egui::Context, app: &mut PolygramApp, scale: f32, number: u32, events: Vec<Event>) -> f32 {
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW)),
+            time: Some(f64::from(number) * 0.016),
+            events,
+            ..Default::default()
+        };
+        input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
+        let mut output = context.run_ui(input, |ui| app.draw_for_tests(ui));
+        output.textures_delta.clear();
+        app.sidebar.process_width
+    }
+
+    /// Курсор над картой добавляет кадры; от их числа ширина не зависит, а мышью край двигается.
+    #[test]
+    fn the_panel_is_as_wide_as_the_person_made_it() {
+        let (mut app, directory) = test_app("panel_width");
+        app.sidebar.selected_tree = Some(AGENT_ROOT_ID.to_owned());
+        app.sidebar.pinned = true;
+        for scale in [1.0, 1.1, 1.25, 1.5, 1.75, 2.0] {
+            let context = egui::Context::default();
+            polygram_canvas::register_inter_fonts(&context);
+            app.sidebar.process_width = 420.0;
+            let mut first = 0.0;
+            for number in 0..200 {
+                let place = pos2(1100.0 + (number % 40) as f32 * 7.0, 300.0 + (number % 25) as f32 * 9.0);
+                let width = frame(&context, &mut app, scale, number, vec![Event::PointerMoved(place)]);
+                if number == 3 {
+                    first = width;
+                }
+                assert!(number < 4 || (width - first).abs() < 0.01, "масштаб {scale}, кадр {number}: {first} → {width}");
+            }
+            let panel = context
+                .viewport(|viewport| viewport.prev_pass.widgets.layers().flat_map(|(_, all)| all.iter()).filter(|widget| widget.sense.senses_drag() && widget.rect.height() > 700.0 && widget.rect.width() < 20.0).map(|widget| widget.rect.center().x).fold(0.0, f32::max));
+            assert!(panel > 0.0, "нет края, за который тянут");
+            let press = |x: f32, pressed| Event::PointerButton { pos: pos2(x, 400.0), button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(&context, &mut app, scale, 200, vec![Event::PointerMoved(pos2(panel - 1.0, 400.0))]);
+            frame(&context, &mut app, scale, 201, vec![press(panel - 1.0, true)]);
+            for step in 1..=10 {
+                frame(&context, &mut app, scale, 201 + step, vec![Event::PointerMoved(pos2(panel + step as f32 * 12.0, 400.0))]);
+            }
+            frame(&context, &mut app, scale, 212, vec![press(panel + 120.0, false)]);
+            let wide = frame(&context, &mut app, scale, 213, vec![Event::PointerMoved(pos2(1200.0, 300.0))]);
+            assert!((wide - first - 120.0).abs() < 3.0, "масштаб {scale}: край не пошёл за мышью, {first} → {wide}");
+            for number in 214..300 {
+                let after = frame(&context, &mut app, scale, number, vec![Event::PointerMoved(pos2(1000.0 + number as f32, 300.0))]);
+                assert!((after - wide).abs() < 0.01, "масштаб {scale}: после мыши {wide} → {after}");
+            }
+        }
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
