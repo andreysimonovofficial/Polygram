@@ -336,7 +336,7 @@ impl PolygramApp {
             && !ui.input(|i| i.pointer.button_down(PointerButton::Primary))
         {
             // Если открыт диалог — отменяем драг без перемещения объекта.
-            if self.dialogs.metric.is_some() || self.menu.object.is_some() {
+            if self.dialogs.metric.is_some() || self.menu.position.is_some() {
                 self.cancel_drag();
             } else {
                 if self.drag.object_dir.is_some() {
@@ -360,5 +360,79 @@ impl PolygramApp {
         {
             let _ = self.handle_metric_drag(ui, published);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{pos2, vec2, Event, PointerButton, Pos2, RawInput, Rect};
+    use polygram_core::{Command, NodeKind};
+
+    use crate::app::{test_support::test_app, PolygramApp};
+
+    fn frame(context: &egui::Context, app: &mut PolygramApp, time: &mut f64, events: Vec<Event>) {
+        *time += 0.4;
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1536.0, 864.0))), time: Some(*time), events, ..Default::default() };
+        context.run_ui(input, |ui| app.draw_for_tests(ui)).textures_delta.clear();
+    }
+
+    /// В эфире процесс 226 после переноса перескакивал обратно: его держало уже закрытое меню.
+    #[test]
+    fn a_process_stays_where_it_was_dropped_after_its_menu_was_closed() {
+        let (mut app, directory) = test_app("drag_after_menu");
+        let context = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&context);
+        let mut time = 0.0;
+        for _ in 0..3 {
+            frame(&context, &mut app, &mut time, vec![]);
+        }
+        // Середина карты: слева её закрывает боковая панель.
+        let (zero, one) = (app.canvas.cell_to_screen(0, 0), app.canvas.cell_to_screen(1, 1));
+        let at = [((900.0 - zero.x) / (one.x - zero.x)) as i32, ((300.0 - zero.y) / (one.y - zero.y)) as i32];
+        app.apply_cmd(Command::AddObject {
+            id: Some("226".to_owned()),
+            name: "Процесс".to_owned(),
+            kind: NodeKind::Process,
+            author: None,
+            at: Some(at),
+            parent: None,
+            direction: None,
+            icon: None,
+            description: None,
+        });
+        frame(&context, &mut app, &mut time, vec![]);
+        let place = |app: &PolygramApp| {
+            let object = app.canvas.objects.iter().find(|object| object.id == "226").unwrap();
+            (object.rect.x, object.rect.y)
+        };
+        let start = place(&app);
+        let corner = app.canvas.cell_to_screen(start.0, start.1);
+        let header = (0..40).flat_map(|x| (0..20).map(move |y| corner + vec2(x as f32 * 6.0, y as f32 * 3.0)));
+        let header = header.into_iter().find(|pos| app.header_under(*pos).is_some()).expect("шапка процесса на экране");
+        let click = |pos: Pos2, button, pressed| Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+
+        frame(&context, &mut app, &mut time, vec![Event::PointerMoved(header)]);
+        frame(&context, &mut app, &mut time, vec![click(header, PointerButton::Secondary, true)]);
+        frame(&context, &mut app, &mut time, vec![click(header, PointerButton::Secondary, false)]);
+        assert!(app.menu.position.is_some(), "меню открылось");
+        frame(&context, &mut app, &mut time, vec![]);
+        let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        frame(&context, &mut app, &mut time, vec![escape]);
+        assert!(app.menu.position.is_none(), "меню закрылось");
+
+        frame(&context, &mut app, &mut time, vec![click(header, PointerButton::Primary, true)]);
+        for step in 1..=8 {
+            frame(&context, &mut app, &mut time, vec![Event::PointerMoved(pos2(header.x + step as f32 * 15.0, header.y + step as f32 * 10.0))]);
+        }
+        let dropped = place(&app);
+        assert_ne!(dropped, start, "процесс едет за мышью");
+        frame(&context, &mut app, &mut time, vec![click(pos2(header.x + 120.0, header.y + 80.0), PointerButton::Primary, false)]);
+        frame(&context, &mut app, &mut time, vec![]);
+        assert_eq!(place(&app), dropped, "процесс остался там, где его отпустили");
+        let saved = app.engine.geometry();
+        let saved = saved.objects.iter().find(|object| object.id == "226").unwrap();
+        assert_eq!((saved.rect.x, saved.rect.y), dropped);
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

@@ -52,6 +52,10 @@ pub(super) fn finish(app: &mut PolygramApp, output: &MainMenuOutput, actions: &M
             true,
         );
     }
+    // Закрытое меню узел не держит: иначе он остаётся выделенным и его перенос отменяется.
+    if app.menu.position.is_none() {
+        app.menu.object = None;
+    }
     app.menu.just_opened = false;
 }
 
@@ -65,6 +69,7 @@ mod tests {
         let (mut app, directory) = test_app("context_menu_close");
         app.menu.position = Some(egui::pos2(10.0, 10.0));
         app.menu.submenu = ContextSubmenu::Session;
+        app.menu.object = Some("7".to_owned());
         app.menu.just_opened = true;
         let output = MainMenuOutput {
             item_rects: Vec::new(),
@@ -81,6 +86,7 @@ mod tests {
         finish(&mut app, &output, &actions);
 
         assert_eq!(app.menu.position, None);
+        assert_eq!(app.menu.object, None);
         assert_eq!(app.menu.submenu, ContextSubmenu::None);
         assert!(!app.menu.just_opened);
         drop(app);
