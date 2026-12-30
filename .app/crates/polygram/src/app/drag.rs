@@ -184,8 +184,7 @@ mod tests {
         let grab = app.canvas.cell_to_screen(start.0, start.1);
         app.start_drag_objects(vec!["7".to_owned()], grab);
         let goal = app.canvas.cell_to_screen(start.0 + 9, start.1 + 4);
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| app.update_drag_objects(ui, goal));
-        output.textures_delta.clear();
+        app.update_drag_objects(goal);
         let moved = place(&app);
         assert_eq!(moved, (start.0 + 9, start.1 + 4));
 
@@ -199,8 +198,7 @@ mod tests {
 
         // Отменённое перетаскивание возвращает процесс туда, откуда его взяли.
         app.start_drag_objects(vec!["7".to_owned()], goal);
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| app.update_drag_objects(ui, grab));
-        output.textures_delta.clear();
+        app.update_drag_objects(grab);
         app.apply_cmd(add("9", NodeKind::Process, None));
         app.cancel_drag();
         assert_eq!(place(&app), moved);

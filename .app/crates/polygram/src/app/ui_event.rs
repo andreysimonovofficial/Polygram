@@ -42,6 +42,52 @@ impl PolygramApp {
         self.update_camera_navigation(ui.ctx(), &canvas_response, ui.clip_rect());
         self.canvas.handle_camera(ui.ctx(), &canvas_response, ui);
 
+        self.log_camera();
+        self.refresh_geometry();
+        self.paint_canvas(ui, published);
+        self.apply_overlap_confirms();
+        // Кнопки навигации располагаются поверх холста. Пока указатель над ними,
+        // новые клики и драги холста не обрабатываются; уже начатый драг продолжается.
+        let navigation_hovered = self.render_navigation_buttons(ui, &published.dynamic);
+        if navigation_hovered
+            && self.drag.objects.is_empty()
+            && self.drag.metric_source.is_none()
+            && self.selection_box_start.is_none()
+        {
+            return;
+        }
+
+        if !canvas_response.hovered() {
+            // Границы экрана в клетках для уведомления о наложении.
+            let clip = ui.clip_rect();
+            let camera = &self.canvas.camera;
+            let cell_size = self.canvas.cell_size;
+            let world_left = camera.offset.x + clip.left() / camera.zoom;
+            let world_right = camera.offset.x + clip.right() / camera.zoom;
+            let world_top = camera.offset.y + clip.top() / camera.zoom;
+            let world_bottom = camera.offset.y + clip.bottom() / camera.zoom;
+            let screen_bounds =
+                super::interaction::overlap_notification::ScreenCellBounds {
+                    min_x: (world_left / cell_size).floor() as i32,
+                    max_x: (world_right / cell_size).ceil() as i32,
+                    min_y: (world_top / cell_size).floor() as i32,
+                    max_y: (world_bottom / cell_size).ceil() as i32,
+                };
+            super::interaction::context_menu(self, ui.ctx(), published, self.canvas.theme, &screen_bounds);
+            super::interaction::rename_dialog(self, ui.ctx());
+            return;
+        }
+
+        // Обработка кликов (вынесено в click_handling)
+        self.handle_canvas_clicks(ui, published);
+
+        self.begin_canvas_drag(ui, &canvas_response);
+        self.continue_canvas_drag(ui, published, &canvas_response);
+        self.finish_canvas_drag(ui, published);
+    }
+
+    /// Журнал пишет начало и конец движения камеры, а не каждый кадр.
+    fn log_camera(&mut self) {
         // Логирование изменений камеры (зум/панорамирование) — только начало и конец движения.
         let zoom_changed = (self.canvas.camera.zoom - self.camera_seen.zoom).abs() > 0.001;
         let pan_changed = (self.canvas.camera.offset - self.camera_seen.offset).length() > 0.001;
@@ -85,7 +131,10 @@ impl PolygramApp {
             );
             self.camera_seen.moving = false;
         }
+    }
 
+    /// Места узлов этого кадра с учётом того, что сейчас тянут.
+    fn refresh_geometry(&mut self) {
         // Геометрия с учётом перетаскивания, кэшируется в простое.
         let geometry = if self.drag.objects.is_empty() {
             if let Some(ref cached) = self.cached_geometry {
@@ -107,7 +156,10 @@ impl PolygramApp {
             )
         };
         self.canvas.objects = geometry.objects;
+    }
 
+    /// Рисует карту вместе с тем, что несёт указатель.
+    fn paint_canvas(&mut self, ui: &mut egui::Ui, published: &Published) {
         // Плавное визуальное смещение перетаскиваемых объектов (пиксели экрана).
         // rect остаётся привязанным к сетке; визуально объект сдвигается на
         // фракцию клетки, чтобы двигаться плавно, а не прыгать по клеткам.
@@ -156,7 +208,10 @@ impl PolygramApp {
             drag_visual_metric,
             drag_visual_container,
         );
+    }
 
+    /// «Да» в уведомлениях о наложении.
+    fn apply_overlap_confirms(&mut self) {
         // Применить подтверждения кнопки «Да» из уведомлений о наложении.
         if !self.canvas.overlap_confirms.is_empty() {
             let confirms: Vec<(String, [i32; 2])> =
@@ -189,42 +244,10 @@ impl PolygramApp {
             self.overlap_notifications
                 .retain(|n| !self.canvas.overlap_confirms.iter().any(|c| c.0 == n.object_id));
         }
+    }
 
-        // Кнопки навигации располагаются поверх холста. Пока указатель над ними,
-        // новые клики и драги холста не обрабатываются; уже начатый драг продолжается.
-        let navigation_hovered = self.render_navigation_buttons(ui, &published.dynamic);
-        if navigation_hovered
-            && self.drag.objects.is_empty()
-            && self.drag.metric_source.is_none()
-            && self.selection_box_start.is_none()
-        {
-            return;
-        }
-
-        if !canvas_response.hovered() {
-            // Границы экрана в клетках для уведомления о наложении.
-            let clip = ui.clip_rect();
-            let camera = &self.canvas.camera;
-            let cell_size = self.canvas.cell_size;
-            let world_left = camera.offset.x + clip.left() / camera.zoom;
-            let world_right = camera.offset.x + clip.right() / camera.zoom;
-            let world_top = camera.offset.y + clip.top() / camera.zoom;
-            let world_bottom = camera.offset.y + clip.bottom() / camera.zoom;
-            let screen_bounds =
-                super::interaction::overlap_notification::ScreenCellBounds {
-                    min_x: (world_left / cell_size).floor() as i32,
-                    max_x: (world_right / cell_size).ceil() as i32,
-                    min_y: (world_top / cell_size).floor() as i32,
-                    max_y: (world_bottom / cell_size).ceil() as i32,
-                };
-            super::interaction::context_menu(self, ui.ctx(), published, self.canvas.theme, &screen_bounds);
-            super::interaction::rename_dialog(self, ui.ctx());
-            return;
-        }
-
-        // Обработка кликов (вынесено в click_handling)
-        self.handle_canvas_clicks(ui, published);
-
+    /// Нажали и повели: узел, контейнер, показатель или рамка.
+    fn begin_canvas_drag(&mut self, ui: &egui::Ui, canvas_response: &egui::Response) {
         // ---- Начало взаимодействия: драг отдела/процесса за шапку, драг контейнера, драг показателя или selection box ----
         if canvas_response.drag_started_by(PointerButton::Primary)
             && self.drag.objects.is_empty()
@@ -266,7 +289,10 @@ impl PolygramApp {
                 }
             }
         }
+    }
 
+    /// Указатель ведут с нажатой кнопкой.
+    fn continue_canvas_drag(&mut self, ui: &mut egui::Ui, published: &Published, canvas_response: &egui::Response) {
         // ---- Отрисовка selection box и обновление позиции драга при перетаскивании ----
         if canvas_response.dragged_by(PointerButton::Primary)
             || canvas_response.drag_stopped_by(PointerButton::Primary)
@@ -291,7 +317,7 @@ impl PolygramApp {
                         self.drag.ghost = ghost;
                         self.drag.drop_target = target;
                     } else {
-                        self.update_drag_objects(ui, cur);
+                        self.update_drag_objects(cur);
                     }
                 }
             }
@@ -301,7 +327,10 @@ impl PolygramApp {
             // Драг показателя — отрисовка линии (вынесено в metric_drag)
             let _ = self.handle_metric_drag(ui, published);
         }
+    }
 
+    /// Кнопку отпустили.
+    fn finish_canvas_drag(&mut self, ui: &egui::Ui, published: &Published) {
         // ---- Завершение перетаскивания объекта ----
         if !self.drag.objects.is_empty()
             && !ui.input(|i| i.pointer.button_down(PointerButton::Primary))

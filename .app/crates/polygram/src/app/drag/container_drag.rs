@@ -116,27 +116,7 @@ impl PolygramApp {
         let cursor_world_y = (cursor.y / zoom - offset.y) / cell_size;
         let cursor_cell = (cursor_world_x.round() as i32, cursor_world_y.round() as i32);
 
-        // Найти наиболее вложенный отдел под курсором (исключая перетаскиваемый),
-        // так как rect родительского отдела охватывает всех потомков. Выбираем отдел
-        // с наименьшей площадью rect, как в object_under (hit_test.rs).
-        let cell_px = self.canvas.cell_px();
-        let mut under_dept: Option<(String, f32)> = None;
-        for object in &self.canvas.objects {
-            if object.id == drag_id || object.kind != NodeKind::Department {
-                continue;
-            }
-            let r = &object.rect;
-            let rect_px = egui::Rect::from_min_size(
-                self.canvas.cell_to_screen(r.x, r.y),
-                egui::Vec2::new(r.w as f32 * cell_px, r.h as f32 * cell_px),
-            );
-            if rect_px.contains(cursor) {
-                let area = rect_px.area();
-                if under_dept.as_ref().map_or(true, |(_, a)| area < *a) {
-                    under_dept = Some((object.id.clone(), area));
-                }
-            }
-        }
+        let under_dept = self.department_under(cursor, &self.drag.objects);
 
         // Найти процесс под курсором (исключая перетаскиваемый).
         let target_process = self
@@ -144,7 +124,7 @@ impl PolygramApp {
             .filter(|id| id != drag_id);
 
         let mut over = match under_dept.as_ref() {
-            Some((dept_id, _)) => Some(dept_id.clone()),
+            Some(dept_id) => Some(dept_id.clone()),
             None => match target_process.as_deref().and_then(|id| {
                 self.canvas.objects.iter().find(|o| o.id == id)
             }) {
