@@ -110,6 +110,9 @@ pub struct Draft {
 pub struct Meetings {
     pub(crate) call: Option<call::Call>,
     pub(crate) call_error: Option<(String, String)>,
+    pub(crate) transfer: Option<super::direct::Transfer>,
+    /// Вопрос, который Поли передаёт вместе со звонком.
+    pub(crate) question: String,
     /// Законченные обсуждения, о которых ещё не сообщили.
     pub(crate) news: Vec<String>,
 }

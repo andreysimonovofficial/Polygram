@@ -572,7 +572,7 @@ fn poly_changes_settings_with_a_card_and_cannot_answer_for_the_person() {
     use crate::app::sidebar::state::ChatWidget;
 
     let (mut app, directory) = test_app("mcp_poly_settings");
-    let node = call(&mut app, "create_object", json!({ "name": "Сайт", "kind": "process", "icon": "globe", "description": "Сайт" }))["id"].as_str().unwrap().to_owned();
+    let node = call(&mut app, "create_object", json!({ "name": "Сайт", "entity": "me", "kind": "process", "icon": "globe", "description": "Сайт" }))["id"].as_str().unwrap().to_owned();
     let cards = |app: &PolygramApp| -> Vec<(Setting, Stage)> {
         let messages = app.sidebar.chats.get("agent-poly").into_iter().flatten();
         messages.flat_map(|message| &message.widgets).filter_map(|widget| match widget {
@@ -630,7 +630,8 @@ fn poly_configures_node_entities_models_and_routes_messages() {
         .expect("process id")
         .to_owned();
     let created = &call(&mut app, "get_workspace", json!({}))["objects"][1];
-    assert_eq!(created["entity"], "me");
+    assert_eq!(created["entity"], "department", "процесс выполняет агент отдела, а не человек");
+    assert_eq!(call(&mut app, "get_workspace", json!({}))["objects"][0]["entity"], "agent");
     let agent = call(
         &mut app,
         "create_object",
@@ -779,4 +780,33 @@ fn wait_for_source(app: &mut PolygramApp, source_id: &str) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Отдел на Claude нанимает сотрудника целиком, но прав сверх своих не раздаёт и себе их не добавляет.
+#[test]
+fn a_department_hires_with_no_more_rights_than_its_own() {
+    use crate::app::claude::ClaudeAccess;
+    let (mut app, directory) = test_app("mcp_hire");
+    let department = call(&mut app, "create_object", json!({ "name": "Рост", "kind": "department", "entity": "claude", "icon": "rocket", "description": "Рост" }))["id"].as_str().unwrap().to_owned();
+    let worker = call(&mut app, "create_object", json!({ "name": "Письма", "kind": "process", "parent_id": department, "icon": "mail", "description": "Письма" }))["id"].as_str().unwrap().to_owned();
+    let mut config = app.sidebar.node_config(&department);
+    assert!(config.claude.enabled && config.claude.access == ClaudeAccess::Read && !config.claude.autopilot);
+    (config.claude.access, config.claude.connections) = (ClaudeAccess::Edit, vec!["Gmail".to_owned()]);
+    app.sidebar.set_node_config(&department, config);
+    let hire = |app: &mut PolygramApp, by: Option<&str>, node: &str, access: &str, plugin: &str| {
+        let mut params = json!({ "object_id": node, "entity": "claude", "access": access, "plugins": [plugin], "giver": department });
+        if let Some(by) = by {
+            params["agent_node"] = json!(by);
+        }
+        commands::execute(app, "configure_node", params)
+    };
+    let done = hire(&mut app, Some(&department), &worker, "edit", "Gmail__search_threads").unwrap();
+    assert_eq!((&done["claude"], &done["access"], &done["plugins"][0]), (&json!(true), &json!("edit"), &json!("Gmail__search_threads")));
+    assert!(hire(&mut app, Some(&department), &worker, "auto", "Gmail").is_err(), "больше своего");
+    assert!(hire(&mut app, Some(&department), &worker, "edit", "Calendly").is_err(), "чужой плагин");
+    assert!(hire(&mut app, Some(&department), &department, "edit", "Gmail").is_err(), "себе");
+    assert!(hire(&mut app, None, &worker, "edit", "Gmail").is_err(), "внешний помощник не выдаёт себя за отдел");
+    assert_eq!(app.sidebar.node_config(&worker).claude.access, ClaudeAccess::Edit, "отказ ничего не меняет");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
 }

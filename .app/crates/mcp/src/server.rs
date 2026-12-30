@@ -202,6 +202,16 @@ impl PolygramMcp {
     }
 
     #[tool(
+        description = "Нанять сотрудника в Отдел или Процесс: исполнитель, доступ, плагины и модель одним вызовом. Задачу и правила работы даёт описание узла (set_description). Агент Отдела нанимает своих прямых детей и даёт не больше прав, чем есть у него. Автопилот включает только человек."
+    )]
+    fn configure_node(
+        &self,
+        Parameters(args): Parameters<ConfigureNodeArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call("configure_node", serde_json::to_value(args).unwrap_or_default()))
+    }
+
+    #[tool(
         description = "Добавить показатель с кратким описанием его смысла в Запросе или Результате существующего Процесса."
     )]
     fn add_metric(

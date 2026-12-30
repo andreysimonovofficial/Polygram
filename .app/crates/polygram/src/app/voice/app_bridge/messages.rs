@@ -210,8 +210,7 @@ impl PolygramApp {
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
-        // В звонке отвечает быстрая модель: собеседники не ждут запуска Claude Code.
-        if self.sidebar.node_config(target_id).claude.enabled && !self.speaks_in_call(target_id, &session_id) {
+        if self.sidebar.node_config(target_id).claude.enabled && !self.answers_fast_in_call(target_id, &session_id) {
             let from_user = incoming.source_id.is_none() || self.person_wrote_to_process(target_id, &session_id);
             let event_id = incoming.event_id.clone().unwrap_or_default();
             let started = self.submit_claude(&target, &request_id, &session_id, &event_id, text, from_user, hop);

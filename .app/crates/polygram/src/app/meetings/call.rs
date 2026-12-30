@@ -1,4 +1,4 @@
-//! Общий звонок Совещания. Слова участников готовит быстрая модель, а голоса, микрофон
+//! Общий звонок Совещания. Слова участников готовит быстрая модель, а в звонке один на один — Claude. Голоса, микрофон
 //! и распознавание речи — помощник `meeting_call.py`: один процесс на весь звонок.
 
 use std::collections::BTreeSet;
@@ -23,6 +23,11 @@ const SILENCE: Duration = Duration::from_secs(4);
 const SILENCE_AGAIN: Duration = Duration::from_secs(10);
 const HEARD: &str = "Слышу Вас, сейчас ответим.";
 const WAITS: [&str; 2] = ["Готовим ответ, ещё несколько секунд.", "Ещё немного, ответ уже готовится."];
+/// Claude думает дольше: о том, что он работает, говорят чаще.
+const THINKS: [&str; 5] = ["Думаю над ответом.", "Ещё думаю, собираю данные.", "Работаю над ответом.", "Ещё немного.", "Ответ большой, договорю чуть позже."];
+const SILENCE_LONG: Duration = Duration::from_secs(25);
+const ALLOW: &str = "Нужно Ваше разрешение, кнопка на экране.";
+const FAILED: &str = "Ответить не получилось, причина на экране.";
 /// Начало реплики звучит, пока пишется остальное. Короче этого фраза ещё не кончилась.
 const FIRST_PHRASE: usize = 30;
 
@@ -56,6 +61,10 @@ pub(crate) struct Call {
     /// С какого времени все молчат и сколько раз об ожидании уже сказано.
     silent: Option<Instant>,
     waits: usize,
+    /// О разрешении, которого ждёт говорящий, уже сказано.
+    asked_to_allow: bool,
+    /// Звонок с одним собеседником на Claude.
+    direct: bool,
     introduced: BTreeSet<String>,
     pub(crate) muted: bool,
     read: Option<Instant>,
@@ -84,6 +93,8 @@ impl Call {
             begun: None,
             silent: None,
             waits: 0,
+            asked_to_allow: false,
+            direct: false,
             introduced: BTreeSet::new(),
             muted: false,
             read: None,
@@ -126,10 +137,14 @@ impl Call {
             return None;
         }
         let silent = *self.silent.get_or_insert_with(Instant::now);
-        let patience = if self.waits == 0 { SILENCE } else { SILENCE_AGAIN };
-        let phrase = WAITS.get(self.waits).filter(|_| silent.elapsed() >= patience)?;
+        let patience = [SILENCE, SILENCE_AGAIN].get(self.waits).copied().unwrap_or(SILENCE_LONG);
+        let phrase = self.phrases().get(self.waits).filter(|_| silent.elapsed() >= patience)?;
         self.waits += 1;
         Some(phrase)
+    }
+
+    fn phrases(&self) -> &'static [&'static str] {
+        if self.direct { &THINKS } else { &WAITS }
     }
 
     #[cfg(test)]
@@ -143,6 +158,13 @@ impl Call {
         self.queue.clear();
         self.silent = Instant::now().checked_sub(Duration::from_secs(seconds));
         self.wait_phrase()
+    }
+
+    /// Как `silent_for`, и фраза считается сказанной; помощник уже слушает.
+    #[cfg(test)]
+    pub(super) fn say_after(&mut self, seconds: u64) -> Option<&'static str> {
+        self.report.state = "listening".to_owned();
+        self.silent_for(seconds)
     }
 
     #[cfg(test)]
@@ -207,9 +229,10 @@ impl PolygramApp {
     }
 
     /// Сессия говорит в идущем звонке.
-    pub(crate) fn speaks_in_call(&self, node: &str, session: &str) -> bool {
+    /// Участник общего звонка отвечает быстрой моделью: остальные не ждут запуска Claude Code.
+    pub(crate) fn answers_fast_in_call(&self, node: &str, session: &str) -> bool {
         let call = self.meetings.call.as_ref();
-        let meeting = call.and_then(|call| self.sidebar.meetings.get(&call.id));
+        let meeting = call.and_then(|call| self.sidebar.meetings.get(&call.id)).filter(|meeting| !meeting.is_direct());
         meeting.and_then(|meeting| meeting.seats.get(node)).is_some_and(|seat| seat.session == session)
     }
 
@@ -274,6 +297,13 @@ impl PolygramApp {
         }
     }
 
+    /// Собеседник не ответил: в звонке об этом тоже говорят вслух.
+    pub(super) fn explain_failure(&mut self, id: &str) {
+        if self.meetings.call.as_ref().is_some_and(|call| call.id == id && call.direct) {
+            self.say_waiting(id, FAILED);
+        }
+    }
+
     pub(crate) fn start_meeting_call(&mut self, id: &str) {
         self.meetings.call_error = None;
         self.end_meeting_call();
@@ -297,18 +327,23 @@ impl PolygramApp {
     }
 
     /// Ведущий открывает разговор сразу, пока остальные готовят представление.
-    pub(super) fn open_meeting_call(&mut self, id: &str, call: Call) {
-        self.meetings.call = Some(call);
+    pub(super) fn open_meeting_call(&mut self, id: &str, mut call: Call) {
         let Some(meeting) = self.sidebar.meetings.get(id).cloned() else { return };
+        call.direct = meeting.is_direct();
+        self.meetings.call = Some(call);
         // Голоса закрепляются все сразу: на экране они видны до первой реплики.
         for node in meeting.people().iter().filter(|node| self.is_agent(node)).cloned().collect::<Vec<_>>() {
             self.voice_of(&node);
         }
         if let Some(voice) = self.call_host(id).map(|host| self.voice_of(&host)) {
-            let phrases: Vec<_> = [HEARD, WAITS[0], WAITS[1]].iter().map(|text| json!({ "voice": voice, "text": text })).collect();
             if let Some(call) = &mut self.meetings.call {
+                let phrases: Vec<_> = [HEARD].iter().filter(|_| !call.direct).chain(call.phrases()).map(|text| json!({ "voice": voice, "text": text })).collect();
                 call.send(json!({ "prepare": phrases }));
             }
+        }
+        if let Some(node) = meeting.members.first().filter(|_| meeting.is_direct()) {
+            self.greet_directly(id, node);
+            return;
         }
         let left = self.agents_of(&meeting);
         if let Some(name) = self.person_name(&meeting.chair).filter(|_| self.is_agent(&meeting.chair)) {
@@ -394,8 +429,17 @@ impl PolygramApp {
                 if let Some(call) = &mut self.meetings.call {
                     call.waits = 0;
                 }
-                self.say_waiting(&id, HEARD);
+                if self.meetings.call.as_ref().is_some_and(|call| !call.direct) {
+                    self.say_waiting(&id, HEARD);
+                }
             }
+        }
+        let allow = self.sidebar.meetings.get(&id).is_some_and(|meeting| self.sidebar.meeting_waits(meeting));
+        if self.meetings.call.as_mut().is_some_and(|call| allow && !std::mem::replace(&mut call.asked_to_allow, allow)) {
+            self.say_waiting(&id, ALLOW);
+        }
+        if let Some(call) = self.meetings.call.as_mut().filter(|_| !allow) {
+            call.asked_to_allow = false;
         }
         // Пока ждут разрешения человека, обещать скорый ответ нельзя.
         let thinks = self.sidebar.meetings.get(&id).is_some_and(|meeting| meeting.round.is_some() && !self.sidebar.meeting_waits(meeting));

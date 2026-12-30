@@ -59,6 +59,7 @@ impl PolygramApp {
     }
 
     pub(crate) fn tick_meetings(&mut self) {
+        self.tick_transfer();
         self.tick_meeting_call();
         let active: Vec<String> =
             self.sidebar.meetings.values().filter(|meeting| meeting.round.is_some()).map(|meeting| meeting.id.clone()).collect();
@@ -145,6 +146,7 @@ impl PolygramApp {
             choice,
             left: MAX_REPLIES - replies.min(MAX_REPLIES),
             call: self.in_meeting_call(id),
+            direct: meeting.is_direct(),
             introduce: part == Part::Speak && self.introduces(id, &node),
         });
         let session = self.sidebar.meeting_session(&node, &seat.session, &meeting.topic);
@@ -197,6 +199,7 @@ impl PolygramApp {
             if turn.part != Part::Speak {
                 self.end_round(id);
             }
+            self.explain_failure(id);
             return true;
         }
         let mut waits = None;

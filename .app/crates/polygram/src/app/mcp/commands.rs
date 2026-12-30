@@ -10,7 +10,7 @@ use crate::app::sources::catalog::Service;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
 use crate::app::{actions, persistence};
 
-mod nodes;
+pub(super) mod nodes;
 use nodes::*;
 mod services;
 use services::*;
@@ -23,6 +23,9 @@ pub fn execute(
     mut params: JsonValue,
 ) -> Result<JsonValue, String> {
     let who = author(app, &params);
+    if let Some(fields) = params.as_object_mut() {
+        fields.remove(GIVER);
+    }
     let poly = params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID;
     if method == "mark_result" {
         // Внешний помощник не человек: доказательство нужно и ему.
@@ -64,6 +67,7 @@ fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Re
     let mut changes: Vec<(&str, &str, String)> = Vec::new();
     match method {
         "ask_agent" => return Some(required_str(params, "task").and_then(|task| app.ask_helper(task))),
+        "call_node" => return Some(app.call_by_poly(node, text("question").unwrap_or_default())),
         "connect_service" => return Some(app.connect_service(params)),
         "list_tools" => return Some(app.tools_for_poly(node)),
         "offer_tools" => return Some(app.offer_tools(node, params)),

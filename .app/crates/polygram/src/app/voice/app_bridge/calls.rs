@@ -29,8 +29,17 @@ impl PolygramApp {
                 return;
             }
         }
+        let question = std::mem::take(&mut self.meetings.question);
+        if self.answers_by_claude(&target.id) {
+            self.toggle_direct_call(&target.id, &question);
+            return;
+        }
         if self.calls_off(&target.id) {
             return;
+        }
+        let mut words = self.call_words(&target.id);
+        if !question.is_empty() {
+            words = format!("{words}\nПоли передала вопрос человека, начни с ответа на него: {question}").trim().to_owned();
         }
         self.end_meeting_call();
         self.voice.set_mode(VoiceMode::GeminiLive);
@@ -40,7 +49,7 @@ impl PolygramApp {
             poly_description: self.sidebar.poly_description.clone(),
             user_name: self.sidebar.user_name.clone(),
             node_instruction: self.node_system_instruction(target, None),
-            words: self.call_words(&target.id),
+            words,
             voice: self.voice_of(&target.id),
             greeted: !self.voice.greeted.insert(target.id.clone()),
             poly_memory: if poly { self.poly_memory() } else { String::new() },

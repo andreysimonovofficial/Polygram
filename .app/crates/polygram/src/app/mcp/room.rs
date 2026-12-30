@@ -151,8 +151,18 @@ impl Room {
                 Err("Число в Результате появляется после приёма работы. Отметь ответ через mark_result и приложи доказательство.".to_owned())
             }
             "get_execution_status" | "control_execution" | "set_description" | "focus_object" | "add_metric"
-            | "update_metric" | "delete_metric" | "rename_object" | "set_object_icon" | "configure_node"
+            | "update_metric" | "delete_metric" | "rename_object" | "set_object_icon"
             | "bind_source_metric" => self.inside(params, "object_id"),
+            "configure_node" => {
+                self.not_outside(app)?;
+                self.inside(params, "object_id")?;
+                // Себе прав не добавляют: сотрудника нанимает тот, кто выше.
+                if ["entity", "access", "plugins"].iter().any(|name| params.get(*name).is_some_and(|value| !value.is_null())) {
+                    self.child(text(params, "object_id").unwrap_or_default()).map_err(|_| "Исполнителя, доступ и плагины агент задаёт только своим прямым детям.".to_owned())?;
+                }
+                params[super::commands::nodes::GIVER] = json!(self.node);
+                Ok(())
+            }
             "connect_metrics" | "disconnect_metrics" => {
                 self.inside(params, "from_object")?;
                 self.inside(params, "to_object")

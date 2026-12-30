@@ -18,10 +18,25 @@ pub struct CreateObjectArgs {
     pub icon: String,
     /// Краткое описание объекта на основе его назначения в запросе пользователя.
     pub description: String,
-    /// Исполнитель: me — пользователь (по умолчанию), agent, human — другой человек
-    /// или department — отдел parent_id сам выполняет этот Процесс. Передавать, только если пользователь явно назвал исполнителя.
+    /// Исполнитель. Не назван — отвечает агент (Claude, если он подключён), а Процесс внутри такого Отдела выполняет сам Отдел. claude — агент Claude, agent — быстрый агент для разговора, me — пользователь, human — другой человек, department — отдел parent_id сам выполняет этот Процесс. me и human — только когда человек явно взял работу на себя или назвал сотрудника.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entity: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ConfigureNodeArgs {
+    /// Отдел или Процесс, которому назначают исполнителя.
+    pub object_id: String,
+    /// claude — агент Claude, agent — быстрый агент для разговора, department — процесс выполняет его Отдел,
+    /// me — пользователь, human — другой человек.
+    pub entity: Option<String>,
+    /// Что можно агенту Claude: read — читать, edit — ещё и править файлы, auto — ещё и выполнять команды. Не больше, чем у тебя.
+    pub access: Option<String>,
+    /// Плагины агента Claude из тех, что есть у тебя: «Gmail» целиком или «Gmail__search_threads».
+    pub plugins: Option<Vec<String>>,
+    /// Своя модель узла; пустая строка — общая.
+    pub model: Option<String>,
+    pub accepts_calls: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

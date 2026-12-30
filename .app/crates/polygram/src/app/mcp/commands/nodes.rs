@@ -1,6 +1,8 @@
 //! Настройка моделей, исполнителей и работы.
 
 use super::*;
+use crate::app::claude::{ClaudeAccess, ClaudeLink};
+use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 
 pub(super) fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     use crate::app::voice::{ModelCapability, ModelProvider};
@@ -32,9 +34,53 @@ pub(super) fn configure_model(app: &mut PolygramApp, params: &JsonValue) -> Resu
     }))
 }
 
+/// Кто нанимает: Отдел-агент. Имя подставляет комната, из команды оно не принимается.
+pub(in super::super) const GIVER: &str = "giver";
+
+/// Нанимает сотрудника целиком: Claude, доступ и плагины. Больше, чем есть у самого, никто не даёт,
+/// а внешний помощник без своей комнаты даёт только чтение. Автопилот включает человек.
+fn hire(app: &PolygramApp, params: &JsonValue, config: &mut NodeAgentConfig) -> Result<(), String> {
+    let giver = params.get(GIVER).and_then(JsonValue::as_str).map(|id| app.sidebar.node_config(id).claude).filter(|claude| claude.enabled).unwrap_or_default();
+    match optional_str(params, "entity")?.as_deref() {
+        Some("claude") => {
+            config.entity = NodeEntityKind::Agent;
+            if !config.claude.enabled {
+                // Прежние разрешения давали другому исполнителю.
+                let old = std::mem::take(&mut config.claude);
+                config.claude = ClaudeLink { enabled: true, folder: old.folder, server_folder: old.server_folder, daily_limit: old.daily_limit, ..ClaudeLink::default() };
+            }
+        }
+        Some(entity) => {
+            config.entity = NodeEntityKind::from_code(entity)?;
+            config.claude.enabled = false;
+        }
+        None => {}
+    }
+    let wanted = optional_str(params, "access")?;
+    let plugins = params.get("plugins").filter(|plugins| !plugins.is_null());
+    if (wanted.is_some() || plugins.is_some()) && !config.claude.enabled {
+        return Err("Доступ и плагины бывают только у исполнителя Claude: передай entity=claude.".to_owned());
+    }
+    if let Some(wanted) = wanted {
+        let access: ClaudeAccess = serde_json::from_value(json!(wanted)).map_err(|_| "Доступ: read, edit или auto.".to_owned())?;
+        if access > giver.access {
+            return Err(format!("Дать можно не больше, чем есть у тебя: «{}». Больше даёт человек.", giver.access.title()));
+        }
+        config.claude.access = access;
+    }
+    if let Some(plugins) = plugins {
+        let plugins: Vec<String> = serde_json::from_value(plugins.clone()).map_err(|_| "plugins — список названий.".to_owned())?;
+        let own = |plugin: &str| giver.connections.iter().any(|known| known == plugin || plugin.strip_prefix(known.as_str()).is_some_and(|tool| tool.starts_with("__")));
+        if let Some(foreign) = plugins.iter().find(|plugin| !own(plugin)) {
+            return Err(format!("Плагина «{foreign}» у тебя нет, поэтому выдать его может только человек."));
+        }
+        config.claude.connections = plugins;
+    }
+    Ok(())
+}
+
 pub(super) fn configure_node(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     use crate::app::sidebar::model::SidebarTargetKind;
-    use crate::app::sidebar::state::NodeEntityKind;
     use crate::app::voice::NodeModelSource;
 
     let object_id = required_str(params, "object_id")?;
@@ -50,22 +96,24 @@ pub(super) fn configure_node(app: &mut PolygramApp, params: &JsonValue) -> Resul
         _ => return Err(format!("Отдел или Процесс не найден: {object_id}")),
     };
     let mut config = app.sidebar.node_config(object_id);
-    if let Some(entity) = optional_str(params, "entity")? {
-        config.entity = NodeEntityKind::from_code(&entity)?;
-        app.check_executor(object_id, config.entity)?;
-    }
+    hire(app, params, &mut config)?;
+    app.check_executor(object_id, config.entity)?;
     if let Some(model) = optional_str(params, "model")? {
         config.model = model.trim().to_owned();
     }
     if let Some(accepts_calls) = optional_bool(params, "accepts_calls")? {
         config.calls_off = !accepts_calls;
     }
+    app.note_config(object_id, &config);
     app.sidebar.set_node_config(object_id, config.clone());
     let resolved = app.voice.node_text_config(target_kind, &config.model);
     persistence::save_now_result(app)?;
     Ok(json!({
         "object_id": object_id,
         "entity": config.entity,
+        "claude": config.claude.enabled,
+        "access": config.claude.access,
+        "plugins": config.claude.connections,
         "accepts_calls": !config.calls_off,
         "model_override": config.model,
         "effective_model": resolved.config.model,

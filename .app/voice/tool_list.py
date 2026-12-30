@@ -146,8 +146,8 @@ _DECLARATIONS = [
     ),
     _tool(
         "configure_node",
-        "По явному указанию пользователя назначить Отделу/Процессу исполнителя (me — пользователь, agent — агент, human — другой человек, department — отдел сам выполняет свой Процесс) и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
-        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["me", "agent", "human", "department"]}, "model": {"type": "STRING"}, "accepts_calls": {"type": "BOOLEAN", "description": "false — узел не принимает голосовые звонки."}},
+        "По явному указанию пользователя назначить Отделу/Процессу исполнителя (claude — агент Claude, он думает глубже и работает инструментами, agent — быстрый агент для разговора, me — пользователь, human — другой человек, department — отдел сам выполняет свой Процесс) и собственную модель. Пустая model восстанавливает наследование; префикс gemini: или litellm: выбирает провайдера.",
+        {**_OBJECT_ID, "entity": {"type": "STRING", "enum": ["claude", "agent", "me", "human", "department"]}, "model": {"type": "STRING"}, "accepts_calls": {"type": "BOOLEAN", "description": "false — узел не принимает голосовые звонки."}},
         ["object_id"],
     ),
     _tool(
@@ -218,7 +218,7 @@ _DECLARATIONS = [
             "at": {"type": "ARRAY", "items": {"type": "INTEGER"}},
             "icon": {"type": "STRING", "description": "Имя наиболее подходящей Lucide-иконки в kebab-case; не использовать folder/play, если есть иконка по смыслу."},
             "description": {"type": "STRING", "description": "Инструкция агенту Отдела или Процесса на русском: за что отвечает, как работает, что считать готовым, чего не делать."},
-            "entity": {"type": "STRING", "enum": ["me", "agent", "human", "department"], "description": "Исполнитель. По умолчанию me — пользователь; department — отдел parent_id сам выполняет этот Процесс. Передавать, только если человек явно назвал исполнителя."},
+            "entity": {"type": "STRING", "enum": ["claude", "agent", "me", "human", "department"], "description": "Исполнитель. Не назван — отвечает агент (Claude, если он подключён), а Процесс внутри такого Отдела выполняет сам Отдел. claude — агент Claude, agent — быстрый агент для разговора, me — пользователь, human — другой человек, department — отдел parent_id сам выполняет этот Процесс. me и human — только когда человек явно взял работу на себя или назвал сотрудника."},
         },
         ["name", "kind", "icon", "description"],
     ),
@@ -345,6 +345,12 @@ _DECLARATIONS = [
         ["title"],
     ),
     _tool(
+        "call_node",
+        "Соединить человека голосом с Отделом или Процессом: там отвечает его директор, он думает дольше и глубже. Вызывать только после согласия человека. question — суть дела словами человека: цель, условия и то, что уже решено, чтобы повторять не пришлось.",
+        {**_OBJECT_ID, "question": {"type": "STRING"}},
+        ["object_id", "question"],
+    ),
+    _tool(
         "connect_service",
         "Подключить сервис по названию, чтобы брать из него числа: YouTube, Vimeo, Stripe и любой другой. Открывает окно, где Polygram сам находит способ, а человек вставляет ключ в форму и выбирает числа. Если число нужно известному показателю, передай object_id и entry_id. Уже подключённый сервис ключа не просит: вернутся его числа для bind_source_metric. Не отправляй человека подключать самому — вызови этот инструмент.",
         {"name": {"type": "STRING", "description": "Название сервиса, как его назвал человек."}, "object_id": {"type": "STRING", "nullable": True}, "entry_id": {"type": "STRING", "nullable": True}, "another": {"type": "BOOLEAN", "description": "true — подключить второй аккаунт того же сервиса."}},
@@ -376,7 +382,7 @@ _DECLARATIONS = [
 POLY = "agent-poly"
 # Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
 # увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
-ONLY_POLY = {"ask_agent", "show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "list_tools", "offer_tools", "connect_service"}
+ONLY_POLY = {"ask_agent", "show_place", "change_setting", "configure_model", "configure_node_models", "delete_note", "list_tools", "offer_tools", "connect_service", "call_node"}
 
 # Память Поли ведёт программа после разговора, а у агента узла она своя.
 ONLY_NODE = {"remember"}

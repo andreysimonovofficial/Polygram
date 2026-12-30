@@ -9,6 +9,11 @@ impl VoiceState {
         self.child.is_some()
     }
 
+    /// Собеседник звонка сейчас говорит.
+    pub(crate) fn speaks(&self) -> bool {
+        self.active() && self.status.state == "speaking"
+    }
+
     /// Идёт звонок с самой Поли.
     pub(crate) fn calls_poly(&self) -> bool {
         self.active() && self.call_target.as_deref() == Some(AGENT_ROOT_ID)

@@ -30,6 +30,7 @@ pub fn workspace(app: &PolygramApp) -> JsonValue {
                 "description": object.description,
                 "parent_id": object.parent,
                 "entity": config.entity,
+                "claude": config.claude.enabled,
                 "accepts_calls": !config.calls_off,
                 "model_override": config.model,
                 "effective_model": effective.config.model,

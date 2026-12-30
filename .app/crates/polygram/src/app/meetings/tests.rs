@@ -57,6 +57,7 @@ fn reply_with<'a>(app: &mut PolygramApp, id: &str, text: impl Fn(Part) -> &'a st
     let asked = app.sidebar.chats[&turn.node].iter().rfind(|line| line.event_id.as_deref() == Some(&turn.asked)).unwrap().text.clone();
     if let Some(session) = app.sidebar.sessions.get_mut(&turn.node).unwrap().iter_mut().find(|session| session.id == seat.session) {
         session.status = SessionStatus::Running;
+        session.open_cycles.clear();
     }
     app.sidebar.complete_session(&turn.node, &seat.session, text.to_owned(), unique_id("answer"), Vec::new(), SessionStatus::Done);
     assert!(app.move_on(id));
@@ -487,4 +488,56 @@ fn application_rings_until_the_call_is_connected() {
     let mut connected = Call::new("m", None, None, std::path::PathBuf::new());
     connected.report.state = "listening".to_owned();
     assert!(!connected.rings(), "дальше гудит помощник");
+}
+
+fn claude_marketing(app: &mut PolygramApp) {
+    let mut config = NodeAgentConfig { entity: NodeEntityKind::Agent, ..Default::default() };
+    config.claude.enabled = true;
+    app.sidebar.set_node_config("2", config);
+}
+
+/// Человек звонит одному узлу на Claude: приветствие сразу, ответ готовит Claude, а не быстрая модель.
+#[test]
+fn a_call_to_a_claude_node_is_a_talk_of_two() {
+    let (mut app, directory) = company("meeting_direct");
+    claude_marketing(&mut app);
+    let id = "meeting-call-2".to_owned();
+    app.sidebar.meetings.insert(id.clone(), Meeting { id: id.clone(), topic: "Звонок: Маркетинг".to_owned(), members: vec!["2".to_owned()], ..Default::default() });
+    app.meetings.question = "как удвоить продажи".to_owned();
+    app.open_meeting_call(&id, Call::new(&id, None, None, directory.join("call.json")));
+    assert_eq!(app.meetings.call.as_ref().unwrap().spoken(), [("2", "Маркетинг. Вопрос у меня, думаю над ответом.")]);
+    assert!(app.sidebar.meetings[&id].messages[0].text.contains("как удвоить продажи"));
+    let (_, _, asked) = reply(&mut app, &id, "Начнём с цены. Она ниже рынка на треть.");
+    assert!(asked.starts_with("ЗВОНОК.") && asked.contains("как удвоить продажи"), "{asked}");
+    let session = app.sidebar.meetings[&id].seats["2"].session.clone();
+    assert!(!app.answers_fast_in_call("2", &session), "в звонке один на один отвечает Claude");
+    assert!(app.meetings.call.as_ref().unwrap().spoken().iter().any(|(_, text)| text.contains("Начнём с цены")));
+    // Молчание объясняется несколько раз: Claude думает дольше.
+    let phrases: Vec<_> = [5, 11, 26, 26].into_iter().filter_map(|seconds| app.meetings.call.as_mut().unwrap().say_after(seconds)).collect();
+    assert_eq!(phrases.len(), 4);
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn poly_connects_only_with_someone_who_can_answer() {
+    let (mut app, directory) = company("meeting_transfer");
+    let ask = |app: &mut PolygramApp, node: &str| {
+        crate::app::mcp::commands::execute(app, "call_node", serde_json::json!({ "agent_node": AGENT_ROOT_ID, "object_id": node, "question": "Как расти?" }))
+    };
+    assert!(ask(&mut app, "3").unwrap_err().contains("согласию"), "никто не просил");
+    app.sidebar.start_poly_session();
+    let session = app.poly_session();
+    app.sidebar.ask_in_session(AGENT_ROOT_ID, &session, USER_ROOT_ID, "Да, набери".to_owned(), "yes".to_owned());
+    app.sidebar.chats.get_mut(AGENT_ROOT_ID).unwrap().last_mut().unwrap().source_id = None;
+    assert!(ask(&mut app, "4").unwrap_err().contains("отвечает человек"));
+    assert!(ask(&mut app, "нет").is_err());
+    claude_marketing(&mut app);
+    assert_eq!(ask(&mut app, "2").unwrap()["connecting_to"], "Маркетинг");
+    app.hurry_transfer();
+    app.tick_transfer();
+    assert_eq!(app.sidebar.selected_tree.as_deref(), Some("meeting-call-2"), "звонок открыт у собеседника");
+    app.end_meeting_call();
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
 }

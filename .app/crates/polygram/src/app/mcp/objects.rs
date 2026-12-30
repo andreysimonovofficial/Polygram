@@ -6,7 +6,7 @@ use serde_json::{json, Value as JsonValue};
 use super::arrange;
 use super::commands::{optional_str, required_str};
 use crate::app::drag::free_cell::find_free_cell_in_dept;
-use crate::app::sidebar::state::NodeEntityKind;
+use crate::app::sidebar::state::{NodeAgentConfig, NodeEntityKind};
 use crate::app::{actions, persistence, PolygramApp};
 
 pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
@@ -56,11 +56,12 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     if description.is_empty() {
         return Err("Object description must not be empty".to_owned());
     }
-    // Без явного указания новый узел исполняет пользователь.
-    let entity = optional_str(params, "entity")?
-        .map(|entity| NodeEntityKind::from_code(&entity))
-        .transpose()?;
-    if entity == Some(NodeEntityKind::Department) && (kind != NodeKind::Process || parent.is_none()) {
+    let config = match optional_str(params, "entity")?.as_deref() {
+        Some("claude") => hired(true),
+        Some(entity) => NodeAgentConfig { entity: NodeEntityKind::from_code(entity)?, ..NodeAgentConfig::default() },
+        None => usual_executor(app, kind, parent.as_deref()),
+    };
+    if config.entity == NodeEntityKind::Department && (kind != NodeKind::Process || parent.is_none()) {
         return Err("Отдел может выполнять только процесс, который лежит внутри него.".to_owned());
     }
     let applied = app
@@ -82,11 +83,7 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         .map_err(|error| error.to_string())?;
     let created_id = applied.created.clone().unwrap_or(id);
     app.sync_canvas_from_engine();
-    if let Some(entity) = entity {
-        let mut config = app.sidebar.node_config(&created_id);
-        config.entity = entity;
-        app.sidebar.set_node_config(&created_id, config);
-    }
+    app.sidebar.set_node_config(&created_id, config);
     persistence::save_now_result(app)?;
     app.focus_object(created_id.clone());
     Ok(json!({
@@ -98,8 +95,26 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         "icon": icon,
         "description": description,
         "entity": app.sidebar.node_config(&created_id).entity,
+        "claude": app.sidebar.node_config(&created_id).claude.enabled,
         "saved": true,
     }))
+}
+
+/// Новый сотрудник. Claude начинает с «Только читать»: больше прав даёт человек.
+fn hired(claude: bool) -> NodeAgentConfig {
+    let mut config = NodeAgentConfig { entity: NodeEntityKind::Agent, ..NodeAgentConfig::default() };
+    config.claude.enabled = claude;
+    config
+}
+
+/// Кто работает, если исполнителя не назвали. Карта снимает работу с человека, а не добавляет её:
+/// за Отдел отвечает агент, а Процессы внутри выполняет он же.
+fn usual_executor(app: &PolygramApp, kind: NodeKind, parent: Option<&str>) -> NodeAgentConfig {
+    let led = kind == NodeKind::Process && parent.is_some_and(|parent| app.sidebar.node_entity(parent) == NodeEntityKind::Agent);
+    if led {
+        return NodeAgentConfig { entity: NodeEntityKind::Department, ..NodeAgentConfig::default() };
+    }
+    hired(app.claude_works())
 }
 
 pub(super) fn rename(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
