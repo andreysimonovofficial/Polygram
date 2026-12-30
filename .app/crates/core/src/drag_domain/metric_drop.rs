@@ -3,7 +3,7 @@
 use crate::command::Command;
 use crate::geometry::Geometry;
 use crate::types::Direction;
-use crate::{MetricValue};
+use crate::MetricValue;
 
 /// Вход для расчёта команд при дропе показателя (метрики).
 pub struct MetricDropContext {

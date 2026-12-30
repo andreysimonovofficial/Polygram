@@ -41,13 +41,23 @@ fn talk_action_always_selects_gemini_live() {
 #[test]
 fn panel_data_exposes_live_button_status() {
     let (mut app, directory) = crate::app::test_support::test_app("voice_button_status");
-    assert_eq!(app.voice.panel_data("agent-poly", false).button_status, "Звонок");
+    assert_eq!(
+        app.voice.panel_data("agent-poly", false).button_status,
+        "Звонок"
+    );
     assert_eq!(app.voice.text_model(), DEFAULT_TEXT_MODEL);
     app.voice.set_text_model(" custom-text-model ".to_owned());
     assert_eq!(app.voice.text_model(), "custom-text-model");
     app.voice.fail("Нет соединения".to_owned());
-    assert_eq!(app.voice.panel_data("agent-poly", false).button_status, "Ошибка");
-    assert!(app.voice.panel_data("agent-poly", false).status_title.contains("Gemini Live"));
+    assert_eq!(
+        app.voice.panel_data("agent-poly", false).button_status,
+        "Ошибка"
+    );
+    assert!(app
+        .voice
+        .panel_data("agent-poly", false)
+        .status_title
+        .contains("Gemini Live"));
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove voice status test directory");
 }
@@ -123,7 +133,11 @@ fn poly_without_a_key_answers_herself_and_offers_to_connect() {
     let messages = &app.sidebar.chats["agent-poly"];
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].text, "Напиши три идеи для блога");
-    assert!(messages[1].text.contains("нужно подключение"), "{}", messages[1].text);
+    assert!(
+        messages[1].text.contains("нужно подключение"),
+        "{}",
+        messages[1].text
+    );
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly submit test directory");
 }
@@ -136,12 +150,18 @@ fn a_person_goes_before_work_the_agents_started() {
         "205".to_owned(),
         directory.join("now.result.json"),
     ));
-    for (id, hop) in [("person 1", 0), ("agent 1", 1), ("agent 2", 2), ("person 2", 0)] {
+    for (id, hop) in [
+        ("person 1", 0),
+        ("agent 1", 1),
+        ("agent 2", 2),
+        ("person 2", 0),
+    ] {
         let spec = super::text_request::TextRequestSpec {
             request_id: id.to_owned(),
             target_id: "206".to_owned(),
             text: String::new(),
-            history: Vec::new(), files: Vec::new(),
+            history: Vec::new(),
+            files: Vec::new(),
             config: app.voice.text_config(),
             system_instruction: None,
             node_state: String::new(),
@@ -153,7 +173,12 @@ fn a_person_goes_before_work_the_agents_started() {
         };
         app.voice.start_text_request(spec).expect("queue request");
     }
-    let queue: Vec<_> = app.voice.pending_text_requests.iter().map(|spec| spec.request_id.as_str()).collect();
+    let queue: Vec<_> = app
+        .voice
+        .pending_text_requests
+        .iter()
+        .map(|spec| spec.request_id.as_str())
+        .collect();
     assert_eq!(queue, ["person 1", "person 2", "agent 1", "agent 2"]);
     app.voice.text_request = None;
     drop(app);
@@ -183,7 +208,8 @@ fn queued_node_request_starts_after_previous_and_keeps_target() {
             request_id: "second".to_owned(),
             target_id: "206".to_owned(),
             text: "Второй запрос".to_owned(),
-            history: Vec::new(), files: Vec::new(),
+            history: Vec::new(),
+            files: Vec::new(),
             config: app.voice.text_config(),
             system_instruction: Some("Второй узел".to_owned()),
             node_state: String::new(),
@@ -490,7 +516,6 @@ fn node_models_inherit_application_type_and_node_with_provider_override() {
     assert_eq!(application.source, NodeModelSource::Application);
     assert_eq!(application.config.model, "app-model");
     assert_eq!(application.config.provider, ModelProvider::Gemini);
-
 }
 
 #[test]
@@ -666,7 +691,12 @@ fn poly_description_reaches_only_poly_requests_and_refreshes_in_the_queue() {
             .collect()
     };
     assert_eq!(descriptions(&app), ["Контекст Поли", ""]);
-    let names: Vec<_> = app.voice.pending_text_requests.iter().map(|spec| spec.user_name.as_str()).collect();
+    let names: Vec<_> = app
+        .voice
+        .pending_text_requests
+        .iter()
+        .map(|spec| spec.user_name.as_str())
+        .collect();
     assert_eq!(names, ["Андрей", ""]);
     app.sidebar.poly_description = "Новый контекст".to_owned();
     app.refresh_queued_text_requests();
@@ -719,7 +749,15 @@ fn agent_handoff_links_sessions_and_memory_spans_them() {
     );
 
     let routed = app
-        .route_node_message("1", None, "205", "Сделай часть".to_owned(), Vec::new(), 1, None)
+        .route_node_message(
+            "1",
+            None,
+            "205",
+            "Сделай часть".to_owned(),
+            Vec::new(),
+            1,
+            None,
+        )
         .expect("route to child");
     let id = app
         .sidebar
@@ -798,14 +836,27 @@ fn branch_history_stops_at_the_chosen_answer() {
     for (session, answer) in [("удачный", "good"), ("неудачный", "bad")] {
         app.sidebar.start_poly_session();
         for (role, text, event) in [
-            (MessageRole::User, format!("Запрос, {session}"), format!("{answer}-question")),
-            (MessageRole::Agent, format!("Ответ, {session}"), answer.to_owned()),
+            (
+                MessageRole::User,
+                format!("Запрос, {session}"),
+                format!("{answer}-question"),
+            ),
+            (
+                MessageRole::Agent,
+                format!("Ответ, {session}"),
+                answer.to_owned(),
+            ),
         ] {
-            app.sidebar.append_message_once(AGENT_ROOT_ID, role, text, event);
+            app.sidebar
+                .append_message_once(AGENT_ROOT_ID, role, text, event);
         }
     }
-    assert!(!app.sidebar.begin_branch(AGENT_ROOT_ID, "missing", "Повтори"));
-    assert!(app.sidebar.begin_branch(AGENT_ROOT_ID, "good", "Повтори этот результат"));
+    assert!(!app
+        .sidebar
+        .begin_branch(AGENT_ROOT_ID, "missing", "Повтори"));
+    assert!(app
+        .sidebar
+        .begin_branch(AGENT_ROOT_ID, "good", "Повтори этот результат"));
     let history: Vec<String> = app
         .node_text_history(AGENT_ROOT_ID, true)
         .into_iter()
@@ -840,7 +891,11 @@ fn written_part_of_the_answer_is_visible_only_in_its_chat() {
         "mode": "gemini", "state": "speaking", "last_heard": "", "response": "Добрый",
         "error": "", "level": 0.0, "pid": 1, "updated_at": "",
     });
-    std::fs::write(directory.join("active.result.status.json"), status.to_string()).unwrap();
+    std::fs::write(
+        directory.join("active.result.status.json"),
+        status.to_string(),
+    )
+    .unwrap();
     app.voice.last_read = None;
     app.tick_voice();
     assert_eq!(app.voice.partial_answer("205"), Some("Добрый"));
@@ -865,7 +920,10 @@ fn poly_reads_files_of_this_talk_and_only_those_given_by_a_person() {
         result: None,
         session_id: Some(session.to_owned()),
         source_id: source.map(str::to_owned),
-        widgets: files.iter().map(|path| attachment(std::path::Path::new(path))).collect(),
+        widgets: files
+            .iter()
+            .map(|path| attachment(std::path::Path::new(path)))
+            .collect(),
     };
     let talk = vec![
         message("прежний", &["C:/старое.pdf"], None),

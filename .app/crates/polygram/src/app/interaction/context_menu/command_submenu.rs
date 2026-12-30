@@ -37,7 +37,10 @@ pub(super) fn render_command_submenu(
             ],
         )
     } else {
-        ("context_submenu_session", session_items(app.claude.is_server()))
+        (
+            "context_submenu_session",
+            session_items(app.claude.is_server()),
+        )
     };
 
     egui::Window::new(submenu_id)
@@ -156,7 +159,11 @@ mod tests {
 
     #[test]
     fn only_the_server_goes_to_the_background() {
-        let has = |server| session_items(server).iter().any(|(item, _)| *item == BACKGROUND);
+        let has = |server| {
+            session_items(server)
+                .iter()
+                .any(|(item, _)| *item == BACKGROUND)
+        };
         assert!(has(true) && !has(false));
     }
 }

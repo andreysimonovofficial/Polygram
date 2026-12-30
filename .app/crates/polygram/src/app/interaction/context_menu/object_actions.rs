@@ -3,12 +3,15 @@ use crate::app::PolygramApp;
 
 /// Показатель под правой кнопкой важнее объекта, на котором он лежит.
 pub(super) fn apply_metric(app: &mut PolygramApp, actions: &MenuActions) {
-    let Some(target) = app.menu.metric.clone() else { return };
+    let Some(target) = app.menu.metric.clone() else {
+        return;
+    };
     if actions.edit_metric {
         app.open_metric(&target);
     }
     if actions.delete_objects {
-        let _ = crate::app::actions::delete_metric_request(app, &target.object_id, &target.entry_id);
+        let _ =
+            crate::app::actions::delete_metric_request(app, &target.object_id, &target.entry_id);
     }
 }
 

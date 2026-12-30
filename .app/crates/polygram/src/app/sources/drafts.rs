@@ -5,13 +5,18 @@ use super::*;
 impl SourcesState {
     /// Подключает черновик: проверяет поля и спрашивает сервис.
     pub(in super::super) fn connect_draft(&mut self) {
-        let Some(draft) = &mut self.ui.editor else { return };
+        let Some(draft) = &mut self.ui.editor else {
+            return;
+        };
         let config = &mut draft.config;
         if Service::of(config) == Service::YouTube {
             match catalog::youtube_url(&draft.channel) {
                 Some(url) => config.url = url,
                 None => {
-                    draft.error = Some("Напишите имя канала, например @polygram, или вставьте ссылку на него.".to_owned());
+                    draft.error = Some(
+                        "Напишите имя канала, например @polygram, или вставьте ссылку на него."
+                            .to_owned(),
+                    );
                     return;
                 }
             }
@@ -33,8 +38,14 @@ impl SourcesState {
             config.auth_query = name;
             config.auth_token = key;
         }
-        let host = config.url.strip_prefix("https://").or_else(|| config.url.strip_prefix("http://"));
-        let host = host.and_then(|rest| rest.split(['/', '?']).next()).unwrap_or_default().to_owned();
+        let host = config
+            .url
+            .strip_prefix("https://")
+            .or_else(|| config.url.strip_prefix("http://"));
+        let host = host
+            .and_then(|rest| rest.split(['/', '?']).next())
+            .unwrap_or_default()
+            .to_owned();
         if host.is_empty() {
             draft.error = Some("Вставьте ссылку, которая начинается с https://".to_owned());
             return;
@@ -42,7 +53,10 @@ impl SourcesState {
         if config.name.trim().is_empty() {
             config.name = host;
         }
-        if config.auth_mode != model::AuthMode::None && config.auth_token.trim().is_empty() && config.auth_secret_ref.is_empty() {
+        if config.auth_mode != model::AuthMode::None
+            && config.auth_token.trim().is_empty()
+            && config.auth_secret_ref.is_empty()
+        {
             draft.error = Some("Вставьте ключ.".to_owned());
             return;
         }
@@ -119,7 +133,8 @@ impl SourcesState {
                 return Err(error);
             }
             if draft.config.auth_mode != model::AuthMode::OAuth2Refresh {
-                self.registry.name_key(&secret_ref, Service::of(&draft.config));
+                self.registry
+                    .name_key(&secret_ref, Service::of(&draft.config));
             }
             draft.config.auth_secret_ref = secret_ref;
             draft.config.auth_token.clear();

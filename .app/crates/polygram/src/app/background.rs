@@ -104,15 +104,26 @@ mod tests {
     use super::*;
     use crate::app::test_support::{run_ui, test_app, viewport_input};
 
-    fn frame(app: &mut PolygramApp, ctx: &egui::Context, close: bool) -> (Vec<ViewportCommand>, String) {
+    fn frame(
+        app: &mut PolygramApp,
+        ctx: &egui::Context,
+        close: bool,
+    ) -> (Vec<ViewportCommand>, String) {
         let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
         if close {
-            input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .events
+                .push(egui::ViewportEvent::Close);
         }
         let output = run_ui(ctx, input, |ctx| {
             app.update_background(ctx, true);
         });
-        let commands = output.viewport_output[&egui::ViewportId::ROOT].commands.clone();
+        let commands = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .clone();
         (commands, format!("{:?}", app.background))
     }
 

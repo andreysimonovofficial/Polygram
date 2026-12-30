@@ -11,25 +11,48 @@ use crate::app::{
 
 /// Выбранный файл в сообщении: картинка видна сразу, остальное открывается кнопкой.
 pub(crate) fn attachment(path: &std::path::Path) -> ChatWidget {
-    let title = path.file_name().and_then(|name| name.to_str()).unwrap_or("Вложение").to_owned();
-    let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let title = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("Вложение")
+        .to_owned();
+    let extension = path
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     let path = path.to_string_lossy().into_owned();
-    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp") {
-        ChatWidget::Image { alt: title.clone(), title, path }
+    if matches!(
+        extension.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp"
+    ) {
+        ChatWidget::Image {
+            alt: title.clone(),
+            title,
+            path,
+        }
     } else {
-        ChatWidget::File { title, path, open_label: "Открыть".to_owned() }
+        ChatWidget::File {
+            title,
+            path,
+            open_label: "Открыть".to_owned(),
+        }
     }
 }
 
 impl PolygramApp {
     pub(crate) fn execute_chat_action(&mut self, action: ChatAction) {
         let result = match action.kind {
-            ChatActionKind::StartEnterprise { enterprise_id: id } | ChatActionKind::RetryProcess { process_id: id } => {
+            ChatActionKind::StartEnterprise { enterprise_id: id }
+            | ChatActionKind::RetryProcess { process_id: id } => {
                 self.control_run(&id, RunControl::Start).map(|_| ())
             }
-            ChatActionKind::TogglePause { target_id } => self.control_run(&target_id, RunControl::PauseToggle).map(|_| ()),
+            ChatActionKind::TogglePause { target_id } => self
+                .control_run(&target_id, RunControl::PauseToggle)
+                .map(|_| ()),
             // Кнопки прежнего шаблона остались в старой переписке.
-            ChatActionKind::TourEnterprise { .. } => Err("экскурсию проводит Поли, попросите её об этом".to_owned()),
+            ChatActionKind::TourEnterprise { .. } => {
+                Err("экскурсию проводит Поли, попросите её об этом".to_owned())
+            }
             ChatActionKind::ChooseFolder { enterprise_id } => {
                 self.sidebar.open_settings(enterprise_id);
                 Ok(())
@@ -84,9 +107,13 @@ impl PolygramApp {
                 self.run_waiting_here(Some(&target_id));
                 Ok(())
             }
-            ChatActionKind::AnswerStep { target_id, session_id, step, allow, grant } => {
-                self.answer_step(&target_id, &session_id, &step, allow, grant)
-            }
+            ChatActionKind::AnswerStep {
+                target_id,
+                session_id,
+                step,
+                allow,
+                grant,
+            } => self.answer_step(&target_id, &session_id, &step, allow, grant),
             ChatActionKind::AutopilotOff { target_id } => {
                 self.set_autopilot(&target_id, false);
                 Ok(())
@@ -118,13 +145,28 @@ impl PolygramApp {
                 self.open_result_report(&process_id, message_index);
                 Ok(())
             }
-            ChatActionKind::AcceptResult { process_id, message_index } => {
+            ChatActionKind::AcceptResult {
+                process_id,
+                message_index,
+            } => {
                 let user = self.user_shown();
                 self.accept_result(&process_id, message_index, &user)
             }
-            ChatActionKind::ReturnResult { process_id, message_index } => self.return_result(&process_id, message_index),
-            ChatActionKind::AttachProof { process_id, message_index, link } => {
-                let picked = || rfd::FileDialog::new().set_title("Чем подтвердить результат").pick_file().map(Proof::File);
+            ChatActionKind::ReturnResult {
+                process_id,
+                message_index,
+            } => self.return_result(&process_id, message_index),
+            ChatActionKind::AttachProof {
+                process_id,
+                message_index,
+                link,
+            } => {
+                let picked = || {
+                    rfd::FileDialog::new()
+                        .set_title("Чем подтвердить результат")
+                        .pick_file()
+                        .map(Proof::File)
+                };
                 match link.map(Proof::Link).or_else(picked) {
                     Some(proof) => self.attach_proof(&process_id, message_index, proof),
                     None => Ok(()),

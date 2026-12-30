@@ -145,7 +145,11 @@ impl SidebarState {
             tree_width: self.tree_width,
             process_width: self.process_width,
             selected_tree: self.selected_tree.clone(),
-            selected_process: self.selected_tree.clone().filter(|id| !super::super::model::is_root_id(id) && !is_meeting(id) && !super::super::model::is_screen_id(id)),
+            selected_process: self.selected_tree.clone().filter(|id| {
+                !super::super::model::is_root_id(id)
+                    && !is_meeting(id)
+                    && !super::super::model::is_screen_id(id)
+            }),
             expanded: self.expanded.clone(),
             execution_open: true,
             proof_open: true,
@@ -177,8 +181,16 @@ impl SidebarState {
     pub fn restore(&mut self, snapshot: SidebarSnapshot) -> bool {
         self.pinned = snapshot.pinned;
         // 280 и 400 — прежняя ширина по умолчанию: в ней названия обрывались.
-        self.tree_width = if snapshot.tree_width == 280.0 { default_tree_width() } else { snapshot.tree_width.clamp(160.0, 640.0) };
-        self.process_width = if snapshot.process_width == 400.0 { default_process_width() } else { snapshot.process_width.clamp(320.0, 720.0) };
+        self.tree_width = if snapshot.tree_width == 280.0 {
+            default_tree_width()
+        } else {
+            snapshot.tree_width.clamp(160.0, 640.0)
+        };
+        self.process_width = if snapshot.process_width == 400.0 {
+            default_process_width()
+        } else {
+            snapshot.process_width.clamp(320.0, 720.0)
+        };
         self.tree_preview = false;
         self.process_preview = false;
         self.selected_tree = snapshot

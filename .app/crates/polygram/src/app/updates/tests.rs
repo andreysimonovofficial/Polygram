@@ -7,7 +7,10 @@ fn release(version: &str, content: &[u8]) -> Release {
         version: version.to_owned(),
         url: "https://example.com/a.exe".to_owned(),
         size: content.len() as u64,
-        sha256: Sha256::digest(content).iter().map(|byte| format!("{byte:02x}")).collect(),
+        sha256: Sha256::digest(content)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
     }
 }
 
@@ -17,7 +20,8 @@ fn state() -> UpdateState {
 
 #[test]
 fn automatic_update_is_on_by_default_and_choice_survives_restart() {
-    let root = std::env::temp_dir().join(format!("polygram_update_settings_{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("polygram_update_settings_{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mut state = UpdateState::in_directory(true, &root);
     assert!(state.settings.automatic);
@@ -42,11 +46,16 @@ fn repository_run_never_checks_for_updates() {
 fn offline_check_is_silent_and_retried() {
     let mut state = state();
     let now = Instant::now();
-    assert!(state.accept(Event::Checked(Err("нет сети".into())), now).is_some());
+    assert!(state
+        .accept(Event::Checked(Err("нет сети".into())), now)
+        .is_some());
     assert!(state.error.is_none() && state.notification().is_none());
     assert_eq!(state.next_check, now + Duration::from_secs(60));
     let repeated = state.accept(Event::Checked(Err("нет сети".into())), now);
-    assert!(repeated.is_none(), "журнал не заполняется одинаковыми записями");
+    assert!(
+        repeated.is_none(),
+        "журнал не заполняется одинаковыми записями"
+    );
 }
 
 #[test]
@@ -55,12 +64,18 @@ fn notification_waits_for_download_only_when_automatic() {
     let mut state = state();
     state.stage = Stage::Downloading(new.clone());
     assert!(state.notification().is_none());
-    state.accept(Event::Downloaded(Ok(PathBuf::from("a.exe"))), Instant::now());
+    state.accept(
+        Event::Downloaded(Ok(PathBuf::from("a.exe"))),
+        Instant::now(),
+    );
     assert_eq!(state.notification(), Some(&new));
     state.dismissed = Some("9.0.0".into());
     assert!(state.notification().is_none());
     state.stage = Stage::Available(release("9.0.1", b"x"));
-    assert!(state.notification().is_some(), "о следующей версии сообщаем снова");
+    assert!(
+        state.notification().is_some(),
+        "о следующей версии сообщаем снова"
+    );
 }
 
 #[test]
@@ -87,7 +102,10 @@ fn update_saves_map_and_copy_before_installer_and_closes() {
         |ctx| {
             app.install_update_with(ctx, |path| {
                 assert_eq!(path, installer);
-                assert!(directory.join("workspace.json").exists(), "карта уже сохранена");
+                assert!(
+                    directory.join("workspace.json").exists(),
+                    "карта уже сохранена"
+                );
                 Ok(())
             })
         },
@@ -95,7 +113,12 @@ fn update_saves_map_and_copy_before_installer_and_closes() {
     assert!(output.viewport_output[&egui::ViewportId::ROOT]
         .commands
         .contains(&egui::ViewportCommand::Close));
-    assert!(app.persistence.backups.list().iter().any(|copy| copy.kind == BackupKind::BeforeUpdate));
+    assert!(app
+        .persistence
+        .backups
+        .list()
+        .iter()
+        .any(|copy| copy.kind == BackupKind::BeforeUpdate));
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -123,7 +146,10 @@ fn downloaded_version_installs_itself_once_and_only_when_free() {
     let installer = directory.join("setup.exe");
     std::fs::write(&installer, b"installer").unwrap();
     app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer.clone());
-    assert!(!installs_without_button(&mut app), "человек только что работал");
+    assert!(
+        !installs_without_button(&mut app),
+        "человек только что работал"
+    );
 
     let quiet = Instant::now().checked_sub(QUIET_INTERVAL).unwrap();
     app.updates.last_activity = quiet;
@@ -131,14 +157,28 @@ fn downloaded_version_installs_itself_once_and_only_when_free() {
     assert!(!installs_without_button(&mut app), "черновик не теряется");
     app.sidebar.composer.clear();
     app.updates.settings.automatic = false;
-    assert!(!installs_without_button(&mut app), "автообновление выключено");
+    assert!(
+        !installs_without_button(&mut app),
+        "автообновление выключено"
+    );
     app.updates.settings.automatic = true;
     app.open_settings(crate::app::settings_window::Section::Devices);
-    assert!(!installs_without_button(&mut app), "человек читает настройки");
+    assert!(
+        !installs_without_button(&mut app),
+        "человек читает настройки"
+    );
     app.updates.last_activity = Instant::now().checked_sub(SETTINGS_INTERVAL).unwrap();
 
-    assert!(installs_without_button(&mut app), "забытые настройки не держат обновление");
-    assert!(app.persistence.backups.list().iter().any(|copy| copy.kind == BackupKind::BeforeUpdate));
+    assert!(
+        installs_without_button(&mut app),
+        "забытые настройки не держат обновление"
+    );
+    assert!(app
+        .persistence
+        .backups
+        .list()
+        .iter()
+        .any(|copy| copy.kind == BackupKind::BeforeUpdate));
     // Установка не удалась, и открылась прежняя версия: по кругу она не ставится.
     app.close_settings();
     app.updates = UpdateState::in_directory(true, &directory);
@@ -146,7 +186,10 @@ fn downloaded_version_installs_itself_once_and_only_when_free() {
     app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer.clone());
     assert!(!installs_without_button(&mut app));
     app.updates.stage = Stage::Ready(release("9.0.1", b"installer"), installer);
-    assert!(installs_without_button(&mut app), "следующая версия ставится сама");
+    assert!(
+        installs_without_button(&mut app),
+        "следующая версия ставится сама"
+    );
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -163,7 +206,9 @@ fn minimized_polygram_updates_itself_despite_the_last_click() {
     app.updates.stage = Stage::Ready(release("9.0.0", b"installer"), installer);
     let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
     input.events.push(egui::Event::PointerGone);
-    run_ui(&egui::Context::default(), input, |ctx| app.advance_updates(ctx, true));
+    run_ui(&egui::Context::default(), input, |ctx| {
+        app.advance_updates(ctx, true)
+    });
     assert!(app.updates.error.is_some());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();

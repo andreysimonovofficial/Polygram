@@ -31,7 +31,8 @@ pub(super) fn discover_properties_with_endpoint(
         let response = match response {
             Ok(response) => response,
             Err(ureq::Error::Status(code, response)) => {
-                let detail = super::super::service::response_error_detail(response, &[access_token]);
+                let detail =
+                    super::super::service::response_error_detail(response, &[access_token]);
                 return Err(match detail {
                     Some(detail) => {
                         format!("Google Analytics Admin API вернул HTTP {code}: {detail}")

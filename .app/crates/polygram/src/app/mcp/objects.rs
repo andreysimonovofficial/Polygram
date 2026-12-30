@@ -58,10 +58,15 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     }
     let config = match optional_str(params, "entity")?.as_deref() {
         Some("claude") => hired(true),
-        Some(entity) => NodeAgentConfig { entity: NodeEntityKind::from_code(entity)?, ..NodeAgentConfig::default() },
+        Some(entity) => NodeAgentConfig {
+            entity: NodeEntityKind::from_code(entity)?,
+            ..NodeAgentConfig::default()
+        },
         None => usual_executor(app, kind, parent.as_deref()),
     };
-    if config.entity == NodeEntityKind::Department && (kind != NodeKind::Process || parent.is_none()) {
+    if config.entity == NodeEntityKind::Department
+        && (kind != NodeKind::Process || parent.is_none())
+    {
         return Err("Отдел может выполнять только процесс, который лежит внутри него.".to_owned());
     }
     let applied = app
@@ -102,7 +107,10 @@ pub(super) fn create(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
 
 /// Новый сотрудник. Claude начинает с «Только читать»: больше прав даёт человек.
 fn hired(claude: bool) -> NodeAgentConfig {
-    let mut config = NodeAgentConfig { entity: NodeEntityKind::Agent, ..NodeAgentConfig::default() };
+    let mut config = NodeAgentConfig {
+        entity: NodeEntityKind::Agent,
+        ..NodeAgentConfig::default()
+    };
     config.claude.enabled = claude;
     config
 }
@@ -110,9 +118,13 @@ fn hired(claude: bool) -> NodeAgentConfig {
 /// Кто работает, если исполнителя не назвали. Карта снимает работу с человека, а не добавляет её:
 /// за Отдел отвечает агент, а Процессы внутри выполняет он же.
 fn usual_executor(app: &PolygramApp, kind: NodeKind, parent: Option<&str>) -> NodeAgentConfig {
-    let led = kind == NodeKind::Process && parent.is_some_and(|parent| app.sidebar.node_entity(parent) == NodeEntityKind::Agent);
+    let led = kind == NodeKind::Process
+        && parent.is_some_and(|parent| app.sidebar.node_entity(parent) == NodeEntityKind::Agent);
     if led {
-        return NodeAgentConfig { entity: NodeEntityKind::Department, ..NodeAgentConfig::default() };
+        return NodeAgentConfig {
+            entity: NodeEntityKind::Department,
+            ..NodeAgentConfig::default()
+        };
     }
     hired(app.claude_works())
 }
@@ -157,7 +169,10 @@ pub(super) fn set_icon(app: &mut PolygramApp, params: &JsonValue) -> Result<Json
 pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let object_id = required_str(params, "object_id")?;
     let named = optional_str(params, "parent_id")?;
-    let to_root = params.get("to_root").and_then(JsonValue::as_bool).unwrap_or_default();
+    let to_root = params
+        .get("to_root")
+        .and_then(JsonValue::as_bool)
+        .unwrap_or_default();
     let current = app
         .canvas
         .objects
@@ -242,11 +257,28 @@ pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<J
 
 /// Место под содержимым Отдела: рамка растёт вниз, а не тянется к прежнему месту узла.
 fn below_children(app: &PolygramApp, parent: &str, moved: &str) -> [i32; 2] {
-    let children: Vec<_> = app.canvas.objects.iter().filter(|object| object.parent.as_deref() == Some(parent) && object.id != moved).map(|object| object.rect).collect();
-    let own = app.canvas.objects.iter().find(|object| object.id == parent).map_or((0, 0), |object| (object.rect.x + 1, object.rect.y + arrange::HEADER));
+    let children: Vec<_> = app
+        .canvas
+        .objects
+        .iter()
+        .filter(|object| object.parent.as_deref() == Some(parent) && object.id != moved)
+        .map(|object| object.rect)
+        .collect();
+    let own = app
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.id == parent)
+        .map_or((0, 0), |object| {
+            (object.rect.x + 1, object.rect.y + arrange::HEADER)
+        });
     [
         children.iter().map(|rect| rect.x).min().unwrap_or(own.0),
-        children.iter().map(|rect| rect.y + rect.h + arrange::GAP).max().unwrap_or(own.1),
+        children
+            .iter()
+            .map(|rect| rect.y + rect.h + arrange::GAP)
+            .max()
+            .unwrap_or(own.1),
     ]
 }
 

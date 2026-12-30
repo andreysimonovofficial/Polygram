@@ -2,8 +2,8 @@
 //! Хранит буферы ввода для добавления показателя, изменения показателя,
 //! подтверждений удаления и др.
 
-use crate::app::interaction::place_object::PlaceObjectConfirmData;
 use crate::app::interaction::metric::MetricDialog;
+use crate::app::interaction::place_object::PlaceObjectConfirmData;
 use polygram_core::Direction;
 
 /// Переименование узла.
@@ -87,5 +87,4 @@ impl DialogState {
         self.cover_modal_search.clear();
         self.cover_modal_scrolled = false;
     }
-
 }

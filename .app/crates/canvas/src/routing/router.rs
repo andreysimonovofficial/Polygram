@@ -90,7 +90,12 @@ pub fn region(src: &Terminal, dst: &Terminal, slack: i32) -> Rect {
         x1 = x1.max(cx + 1);
         y1 = y1.max(cy + 1);
     }
-    Rect::new(x0 - slack, y0 - slack, (x1 - x0) + 2 * slack, (y1 - y0) + 2 * slack)
+    Rect::new(
+        x0 - slack,
+        y0 - slack,
+        (x1 - x0) + 2 * slack,
+        (y1 - y0) + 2 * slack,
+    )
 }
 
 /// Запасная ломаная: источник Правая, цель Левая, по колонкам на 2 клетки от карточек.

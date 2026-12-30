@@ -39,7 +39,11 @@ impl PolygramApp {
         }
         let mut words = self.call_words(&target.id);
         if !question.is_empty() {
-            words = format!("{words}\nПоли передала вопрос человека, начни с ответа на него: {question}").trim().to_owned();
+            words = format!(
+                "{words}\nПоли передала вопрос человека, начни с ответа на него: {question}"
+            )
+            .trim()
+            .to_owned();
         }
         self.end_meeting_call();
         self.voice.set_mode(VoiceMode::GeminiLive);
@@ -52,7 +56,11 @@ impl PolygramApp {
             words,
             voice: self.voice_of(&target.id),
             greeted: !self.voice.greeted.insert(target.id.clone()),
-            poly_memory: if poly { self.poly_memory() } else { String::new() },
+            poly_memory: if poly {
+                self.poly_memory()
+            } else {
+                String::new()
+            },
             raise_begun: poly && self.begun_to_raise(),
         };
         self.voice.start(&call);

@@ -1,9 +1,6 @@
 //! Внутренние хелперы Engine: растяжение и сжатие отделов под содержимое.
 
-use crate::{
-    event::EventKind,
-    types::*,
-};
+use crate::{event::EventKind, types::*};
 
 /// Высота шапки отдела в клетках (80px / 16px на клетку = 5).
 const DEPT_HEADER_CELLS: i32 = 5;

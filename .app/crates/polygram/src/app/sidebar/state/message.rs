@@ -120,9 +120,14 @@ pub struct ChatAction {
 }
 
 /// Кнопка, которой больше нет, не мешает открыть старую карту.
-pub(super) fn known_actions<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<ChatAction>, D::Error> {
+pub(super) fn known_actions<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<Vec<ChatAction>, D::Error> {
     let actions = Vec::<serde_json::Value>::deserialize(from)?;
-    Ok(actions.into_iter().filter_map(|action| serde_json::from_value(action).ok()).collect())
+    Ok(actions
+        .into_iter()
+        .filter_map(|action| serde_json::from_value(action).ok())
+        .collect())
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

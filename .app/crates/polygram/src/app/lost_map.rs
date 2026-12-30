@@ -31,20 +31,43 @@ impl PolygramApp {
     pub(super) fn lose_map(&mut self, error: String) {
         persistence::freeze(self);
         let previous = persistence::previous_copy(self);
-        let time = std::fs::metadata(&previous).and_then(|data| data.modified()).ok();
-        let previous = time.map(|time| (previous, chrono::DateTime::<Local>::from(time).naive_local(), "Перед последним сохранением"));
-        let list = self.persistence.backups.list().into_iter().map(|entry| (entry.path, entry.created, entry.kind.label()));
+        let time = std::fs::metadata(&previous)
+            .and_then(|data| data.modified())
+            .ok();
+        let previous = time.map(|time| {
+            (
+                previous,
+                chrono::DateTime::<Local>::from(time).naive_local(),
+                "Перед последним сохранением",
+            )
+        });
+        let list = self
+            .persistence
+            .backups
+            .list()
+            .into_iter()
+            .map(|entry| (entry.path, entry.created, entry.kind.label()));
         let mut copies: Vec<Copy> = previous
             .into_iter()
             .chain(list)
             .filter_map(|(path, time, label)| {
                 let count = persistence::processes_in(&path)?;
-                Some(Copy { path, time, details: format!("{label} · процессов: {count}") })
+                Some(Copy {
+                    path,
+                    time,
+                    details: format!("{label} · процессов: {count}"),
+                })
             })
             .take(SHOWN)
             .collect();
         copies.sort_by(|one, other| other.time.cmp(&one.time));
-        self.lost_map = Some(LostMap { error, copies, chosen: 0, message: String::new(), sure: false });
+        self.lost_map = Some(LostMap {
+            error,
+            copies,
+            chosen: 0,
+            message: String::new(),
+            sure: false,
+        });
     }
 
     fn open_copy(&mut self, ctx: &egui::Context, path: &Path) {
@@ -126,13 +149,17 @@ impl PolygramApp {
             });
         });
         if other {
-            open = rfd::FileDialog::new().add_filter("Карта Polygram", &["json"]).pick_file();
+            open = rfd::FileDialog::new()
+                .add_filter("Карта Polygram", &["json"])
+                .pick_file();
         }
         if let Some(path) = open {
             self.open_copy(ui.ctx(), &path);
         }
         if folder {
-            let _ = std::process::Command::new("explorer").arg(self.persistence.backups.dir()).spawn();
+            let _ = std::process::Command::new("explorer")
+                .arg(self.persistence.backups.dir())
+                .spawn();
         }
         if empty {
             self.start_empty();
@@ -143,25 +170,58 @@ impl PolygramApp {
 
 /// Копия карточкой: выбирается нажатием в любом месте.
 fn copy_card(ui: &mut egui::Ui, theme: &polygram_canvas::Theme, copy: &Copy, chosen: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 60.0), egui::Sense::click());
-    let title = format!("{}, {}", day::day_line(copy.time.date(), Local::now().date_naive()), copy.time.format("%H:%M"));
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, chosen, &title));
-    let border = if chosen { egui::Stroke::new(1.5, theme.text) } else { egui::Stroke::new(1.0, theme.card_border) };
-    let fill = if response.hovered() || chosen { theme.hover_bg } else { theme.input_bg };
-    ui.painter().rect(rect, 8.0, fill, border, egui::StrokeKind::Inside);
-    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), egui::Vec2::splat(18.0));
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 60.0), egui::Sense::click());
+    let title = format!(
+        "{}, {}",
+        day::day_line(copy.time.date(), Local::now().date_naive()),
+        copy.time.format("%H:%M")
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, chosen, &title)
+    });
+    let border = if chosen {
+        egui::Stroke::new(1.5, theme.text)
+    } else {
+        egui::Stroke::new(1.0, theme.card_border)
+    };
+    let fill = if response.hovered() || chosen {
+        theme.hover_bg
+    } else {
+        theme.input_bg
+    };
+    ui.painter()
+        .rect(rect, 8.0, fill, border, egui::StrokeKind::Inside);
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 26.0, rect.center().y),
+        egui::Vec2::splat(18.0),
+    );
     design::paint_icon(ui, icon, Lucide::Archive, theme.text_muted);
-    let mut texts = ui.new_child(egui::UiBuilder::new().max_rect(rect.with_min_x(rect.left() + 52.0).shrink2(egui::vec2(0.0, 10.0))));
+    let mut texts = ui.new_child(
+        egui::UiBuilder::new().max_rect(
+            rect.with_min_x(rect.left() + 52.0)
+                .shrink2(egui::vec2(0.0, 10.0)),
+        ),
+    );
     texts.spacing_mut().item_spacing.y = 4.0;
     design::label(&mut texts, theme, title);
     design::muted(&mut texts, theme, copy.details.clone());
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 /// Сколько Процессов в копии; `None` — она не открывается.
 pub(super) fn processes(commands: Vec<polygram_core::Command>) -> Option<usize> {
     let (engine, _) = polygram_core::Engine::from_command_journal_migrating(commands).ok()?;
-    Some(engine.geometry().objects.iter().filter(|object| object.kind == NodeKind::Process).count())
+    Some(
+        engine
+            .geometry()
+            .objects
+            .iter()
+            .filter(|object| object.kind == NodeKind::Process)
+            .count(),
+    )
 }
 
 #[cfg(test)]
@@ -173,8 +233,15 @@ mod tests {
     fn a_damaged_map_waits_for_a_choice_and_writes_nothing() {
         let (mut app, directory) = test_app("lost_map");
         app.apply_cmd(polygram_core::Command::AddObject {
-            id: Some("001".to_owned()), name: "Рубка".to_owned(), kind: NodeKind::Process, author: None, at: None, parent: None,
-            icon: None, description: None, direction: None,
+            id: Some("001".to_owned()),
+            name: "Рубка".to_owned(),
+            kind: NodeKind::Process,
+            author: None,
+            at: None,
+            parent: None,
+            icon: None,
+            description: None,
+            direction: None,
         });
         persistence::backup_now(&mut app, BackupKind::Manual).unwrap();
         let path = persistence::map_file(&app);
@@ -182,29 +249,50 @@ mod tests {
         let error = persistence::read_snapshot(&path).unwrap_err();
         app.lose_map(error);
         persistence::save_now(&mut app);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ обрыв", "до выбора ничего не записано");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{ обрыв",
+            "до выбора ничего не записано"
+        );
 
         let context = egui::Context::default();
         let mut text = String::new();
         for _ in 0..2 {
             let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0)));
+            input.screen_rect = Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            ));
             let mut output = context.run_ui(input, |ui| {
                 assert!(app.render_lost_map(ui));
             });
             output.textures_delta.clear();
-            text = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) => Some(text.galley.text().to_owned() + "\n"),
-                _ => None,
-            }).collect();
+            text = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text().to_owned() + "\n"),
+                    _ => None,
+                })
+                .collect();
         }
-        for expected in ["Карта не открылась", "процессов: 1", "Открыть эту копию", "Начать с пустой карты"] {
+        for expected in [
+            "Карта не открылась",
+            "процессов: 1",
+            "Открыть эту копию",
+            "Начать с пустой карты",
+        ] {
             assert!(text.contains(expected), "нет «{expected}»: {text}");
         }
         let copy = app.lost_map.as_ref().unwrap().copies[0].path.clone();
         app.restore_backup_with(&context, &copy, || Ok(())).unwrap();
         assert_eq!(persistence::processes_in(&path), Some(1));
-        let damaged = app.persistence.backups.list().into_iter().any(|entry| std::fs::read_to_string(entry.path).unwrap() == "{ обрыв");
+        let damaged = app
+            .persistence
+            .backups
+            .list()
+            .into_iter()
+            .any(|entry| std::fs::read_to_string(entry.path).unwrap() == "{ обрыв");
         assert!(damaged, "повреждённый файл сохранён отдельно");
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();

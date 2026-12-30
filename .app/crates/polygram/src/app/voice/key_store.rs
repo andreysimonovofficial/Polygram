@@ -64,7 +64,9 @@ pub(crate) fn read(name: &str) -> Result<Option<String>, String> {
 pub(crate) fn write(name: &str, secret: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        entry_named(name)?.set_password(secret).map_err(|error| format!("Не удалось сохранить ключ: {error}"))?;
+        entry_named(name)?
+            .set_password(secret)
+            .map_err(|error| format!("Не удалось сохранить ключ: {error}"))?;
         CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
@@ -110,12 +112,20 @@ pub(crate) fn written(name: &str) -> u64 {
     }
     #[link(name = "advapi32")]
     unsafe extern "system" {
-        fn CredReadW(target: *const u16, kind: u32, flags: u32, credential: *mut *mut Credential) -> i32;
+        fn CredReadW(
+            target: *const u16,
+            kind: u32,
+            flags: u32,
+            credential: *mut *mut Credential,
+        ) -> i32;
         fn CredFree(credential: *mut c_void);
     }
     const GENERIC: u32 = 1;
     // Так запись называет библиотека keyring.
-    let target: Vec<u16> = format!("{name}.Polygram").encode_utf16().chain([0]).collect();
+    let target: Vec<u16> = format!("{name}.Polygram")
+        .encode_utf16()
+        .chain([0])
+        .collect();
     let mut found = std::ptr::null_mut();
     unsafe {
         if CredReadW(target.as_ptr(), GENERIC, 0, &mut found) == 0 || found.is_null() {
@@ -133,19 +143,32 @@ pub(crate) fn written(_name: &str) -> u64 {
 }
 
 fn known(name: &str) -> Option<String> {
-    read(name).ok().flatten().filter(|secret| !secret.trim().is_empty())
+    read(name)
+        .ok()
+        .flatten()
+        .filter(|secret| !secret.trim().is_empty())
 }
 
 /// Сначала читает системное хранилище, затем совместимые переменные среды.
 pub fn load() -> LoadedGeminiKey {
-    known(GEMINI).map(|secret| LoadedGeminiKey { secret, origin: GeminiKeyOrigin::CredentialManager }).unwrap_or_else(from_environment)
+    known(GEMINI)
+        .map(|secret| LoadedGeminiKey {
+            secret,
+            origin: GeminiKeyOrigin::CredentialManager,
+        })
+        .unwrap_or_else(from_environment)
 }
 
 fn from_environment() -> LoadedGeminiKey {
-    let mut variables = ["GEMINI_API_KEY", "GOOGLE_API_KEY"].into_iter().filter_map(|name| std::env::var(name).ok());
+    let mut variables = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok());
     variables
         .find(|secret| !secret.trim().is_empty())
-        .map(|secret| LoadedGeminiKey { secret, origin: GeminiKeyOrigin::Environment })
+        .map(|secret| LoadedGeminiKey {
+            secret,
+            origin: GeminiKeyOrigin::Environment,
+        })
         .unwrap_or_default()
 }
 
@@ -244,7 +267,10 @@ impl super::VoiceState {
     pub(crate) fn key_arrived(&mut self, name: &str, secret: Option<String>) {
         match name {
             GEMINI => {
-                let loaded = secret.map_or_else(from_environment, |secret| LoadedGeminiKey { secret, origin: GeminiKeyOrigin::CredentialManager });
+                let loaded = secret.map_or_else(from_environment, |secret| LoadedGeminiKey {
+                    secret,
+                    origin: GeminiKeyOrigin::CredentialManager,
+                });
                 (self.gemini_key, self.key_origin) = (loaded.secret, loaded.origin);
                 self.status.error.clear();
                 self.models.reset();

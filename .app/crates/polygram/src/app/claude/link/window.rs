@@ -41,14 +41,30 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
     ui.add_space(8.0);
     let account = &mut app.claude.links.account;
     if account.signed_in() {
-        let email = account.listing.as_ref().map_or("Вход выполнен", |listing| listing.email.as_str()).to_owned();
+        let email = account
+            .listing
+            .as_ref()
+            .map_or("Вход выполнен", |listing| {
+                listing.email.as_str()
+            })
+            .to_owned();
         let mut devices = false;
-        choice(ui, &theme, &email, "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
-            devices = crate::app::controls::plain(ui, "Устройства").clicked();
-            if account.listing.is_some() && !account.leaving && crate::app::controls::plain(ui, "Выйти").clicked() {
-                account.leaving = true;
-            }
-        });
+        choice(
+            ui,
+            &theme,
+            &email,
+            "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии",
+            false,
+            |ui| {
+                devices = crate::app::controls::plain(ui, "Устройства").clicked();
+                if account.listing.is_some()
+                    && !account.leaving
+                    && crate::app::controls::plain(ui, "Выйти").clicked()
+                {
+                    account.leaving = true;
+                }
+            },
+        );
         if account.leaving {
             render_leaving(ui, &theme, account);
         }
@@ -60,11 +76,18 @@ pub(crate) fn render_account(app: &mut PolygramApp, ui: &mut Ui) {
     } else if account.signing_in() {
         render_sign_in(ui, &theme, &mut app.claude.links);
     } else {
-        choice(ui, &theme, "Google", "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии", false, |ui| {
-            if crate::app::controls::plain(ui, "Войти через Google").clicked() {
-                account.sign_in();
-            }
-        });
+        choice(
+            ui,
+            &theme,
+            "Google",
+            "Одна карта на Ваших компьютерах, доступ агентов и зашифрованные копии",
+            false,
+            |ui| {
+                if crate::app::controls::plain(ui, "Войти через Google").clicked() {
+                    account.sign_in();
+                }
+            },
+        );
         design::muted(ui, &theme, "Можно позже: карта работает и без аккаунта.");
     }
     let notice = &app.claude.links.account.notice;
@@ -83,7 +106,11 @@ fn render_leaving(ui: &mut Ui, theme: &Theme, account: &mut Account) {
             account.leaving = false;
         }
         let free = !account.busy();
-        if ui.add_enabled_ui(free, |ui| crate::app::controls::plain(ui, "Выйти")).inner.clicked() {
+        if ui
+            .add_enabled_ui(free, |ui| crate::app::controls::plain(ui, "Выйти"))
+            .inner
+            .clicked()
+        {
             if let Some(me) = account.listing.as_ref().map(|listing| listing.me.clone()) {
                 account.change(move |api| api.remove(&me));
             }
@@ -100,7 +127,11 @@ fn render_sign_in(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
         }
         return;
     }
-    design::label(ui, theme, "Войдите на каждом своём компьютере. Они сами найдут друг друга.");
+    design::label(
+        ui,
+        theme,
+        "Войдите на каждом своём компьютере. Они сами найдут друг друга.",
+    );
     ui.add_space(8.0);
     if crate::app::controls::main(ui, "Войти через Google").clicked() {
         links.account.sign_in();
@@ -118,41 +149,48 @@ fn render_list(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     for device in &listing.devices {
         ui.push_id(&device.id, |ui| {
             let row = egui::vec2(ui.available_width(), 34.0);
-            ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                if !device.online {
-                    design::status_dot(ui, theme.status_deficit);
-                }
-                design::label(ui, theme, &device.name);
-                let notes: Vec<&str> = [
-                    (device.id == listing.me, "этот компьютер"),
-                    (device.server, "сервер"),
-                    (!device.online, "не в сети"),
-                ]
-                .into_iter()
-                .filter_map(|(shown, note)| shown.then_some(note))
-                .collect();
-                design::muted(ui, theme, notes.join(", "));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if crate::app::controls::icon(ui, Lucide::X, "Убрать из аккаунта").clicked() {
-                            let id = device.id.clone();
-                            links.account.change(move |api| api.remove(&id));
+            ui.allocate_ui_with_layout(
+                row,
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    if !device.online {
+                        design::status_dot(ui, theme.status_deficit);
+                    }
+                    design::label(ui, theme, &device.name);
+                    let notes: Vec<&str> = [
+                        (device.id == listing.me, "этот компьютер"),
+                        (device.server, "сервер"),
+                        (!device.online, "не в сети"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(shown, note)| shown.then_some(note))
+                    .collect();
+                    design::muted(ui, theme, notes.join(", "));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled_ui(!busy, |ui| {
+                            if crate::app::controls::icon(ui, Lucide::X, "Убрать из аккаунта")
+                                .clicked()
+                            {
+                                let id = device.id.clone();
+                                links.account.change(move |api| api.remove(&id));
+                            }
+                        });
+                        if links.host.waiting.iter().any(|known| known.id == device.id)
+                            && crate::app::controls::plain(ui, "Это мой компьютер").clicked()
+                        {
+                            links.host.approve(&device.id);
                         }
                     });
-                    if links.host.waiting.iter().any(|known| known.id == device.id)
-                        && crate::app::controls::plain(ui, "Это мой компьютер").clicked()
-                    {
-                        links.host.approve(&device.id);
-                    }
-                });
-            });
+                },
+            );
         });
     }
 }
 
 fn render_server(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     let mut server = links.host.settings.server;
-    if crate::app::controls::checkbox(ui, &mut server, "Этот компьютер — сервер").changed() {
+    if crate::app::controls::checkbox(ui, &mut server, "Этот компьютер — сервер").changed()
+    {
         links.set_server(server);
     }
     design::muted(
@@ -164,8 +202,15 @@ fn render_server(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
 
 /// Выбор виден, только когда есть из чего выбирать.
 fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
-    let Some(listing) = &links.account.listing else { return };
-    let servers: Vec<_> = listing.devices.iter().filter(|device| device.server && device.id != listing.me).cloned().collect();
+    let Some(listing) = &links.account.listing else {
+        return;
+    };
+    let servers: Vec<_> = listing
+        .devices
+        .iter()
+        .filter(|device| device.server && device.id != listing.me)
+        .cloned()
+        .collect();
     if servers.is_empty() {
         return;
     }
@@ -190,13 +235,23 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
     for device in &servers {
         let here = chosen.as_ref().is_some_and(|server| server.id == device.id);
         if crate::app::controls::radio(ui, here, format!("На сервере {}", device.name)) {
-            place = Some(Some(Newcomer { id: device.id.clone(), name: device.name.clone() }));
+            place = Some(Some(Newcomer {
+                id: device.id.clone(),
+                name: device.name.clone(),
+            }));
         }
     }
     if crate::app::controls::radio(ui, chosen.is_none(), "На этом компьютере") {
         place = Some(None);
     }
-    guide::mark(ui, "setting:workplace", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
+    guide::mark(
+        ui,
+        "setting:workplace",
+        egui::Rect::from_min_max(
+            top,
+            egui::pos2(ui.max_rect().right(), ui.next_widget_position().y),
+        ),
+    );
     if let Some(server) = &chosen {
         ui.add_space(4.0);
         if links.account.lost() {
@@ -220,28 +275,42 @@ fn render_place(ui: &mut Ui, theme: &Theme, links: &mut ClaudeLinks) {
 pub(crate) fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
-    let Some(device) = links.info.as_ref().and_then(|info| info.waiting.first()).cloned() else { return };
+    let Some(device) = links
+        .info
+        .as_ref()
+        .and_then(|info| info.waiting.first())
+        .cloned()
+    else {
+        return;
+    };
     let mut mine = None;
     egui::Modal::new(egui::Id::new("account_new_computer"))
-        .backdrop_color(egui::Color32::from_black_alpha(polygram_canvas::modal::MODAL_OVERLAY_ALPHA))
+        .backdrop_color(egui::Color32::from_black_alpha(
+            polygram_canvas::modal::MODAL_OVERLAY_ALPHA,
+        ))
         .frame(design::window_frame(&theme))
         .show(ctx, |ui| {
             ui.set_width(460.0);
-            egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
-                design::window_title(ui, &theme, "Это Ваш компьютер?");
-                ui.add_space(12.0);
-                let text = format!("«{}» вошёл в Ваш аккаунт и хочет работать на сервере.", device.name);
-                ui.add(egui::Label::new(text).wrap());
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    if crate::app::controls::main(ui, "Да, это мой").clicked() {
-                        mine = Some(true);
-                    }
-                    if crate::app::controls::plain(ui, "Нет, отключить").clicked() {
-                        mine = Some(false);
-                    }
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(24))
+                .show(ui, |ui| {
+                    design::window_title(ui, &theme, "Это Ваш компьютер?");
+                    ui.add_space(12.0);
+                    let text = format!(
+                        "«{}» вошёл в Ваш аккаунт и хочет работать на сервере.",
+                        device.name
+                    );
+                    ui.add(egui::Label::new(text).wrap());
+                    ui.add_space(16.0);
+                    ui.horizontal(|ui| {
+                        if crate::app::controls::main(ui, "Да, это мой").clicked() {
+                            mine = Some(true);
+                        }
+                        if crate::app::controls::plain(ui, "Нет, отключить").clicked() {
+                            mine = Some(false);
+                        }
+                    });
                 });
-            });
         });
     match mine {
         Some(true) => links.approve(device.id),

@@ -6,8 +6,11 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuil
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
+use super::{
+    accounts, autostart, backups_window, claude, design, history, keys, map_settings, mcp, sidebar,
+    sources, spending, updates, PolygramApp,
+};
 use crate::app::guide;
-use super::{accounts, autostart, backups_window, claude, design, history, keys, map_settings, mcp, sidebar, sources, spending, updates, PolygramApp};
 
 const SIZE: Vec2 = Vec2::new(832.0, 624.0);
 const SCREEN_MARGIN: f32 = 24.0;
@@ -144,9 +147,13 @@ impl PolygramApp {
 }
 
 pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
-    let Some(section) = app.settings_window.section else { return };
+    let Some(section) = app.settings_window.section else {
+        return;
+    };
     let theme = app.canvas.theme;
-    let size = SIZE.min(ctx.viewport_rect().size() - Vec2::splat(2.0 * SCREEN_MARGIN)).max(Vec2::splat(1.0));
+    let size = SIZE
+        .min(ctx.viewport_rect().size() - Vec2::splat(2.0 * SCREEN_MARGIN))
+        .max(Vec2::splat(1.0));
     // Карта не затемняется, пока выбирают её вид: иначе цвет фона не увидеть.
     let backdrop = if section == Section::Map {
         Color32::TRANSPARENT
@@ -163,37 +170,45 @@ pub(super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             guide::mark(ui, "window", rect);
             let (left, right) = rect.split_left_right_at_x(rect.left() + NAVIGATION_WIDTH);
-            ui.painter().vline(left.right(), rect.y_range(), Stroke::new(1.0, theme.card_border));
+            ui.painter().vline(
+                left.right(),
+                rect.y_range(),
+                Stroke::new(1.0, theme.card_border),
+            );
             ui.scope_builder(UiBuilder::new().max_rect(left.shrink(12.0)), |ui| {
                 chosen = navigation(ui, &theme, app, section);
             });
-            ui.scope_builder(UiBuilder::new().max_rect(right.shrink2(Vec2::new(24.0, 16.0))), |ui| {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(ui.available_width(), 32.0),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        design::window_title(ui, &theme, section.title());
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let button = crate::app::controls::icon(ui, Lucide::X, "Закрыть");
-                            guide::mark_response(ui, "close", &button);
-                            close = button.clicked();
+            ui.scope_builder(
+                UiBuilder::new().max_rect(right.shrink2(Vec2::new(24.0, 16.0))),
+                |ui| {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), 32.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            design::window_title(ui, &theme, section.title());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let button = crate::app::controls::icon(ui, Lucide::X, "Закрыть");
+                                guide::mark_response(ui, "close", &button);
+                                close = button.clicked();
+                            });
+                        },
+                    );
+                    ui.add_space(12.0);
+                    // Список ключей прокручивается сам: он рисует только видимые строки.
+                    egui::ScrollArea::new([false, section != Section::Keys || app.keys.has_page()])
+                        .id_salt(("settings_section", section as u8))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            // Место справа, чтобы полоса прокрутки не ложилась на поля.
+                            ui.set_max_width(ui.available_width() - 12.0);
+                            contents(app, ui, section);
                         });
-                    },
-                );
-                ui.add_space(12.0);
-                // Список ключей прокручивается сам: он рисует только видимые строки.
-                egui::ScrollArea::new([false, section != Section::Keys || app.keys.has_page()])
-                    .id_salt(("settings_section", section as u8))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // Место справа, чтобы полоса прокрутки не ложилась на поля.
-                        ui.set_max_width(ui.available_width() - 12.0);
-                        contents(app, ui, section);
-                    });
-            });
+                },
+            );
         });
     if modal.is_top_modal && !popup_open {
-        close |= modal.backdrop_response.clicked() || ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        close |= modal.backdrop_response.clicked()
+            || ctx.input(|input| input.key_pressed(egui::Key::Escape));
     }
     if let Some(section) = chosen {
         app.open_settings(section);
@@ -212,16 +227,31 @@ fn navigation(ui: &mut Ui, theme: &Theme, app: &PolygramApp, current: Section) -
     });
     ui.add_space(8.0);
     ui.spacing_mut().item_spacing.y = 4.0;
-    for section in Section::ALL.into_iter().filter(|section| section.visible(app, current)) {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+    for section in Section::ALL
+        .into_iter()
+        .filter(|section| section.visible(app, current))
+    {
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
         guide::mark(ui, &format!("section:{}", section.title()), rect);
         let selected = section == current;
         if selected || response.hovered() {
-            let fill = if selected { theme.selected_bg } else { theme.hover_bg };
+            let fill = if selected {
+                theme.selected_bg
+            } else {
+                theme.hover_bg
+            };
             ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
         }
-        let color = if selected { theme.accent } else { theme.text_secondary };
-        let icon = Rect::from_center_size(egui::pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
+        let color = if selected {
+            theme.accent
+        } else {
+            theme.text_secondary
+        };
+        let icon = Rect::from_center_size(
+            egui::pos2(rect.left() + 18.0, rect.center().y),
+            Vec2::splat(16.0),
+        );
         design::paint_icon(ui, icon, section.icon(), color);
         ui.painter().text(
             egui::pos2(rect.left() + 36.0, rect.center().y),
@@ -247,7 +277,11 @@ fn contents(app: &mut PolygramApp, ui: &mut Ui, section: Section) {
             let top = ui.next_widget_position();
             claude::render_devices(app, ui);
             let bottom = ui.next_widget_position().y;
-            guide::mark(ui, "devices", Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)));
+            guide::mark(
+                ui,
+                "devices",
+                Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)),
+            );
         }
         Section::Agents => {
             spending::render(app, ui);
@@ -274,14 +308,22 @@ fn render_program(app: &mut PolygramApp, ui: &mut Ui) {
             app.settings_window.autostart = Some(autostart::enabled());
             app.forget_autostart();
         }
-        design::muted(ui, &theme, "После перезагрузки компьютер сам выйдет на связь с Вашими устройствами.");
+        design::muted(
+            ui,
+            &theme,
+            "После перезагрузки компьютер сам выйдет на связь с Вашими устройствами.",
+        );
     }
     if !app.settings_window.notice.is_empty() {
         design::label(ui, &theme, &app.settings_window.notice);
     }
     ui.add_space(24.0);
     design::section_title(ui, &theme, "Журнал");
-    design::muted(ui, &theme, "Что происходило в Polygram. Пригодится, если что-то пошло не так.");
+    design::muted(
+        ui,
+        &theme,
+        "Что происходило в Polygram. Пригодится, если что-то пошло не так.",
+    );
     ui.add_space(8.0);
     if crate::app::controls::plain(ui, "Открыть журнал").clicked() {
         app.close_settings();
@@ -294,14 +336,24 @@ mod tests {
     use super::*;
     use crate::app::test_support::{run_ui, test_app, viewport_input};
 
-    fn frame(app: &mut PolygramApp, context: &egui::Context, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+    fn frame(
+        app: &mut PolygramApp,
+        context: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Pos2)> {
         let mut input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
         input.events = events;
         let output = run_ui(context, input, |ctx| render(app, ctx));
-        let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos + text.galley.size() * 0.5)),
-            _ => None,
-        });
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.text().to_owned(),
+                    text.pos + text.galley.size() * 0.5,
+                )),
+                _ => None,
+            });
         texts.collect()
     }
 
@@ -321,7 +373,9 @@ mod tests {
     fn every_section_opens_by_click_and_the_window_returns_to_the_last_one() {
         let (mut app, directory) = test_app("settings_window");
         app.voice.key_for_tests();
-        app.sources.registry_mut().add_source(sources::model::SourceConfig::new());
+        app.sources
+            .registry_mut()
+            .add_source(sources::model::SourceConfig::new());
         app.open_last_settings();
         let context = egui::Context::default();
         for section in Section::ALL.into_iter().rev() {
@@ -330,12 +384,22 @@ mod tests {
                 texts = frame(&mut app, &context, Vec::new());
             }
             // Название раздела слева; у открытого есть ещё и заголовок справа.
-            let position = texts.iter().find(|(text, _)| text == section.title()).expect("section is listed").1;
+            let position = texts
+                .iter()
+                .find(|(text, _)| text == section.title())
+                .expect("section is listed")
+                .1;
             frame(&mut app, &context, click(position, true));
             frame(&mut app, &context, click(position, false));
             assert_eq!(app.settings_window.section, Some(section));
             let texts = frame(&mut app, &context, Vec::new());
-            assert_eq!(texts.iter().filter(|(text, _)| text == section.title()).count(), 2);
+            assert_eq!(
+                texts
+                    .iter()
+                    .filter(|(text, _)| text == section.title())
+                    .count(),
+                2
+            );
         }
         app.open_settings(Section::Map);
         app.close_settings();
@@ -358,7 +422,10 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         let outside = egui::pos2(10.0, 10.0);
-        for events in [vec![vec![escape]], vec![click(outside, true), click(outside, false)]] {
+        for events in [
+            vec![vec![escape]],
+            vec![click(outside, true), click(outside, false)],
+        ] {
             app.open_settings(Section::Map);
             for _ in 0..3 {
                 frame(&mut app, &context, Vec::new());

@@ -3,14 +3,14 @@
 use std::collections::HashSet;
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
-use polygram_core::DynamicState;
 use polygram_core::geometry::{EdgeGeom, ObjectGeom};
 use polygram_core::types::{Direction, StatusCode};
+use polygram_core::DynamicState;
 
-use crate::Camera;
 use crate::routing::screen::route_to_screen;
 use crate::routing::{EdgeLayer, EdgeRef, Side};
-use crate::theme::{Theme, status_dot_color};
+use crate::theme::{status_dot_color, Theme};
+use crate::Camera;
 
 /// Запас видимости вокруг рамки пары карточек (клетки).
 pub const VISIBILITY_MARGIN_CELLS: f32 = 30.0;

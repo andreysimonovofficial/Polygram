@@ -69,8 +69,12 @@ fn refusal(status: u16, body: &str) -> Refusal {
         404 => return Refusal::Missing,
         401 => "Google Диск не принял доступ. Отключите его и подключите снова.".to_owned(),
         403 if has("storageQuotaExceeded") => "На Google Диске закончилось место.".to_owned(),
-        403 if has("accessNotConfigured") || has("SERVICE_DISABLED") => "Google Диск для Polygram ещё не включён.".to_owned(),
-        403 | 429 if has("ateLimitExceeded") => "Google Диск просит подождать, копия продолжится сама.".to_owned(),
+        403 if has("accessNotConfigured") || has("SERVICE_DISABLED") => {
+            "Google Диск для Polygram ещё не включён.".to_owned()
+        }
+        403 | 429 if has("ateLimitExceeded") => {
+            "Google Диск просит подождать, копия продолжится сама.".to_owned()
+        }
         _ => format!("Google Диск не принял запрос, код {status}."),
     };
     Refusal::Other(text)
@@ -78,9 +82,15 @@ fn refusal(status: u16, body: &str) -> Refusal {
 
 impl Disk {
     pub(super) fn new(token: String) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).timeout(Duration::from_secs(15 * 60)).redirects(0).build();
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(20))
+            .timeout(Duration::from_secs(15 * 60))
+            .redirects(0)
+            .build();
         Self(Box::new(move |call| {
-            let mut request = agent.request(call.method, &call.url).set("Authorization", &format!("Bearer {token}"));
+            let mut request = agent
+                .request(call.method, &call.url)
+                .set("Authorization", &format!("Bearer {token}"));
             for (name, value) in &call.query {
                 request = request.query(name, value);
             }
@@ -93,11 +103,21 @@ impl Disk {
                 Ok(answer) => {
                     let location = answer.header("Location").map(str::to_owned);
                     let mut body = Vec::new();
-                    answer.into_reader().take(MAX_FILE + 1).read_to_end(&mut body).map_err(|_| Refusal::Other("Связь с Google Диском прервалась.".to_owned()))?;
+                    answer
+                        .into_reader()
+                        .take(MAX_FILE + 1)
+                        .read_to_end(&mut body)
+                        .map_err(|_| {
+                            Refusal::Other("Связь с Google Диском прервалась.".to_owned())
+                        })?;
                     Ok(Reply { location, body })
                 }
-                Err(ureq::Error::Status(status, answer)) => Err(refusal(status, &answer.into_string().unwrap_or_default())),
-                Err(ureq::Error::Transport(_)) => Err(Refusal::Other("Нет связи с Google Диском. Проверьте интернет.".to_owned())),
+                Err(ureq::Error::Status(status, answer)) => {
+                    Err(refusal(status, &answer.into_string().unwrap_or_default()))
+                }
+                Err(ureq::Error::Transport(_)) => Err(Refusal::Other(
+                    "Нет связи с Google Диском. Проверьте интернет.".to_owned(),
+                )),
             }
         }))
     }
@@ -107,20 +127,41 @@ impl Disk {
         Self(Box::new(send))
     }
 
-    fn json(&self, method: &'static str, url: String, query: Vec<(&'static str, String)>, body: Body) -> Result<Value, Refusal> {
-        let reply = (self.0)(Call { method, url, query, body })?;
+    fn json(
+        &self,
+        method: &'static str,
+        url: String,
+        query: Vec<(&'static str, String)>,
+        body: Body,
+    ) -> Result<Value, Refusal> {
+        let reply = (self.0)(Call {
+            method,
+            url,
+            query,
+            body,
+        })?;
         serde_json::from_slice(&reply.body).map_err(|_| unclear())
     }
 
     fn folder(&self, name: &str, parent: Option<&str>, kind: &str) -> Result<String, Refusal> {
         let body = json!({ "name": name, "mimeType": FOLDER, "parents": parent.map(|id| [id]), "appProperties": { "polygram": kind } });
-        let made = self.json("POST", FILES.to_owned(), vec![("fields", "id".to_owned())], Body::Json(body))?;
+        let made = self.json(
+            "POST",
+            FILES.to_owned(),
+            vec![("fields", "id".to_owned())],
+            Body::Json(body),
+        )?;
         made["id"].as_str().map(str::to_owned).ok_or_else(unclear)
     }
 
     /// Папка на месте и не в корзине.
     fn alive(&self, id: &str) -> Result<bool, Refusal> {
-        match self.json("GET", format!("{FILES}/{id}"), vec![("fields", "trashed".to_owned())], Body::Empty) {
+        match self.json(
+            "GET",
+            format!("{FILES}/{id}"),
+            vec![("fields", "trashed".to_owned())],
+            Body::Empty,
+        ) {
             Ok(found) => Ok(found["trashed"] != true),
             Err(Refusal::Missing) => Ok(false),
             Err(error) => Err(error),
@@ -128,16 +169,45 @@ impl Disk {
     }
 
     /// Создаёт файл или меняет его содержание. Прежнее содержание Google хранит версией ещё 30 дней.
-    fn upload(&self, known: Option<&str>, name: &str, folder: &str, bytes: Vec<u8>) -> Result<String, Refusal> {
-        let kind = if name.to_lowercase().ends_with(".md") { "text/markdown" } else { "application/octet-stream" };
-        let (method, url, about) = match known {
-            Some(id) => ("PATCH", format!("{UPLOAD}/{id}"), json!({ "name": name, "trashed": false })),
-            None => ("POST", UPLOAD.to_owned(), json!({ "name": name, "parents": [folder], "mimeType": kind })),
+    fn upload(
+        &self,
+        known: Option<&str>,
+        name: &str,
+        folder: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, Refusal> {
+        let kind = if name.to_lowercase().ends_with(".md") {
+            "text/markdown"
+        } else {
+            "application/octet-stream"
         };
-        let query = vec![("uploadType", "resumable".to_owned()), ("fields", "id".to_owned())];
-        let begun = (self.0)(Call { method, url, query, body: Body::Json(about) })?;
+        let (method, url, about) = match known {
+            Some(id) => (
+                "PATCH",
+                format!("{UPLOAD}/{id}"),
+                json!({ "name": name, "trashed": false }),
+            ),
+            None => (
+                "POST",
+                UPLOAD.to_owned(),
+                json!({ "name": name, "parents": [folder], "mimeType": kind }),
+            ),
+        };
+        let query = vec![
+            ("uploadType", "resumable".to_owned()),
+            ("fields", "id".to_owned()),
+        ];
+        let begun = (self.0)(Call {
+            method,
+            url,
+            query,
+            body: Body::Json(about),
+        })?;
         // Ключ Диска уходит только на адрес Google.
-        let place = begun.location.filter(|url| url.starts_with("https://www.googleapis.com/")).ok_or_else(unclear)?;
+        let place = begun
+            .location
+            .filter(|url| url.starts_with("https://www.googleapis.com/"))
+            .ok_or_else(unclear)?;
         let done = self.json("PUT", place, Vec::new(), Body::Bytes(bytes))?;
         done["id"].as_str().map(str::to_owned).ok_or_else(unclear)
     }
@@ -145,9 +215,18 @@ impl Disk {
     fn relocate(&self, id: &str, name: &str, from: &str, to: &str) -> Result<(), Refusal> {
         let mut query = vec![("fields", "id".to_owned())];
         if from != to {
-            query.extend([("addParents", to.to_owned()), ("removeParents", from.to_owned())]);
+            query.extend([
+                ("addParents", to.to_owned()),
+                ("removeParents", from.to_owned()),
+            ]);
         }
-        self.json("PATCH", format!("{FILES}/{id}"), query, Body::Json(json!({ "name": name }))).map(|_| ())
+        self.json(
+            "PATCH",
+            format!("{FILES}/{id}"),
+            query,
+            Body::Json(json!({ "name": name })),
+        )
+        .map(|_| ())
     }
 
     fn list(&self, wanted: &str) -> Result<Vec<Found>, Refusal> {
@@ -155,7 +234,10 @@ impl Disk {
         loop {
             let mut query = vec![
                 ("q", format!("{wanted} and trashed = false")),
-                ("fields", "nextPageToken,files(id,name,mimeType,createdTime)".to_owned()),
+                (
+                    "fields",
+                    "nextPageToken,files(id,name,mimeType,createdTime)".to_owned(),
+                ),
                 ("orderBy", "createdTime desc".to_owned()),
                 ("pageSize", "1000".to_owned()),
             ];
@@ -163,7 +245,10 @@ impl Disk {
                 query.push(("pageToken", page));
             }
             let mut answer = self.json("GET", FILES.to_owned(), query, Body::Empty)?;
-            found.extend(serde_json::from_value::<Vec<Found>>(answer["files"].take()).map_err(|_| unclear())?);
+            found.extend(
+                serde_json::from_value::<Vec<Found>>(answer["files"].take())
+                    .map_err(|_| unclear())?,
+            );
             match answer["nextPageToken"].as_str() {
                 Some(next) => page = next.to_owned(),
                 None => return Ok(found),
@@ -173,7 +258,9 @@ impl Disk {
 
     /// Папки заметок всех компьютеров владельца, новые сначала.
     pub(super) fn copies(&self) -> Result<Vec<Found>, Refusal> {
-        self.list(&format!("mimeType = '{FOLDER}' and appProperties has {{ key='polygram' and value='notes' }}"))
+        self.list(&format!(
+            "mimeType = '{FOLDER}' and appProperties has {{ key='polygram' and value='notes' }}"
+        ))
     }
 
     /// Скачивает копию во временную папку. Удалённые заметки остаются на Диске.
@@ -196,7 +283,12 @@ impl Disk {
                     path = target.join(file_name(&numbered(&found.name, number)));
                     number += 1;
                 }
-                let reply = (self.0)(Call { method: "GET", url: format!("{FILES}/{}", found.id), query: vec![("alt", "media".to_owned())], body: Body::Empty });
+                let reply = (self.0)(Call {
+                    method: "GET",
+                    url: format!("{FILES}/{}", found.id),
+                    query: vec![("alt", "media".to_owned())],
+                    body: Body::Empty,
+                });
                 match reply {
                     Ok(reply) => std::fs::write(&path, reply.body).map_err(failed)?,
                     // Файл удалили, пока копия скачивалась, или это документ Google, который положил человек.
@@ -250,7 +342,10 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn load(path: &Path) -> Self {
-        std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
     }
 
     fn save(&self, path: &Path) -> Result<(), Refusal> {
@@ -260,27 +355,45 @@ impl State {
             std::fs::write(&partial, serde_json::to_vec(self)?)?;
             std::fs::rename(&partial, path)
         };
-        write().map_err(|error| Refusal::Other(format!("Список отправленных заметок не записан: {error}")))
+        write().map_err(|error| {
+            Refusal::Other(format!("Список отправленных заметок не записан: {error}"))
+        })
     }
 
     /// Папка на Диске для места `path` внутри копии.
     fn place(&mut self, disk: &Disk, path: &str) -> Result<String, Refusal> {
-        let Some((folder, _)) = path.rsplit_once('/') else { return Ok(self.folder.clone()) };
+        let Some((folder, _)) = path.rsplit_once('/') else {
+            return Ok(self.folder.clone());
+        };
         if let Some(id) = self.folders.get(folder) {
             return Ok(id.clone());
         }
         let parent = self.place(disk, folder)?;
-        let id = disk.folder(folder.rsplit('/').next().unwrap_or(folder), Some(&parent), "folder")?;
+        let id = disk.folder(
+            folder.rsplit('/').next().unwrap_or(folder),
+            Some(&parent),
+            "folder",
+        )?;
         self.folders.insert(folder.to_owned(), id.clone());
         Ok(id)
     }
 
     fn send(&mut self, disk: &Disk, key: &str, path: &str, full: &Path) -> Result<bool, Refusal> {
-        let Ok(data) = std::fs::metadata(full) else { return Ok(false) };
-        let time = data.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_millis());
+        let Ok(data) = std::fs::metadata(full) else {
+            return Ok(false);
+        };
+        let time = data
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_millis());
         let stamp = (time, data.len());
         let sent = self.files.get(key).cloned();
-        if sent.as_ref().is_some_and(|sent| sent.path == path && sent.stamp == stamp) || data.len() > MAX_FILE {
+        if sent
+            .as_ref()
+            .is_some_and(|sent| sent.path == path && sent.stamp == stamp)
+            || data.len() > MAX_FILE
+        {
             return Ok(false);
         }
         let name = path.rsplit('/').next().unwrap_or(path);
@@ -288,30 +401,50 @@ impl State {
         let mut known = None;
         if let Some(sent) = &sent {
             let from = self.place(disk, &sent.path)?;
-            let moved = if sent.path == path { Ok(()) } else { disk.relocate(&sent.id, name, &from, &folder) };
+            let moved = if sent.path == path {
+                Ok(())
+            } else {
+                disk.relocate(&sent.id, name, &from, &folder)
+            };
             match moved {
                 Ok(()) => known = Some(sent.id.as_str()),
                 Err(Refusal::Missing) => {}
                 Err(error) => return Err(error),
             }
         }
-        let id = if let (Some(id), true) = (known, sent.as_ref().is_some_and(|sent| sent.stamp == stamp)) {
+        let id = if let (Some(id), true) =
+            (known, sent.as_ref().is_some_and(|sent| sent.stamp == stamp))
+        {
             id.to_owned()
         } else {
             // Файл пропал или занят: попробуем в следующий раз.
-            let Ok(bytes) = std::fs::read(full) else { return Ok(false) };
+            let Ok(bytes) = std::fs::read(full) else {
+                return Ok(false);
+            };
             match disk.upload(known, name, &folder, bytes.clone()) {
-                Err(Refusal::Missing) if known.is_some() => disk.upload(None, name, &folder, bytes)?,
+                Err(Refusal::Missing) if known.is_some() => {
+                    disk.upload(None, name, &folder, bytes)?
+                }
                 other => other?,
             }
         };
-        self.files.insert(key.to_owned(), Sent { id, path: path.to_owned(), stamp });
+        self.files.insert(
+            key.to_owned(),
+            Sent {
+                id,
+                path: path.to_owned(),
+                stamp,
+            },
+        );
         Ok(true)
     }
 }
 
 fn attachments(root: &Path) -> Vec<(String, String)> {
-    let files = std::fs::read_dir(root.join(ATTACHMENTS)).into_iter().flatten().filter_map(Result::ok);
+    let files = std::fs::read_dir(root.join(ATTACHMENTS))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok);
     files
         .filter(|file| file.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|file| file.file_name().to_string_lossy().into_owned())
@@ -322,11 +455,21 @@ fn attachments(root: &Path) -> Vec<(String, String)> {
 }
 
 /// Отправляет новое и изменённое. Удалённые заметки переезжают в папку «Удалённые». Возвращает папку на Диске.
-pub(super) fn copy(disk: &Disk, saved: &Path, email: &str, title: &str, local: &Local) -> Result<String, Refusal> {
+pub(super) fn copy(
+    disk: &Disk,
+    saved: &Path,
+    email: &str,
+    title: &str,
+    local: &Local,
+) -> Result<String, Refusal> {
     let started = Instant::now();
     let mut state = State::load(saved);
     if state.email != email || state.folder.is_empty() || !disk.alive(&state.folder)? {
-        state = State { email: email.to_owned(), folder: disk.folder(title, None, "notes")?, ..State::default() };
+        state = State {
+            email: email.to_owned(),
+            folder: disk.folder(title, None, "notes")?,
+            ..State::default()
+        };
         state.save(saved)?;
     }
     let mut unsaved = 0;
@@ -349,11 +492,24 @@ pub(super) fn copy(disk: &Disk, saved: &Path, email: &str, title: &str, local: &
                 unsaved = 0;
             }
         }
-        let gone: Vec<String> = state.files.keys().filter(|key| !key.contains('/') && !local.notes.iter().any(|(id, _)| id == *key)).cloned().collect();
+        let gone: Vec<String> = state
+            .files
+            .keys()
+            .filter(|key| !key.contains('/') && !local.notes.iter().any(|(id, _)| id == *key))
+            .cloned()
+            .collect();
         for key in gone {
             let sent = state.files[&key].clone();
-            let (from, to) = (state.place(disk, &sent.path)?, state.place(disk, &format!("{DELETED}/x"))?);
-            match disk.relocate(&sent.id, sent.path.rsplit('/').next().unwrap_or_default(), &from, &to) {
+            let (from, to) = (
+                state.place(disk, &sent.path)?,
+                state.place(disk, &format!("{DELETED}/x"))?,
+            );
+            match disk.relocate(
+                &sent.id,
+                sent.path.rsplit('/').next().unwrap_or_default(),
+                &from,
+                &to,
+            ) {
                 Ok(()) | Err(Refusal::Missing) => {}
                 Err(error) => return Err(error),
             }
@@ -399,14 +555,29 @@ pub(super) mod tests {
             let (items, calls) = &mut *held;
             *calls += 1;
             let number = *calls;
-            let query = |name: &str| call.query.iter().find(|(known, _)| *known == name).map(|(_, value)| value.clone());
+            let query = |name: &str| {
+                call.query
+                    .iter()
+                    .find(|(known, _)| *known == name)
+                    .map(|(_, value)| value.clone())
+            };
             let id = call.url.rsplit('/').next().unwrap().to_owned();
-            let reply = |value: Value| Ok(Reply { location: None, body: value.to_string().into_bytes() });
+            let reply = |value: Value| {
+                Ok(Reply {
+                    location: None,
+                    body: value.to_string().into_bytes(),
+                })
+            };
             match (call.method, call.body) {
                 ("GET", _) if query("q").is_some() => {
                     let q = query("q").unwrap();
                     let found = items.iter().filter(|(_, item)| {
-                        !item.trashed && if q.starts_with('\'') { q.contains(&format!("'{}' in parents", item.parent)) } else { item.kind == "notes" }
+                        !item.trashed
+                            && if q.starts_with('\'') {
+                                q.contains(&format!("'{}' in parents", item.parent))
+                            } else {
+                                item.kind == "notes"
+                            }
                     });
                     let files: Vec<Value> =
                         found.map(|(id, item)| json!({ "id": id, "name": item.name, "mimeType": if item.folder { FOLDER } else { "text/markdown" } })).collect();
@@ -414,28 +585,51 @@ pub(super) mod tests {
                 }
                 ("GET", _) => {
                     let item = items.get(&id).ok_or(Refusal::Missing)?;
-                    if query("alt").is_some() { Ok(Reply { location: None, body: item.bytes.clone() }) } else { reply(json!({ "trashed": item.trashed })) }
+                    if query("alt").is_some() {
+                        Ok(Reply {
+                            location: None,
+                            body: item.bytes.clone(),
+                        })
+                    } else {
+                        reply(json!({ "trashed": item.trashed }))
+                    }
                 }
                 ("PUT", Body::Bytes(bytes)) => {
                     items.get_mut(&id).unwrap().bytes = bytes;
                     reply(json!({ "id": id }))
                 }
                 (method, Body::Json(body)) => {
-                    let id = if method == "PATCH" { id } else { format!("id{number}") };
+                    let id = if method == "PATCH" {
+                        id
+                    } else {
+                        format!("id{number}")
+                    };
                     if method == "PATCH" && !items.contains_key(&id) {
                         return Err(Refusal::Missing);
                     }
-                    let parent = body["parents"][0].as_str().map(str::to_owned).or_else(|| query("addParents"));
-                    if parent.as_ref().is_some_and(|parent| !items.contains_key(parent)) {
+                    let parent = body["parents"][0]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| query("addParents"));
+                    if parent
+                        .as_ref()
+                        .is_some_and(|parent| !items.contains_key(parent))
+                    {
                         return Err(Refusal::Missing);
                     }
                     let item = items.entry(id.clone()).or_default();
                     item.name = body["name"].as_str().unwrap().to_owned();
                     item.parent = parent.unwrap_or_else(|| item.parent.clone());
                     item.folder |= body["mimeType"] == FOLDER;
-                    item.kind = body["appProperties"]["polygram"].as_str().map_or_else(|| item.kind.clone(), str::to_owned);
-                    let location = query("uploadType").map(|_| format!("https://www.googleapis.com/session/{id}"));
-                    Ok(Reply { location, body: json!({ "id": id }).to_string().into_bytes() })
+                    item.kind = body["appProperties"]["polygram"]
+                        .as_str()
+                        .map_or_else(|| item.kind.clone(), str::to_owned);
+                    let location = query("uploadType")
+                        .map(|_| format!("https://www.googleapis.com/session/{id}"));
+                    Ok(Reply {
+                        location,
+                        body: json!({ "id": id }).to_string().into_bytes(),
+                    })
                 }
                 _ => unreachable!(),
             }
@@ -452,7 +646,16 @@ pub(super) mod tests {
                 }
                 path
             };
-            items.values().filter(|item| !item.folder).map(|item| (path(item), String::from_utf8_lossy(&item.bytes).into_owned())).collect()
+            items
+                .values()
+                .filter(|item| !item.folder)
+                .map(|item| {
+                    (
+                        path(item),
+                        String::from_utf8_lossy(&item.bytes).into_owned(),
+                    )
+                })
+                .collect()
         }
 
         fn calls(&self) -> usize {
@@ -461,7 +664,13 @@ pub(super) mod tests {
 
         /// Все файлы, включая одинаковые пути в разных копиях.
         fn files(&self) -> usize {
-            self.0.lock().unwrap().0.values().filter(|item| !item.folder).count()
+            self.0
+                .lock()
+                .unwrap()
+                .0
+                .values()
+                .filter(|item| !item.folder)
+                .count()
         }
     }
 
@@ -471,7 +680,10 @@ pub(super) mod tests {
     }
 
     fn tree(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs.iter().map(|(path, text)| ((*path).to_owned(), (*text).to_owned())).collect()
+        pairs
+            .iter()
+            .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
+            .collect()
     }
 
     #[test]
@@ -480,7 +692,13 @@ pub(super) mod tests {
         let (root, saved) = (place.join("Заметки"), place.join("state.json"));
         let fake = Fake::default();
         let run = |notes: &[(&str, &str)]| {
-            let local = Local { root: root.clone(), notes: notes.iter().map(|(id, path)| ((*id).to_owned(), (*path).to_owned())).collect() };
+            let local = Local {
+                root: root.clone(),
+                notes: notes
+                    .iter()
+                    .map(|(id, path)| ((*id).to_owned(), (*path).to_owned()))
+                    .collect(),
+            };
             copy(&fake.disk(), &saved, "a@example.com", "К", &local).unwrap()
         };
         write(&root, "Сайт/Тексты/План.md", "один");
@@ -488,17 +706,29 @@ pub(super) mod tests {
         write(&root, "Вложения/фото.png", "картинка");
         let notes = [("n1", "Сайт/Тексты/План.md"), ("n2", "Идея.md")];
         let folder = run(&notes);
-        let first = [("К/Сайт/Тексты/План.md", "один"), ("К/Идея.md", "два"), ("К/Вложения/фото.png", "картинка")];
+        let first = [
+            ("К/Сайт/Тексты/План.md", "один"),
+            ("К/Идея.md", "два"),
+            ("К/Вложения/фото.png", "картинка"),
+        ];
         assert_eq!(fake.tree(), tree(&first));
         let before = fake.calls();
         run(&notes);
-        assert_eq!(fake.calls() - before, 1, "без изменений проверяется только папка");
+        assert_eq!(
+            fake.calls() - before,
+            1,
+            "без изменений проверяется только папка"
+        );
 
         // Переименована и изменена; вторая удалена.
         write(&root, "Сайт/Итог.md", "один и ещё");
         let notes = [("n1", "Сайт/Итог.md")];
         assert_eq!(run(&notes), folder);
-        let second = [("К/Сайт/Итог.md", "один и ещё"), ("К/Удалённые/Идея.md", "два"), ("К/Вложения/фото.png", "картинка")];
+        let second = [
+            ("К/Сайт/Итог.md", "один и ещё"),
+            ("К/Удалённые/Идея.md", "два"),
+            ("К/Вложения/фото.png", "картинка"),
+        ];
         assert_eq!(fake.tree(), tree(&second));
 
         // Возврат на новом компьютере: удалённое остаётся на Диске.
@@ -506,31 +736,63 @@ pub(super) mod tests {
         let copies = fake.disk().copies().unwrap();
         assert_eq!(copies.len(), 1);
         fake.disk().fetch(&copies[0].id, &back).unwrap();
-        assert_eq!(std::fs::read_to_string(back.join("Сайт/Итог.md")).unwrap(), "один и ещё");
+        assert_eq!(
+            std::fs::read_to_string(back.join("Сайт/Итог.md")).unwrap(),
+            "один и ещё"
+        );
         assert!(back.join("Вложения/фото.png").exists() && !back.join(DELETED).exists());
 
         // Человек удалил на Диске вложенную папку, затем всю копию.
-        fake.0.lock().unwrap().0.retain(|_, item| item.name != "Сайт" && item.name != "Итог.md");
+        fake.0
+            .lock()
+            .unwrap()
+            .0
+            .retain(|_, item| item.name != "Сайт" && item.name != "Итог.md");
         write(&root, "Сайт/Итог.md", "снова здесь");
         run(&notes);
-        assert_eq!(fake.tree().get("К/Сайт/Итог.md").map(String::as_str), Some("снова здесь"));
+        assert_eq!(
+            fake.tree().get("К/Сайт/Итог.md").map(String::as_str),
+            Some("снова здесь")
+        );
         fake.0.lock().unwrap().0.get_mut(&folder).unwrap().trashed = true;
         assert_ne!(run(&notes), folder);
-        assert_eq!(fake.files(), 5, "прежняя копия остаётся в корзине Диска, новая полная");
+        assert_eq!(
+            fake.files(),
+            5,
+            "прежняя копия остаётся в корзине Диска, новая полная"
+        );
 
         // Пропавший с диска файл — не удалённая заметка.
         std::fs::remove_file(root.join("Сайт/Итог.md")).unwrap();
         run(&notes);
-        assert_eq!(fake.tree().keys().filter(|path| path.contains(DELETED)).count(), 1);
+        assert_eq!(
+            fake.tree()
+                .keys()
+                .filter(|path| path.contains(DELETED))
+                .count(),
+            1
+        );
         std::fs::remove_dir_all(place).unwrap();
     }
 
     #[test]
     fn refusals_are_explained_in_plain_words() {
         assert_eq!(refusal(404, ""), Refusal::Missing);
-        assert!(refusal(403, "storageQuotaExceeded").text().contains("закончилось место"));
-        assert!(refusal(403, "userRateLimitExceeded").text().contains("подождать"));
-        let away = Disk::with(|_| Ok(Reply { location: Some("https://evil.example/".to_owned()), body: b"{\"id\":\"1\"}".to_vec() }));
-        assert!(away.upload(None, "a.md", "f", Vec::new()).is_err(), "файл не уходит на чужой адрес");
+        assert!(refusal(403, "storageQuotaExceeded")
+            .text()
+            .contains("закончилось место"));
+        assert!(refusal(403, "userRateLimitExceeded")
+            .text()
+            .contains("подождать"));
+        let away = Disk::with(|_| {
+            Ok(Reply {
+                location: Some("https://evil.example/".to_owned()),
+                body: b"{\"id\":\"1\"}".to_vec(),
+            })
+        });
+        assert!(
+            away.upload(None, "a.md", "f", Vec::new()).is_err(),
+            "файл не уходит на чужой адрес"
+        );
     }
 }

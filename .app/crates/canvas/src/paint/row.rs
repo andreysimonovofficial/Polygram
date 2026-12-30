@@ -72,7 +72,11 @@ pub fn paint_metric_row(
     );
     let value_text = metric_value_text(entry, dynamic, dir);
     // Внешний источник молчит: значение серое, чтобы его не приняли за сегодняшнее.
-    let value_color = if dynamic.stale.get(entry.ix as usize) == Some(&true) { NEUTRAL } else { TEXT };
+    let value_color = if dynamic.stale.get(entry.ix as usize) == Some(&true) {
+        NEUTRAL
+    } else {
+        TEXT
+    };
     let value_width = painter
         .layout_no_wrap(value_text.clone(), value_font.clone(), TEXT)
         .size()

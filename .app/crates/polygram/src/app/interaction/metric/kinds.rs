@@ -40,9 +40,7 @@ pub fn parse_metric_value(s: &str, kind: MetricKind) -> MetricValue {
                     NaiveDate::parse_from_str(trimmed, "%d.%m.%Y")
                         .map(|date| date.and_hms_opt(0, 0, 0).unwrap().and_utc())
                 })
-                .or_else(|_| {
-                    chrono::DateTime::parse_from_rfc3339(trimmed).map(local_clock)
-                })
+                .or_else(|_| chrono::DateTime::parse_from_rfc3339(trimmed).map(local_clock))
             {
                 match kind {
                     MetricKind::Deadline => MetricValue::Deadline(dt),
@@ -57,9 +55,8 @@ pub fn parse_metric_value(s: &str, kind: MetricKind) -> MetricValue {
             "false" | "0" | "нет" | "no" => MetricValue::Binary(false),
             _ => MetricValue::Null,
         },
-        MetricKind::Repeat => {
-            Repeat::parse(trimmed, local_clock(chrono::Utc::now())).map_or(MetricValue::Null, MetricValue::Repeat)
-        }
+        MetricKind::Repeat => Repeat::parse(trimmed, local_clock(chrono::Utc::now()))
+            .map_or(MetricValue::Null, MetricValue::Repeat),
         MetricKind::Text => MetricValue::Text(trimmed.to_owned()),
         _ => MetricValue::Null,
     }
@@ -68,7 +65,11 @@ pub fn parse_metric_value(s: &str, kind: MetricKind) -> MetricValue {
 /// Число, как его пишут люди: «19,99» и «1 240».
 fn number(text: &str) -> Option<f64> {
     let plain: String = text.chars().filter(|sign| !sign.is_whitespace()).collect();
-    plain.replace(',', ".").parse().ok().filter(|value: &f64| value.is_finite())
+    plain
+        .replace(',', ".")
+        .parse()
+        .ok()
+        .filter(|value: &f64| value.is_finite())
 }
 
 /// Длительность в миллисекундах: «2:05», «1 ч 30 мин», «45 мин»; число без единицы — минуты.
@@ -76,7 +77,11 @@ fn duration(text: &str) -> Option<i64> {
     const MINUTE: f64 = 60_000.0;
     if let Some((hours, minutes)) = text.split_once(':') {
         let hours: u32 = hours.trim().parse().ok()?;
-        let minutes: u32 = minutes.trim().parse().ok().filter(|minutes| *minutes < 60)?;
+        let minutes: u32 = minutes
+            .trim()
+            .parse()
+            .ok()
+            .filter(|minutes| *minutes < 60)?;
         return Some((i64::from(hours) * 60 + i64::from(minutes)) * MINUTE as i64);
     }
     let text = text.to_lowercase();
@@ -84,8 +89,16 @@ fn duration(text: &str) -> Option<i64> {
         Some((hours, rest)) => (number(hours)?, rest),
         None => (0.0, text.as_str()),
     };
-    let rest = rest.trim().trim_end_matches('.').trim_end_matches("мин").trim_end_matches('м');
-    let minutes = if rest.trim().is_empty() && hours > 0.0 { 0.0 } else { number(rest)? };
+    let rest = rest
+        .trim()
+        .trim_end_matches('.')
+        .trim_end_matches("мин")
+        .trim_end_matches('м');
+    let minutes = if rest.trim().is_empty() && hours > 0.0 {
+        0.0
+    } else {
+        number(rest)?
+    };
     let total = (hours * 60.0 + minutes) * MINUTE;
     (total >= 0.0).then(|| total.round() as i64)
 }
@@ -121,14 +134,35 @@ mod tests {
     #[test]
     fn numbers_and_durations_are_read_as_people_write_them() {
         let read = |text, kind| parse_metric_value(text, kind);
-        assert_eq!(read("19,99", MetricKind::Number), MetricValue::Number(19.99));
-        assert_eq!(read("1 240,5", MetricKind::Number), MetricValue::Number(1240.5));
+        assert_eq!(
+            read("19,99", MetricKind::Number),
+            MetricValue::Number(19.99)
+        );
+        assert_eq!(
+            read("1 240,5", MetricKind::Number),
+            MetricValue::Number(1240.5)
+        );
         assert_eq!(read("много", MetricKind::Number), MetricValue::Null);
-        for (text, minutes) in [("5", 5), ("45 мин", 45), ("2 ч", 120), ("1 ч 30 мин", 90), ("1,5 ч", 90), ("0", 0)] {
-            assert_eq!(read(text, MetricKind::Duration), MetricValue::Duration(minutes * 60_000), "{text}");
+        for (text, minutes) in [
+            ("5", 5),
+            ("45 мин", 45),
+            ("2 ч", 120),
+            ("1 ч 30 мин", 90),
+            ("1,5 ч", 90),
+            ("0", 0),
+        ] {
+            assert_eq!(
+                read(text, MetricKind::Duration),
+                MetricValue::Duration(minutes * 60_000),
+                "{text}"
+            );
         }
         for text in ["", "2:75", "-5", "скоро"] {
-            assert_eq!(read(text, MetricKind::Duration), MetricValue::Null, "{text}");
+            assert_eq!(
+                read(text, MetricKind::Duration),
+                MetricValue::Null,
+                "{text}"
+            );
         }
     }
 }

@@ -22,7 +22,10 @@ pub(crate) struct Connection {
 impl Connection {
     /// Видна ли надпись. `account` — потерял ли связь аккаунт.
     fn shows(&mut self, now: Instant, account: bool, network: impl FnOnce() -> bool) -> bool {
-        if self.checked.is_none_or(|checked| now.duration_since(checked) >= CHECK) {
+        if self
+            .checked
+            .is_none_or(|checked| now.duration_since(checked) >= CHECK)
+        {
             self.network = network();
             self.checked = Some(now);
         }
@@ -61,14 +64,24 @@ impl PolygramApp {
 
 /// Надпись внизу по центру: видна над картой и над развёрнутым чатом, нажатиям не мешает.
 pub(super) fn pill(ctx: &Context) {
-    egui::Area::new(Id::unique("connection_lost")).order(Order::Foreground).anchor(Align2::CENTER_BOTTOM, [0.0, -24.0]).interactable(false).show(ctx, |ui| {
-        Frame::new()
-            .fill(Color32::from_rgb(0x1e, 0x1e, 0x1e))
-            .stroke(Stroke::new(1.0, style::BORDER_FOCUS))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| ui.label(RichText::new(LOST).font(style::medium(14.0)).color(style::TEXT)));
-    });
+    egui::Area::new(Id::unique("connection_lost"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -24.0])
+        .interactable(false)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(Color32::from_rgb(0x1e, 0x1e, 0x1e))
+                .stroke(Stroke::new(1.0, style::BORDER_FOCUS))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(LOST)
+                            .font(style::medium(14.0))
+                            .color(style::TEXT),
+                    )
+                });
+        });
 }
 
 #[cfg(test)]
@@ -84,6 +97,9 @@ mod tests {
         assert!(connection.shows(at(6), false, || false));
         assert!(!connection.shows(at(9), false, || true));
         assert!(!connection.shows(at(10), true, || true));
-        assert!(connection.shows(at(14), true, || true), "сеть есть, но аккаунт без связи");
+        assert!(
+            connection.shows(at(14), true, || true),
+            "сеть есть, но аккаунт без связи"
+        );
     }
 }

@@ -129,7 +129,9 @@ impl UpdateState {
     fn save_settings(&mut self) {
         let saved = serde_json::to_vec(&self.settings)
             .map_err(|error| error.to_string())
-            .and_then(|data| std::fs::write(&self.settings_path, data).map_err(|error| error.to_string()));
+            .and_then(|data| {
+                std::fs::write(&self.settings_path, data).map_err(|error| error.to_string())
+            });
         if let Err(error) = saved {
             self.error = Some(format!("Настройка не сохранена: {error}"));
         }
@@ -167,7 +169,9 @@ impl UpdateState {
         let directory = self.directory.clone();
         self.error = None;
         self.stage = Stage::Downloading(release.clone());
-        self.run(ctx, move || Event::Downloaded(download::fetch(&release, &directory)));
+        self.run(ctx, move || {
+            Event::Downloaded(download::fetch(&release, &directory))
+        });
     }
 
     /// Применяет ответ фонового потока. Ошибка проверки на экран не выводится.
@@ -220,7 +224,9 @@ impl UpdateState {
         let release = match &self.stage {
             Stage::Current => return None,
             Stage::Available(release) | Stage::Ready(release, _) => release,
-            Stage::Downloading(release) if self.install_requested || !self.settings.automatic => release,
+            Stage::Downloading(release) if self.install_requested || !self.settings.automatic => {
+                release
+            }
             Stage::Downloading(_) => return None,
         };
         (self.dismissed.as_deref() != Some(release.version.as_str())).then_some(release)
@@ -250,7 +256,15 @@ impl PolygramApp {
             self.updates.receiver = None;
             let checked = matches!(event, Event::Checked(_));
             if let Some(problem) = self.updates.accept(event, Instant::now()) {
-                self.log_event(LogCategory::Network, "update_error", None, problem, None, None, true);
+                self.log_event(
+                    LogCategory::Network,
+                    "update_error",
+                    None,
+                    problem,
+                    None,
+                    None,
+                    true,
+                );
             }
             if let Stage::Available(release) = self.updates.stage.clone() {
                 if checked && self.updates.settings.automatic {
@@ -296,9 +310,14 @@ impl PolygramApp {
             || self.voice.dictating()
             || self.voice.text_request_active()
             || self.meetings.call.is_some()
-            || self.sidebar.meetings.values().any(|meeting| meeting.round.is_some())
+            || self
+                .sidebar
+                .meetings
+                .values()
+                .any(|meeting| meeting.round.is_some())
             || self.claude.working()
-            || (self.settings_window.is_open() && self.updates.last_activity.elapsed() < SETTINGS_INTERVAL)
+            || (self.settings_window.is_open()
+                && self.updates.last_activity.elapsed() < SETTINGS_INTERVAL)
             || self.sidebar.editing_in_window()
             || self.actions.waiting()
             || self.rename.target.is_some()
@@ -340,7 +359,9 @@ impl PolygramApp {
         }
         let result = persistence::backup_now(self, BackupKind::BeforeUpdate)
             .map_err(|error| format!("карта не сохранена: {error}"))
-            .and_then(|_| spawn(&path).map_err(|error| format!("установщик не запустился: {error}")));
+            .and_then(|_| {
+                spawn(&path).map_err(|error| format!("установщик не запустился: {error}"))
+            });
         match result {
             Ok(()) => Self::close_application(ctx),
             Err(error) => self.updates.error = Some(format!("Обновление отменено, {error}")),
@@ -353,7 +374,12 @@ impl PolygramApp {
 /// и после обновления открывается свёрнутым.
 fn spawn_installer(path: &Path, minimized: bool) -> std::io::Result<()> {
     std::process::Command::new(path)
-        .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/POLYGRAMUPDATE=1"])
+        .args([
+            "/SILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/POLYGRAMUPDATE=1",
+        ])
         .args(minimized.then_some("/POLYGRAMMINIMIZED=1"))
         .spawn()
         .map(|_| ())

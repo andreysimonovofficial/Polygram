@@ -24,11 +24,14 @@ pub fn read(
         let answer = data(ask(&format!(
             "query {{ channels(input: {{organizationId: {organization}}}) {{ id name displayName service }} }}"
         ))?)?;
-        let channels: Vec<&JsonValue> =
-            list(&answer["channels"]).iter().filter(|channel| only.is_none_or(|only| channel["service"] == only)).collect();
+        let channels: Vec<&JsonValue> = list(&answer["channels"])
+            .iter()
+            .filter(|channel| only.is_none_or(|only| channel["service"] == only))
+            .collect();
         channels_seen |= !channels.is_empty();
         for part in channels.chunks(CHANNELS_AT_ONCE) {
-            let time = |moment: DateTime<Utc>| json!(moment.to_rfc3339_opts(SecondsFormat::Secs, true));
+            let time =
+                |moment: DateTime<Utc>| json!(moment.to_rfc3339_opts(SecondsFormat::Secs, true));
             let (from, to) = (time(now - Duration::days(7)), time(now));
             let numbers: String = part
                 .iter()
@@ -44,21 +47,46 @@ pub fn read(
             let answer = data(ask(&format!("query {{ {numbers}}}"))?)?;
             for (index, channel) in part.iter().enumerate() {
                 let service = channel["service"].as_str().unwrap_or_default();
-                let twins = channels.iter().filter(|other| other["service"] == channel["service"]).count() > 1;
-                let own = channel["displayName"].as_str().or(channel["name"].as_str()).filter(|_| twins);
-                let title = own.map_or_else(|| network(service), |own| format!("{}, {own}", network(service)));
+                let twins = channels
+                    .iter()
+                    .filter(|other| other["service"] == channel["service"])
+                    .count()
+                    > 1;
+                let own = channel["displayName"]
+                    .as_str()
+                    .or(channel["name"].as_str())
+                    .filter(|_| twins);
+                let title = own.map_or_else(
+                    || network(service),
+                    |own| format!("{}, {own}", network(service)),
+                );
                 for item in list(&answer[format!("c{index}")]["metrics"]) {
-                    let (Some(kind), Some(value)) = (item["type"].as_str(), item["value"].as_f64()) else { continue };
-                    let unit = if item["unit"] == "percentage" { "%" } else { "" };
+                    let (Some(kind), Some(value)) = (item["type"].as_str(), item["value"].as_f64())
+                    else {
+                        continue;
+                    };
+                    let unit = if item["unit"] == "percentage" {
+                        "%"
+                    } else {
+                        ""
+                    };
                     let path = format!("$.{}.{kind}", channel["id"].as_str().unwrap_or_default());
-                    found.push(metric(path, format!("{title}: {} за неделю", title_of(kind)), unit, value));
+                    found.push(metric(
+                        path,
+                        format!("{title}: {} за неделю", title_of(kind)),
+                        unit,
+                        value,
+                    ));
                 }
             }
         }
     }
     if !channels_seen {
         return Err(match only {
-            Some(only) => format!("В Buffer нет канала {}. Подключите его там и попробуйте снова.", network(only)),
+            Some(only) => format!(
+                "В Buffer нет канала {}. Подключите его там и попробуйте снова.",
+                network(only)
+            ),
             None => "В Buffer пока нет каналов. Подключите их там и попробуйте снова.".to_owned(),
         });
     }
@@ -88,7 +116,9 @@ fn network(service: &str) -> String {
         "twitter" => "X".to_owned(),
         _ => {
             let mut letters = service.chars();
-            letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+            letters.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(letters).collect()
+            })
         }
     }
 }
@@ -121,7 +151,10 @@ mod tests {
                 {"id": "a", "name": "one", "service": "linkedin"}, {"id": "b", "name": "two", "service": "youtube"}
             ]}})
         } else {
-            assert!(query.contains("startDateTime: \"2026-12-19T09:00:00Z\""), "{query}");
+            assert!(
+                query.contains("startDateTime: \"2026-12-19T09:00:00Z\""),
+                "{query}"
+            );
             json!({"data": {"c0": {"metrics": [
                 {"type": "impressions", "value": 2460, "unit": "count"}, {"type": "engagementRate", "value": 3.5, "unit": "percentage"}
             ]}, "c1": null}, "errors": [{"message": "no metrics for one channel"}]})
@@ -132,12 +165,27 @@ mod tests {
     fn numbers_are_read_for_each_channel() {
         let now = "2026-12-26T09:00:00Z".parse().unwrap();
         let found = read(Some("linkedin"), now, answers).unwrap();
-        assert_eq!(found.iter().map(|item| (item.path.as_str(), item.name.as_str(), item.unit.as_str())).collect::<Vec<_>>(), [
-            ("$.a.impressions", "LinkedIn: показы за неделю", ""),
-            ("$.a.engagementRate", "LinkedIn: вовлечённость за неделю", "%")
-        ]);
-        assert!(read(Some("tiktok"), now, answers).unwrap_err().contains("нет канала TikTok"));
+        assert_eq!(
+            found
+                .iter()
+                .map(|item| (item.path.as_str(), item.name.as_str(), item.unit.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("$.a.impressions", "LinkedIn: показы за неделю", ""),
+                (
+                    "$.a.engagementRate",
+                    "LinkedIn: вовлечённость за неделю",
+                    "%"
+                )
+            ]
+        );
+        assert!(read(Some("tiktok"), now, answers)
+            .unwrap_err()
+            .contains("нет канала TikTok"));
         let refused = |_: &str| Ok(json!({"errors": [{"message": "Not authorized"}]}));
-        assert_eq!(read(None, now, refused).unwrap_err(), "Buffer ответил: Not authorized");
+        assert_eq!(
+            read(None, now, refused).unwrap_err(),
+            "Buffer ответил: Not authorized"
+        );
     }
 }

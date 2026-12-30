@@ -273,11 +273,7 @@ pub fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.add_space(12.0);
                     design::label(ui, theme, confirmation_message(&pending.action));
                     ui.add_space(8.0);
-                    design::muted(
-                        ui,
-                        theme,
-                        way_back(&pending.action),
-                    );
+                    design::muted(ui, theme, way_back(&pending.action));
                     ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::app::controls::main(ui, "Удалить").clicked() {
@@ -440,8 +436,12 @@ fn confirmation_title(action: &ConfirmationAction) -> &'static str {
 /// Где найти удалённое, если передумали.
 fn way_back(action: &ConfirmationAction) -> &'static str {
     match action {
-        ConfirmationAction::DeleteObjects { .. } | ConfirmationAction::DeleteMetric { .. } => "Вернуть можно в «Настройки», раздел «История».",
-        ConfirmationAction::DeleteSource { .. } => "Вернуть можно в «Настройки», раздел «Подключения».",
+        ConfirmationAction::DeleteObjects { .. } | ConfirmationAction::DeleteMetric { .. } => {
+            "Вернуть можно в «Настройки», раздел «История»."
+        }
+        ConfirmationAction::DeleteSource { .. } => {
+            "Вернуть можно в «Настройки», раздел «Подключения»."
+        }
     }
 }
 

@@ -297,14 +297,23 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         json!({ "object_id": object_id, "entry_id": "Просмотры", "name": null, "unit": null, "value": null, "required": null, "fact": null, "max": 90, "clear": null }),
     );
     let (_, entry_ix) = app.engine.find_entry(object_id, "Просмотры").unwrap();
-    assert_eq!(app.engine.values().value[entry_ix.idx()], MetricValue::Number(42.0));
-    assert_eq!(app.engine.values().max[entry_ix.idx()], Some(MetricValue::Number(90.0)));
+    assert_eq!(
+        app.engine.values().value[entry_ix.idx()],
+        MetricValue::Number(42.0)
+    );
+    assert_eq!(
+        app.engine.values().max[entry_ix.idx()],
+        Some(MetricValue::Number(90.0))
+    );
     call(
         &mut app,
         "update_metric",
         json!({ "object_id": object_id, "entry_id": "Просмотры", "clear": ["max"] }),
     );
-    assert_eq!(app.engine.values().value[entry_ix.idx()], MetricValue::Number(42.0));
+    assert_eq!(
+        app.engine.values().value[entry_ix.idx()],
+        MetricValue::Number(42.0)
+    );
     assert_eq!(app.engine.values().max[entry_ix.idx()], None);
     let workspace = call(&mut app, "get_workspace", json!({}));
     assert!(workspace.to_string().contains("Просмотры видео"));
@@ -321,8 +330,14 @@ fn agent_uses_system_ids_moves_focuses_edits_and_confirms_deletion() {
         json!({ "object_id": object_id, "name": "Бюджет", "direction": "request", "description": "Сколько нужно" }),
     );
     let own = json!({ "object_id": object_id, "entry_id": "Бюджет", "value": 5 });
-    assert!(commands::execute(&mut app, "update_metric", own).unwrap_err().contains("по связи"));
-    call(&mut app, "update_metric", json!({ "object_id": object_id, "entry_id": "Бюджет", "required": 5 }));
+    assert!(commands::execute(&mut app, "update_metric", own)
+        .unwrap_err()
+        .contains("по связи"));
+    call(
+        &mut app,
+        "update_metric",
+        json!({ "object_id": object_id, "entry_id": "Бюджет", "required": 5 }),
+    );
 
     call(
         &mut app,
@@ -575,35 +590,91 @@ fn poly_changes_settings_with_a_card_and_cannot_answer_for_the_person() {
     let node = call(&mut app, "create_object", json!({ "name": "Сайт", "entity": "me", "kind": "process", "icon": "globe", "description": "Сайт" }))["id"].as_str().unwrap().to_owned();
     let cards = |app: &PolygramApp| -> Vec<(Setting, Stage)> {
         let messages = app.sidebar.chats.get("agent-poly").into_iter().flatten();
-        messages.flat_map(|message| &message.widgets).filter_map(|widget| match widget {
-            ChatWidget::Change(change) => Some((change.setting, change.stage)),
-            _ => None,
-        }).collect()
+        messages
+            .flat_map(|message| &message.widgets)
+            .filter_map(|widget| match widget {
+                ChatWidget::Change(change) => Some((change.setting, change.stage)),
+                _ => None,
+            })
+            .collect()
     };
     let poly = |app: &mut PolygramApp, method: &str, mut params: JsonValue| {
         params["agent_node"] = json!("agent-poly");
         commands::execute(app, method, params)
     };
-    let done = poly(&mut app, "change_setting", json!({ "setting": "map_background", "value": "#1a1a1a" })).unwrap();
+    let done = poly(
+        &mut app,
+        "change_setting",
+        json!({ "setting": "map_background", "value": "#1a1a1a" }),
+    )
+    .unwrap();
     assert_eq!(done["changed"], true);
-    let model = app.voice.selected_model(crate::app::voice::ModelCapability::Text).to_owned();
-    let asked = poly(&mut app, "configure_model", json!({ "capability": "text", "provider": "gemini", "model": "gemini-other" })).unwrap();
+    let model = app
+        .voice
+        .selected_model(crate::app::voice::ModelCapability::Text)
+        .to_owned();
+    let asked = poly(
+        &mut app,
+        "configure_model",
+        json!({ "capability": "text", "provider": "gemini", "model": "gemini-other" }),
+    )
+    .unwrap();
     assert_eq!(asked["waits_for_person"], true);
-    assert_eq!(app.voice.selected_model(crate::app::voice::ModelCapability::Text), model, "до «Да» ничего не меняется");
-    let both = poly(&mut app, "configure_node", json!({ "object_id": node, "entity": "agent", "accepts_calls": false })).unwrap();
+    assert_eq!(
+        app.voice
+            .selected_model(crate::app::voice::ModelCapability::Text),
+        model,
+        "до «Да» ничего не меняется"
+    );
+    let both = poly(
+        &mut app,
+        "configure_node",
+        json!({ "object_id": node, "entity": "agent", "accepts_calls": false }),
+    )
+    .unwrap();
     assert_eq!(both["changes"].as_array().unwrap().len(), 2);
-    assert_eq!(app.sidebar.node_config(&node).entity, crate::app::sidebar::state::NodeEntityKind::Me);
+    assert_eq!(
+        app.sidebar.node_config(&node).entity,
+        crate::app::sidebar::state::NodeEntityKind::Me
+    );
     assert!(app.sidebar.node_config(&node).calls_off);
-    assert_eq!(cards(&app), [(Setting::MapBackground, Stage::Done), (Setting::Model, Stage::Asked), (Setting::Executor, Stage::Asked), (Setting::AcceptsCalls, Stage::Done)]);
+    assert_eq!(
+        cards(&app),
+        [
+            (Setting::MapBackground, Stage::Done),
+            (Setting::Model, Stage::Asked),
+            (Setting::Executor, Stage::Asked),
+            (Setting::AcceptsCalls, Stage::Done)
+        ]
+    );
     for (setting, value) in [("autopilot", "on"), ("access", "commands"), ("key", "x")] {
-        assert!(poly(&mut app, "change_setting", json!({ "setting": setting, "object_id": node, "value": value })).is_err(), "{setting} меняет только человек");
+        assert!(
+            poly(
+                &mut app,
+                "change_setting",
+                json!({ "setting": setting, "object_id": node, "value": value })
+            )
+            .is_err(),
+            "{setting} меняет только человек"
+        );
     }
-    assert_eq!(poly(&mut app, "show_place", json!({ "place": "backups" })).unwrap()["shown"], true);
+    assert_eq!(
+        poly(&mut app, "show_place", json!({ "place": "backups" })).unwrap()["shown"],
+        true
+    );
     // Чужим помощникам и агентам узлов показ и настройки недоступны.
-    for params in [json!({ "place": "backups" }), json!({ "place": "backups", "agent_node": node })] {
+    for params in [
+        json!({ "place": "backups" }),
+        json!({ "place": "backups", "agent_node": node }),
+    ] {
         assert!(commands::execute(&mut app, "show_place", params).is_err());
     }
-    assert!(commands::execute(&mut app, "change_setting", json!({ "setting": "autostart", "value": "on" })).is_err());
+    assert!(commands::execute(
+        &mut app,
+        "change_setting",
+        json!({ "setting": "autostart", "value": "on" })
+    )
+    .is_err());
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -630,8 +701,14 @@ fn poly_configures_node_entities_models_and_routes_messages() {
         .expect("process id")
         .to_owned();
     let created = &call(&mut app, "get_workspace", json!({}))["objects"][1];
-    assert_eq!(created["entity"], "department", "процесс выполняет агент отдела, а не человек");
-    assert_eq!(call(&mut app, "get_workspace", json!({}))["objects"][0]["entity"], "agent");
+    assert_eq!(
+        created["entity"], "department",
+        "процесс выполняет агент отдела, а не человек"
+    );
+    assert_eq!(
+        call(&mut app, "get_workspace", json!({}))["objects"][0]["entity"],
+        "agent"
+    );
     let agent = call(
         &mut app,
         "create_object",
@@ -790,8 +867,13 @@ fn a_department_hires_with_no_more_rights_than_its_own() {
     let department = call(&mut app, "create_object", json!({ "name": "Рост", "kind": "department", "entity": "claude", "icon": "rocket", "description": "Рост" }))["id"].as_str().unwrap().to_owned();
     let worker = call(&mut app, "create_object", json!({ "name": "Письма", "kind": "process", "parent_id": department, "icon": "mail", "description": "Письма" }))["id"].as_str().unwrap().to_owned();
     let mut config = app.sidebar.node_config(&department);
-    assert!(config.claude.enabled && config.claude.access == ClaudeAccess::Read && !config.claude.autopilot);
-    (config.claude.access, config.claude.connections) = (ClaudeAccess::Edit, vec!["Gmail".to_owned()]);
+    assert!(
+        config.claude.enabled
+            && config.claude.access == ClaudeAccess::Read
+            && !config.claude.autopilot
+    );
+    (config.claude.access, config.claude.connections) =
+        (ClaudeAccess::Edit, vec!["Gmail".to_owned()]);
     app.sidebar.set_node_config(&department, config);
     let hire = |app: &mut PolygramApp, by: Option<&str>, node: &str, access: &str, plugin: &str| {
         let mut params = json!({ "object_id": node, "entity": "claude", "access": access, "plugins": [plugin], "giver": department });
@@ -800,13 +882,43 @@ fn a_department_hires_with_no_more_rights_than_its_own() {
         }
         commands::execute(app, "configure_node", params)
     };
-    let done = hire(&mut app, Some(&department), &worker, "edit", "Gmail__search_threads").unwrap();
-    assert_eq!((&done["claude"], &done["access"], &done["plugins"][0]), (&json!(true), &json!("edit"), &json!("Gmail__search_threads")));
-    assert!(hire(&mut app, Some(&department), &worker, "auto", "Gmail").is_err(), "больше своего");
-    assert!(hire(&mut app, Some(&department), &worker, "edit", "Calendly").is_err(), "чужой плагин");
-    assert!(hire(&mut app, Some(&department), &department, "edit", "Gmail").is_err(), "себе");
-    assert!(hire(&mut app, None, &worker, "edit", "Gmail").is_err(), "внешний помощник не выдаёт себя за отдел");
-    assert_eq!(app.sidebar.node_config(&worker).claude.access, ClaudeAccess::Edit, "отказ ничего не меняет");
+    let done = hire(
+        &mut app,
+        Some(&department),
+        &worker,
+        "edit",
+        "Gmail__search_threads",
+    )
+    .unwrap();
+    assert_eq!(
+        (&done["claude"], &done["access"], &done["plugins"][0]),
+        (
+            &json!(true),
+            &json!("edit"),
+            &json!("Gmail__search_threads")
+        )
+    );
+    assert!(
+        hire(&mut app, Some(&department), &worker, "auto", "Gmail").is_err(),
+        "больше своего"
+    );
+    assert!(
+        hire(&mut app, Some(&department), &worker, "edit", "Calendly").is_err(),
+        "чужой плагин"
+    );
+    assert!(
+        hire(&mut app, Some(&department), &department, "edit", "Gmail").is_err(),
+        "себе"
+    );
+    assert!(
+        hire(&mut app, None, &worker, "edit", "Gmail").is_err(),
+        "внешний помощник не выдаёт себя за отдел"
+    );
+    assert_eq!(
+        app.sidebar.node_config(&worker).claude.access,
+        ClaudeAccess::Edit,
+        "отказ ничего не меняет"
+    );
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -816,22 +928,48 @@ fn a_department_hires_with_no_more_rights_than_its_own() {
 fn poly_builds_finance_product_leads_and_sales() {
     let (mut app, directory) = test_app("mcp_chain");
     let node = |app: &mut PolygramApp, id: &str, kind: &str, parent: Option<&str>| {
-        call(app, "create_object", json!({ "id": id, "name": id, "kind": kind, "parent_id": parent, "icon": "folder", "description": id }));
+        call(
+            app,
+            "create_object",
+            json!({ "id": id, "name": id, "kind": kind, "parent_id": parent, "icon": "folder", "description": id }),
+        );
     };
-    let metric = |app: &mut PolygramApp, node: &str, id: &str, direction: &str, kind: &str, unit: &str| {
-        call(app, "add_metric", json!({ "object_id": node, "id": id, "name": id, "direction": direction, "kind": kind, "unit": unit, "description": id }));
+    let metric = |app: &mut PolygramApp,
+                  node: &str,
+                  id: &str,
+                  direction: &str,
+                  kind: &str,
+                  unit: &str| {
+        call(
+            app,
+            "add_metric",
+            json!({ "object_id": node, "id": id, "name": id, "direction": direction, "kind": kind, "unit": unit, "description": id }),
+        );
     };
     let set = |app: &mut PolygramApp, node: &str, id: &str, fields: JsonValue| {
         let mut params = json!({ "object_id": node, "entry_id": id });
-        params.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
         commands::execute(app, "update_metric", params)
     };
     let link = |app: &mut PolygramApp, from: (&str, &str), to: (&str, &str)| {
-        call(app, "connect_metrics", json!({ "from_object": from.0, "from_entry": from.1, "to_object": to.0, "to_entry": to.1 }));
+        call(
+            app,
+            "connect_metrics",
+            json!({ "from_object": from.0, "from_entry": from.1, "to_object": to.0, "to_entry": to.1 }),
+        );
     };
-    for (department, processes) in [("Финансы", vec!["Карта", "Курсы", "Бюджет"]), ("Продукт", vec!["Релиз"]), ("Рост", vec!["Лиды", "Продажи"])] {
+    for (department, processes) in [
+        ("Финансы", vec!["Карта", "Курсы", "Бюджет"]),
+        ("Продукт", vec!["Релиз"]),
+        ("Рост", vec!["Лиды", "Продажи"]),
+    ] {
         node(&mut app, department, "department", None);
-        processes.into_iter().for_each(|process| node(&mut app, process, "process", Some(department)));
+        processes
+            .into_iter()
+            .for_each(|process| node(&mut app, process, "process", Some(department)));
     }
     metric(&mut app, "Карта", "Баланс карты", "result", "number", "$");
     metric(&mut app, "Курсы", "Курс доллара", "result", "number", "₴");
@@ -846,28 +984,76 @@ fn poly_builds_finance_product_leads_and_sales() {
     link(&mut app, ("Бюджет", "На продукт"), ("Релиз", "На продукт"));
     link(&mut app, ("Релиз", "Версия"), ("Лиды", "Версия"));
     link(&mut app, ("Лиды", "Заявки"), ("Продажи", "Заявки"));
-    set(&mut app, "Бюджет", "Деньги", json!({ "formula": "Баланс карты (Карта) * Курс доллара (Курсы)" })).unwrap();
-    for (node, id, value) in [("Карта", "Баланс карты", json!(1000)), ("Курсы", "Курс доллара", json!(42)), ("Бюджет", "На продукт", json!(20000)), ("Релиз", "Версия", json!("0.1.18")), ("Лиды", "Заявки", json!(40)), ("Продажи", "Сделки", json!(2))] {
-        set(&mut app, node, id, json!({ "value": value })).unwrap_or_else(|error| panic!("{id}: {error}"));
+    set(
+        &mut app,
+        "Бюджет",
+        "Деньги",
+        json!({ "formula": "Баланс карты (Карта) * Курс доллара (Курсы)" }),
+    )
+    .unwrap();
+    for (node, id, value) in [
+        ("Карта", "Баланс карты", json!(1000)),
+        ("Курсы", "Курс доллара", json!(42)),
+        ("Бюджет", "На продукт", json!(20000)),
+        ("Релиз", "Версия", json!("0.1.18")),
+        ("Лиды", "Заявки", json!(40)),
+        ("Продажи", "Сделки", json!(2)),
+    ] {
+        set(&mut app, node, id, json!({ "value": value }))
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
     }
     let value = |app: &PolygramApp, node: &str, id: &str| {
-        let object = app.canvas.objects.iter().find(|object| object.id == node).unwrap();
-        object.requests.iter().find(|entry| entry.name == id).unwrap().value.clone()
+        let object = app
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == node)
+            .unwrap();
+        object
+            .requests
+            .iter()
+            .find(|entry| entry.name == id)
+            .unwrap()
+            .value
+            .clone()
     };
     let number = |value: f64| polygram_core::MetricValue::Number(value);
-    assert_eq!(value(&app, "Бюджет", "Деньги"), number(42_000.0), "формула в Запросе");
+    assert_eq!(
+        value(&app, "Бюджет", "Деньги"),
+        number(42_000.0),
+        "формула в Запросе"
+    );
     assert_eq!(value(&app, "Релиз", "На продукт"), number(20_000.0));
-    assert_eq!(value(&app, "Лиды", "Версия"), polygram_core::MetricValue::Text("0.1.18".to_owned()));
+    assert_eq!(
+        value(&app, "Лиды", "Версия"),
+        polygram_core::MetricValue::Text("0.1.18".to_owned())
+    );
     assert_eq!(value(&app, "Продажи", "Заявки"), number(40.0));
     let map = call(&mut app, "get_workspace", json!({}));
     assert_eq!(map["edges"].as_array().map(Vec::len), Some(3));
     for object in map["objects"].as_array().unwrap() {
-        assert_ne!(object["entity"], "me", "никакой узел не ждёт человека: {}", object["name"]);
+        assert_ne!(
+            object["entity"], "me",
+            "никакой узел не ждёт человека: {}",
+            object["name"]
+        );
     }
-    let places: Vec<_> = app.canvas.objects.iter().filter(|object| object.kind == polygram_core::NodeKind::Process).map(|object| object.rect).collect();
+    let places: Vec<_> = app
+        .canvas
+        .objects
+        .iter()
+        .filter(|object| object.kind == polygram_core::NodeKind::Process)
+        .map(|object| object.rect)
+        .collect();
     for (index, one) in places.iter().enumerate() {
         for other in &places[index + 1..] {
-            assert!(one.x + one.w <= other.x || other.x + other.w <= one.x || one.y + one.h <= other.y || other.y + other.h <= one.y, "процессы не лежат друг на друге");
+            assert!(
+                one.x + one.w <= other.x
+                    || other.x + other.w <= one.x
+                    || one.y + one.h <= other.y
+                    || other.y + other.h <= one.y,
+                "процессы не лежат друг на друге"
+            );
         }
     }
     drop(app);
@@ -878,11 +1064,26 @@ fn poly_builds_finance_product_leads_and_sales() {
 #[test]
 fn deleting_a_node_keeps_the_connection() {
     let (mut app, directory) = test_app("mcp_delete_keeps_source");
-    call(&mut app, "create_object", json!({ "id": "card", "name": "Карта", "kind": "process", "icon": "wallet", "description": "Карта" }));
-    call(&mut app, "add_source", json!({ "name": "Monobank", "url": "http://127.0.0.1:9/personal" }));
-    app.apply_cmd(polygram_core::Command::RemoveObject { object: "card".to_owned() });
+    call(
+        &mut app,
+        "create_object",
+        json!({ "id": "card", "name": "Карта", "kind": "process", "icon": "wallet", "description": "Карта" }),
+    );
+    call(
+        &mut app,
+        "add_source",
+        json!({ "name": "Monobank", "url": "http://127.0.0.1:9/personal" }),
+    );
+    app.apply_cmd(polygram_core::Command::RemoveObject {
+        object: "card".to_owned(),
+    });
     assert!(app.canvas.objects.is_empty());
-    assert_eq!(call(&mut app, "list_sources", json!({}))["sources"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        call(&mut app, "list_sources", json!({}))["sources"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }

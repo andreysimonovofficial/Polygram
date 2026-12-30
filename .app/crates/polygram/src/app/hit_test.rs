@@ -5,10 +5,10 @@
 //! - container_header_under — шапка контейнера под позицией;
 //! - process_under — процесс под позицией (динамическая CSS-геометрия).
 
+use crate::app::PolygramApp;
 use egui::Pos2;
 use polygram_canvas::paint::constants::{DEPARTMENT_HEADER_H_PX, PROCESS_HEADER_H_PX};
 use polygram_core::types::{ContainerDirection, Direction, NodeKind};
-use crate::app::PolygramApp;
 
 impl PolygramApp {
     /// Найти отдел под заданной экранной позицией (внутри rect отдела).
@@ -78,7 +78,10 @@ impl PolygramApp {
     /// Найти заголовок контейнера под заданной экранной позицией.
     /// Включает контейнерные шапки внутри карточек процессов
     /// (у таких записей id = id процесса, direction = направление контейнера).
-    pub(crate) fn container_header_under(&self, screen_pos: Pos2) -> Option<(String, ContainerDirection)> {
+    pub(crate) fn container_header_under(
+        &self,
+        screen_pos: Pos2,
+    ) -> Option<(String, ContainerDirection)> {
         for (id, dir, rect) in &self.canvas.container_header_hotspots {
             if rect.contains(screen_pos) {
                 let container_dir = match dir {
@@ -92,7 +95,11 @@ impl PolygramApp {
     }
 
     /// Найти процесс под экранной позицией (динамическая CSS-геометрия).
-    pub(crate) fn process_under(&self, pos: Pos2, dynamic: &polygram_core::DynamicState) -> Option<String> {
+    pub(crate) fn process_under(
+        &self,
+        pos: Pos2,
+        dynamic: &polygram_core::DynamicState,
+    ) -> Option<String> {
         let zoom = self.canvas.camera.zoom;
         for object in &self.canvas.objects {
             if object.kind != NodeKind::Process {
@@ -100,7 +107,8 @@ impl PolygramApp {
             }
             let r = &object.rect;
             let card_w = 512.0 * zoom;
-            let card_h = polygram_canvas::paint::object::process_total_height(object, dynamic, zoom, card_w);
+            let card_h =
+                polygram_canvas::paint::object::process_total_height(object, dynamic, zoom, card_w);
             let rect_px = egui::Rect::from_min_size(
                 self.canvas.cell_to_screen(r.x, r.y),
                 egui::Vec2::new(card_w, card_h),

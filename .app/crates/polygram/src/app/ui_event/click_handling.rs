@@ -1,20 +1,16 @@
 //! Обработка кликов на холсте: выделение, добавление показателя, контекстное меню, переименование.
 
-use egui::{PointerButton};
-use polygram_core::types::Direction;
-use polygram_core::runtime::Published;
-use crate::app::PolygramApp;
 use crate::app::interaction::linked_processes;
 use crate::app::log::LogCategory;
+use crate::app::PolygramApp;
+use egui::PointerButton;
+use polygram_core::runtime::Published;
+use polygram_core::types::Direction;
 
 impl PolygramApp {
     /// Обработать клики по холсту: ПКМ контекстное меню, ЛКМ выделение,
     /// клик на "+ Добавить показатель", двойной клик переименование.
-    pub(crate) fn handle_canvas_clicks(
-        &mut self,
-        ui: &egui::Ui,
-        published: &Published,
-    ) {
+    pub(crate) fn handle_canvas_clicks(&mut self, ui: &egui::Ui, published: &Published) {
         // ПКМ: контекстное меню на отделе/процессе или пустом месте
         if ui.input(|i| i.pointer.secondary_clicked()) {
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
@@ -26,14 +22,15 @@ impl PolygramApp {
                     .iter()
                     .rev()
                     .find(|(_, _, name, rect)| !name.is_empty() && rect.contains(pos))
-                    .map(|(object_id, direction, entry_id, _)| {
-                        crate::app::dialogs::MetricTarget {
+                    .map(
+                        |(object_id, direction, entry_id, _)| crate::app::dialogs::MetricTarget {
                             object_id: object_id.clone(),
                             direction: *direction,
                             entry_id: entry_id.clone(),
-                        }
-                    });
-                self.menu.object = self.process_under(pos, &published.dynamic)
+                        },
+                    );
+                self.menu.object = self
+                    .process_under(pos, &published.dynamic)
                     .or_else(|| self.object_under(pos));
                 if self.menu.metric.is_none() {
                     if let Some(object_id) = &self.menu.object {
@@ -86,7 +83,10 @@ impl PolygramApp {
                         true,
                     );
                 } else {
-                    let add_metric_hit: Option<(String, Direction)> = self.canvas.add_metric_hotspots.iter()
+                    let add_metric_hit: Option<(String, Direction)> = self
+                        .canvas
+                        .add_metric_hotspots
+                        .iter()
                         .find(|(_, _, rect)| rect.contains(pos))
                         .map(|(id, dir, _)| (id.clone(), *dir));
 
@@ -105,10 +105,12 @@ impl PolygramApp {
                         );
                     } else {
                         // Проверяем клик по строке показателя (подсветка).
-                        let metric_hotspot: Option<(String, Direction, String, egui::Rect)> =
-                            self.canvas.drag_metric_hotspots.iter()
-                                .find(|(_, _, _, rect)| rect.contains(pos))
-                                .map(|(id, dir, name, rect)| (id.clone(), *dir, name.clone(), *rect));
+                        let metric_hotspot: Option<(String, Direction, String, egui::Rect)> = self
+                            .canvas
+                            .drag_metric_hotspots
+                            .iter()
+                            .find(|(_, _, _, rect)| rect.contains(pos))
+                            .map(|(id, dir, name, rect)| (id.clone(), *dir, name.clone(), *rect));
 
                         if let Some((obj_id, dir, name, rect)) = metric_hotspot {
                             // Клик выделяет показатель и показывает связанные с ним процессы.

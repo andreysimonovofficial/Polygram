@@ -30,7 +30,9 @@ impl PolygramApp {
         events.retain(|event| {
             let memory = event.target_id == MEMORY;
             if memory {
-                if !self.learn_tool_names(&event.event_id, &event.response) && !self.service_answered(&event.event_id, &event.response) {
+                if !self.learn_tool_names(&event.event_id, &event.response)
+                    && !self.service_answered(&event.event_id, &event.response)
+                {
                     self.remember(&event.event_id, &event.response);
                 }
                 self.voice.ack_event(&event.event_id);
@@ -124,10 +126,23 @@ impl PolygramApp {
 
     /// Цену Gemini не называет, поэтому в счёт идут только токены.
     fn count_answer(&mut self, event: &super::protocol::VoiceMessageEvent) {
-        let ids = [event.event_id.clone(), format!("{}:agent", event.event_id), format!("{}:user", event.event_id)];
-        if let Some(session) = ids.iter().find_map(|id| self.sidebar.session_of_event(&event.target_id, id)) {
-            self.sidebar.add_usage(&event.target_id, &session, event.usage, false, event.call, 1);
+        let ids = [
+            event.event_id.clone(),
+            format!("{}:agent", event.event_id),
+            format!("{}:user", event.event_id),
+        ];
+        if let Some(session) = ids
+            .iter()
+            .find_map(|id| self.sidebar.session_of_event(&event.target_id, id))
+        {
+            self.sidebar.add_usage(
+                &event.target_id,
+                &session,
+                event.usage,
+                false,
+                event.call,
+                1,
+            );
         }
     }
-
 }

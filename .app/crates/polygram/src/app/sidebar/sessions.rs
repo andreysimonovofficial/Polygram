@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     model::AGENT_ROOT_ID,
-    state::{
-        ChatWidget, MessageRole, SidebarMessage, SidebarSnapshot, SidebarState,
-    },
+    state::{ChatWidget, MessageRole, SidebarMessage, SidebarSnapshot, SidebarState},
 };
-use crate::app::{claude::{Approval, ClaudeStep}, id::unique_id, usage::{SessionUsage, Usage}};
+use crate::app::{
+    claude::{Approval, ClaudeStep},
+    id::unique_id,
+    usage::{SessionUsage, Usage},
+};
 
 mod model;
 pub use model::*;
@@ -85,7 +87,10 @@ impl SidebarState {
     /// Самая новая сессия чата. Реплики Совещания разговор человека с узлом не заслоняют.
     fn last_talk(&self, target_id: &str) -> Option<&ChatSession> {
         let sessions = self.chat_sessions(target_id);
-        sessions.iter().rfind(|session| !session.is_apart()).or(sessions.last())
+        sessions
+            .iter()
+            .rfind(|session| !session.is_apart())
+            .or(sessions.last())
     }
 
     /// Сессия участника Совещания: прежняя продолжается, при первом слове начинается новая.
@@ -96,8 +101,15 @@ impl SidebarState {
             session.archived = false;
             return known.to_owned();
         }
-        let initiator = SessionInitiator::Meeting { name: topic.to_owned() };
-        self.push_session(target_id, initiator, format!("Совещание: {topic}"), SessionStatus::Running)
+        let initiator = SessionInitiator::Meeting {
+            name: topic.to_owned(),
+        };
+        self.push_session(
+            target_id,
+            initiator,
+            format!("Совещание: {topic}"),
+            SessionStatus::Running,
+        )
     }
 
     /// Открывает сессию; самая новая открывается в режиме слежения за новыми циклами.
@@ -125,14 +137,19 @@ impl SidebarState {
 
     /// Последняя работа, которую Процесс начал сам или по кнопке.
     pub fn last_start(&self, target_id: &str) -> Option<&ChatSession> {
-        self.chat_sessions(target_id).iter().rev().find(|session| session.initiator == SessionInitiator::Production)
+        self.chat_sessions(target_id)
+            .iter()
+            .rev()
+            .find(|session| session.initiator == SessionInitiator::Production)
     }
 
     /// Состояние начатой Процессом работы, пока она не закончена.
     pub fn running_start(&self, target_id: &str) -> Option<SessionStatus> {
         self.chat_sessions(target_id)
             .iter()
-            .find(|session| session.initiator == SessionInitiator::Production && session.status.is_open())
+            .find(|session| {
+                session.initiator == SessionInitiator::Production && session.status.is_open()
+            })
             .map(|session| session.status)
     }
 
@@ -247,7 +264,6 @@ impl SidebarState {
             sessions.retain(|session| target_id == AGENT_ROOT_ID || session.id != id);
         }
     }
-
 }
 
 #[cfg(test)]

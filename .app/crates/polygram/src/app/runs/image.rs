@@ -27,17 +27,30 @@ fn file_name(name: &str) -> String {
         .trim()
         .trim_end_matches(".png")
         .chars()
-        .map(|sign| if sign.is_alphanumeric() || " -_".contains(sign) { sign } else { ' ' })
+        .map(|sign| {
+            if sign.is_alphanumeric() || " -_".contains(sign) {
+                sign
+            } else {
+                ' '
+            }
+        })
         .take(60)
         .collect();
     let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    if words.is_empty() { "Изображение".to_owned() } else { words }
+    if words.is_empty() {
+        "Изображение".to_owned()
+    } else {
+        words
+    }
 }
 
 /// Готовые файлы не перезаписываются.
 fn free_path(folder: &Path, name: &str) -> PathBuf {
     let numbered = (2..).map(|number| folder.join(format!("{name} {number}.png")));
-    std::iter::once(folder.join(format!("{name}.png"))).chain(numbered).find(|path| !path.exists()).unwrap_or_default()
+    std::iter::once(folder.join(format!("{name}.png")))
+        .chain(numbered)
+        .find(|path| !path.exists())
+        .unwrap_or_default()
 }
 
 /// Файл считается результатом, только если это настоящее изображение.
@@ -51,14 +64,21 @@ fn save_image(download: &Path, output: &Path) -> Result<(u32, u32), String> {
     image
         .save_with_format(&temporary, image::ImageFormat::Png)
         .map_err(|error| format!("Изображение не сохранено: {error}"))?;
-    std::fs::rename(&temporary, output).map_err(|error| format!("Изображение не сохранено: {error}"))?;
+    std::fs::rename(&temporary, output)
+        .map_err(|error| format!("Изображение не сохранено: {error}"))?;
     Ok((image.width(), image.height()))
 }
 
 impl PolygramApp {
     /// Отвечает сразу; готовый файл агент получает через `get_action_result`.
     pub(crate) fn create_image(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
-        let text = |name: &str| params.get(name).and_then(JsonValue::as_str).map(str::trim).filter(|text| !text.is_empty());
+        let text = |name: &str| {
+            params
+                .get(name)
+                .and_then(JsonValue::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+        };
         let prompt = text("prompt").ok_or("Опишите изображение в prompt.")?;
         let node = text("object_id").unwrap_or_default();
         let link = self.sidebar.node_config(node).claude;
@@ -68,18 +88,30 @@ impl PolygramApp {
         let config = self.voice.image_config();
         let missing = config.missing_requirements();
         if !missing.is_empty() {
-            return Err(format!("Для изображений нужно настроить: {}.", missing.join(", ")));
+            return Err(format!(
+                "Для изображений нужно настроить: {}.",
+                missing.join(", ")
+            ));
         }
         let root = PathBuf::from(self.folder_here(node)?);
-        let input = text("input_path").map(|path| inside(&root, path)).transpose()?;
+        let input = text("input_path")
+            .map(|path| inside(&root, path))
+            .transpose()?;
         let folder = root.join(FOLDER);
-        std::fs::create_dir_all(&folder).map_err(|error| format!("Папка изображений не создана: {error}"))?;
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| format!("Папка изображений не создана: {error}"))?;
         let output = free_path(&folder, &file_name(text("name").unwrap_or_default()));
         let id = unique_id("image");
         let download = output.with_extension(format!("{id}.download"));
         let worker = image_worker::spawn(&config, &id, prompt, input.as_deref(), &download)?;
         let action_id = self.actions.begin("image");
-        self.runs.images.push(ImageJob { action_id: action_id.clone(), worker, started: Instant::now(), download, output });
+        self.runs.images.push(ImageJob {
+            action_id: action_id.clone(),
+            worker,
+            started: Instant::now(),
+            download,
+            output,
+        });
         Ok(json!({
             "action_id": action_id,
             "status": "pending",
@@ -96,7 +128,9 @@ impl PolygramApp {
                     waiting.push(job);
                     continue;
                 }
-                None => Err("Изображение не готово за пять минут. Сам Polygram не повторяет.".to_owned()),
+                None => Err(
+                    "Изображение не готово за пять минут. Сам Polygram не повторяет.".to_owned(),
+                ),
                 Some(outcome) => outcome.and_then(|()| save_image(&job.download, &job.output)),
             };
             let _ = std::fs::remove_file(&job.download);
@@ -114,7 +148,10 @@ impl PolygramApp {
 
 /// Исходный файл уходит в сервис изображений, поэтому берётся только из папки агента.
 fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
-    let full = root.join(path).canonicalize().map_err(|_| format!("Файла «{path}» нет."))?;
+    let full = root
+        .join(path)
+        .canonicalize()
+        .map_err(|_| format!("Файла «{path}» нет."))?;
     let root = root.canonicalize().map_err(|error| error.to_string())?;
     if full.starts_with(&root) && full.is_file() {
         Ok(full)
@@ -142,11 +179,22 @@ mod tests {
         assert!(save_image(&own.join("answer.download"), &output).is_err());
         assert!(!output.exists());
         let picture = image::RgbaImage::from_pixel(4, 3, image::Rgba([1, 2, 3, 255]));
-        picture.save_with_format(own.join("answer.download"), image::ImageFormat::Jpeg).unwrap_or_else(|_| {
-            image::DynamicImage::from(picture.clone()).to_rgb8().save_with_format(own.join("answer.download"), image::ImageFormat::Jpeg).unwrap();
-        });
-        assert_eq!(save_image(&own.join("answer.download"), &output), Ok((4, 3)));
-        assert_eq!(free_path(&own, "Обложка выпуск 7"), own.join("Обложка выпуск 7 2.png"));
+        picture
+            .save_with_format(own.join("answer.download"), image::ImageFormat::Jpeg)
+            .unwrap_or_else(|_| {
+                image::DynamicImage::from(picture.clone())
+                    .to_rgb8()
+                    .save_with_format(own.join("answer.download"), image::ImageFormat::Jpeg)
+                    .unwrap();
+            });
+        assert_eq!(
+            save_image(&own.join("answer.download"), &output),
+            Ok((4, 3))
+        );
+        assert_eq!(
+            free_path(&own, "Обложка выпуск 7"),
+            own.join("Обложка выпуск 7 2.png")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

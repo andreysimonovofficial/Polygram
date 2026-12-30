@@ -5,7 +5,9 @@ use super::*;
 pub(super) fn add_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let mut config = SourceConfig::new();
     configure_source(&mut config, params, true)?;
-    let same = |source: &&SourceConfig| !source.deleted && source.name.trim().to_lowercase() == config.name.to_lowercase();
+    let same = |source: &&SourceConfig| {
+        !source.deleted && source.name.trim().to_lowercase() == config.name.to_lowercase()
+    };
     if let Some(known) = app.sources.registry().sources().iter().find(same) {
         return Err(format!("Подключение «{}» уже есть: source_id {}. Продолжай с ним через update_source или authorize_source. Для второго аккаунта дай другое название.", known.name, known.id));
     }
@@ -28,7 +30,10 @@ pub(super) fn add_source(app: &mut PolygramApp, params: &JsonValue) -> Result<Js
     }))
 }
 
-pub(super) fn authorize_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(super) fn authorize_source(
+    app: &mut PolygramApp,
+    params: &JsonValue,
+) -> Result<JsonValue, String> {
     let source_id = required_str(params, "source_id")?;
     app.sources.start_google_authorization(source_id)?;
     Ok(json!({
@@ -38,7 +43,10 @@ pub(super) fn authorize_source(app: &mut PolygramApp, params: &JsonValue) -> Res
     }))
 }
 
-pub(super) fn get_google_oauth_status(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(super) fn get_google_oauth_status(
+    app: &mut PolygramApp,
+    params: &JsonValue,
+) -> Result<JsonValue, String> {
     let source_id = required_str(params, "source_id")?;
     let Some(status) = app.sources.oauth_authorization_status(source_id) else {
         return Ok(json!({
@@ -65,7 +73,10 @@ pub(super) fn get_google_oauth_status(app: &mut PolygramApp, params: &JsonValue)
     }))
 }
 
-pub(super) fn request_secret(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(super) fn request_secret(
+    app: &mut PolygramApp,
+    params: &JsonValue,
+) -> Result<JsonValue, String> {
     let target_id = params
         .get("target_id")
         .and_then(JsonValue::as_str)
@@ -119,7 +130,10 @@ pub(super) fn request_secret(app: &mut PolygramApp, params: &JsonValue) -> Resul
     Ok(result)
 }
 
-pub(super) fn update_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(super) fn update_source(
+    app: &mut PolygramApp,
+    params: &JsonValue,
+) -> Result<JsonValue, String> {
     let source_id = required_str(params, "source_id")?;
     let mut config = app
         .sources
@@ -143,7 +157,10 @@ pub(super) fn update_source(app: &mut PolygramApp, params: &JsonValue) -> Result
     }))
 }
 
-pub(super) fn refresh_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(super) fn refresh_source(
+    app: &mut PolygramApp,
+    params: &JsonValue,
+) -> Result<JsonValue, String> {
     let source_id = required_str(params, "source_id")?;
     let source = app
         .sources
@@ -169,7 +186,10 @@ pub(super) fn refresh_source(app: &mut PolygramApp, params: &JsonValue) -> Resul
     }))
 }
 
-pub(super) fn bind_source_metric(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
+pub(super) fn bind_source_metric(
+    app: &mut PolygramApp,
+    params: &JsonValue,
+) -> Result<JsonValue, String> {
     let source_id = required_str(params, "source_id")?;
     let external_metric_id = required_str(params, "external_metric_id")?;
     let object_id = required_str(params, "object_id")?;

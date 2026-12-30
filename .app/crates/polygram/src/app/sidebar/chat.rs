@@ -6,13 +6,16 @@ use egui::{
 };
 use egui_lucide::Lucide;
 
-use crate::app::{controls, guide};
 use super::{
-    composer, markdown, result_card,
+    composer, markdown,
     model::{SidebarTarget, SidebarTargetKind},
-    state::{ChatAction, ChatActionKind, ChatWidget, Grant, MessageRole, SidebarMessage, SidebarState},
+    result_card,
+    state::{
+        ChatAction, ChatActionKind, ChatWidget, Grant, MessageRole, SidebarMessage, SidebarState,
+    },
     style, text,
 };
+use crate::app::{controls, guide};
 
 mod widgets;
 pub(super) use widgets::*;
@@ -115,7 +118,13 @@ pub fn render_partial(ui: &mut Ui, text: &str) {
         bubble(false).show(ui, |ui| {
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 // Ссылки нажимаются, когда ответ дописан.
-                let _ = markdown::render(ui, text, style::AGENT_TEXT, markdown::TEXT_SIZE, &mut |_, _| false);
+                let _ = markdown::render(
+                    ui,
+                    text,
+                    style::AGENT_TEXT,
+                    markdown::TEXT_SIZE,
+                    &mut |_, _| false,
+                );
             });
         });
     });
@@ -146,48 +155,59 @@ fn render_message(
             let card = message.result.as_deref();
             ui.set_max_width(ui.available_width() * if card.is_some() { 1.0 } else { 0.86 });
             let response = bubble(user).show(ui, |ui| {
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        if let Some(card) = card {
-                            ui.set_width(ui.available_width());
-                            result_card::render_head(ui, card);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    if let Some(card) = card {
+                        ui.set_width(ui.available_width());
+                        result_card::render_head(ui, card);
+                    }
+                    if let Some(source_name) = message.source_name.as_deref() {
+                        ui.label(
+                            RichText::new(source_name)
+                                .font(style::medium(12.0))
+                                .color(style::TEXT_DIM),
+                        );
+                    }
+                    if !message.text.is_empty() {
+                        let color = if user { style::TEXT } else { style::AGENT_TEXT };
+                        let folder = state.node_config(target_id).claude.folder;
+                        let mut image = |ui: &mut Ui, path: &str| {
+                            let path = std::path::Path::new(&folder).join(path);
+                            // Сетевой адрес не открывается сам: он выдал бы вход Windows чужому серверу.
+                            let shown =
+                                !crate::app::open_path::is_network(&path) && path.is_absolute();
+                            super::notes_view::draw_image(
+                                ui,
+                                state,
+                                Some(path.as_path()).filter(|_| shown),
+                            )
+                        };
+                        if let Some(link) = markdown::render(
+                            ui,
+                            &message.text,
+                            color,
+                            markdown::TEXT_SIZE,
+                            &mut image,
+                        ) {
+                            state.follow = Some(link);
                         }
-                        if let Some(source_name) = message.source_name.as_deref() {
-                            ui.label(
-                                RichText::new(source_name)
-                                    .font(style::medium(12.0))
-                                    .color(style::TEXT_DIM),
-                            );
+                    }
+                    for (widget_index, widget) in message.widgets.iter().enumerate() {
+                        if card.is_some() && result_card::repeats_card(widget) {
+                            continue;
                         }
-                        if !message.text.is_empty() {
-                            let color = if user { style::TEXT } else { style::AGENT_TEXT };
-                            let folder = state.node_config(target_id).claude.folder;
-                            let mut image = |ui: &mut Ui, path: &str| {
-                                let path = std::path::Path::new(&folder).join(path);
-                                // Сетевой адрес не открывается сам: он выдал бы вход Windows чужому серверу.
-                                let shown = !crate::app::open_path::is_network(&path) && path.is_absolute();
-                                super::notes_view::draw_image(ui, state, Some(path.as_path()).filter(|_| shown))
-                            };
-                            if let Some(link) = markdown::render(ui, &message.text, color, markdown::TEXT_SIZE, &mut image) {
-                                state.follow = Some(link);
-                            }
-                        }
-                        for (widget_index, widget) in message.widgets.iter().enumerate() {
-                            if card.is_some() && result_card::repeats_card(widget) {
-                                continue;
-                            }
-                            let instance_id = widget_instance_id(
-                                target_id,
-                                message.event_id.as_deref(),
-                                message_index,
-                                widget_index,
-                            );
-                            render_widget(ui, state, target_id, &instance_id, widget, actions);
-                        }
-                        if let Some(card) = card {
-                            result_card::render_foot(ui, target_id, message_index, card, actions);
-                        }
-                    });
+                        let instance_id = widget_instance_id(
+                            target_id,
+                            message.event_id.as_deref(),
+                            message_index,
+                            widget_index,
+                        );
+                        render_widget(ui, state, target_id, &instance_id, widget, actions);
+                    }
+                    if let Some(card) = card {
+                        result_card::render_foot(ui, target_id, message_index, card, actions);
+                    }
                 });
+            });
             bubble_rect = response.response.rect;
         });
         let (meta, _) =
@@ -237,7 +257,11 @@ fn render_meta(
     };
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     // Справа налево порядок обратный, чтобы время всегда стояло первым.
-    let order = if user { [5, 4, 3, 2, 1, 0] } else { [0, 1, 2, 3, 4, 5] };
+    let order = if user {
+        [5, 4, 3, 2, 1, 0]
+    } else {
+        [0, 1, 2, 3, 4, 5]
+    };
     let branch_from = super::branch::step(state, target_id, message);
     for item in order {
         match (item, sender) {
@@ -276,7 +300,8 @@ fn render_meta(
                 }
             }
             (3, _) if !message.text.is_empty() => {
-                if meta_icon(&mut ui, Lucide::Copy, "Скопировать сообщение").clicked() {
+                if meta_icon(&mut ui, Lucide::Copy, "Скопировать сообщение").clicked()
+                {
                     ui.ctx().copy_text(message.text.clone());
                 }
             }
@@ -321,7 +346,11 @@ pub(super) fn meta_icon(ui: &mut Ui, icon: Lucide, label: &str) -> egui::Respons
         ui.painter()
             .rect_filled(rect, CornerRadius::same(4), style::HOVER_BG);
     }
-    let color = if response.hovered() { style::TEXT } else { style::TEXT_DIM };
+    let color = if response.hovered() {
+        style::TEXT
+    } else {
+        style::TEXT_DIM
+    };
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
     crate::app::icons::paint_lucide_image(ui, icon_rect, icon, color);
     response.on_hover_text(label)
@@ -351,7 +380,9 @@ mod tests {
         output.textures_delta.clear();
         assert_eq!(rectangles.len(), 2);
         assert!(rectangles[0].right() <= rectangles[1].left());
-        assert!(rectangles.iter().all(|rect| rect.height() == controls::HEIGHT));
+        assert!(rectangles
+            .iter()
+            .all(|rect| rect.height() == controls::HEIGHT));
     }
 
     #[test]
@@ -401,7 +432,8 @@ mod tests {
                             &mut state,
                             "agent-poly",
                             &[],
-                            false, false,
+                            false,
+                            false,
                             &message,
                             0,
                             &mut actions,
@@ -485,7 +517,8 @@ mod tests {
                             &mut state,
                             "agent-poly",
                             &[],
-                            false, false,
+                            false,
+                            false,
                             &message,
                             0,
                             &mut actions,
@@ -515,14 +548,25 @@ mod tests {
             let mut actions = Vec::new();
             let mut bubble = Rect::NOTHING;
             let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(400.0, 300.0))),
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(400.0, 300.0),
+                )),
                 events,
                 ..Default::default()
             };
             let mut output = context.run_ui(input, |context| {
                 egui::CentralPanel::default().show(context, |ui| {
                     bubble = render_message(
-                        ui, &mut state, "205", &[], true, true, &message, 0, &mut actions,
+                        ui,
+                        &mut state,
+                        "205",
+                        &[],
+                        true,
+                        true,
+                        &message,
+                        0,
+                        &mut actions,
                     );
                 });
             });

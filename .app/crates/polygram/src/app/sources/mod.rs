@@ -15,13 +15,13 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use self::catalog::Service;
 use self::editor::SourceDraft;
-use self::window::Step;
 use self::model::{BoundValueUpdate, FetchPurpose, MetricBinding, RefreshMode, SourceRegistry};
 use self::oauth::{GoogleAnalyticsProperty, OAuthEvent};
 use self::service::SourceService;
+use self::window::Step;
 
-mod google;
 mod drafts;
+mod google;
 
 /// Прежние версии требуют эти поля в файле карты; само окно после запуска закрыто.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -137,7 +137,11 @@ impl SourcesState {
 
     /// Открывает окно: список или, если подключений ещё нет, выбор сервиса.
     pub fn open(&mut self) {
-        self.ui.window = Some(if self.registry.sources().is_empty() { Step::New } else { Step::List });
+        self.ui.window = Some(if self.registry.sources().is_empty() {
+            Step::New
+        } else {
+            Step::List
+        });
     }
 
     /// Открывает окно для привязки значения к существующему показателю карты.
@@ -179,8 +183,13 @@ impl SourcesState {
 
     /// Новый ключ сразу пробуют все подключения, которые им пользуются.
     pub(crate) fn key_replaced(&mut self, reference: &str) {
-        let users: Vec<String> =
-            self.registry.sources().iter().filter(|source| source.auth_secret_ref == reference).map(|source| source.id.clone()).collect();
+        let users: Vec<String> = self
+            .registry
+            .sources()
+            .iter()
+            .filter(|source| source.auth_secret_ref == reference)
+            .map(|source| source.id.clone())
+            .collect();
         for id in users {
             self.refresh_source(&id, false);
         }
@@ -189,7 +198,12 @@ impl SourcesState {
     /// Показатели карты, значения которых давно не обновлялись.
     pub(crate) fn stale_bindings(&self) -> impl Iterator<Item = &MetricBinding> {
         let now = chrono::Utc::now();
-        self.registry.sources().iter().filter(move |source| source.stale(now)).flat_map(|source| &source.metrics).flat_map(|metric| &metric.bindings)
+        self.registry
+            .sources()
+            .iter()
+            .filter(move |source| source.stale(now))
+            .flat_map(|source| &source.metrics)
+            .flat_map(|metric| &metric.bindings)
     }
 
     /// Убирает прежний источник показателя: два сервиса перебивали бы друг друга.

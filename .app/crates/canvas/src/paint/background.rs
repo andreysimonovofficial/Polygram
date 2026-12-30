@@ -1,4 +1,7 @@
-use egui::{epaint::Mesh, pos2, Color32, ColorImage, Painter, Rect, TextureHandle, TextureOptions, TextureWrapMode};
+use egui::{
+    epaint::Mesh, pos2, Color32, ColorImage, Painter, Rect, TextureHandle, TextureOptions,
+    TextureWrapMode,
+};
 
 use crate::{Camera, Theme};
 
@@ -24,7 +27,11 @@ impl Tile {
 
     fn new(step: f32, radius: f32) -> Self {
         let dots = (Self::LEAST / step).ceil().clamp(1.0, Self::MOST_DOTS);
-        Self { side: (dots * step).round().max(1.0) as usize, dots: dots as usize, radius }
+        Self {
+            side: (dots * step).round().max(1.0) as usize,
+            dots: dots as usize,
+            radius,
+        }
     }
 
     fn image(self) -> ColorImage {
@@ -83,7 +90,9 @@ pub(super) fn paint_background(
             texture.id()
         }
         None => {
-            let texture = painter.ctx().load_texture("map-dots", tile.image(), OPTIONS);
+            let texture = painter
+                .ctx()
+                .load_texture("map-dots", tile.image(), OPTIONS);
             grid.drawn.insert((tile, texture)).1.id()
         }
     };
@@ -92,13 +101,19 @@ pub(super) fn paint_background(
     let down = |y: f32| ((y / zoom - offset.y) / cell_size + 0.5) / tile.dots as f32;
     let corner = pos2(across(clip_rect.min.x), down(clip_rect.min.y));
     let whole = corner.floor().to_vec2();
-    let uv = Rect::from_min_max(corner - whole, pos2(across(clip_rect.max.x), down(clip_rect.max.y)) - whole);
+    let uv = Rect::from_min_max(
+        corner - whole,
+        pos2(across(clip_rect.max.x), down(clip_rect.max.y)) - whole,
+    );
     let mut mesh = Mesh::with_texture(texture);
     mesh.add_rect_with_uv(clip_rect, uv, color);
     painter.add(mesh);
 }
 
-const OPTIONS: TextureOptions = TextureOptions { wrap_mode: TextureWrapMode::Repeat, ..TextureOptions::LINEAR };
+const OPTIONS: TextureOptions = TextureOptions {
+    wrap_mode: TextureWrapMode::Repeat,
+    ..TextureOptions::LINEAR
+};
 
 #[cfg(test)]
 mod tests {
@@ -111,9 +126,16 @@ mod tests {
             let tile = Tile::new(step, radius);
             assert!(tile.side <= 130, "{step}: {tile:?}");
             // Растяжение картинки до точного шага не сдвигает её точки заметно.
-            assert!((tile.side as f32 / tile.dots as f32 - step).abs() * tile.dots as f32 <= 0.5, "{step}: {tile:?}");
+            assert!(
+                (tile.side as f32 / tile.dots as f32 - step).abs() * tile.dots as f32 <= 0.5,
+                "{step}: {tile:?}"
+            );
             let image = tile.image();
-            let cover: f32 = image.pixels.iter().map(|pixel| f32::from(pixel.a()) / 255.0).sum();
+            let cover: f32 = image
+                .pixels
+                .iter()
+                .map(|pixel| f32::from(pixel.a()) / 255.0)
+                .sum();
             let one = cover / (tile.dots * tile.dots) as f32;
             let circle = std::f32::consts::PI * radius * radius;
             assert!((one - circle).abs() < 0.45, "{step}: {one} вместо {circle}");

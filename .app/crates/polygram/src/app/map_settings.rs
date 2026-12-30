@@ -1,7 +1,7 @@
 //! Раздел настроек «Карта»: цвет фона и построение линий.
 
-use crate::app::guide;
 use super::{design, persistence, PolygramApp};
+use crate::app::guide;
 
 pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     let theme = app.canvas.theme;
@@ -13,20 +13,27 @@ pub(super) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
             app.canvas.set_background(Some(color));
         }
         design::label(ui, &theme, "Цвет фона");
-        if app.canvas.background().is_some() && crate::app::controls::plain(ui, "Вернуть обычный").clicked() {
+        if app.canvas.background().is_some()
+            && crate::app::controls::plain(ui, "Вернуть обычный").clicked()
+        {
             app.canvas.set_background(None);
         }
     });
     guide::mark_response(ui, "setting:background", &color_row.response);
     ui.add_space(16.0);
     let mut old_lines = app.canvas.old_lines();
-    let choice = crate::app::controls::checkbox(ui, &mut old_lines, "Старое построение линий связи");
+    let choice =
+        crate::app::controls::checkbox(ui, &mut old_lines, "Старое построение линий связи");
     guide::mark_response(ui, "setting:lines", &choice);
     if choice.changed() {
         app.canvas.set_old_lines(old_lines);
         persistence::save_now(app);
     }
-    design::muted(ui, &theme, "Линии не обходят друг друга и могут накладываться.");
+    design::muted(
+        ui,
+        &theme,
+        "Линии не обходят друг друга и могут накладываться.",
+    );
 }
 
 #[cfg(test)]
@@ -38,7 +45,10 @@ mod tests {
     fn map_background_is_almost_black_by_default_and_the_choice_survives_restart() {
         let (mut app, directory) = test_app("map_background");
         let theme = egui::Color32::from_rgb(6, 6, 6);
-        assert_eq!((app.canvas.theme.bg, app.canvas.background()), (theme, None));
+        assert_eq!(
+            (app.canvas.theme.bg, app.canvas.background()),
+            (theme, None)
+        );
         app.canvas.set_background(Some([10, 12, 14]));
         persistence::save_now(&mut app);
         let file = std::fs::read(directory.join("workspace.json")).expect("saved workspace");
@@ -49,7 +59,10 @@ mod tests {
         persistence::restore(&mut app, saved).expect("restore workspace");
         assert_eq!(app.canvas.background(), Some([10, 12, 14]));
         // Карта прежней версии открывается с обычным фоном.
-        json["view"].as_object_mut().expect("view").remove("map_background");
+        json["view"]
+            .as_object_mut()
+            .expect("view")
+            .remove("map_background");
         let before = serde_json::from_value(json).expect("previous workspace");
         persistence::restore(&mut app, before).expect("restore previous workspace");
         assert_eq!(app.canvas.theme.bg, theme);
@@ -64,12 +77,15 @@ mod tests {
         let context = egui::Context::default();
         let mut label = None;
         for _ in 0..3 {
-            let output = run_ui(&context, viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]), |ctx| {
-                crate::app::settings_window::render(&mut app, ctx)
-            });
+            let output = run_ui(
+                &context,
+                viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]),
+                |ctx| crate::app::settings_window::render(&mut app, ctx),
+            );
             for clipped in &output.shapes {
                 if let egui::Shape::Text(text) = &clipped.shape {
-                    if text.galley.text() == "Старое построение линий связи" {
+                    if text.galley.text() == "Старое построение линий связи"
+                    {
                         label = Some(text.pos + text.galley.size() * 0.5);
                     }
                 }
@@ -88,7 +104,9 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 },
             ];
-            run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
+            run_ui(&context, input, |ctx| {
+                crate::app::settings_window::render(&mut app, ctx)
+            });
         }
         assert!(app.canvas.old_lines());
 

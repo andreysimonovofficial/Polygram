@@ -211,7 +211,8 @@ impl BackupStore {
     /// Ошибка копирования не мешает сохранению и запоминается.
     pub fn before_save(&mut self, workspace: &Path, new_len: Option<usize>) -> Option<PathBuf> {
         let current_len = std::fs::metadata(workspace).ok()?.len();
-        let shrinking = new_len.is_some_and(|new_len| (new_len as f64) < current_len as f64 * SHRINK_RATIO);
+        let shrinking =
+            new_len.is_some_and(|new_len| (new_len as f64) < current_len as f64 * SHRINK_RATIO);
         let due = self
             .last_save_backup
             .map_or(true, |time| time.elapsed() >= SAVE_INTERVAL);

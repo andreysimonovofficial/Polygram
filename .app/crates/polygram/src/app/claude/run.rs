@@ -10,12 +10,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as JsonValue};
 
-use super::{approval::Step, connect::own_account, connections, default_folder, link::Remote, ClaudeAccess, Request, Start};
+use super::{
+    approval::Step, connect::own_account, connections, default_folder, link::Remote, ClaudeAccess,
+    Request, Start,
+};
 use crate::app::spending::{argument, from_dollars, REACHED};
 use crate::app::{id::unique_id, mcp::agent, paths, sidebar::model::AGENT_ROOT_ID, usage::Usage};
 
 mod events;
 pub(crate) use events::*;
+mod codex;
 mod command;
 pub(super) use command::*;
 
@@ -46,19 +50,27 @@ struct Lock(String);
 impl Lock {
     fn take(session: &str) -> Option<Self> {
         let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-        active.insert(session.to_owned()).then(|| Self(session.to_owned()))
+        active
+            .insert(session.to_owned())
+            .then(|| Self(session.to_owned()))
     }
 }
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        ACTIVE.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.0);
+        ACTIVE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.0);
     }
 }
 
 pub(super) fn in_use(start: &Start) -> bool {
     match start {
-        Start::Continue(session) => ACTIVE.lock().unwrap_or_else(PoisonError::into_inner).contains(session),
+        Start::Continue(session) => ACTIVE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(session),
         _ => false,
     }
 }
@@ -66,10 +78,30 @@ pub(super) fn in_use(start: &Start) -> bool {
 /// Навыки приложений Claude и самого Claude Code. Их длинные описания занимали треть начала
 /// каждой сессии. Названия остаются, и навык по-прежнему можно вызвать.
 const NAME_ONLY: [&str; 24] = [
-    "android-widget-builder", "iphone-widget-builder", "built-in-browser", "chrome-browser", "computer-use", "docs",
-    "consolidate-memory", "explain-usage", "setup-claude", "update-config", "keybindings-help", "fewer-permission-prompts",
-    "claude-approvals", "eval-builder", "plugin-authoring", "claude-api", "loop", "schedule", "init", "run", "simplify",
-    "code-review", "security-review", "ship",
+    "android-widget-builder",
+    "iphone-widget-builder",
+    "built-in-browser",
+    "chrome-browser",
+    "computer-use",
+    "docs",
+    "consolidate-memory",
+    "explain-usage",
+    "setup-claude",
+    "update-config",
+    "keybindings-help",
+    "fewer-permission-prompts",
+    "claude-approvals",
+    "eval-builder",
+    "plugin-authoring",
+    "claude-api",
+    "loop",
+    "schedule",
+    "init",
+    "run",
+    "simplify",
+    "code-review",
+    "security-review",
+    "ship",
 ];
 
 /// Папки у узлов свои, но готовый файл соседа агент прочитать может.
@@ -131,18 +163,32 @@ impl Run {
         }
     }
 
-    pub(super) fn start(request: Request, start: &Start, key: Option<&str>) -> Result<Self, String> {
+    pub(super) fn start(
+        request: Request,
+        start: &Start,
+        key: Option<&str>,
+    ) -> Result<Self, String> {
         let lock = match start {
-            Start::Continue(session) => Some(Lock::take(session).ok_or("В этой сессии уже идёт работа.")?),
+            Start::Continue(session) => {
+                Some(Lock::take(session).ok_or("В этой сессии уже идёт работа.")?)
+            }
             _ => None,
         };
         let bridge = agent::bridge_path();
         if !cfg!(test) && !bridge.is_file() {
             return Err("Не хватает файла Polygram, который останавливает важные шаги. Переустановите Polygram.".to_owned());
         }
-        let mut command = paths::hidden_command(&program()?.to_string_lossy());
+        let executable = if request.codex {
+            codex::program()?
+        } else {
+            program()?
+        };
+        let mut command = paths::hidden_command(&executable.to_string_lossy());
         if let Some(decision) = &request.decision {
-            command.env("POLYGRAM_ANSWER", decision.words.chars().take(MAX_WORDS).collect::<String>());
+            command.env(
+                "POLYGRAM_ANSWER",
+                decision.words.chars().take(MAX_WORDS).collect::<String>(),
+            );
         }
         if !request.allowed.is_empty() {
             command.env("POLYGRAM_ALLOWED", json!(request.allowed).to_string());
@@ -153,25 +199,42 @@ impl Run {
         }
         // Командная строка Windows ограничена, а Описание бывает длинным.
         let rules = std::env::temp_dir().join(format!("{}.txt", unique_id("polygram-agent")));
-        std::fs::write(&rules, &request.system).map_err(|error| format!("Правила агента не записаны: {error}"))?;
+        std::fs::write(&rules, &request.system)
+            .map_err(|error| format!("Правила агента не записаны: {error}"))?;
         // В обычной папке работают все агенты: общая память Claude Code смешала бы их заметки.
         if default_folder().is_ok_and(|folder| Path::new(&folder) == Path::new(&request.folder)) {
             command.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
         }
+        let arguments = if request.codex {
+            codex::arguments(&request, start)
+        } else {
+            arguments(&request, start, &rules)
+        };
         command
-            .args(arguments(&request, start, &rules))
+            .args(arguments)
             .current_dir(&request.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        own_account(&mut command, key);
+        if !request.codex {
+            own_account(&mut command, key);
+        }
         let mut child = command.spawn().map_err(|error| {
             let _ = std::fs::remove_file(&rules);
             format!("Claude Code не запустился: {error}")
         })?;
         let (sender, events) = channel();
-        let (input, output, errors) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let prompt = request.prompt.clone();
+        let (input, output, errors) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let prompt = if request.codex {
+            format!(
+                "ПРАВИЛА И КОНТЕКСТ УЗЛА:\n{}\n\nЗАДАЧА:\n{}",
+                request.system, request.prompt
+            )
+        } else {
+            request.prompt.clone()
+        };
+        let codex = request.codex;
         std::thread::spawn(move || {
             if let Some(mut input) = input {
                 let _ = input.write_all(prompt.as_bytes());
@@ -187,9 +250,16 @@ impl Run {
         });
         std::thread::spawn(move || {
             let mut finished = None;
-            for line in output.into_iter().flat_map(|output| BufReader::new(output).lines()) {
+            for line in output
+                .into_iter()
+                .flat_map(|output| BufReader::new(output).lines())
+            {
                 let Ok(line) = line else { break };
-                for event in parse(&line) {
+                for event in if codex {
+                    codex::parse(&line)
+                } else {
+                    parse(&line)
+                } {
                     // Остановленный шаг и ответ после него приходят двумя итогами подряд: верен последний.
                     if matches!(event, Event::Finished { asked: Some(_), .. }) {
                         finished = Some(event);
@@ -228,7 +298,7 @@ impl Run {
     }
 
     pub(super) fn poll(&mut self) -> Option<Event> {
-        let event = match self.events.try_recv() {
+        let mut event = match self.events.try_recv() {
             Ok(event) => event,
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Event::Finished {
@@ -237,6 +307,11 @@ impl Run {
                 asked: None,
             },
         };
+        if let Event::Finished { session, .. } = &mut event {
+            if session.is_empty() {
+                session.clone_from(&self.session);
+            }
+        }
         match &event {
             Event::Activity(activity) => self.activity.clone_from(activity),
             Event::Wrote(path) => {

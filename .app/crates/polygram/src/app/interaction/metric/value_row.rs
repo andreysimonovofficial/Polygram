@@ -3,8 +3,8 @@
 use crate::app::controls;
 use chrono::{NaiveDate, NaiveDateTime};
 use egui::{
-    pos2, Align, Color32, CornerRadius, FontFamily, FontId, Layout,
-    Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
+    pos2, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Rect, Sense, Stroke,
+    StrokeKind, Ui, Vec2,
 };
 use polygram_canvas::modal::{
     MODAL_BORDER, MODAL_INPUT_BG, MODAL_INPUT_HOVER_BG, MODAL_INPUT_HOVER_BORDER, MODAL_TEXT,
@@ -38,7 +38,10 @@ pub fn render_value_row(
     bordered(ui, frame, 4, BG_VALUE_ROW);
     let row = frame.shrink2(Vec2::new(8.0, 9.0));
     let cell = |left: f32, width: f32| {
-        Rect::from_min_size(pos2(row.min.x + left, row.min.y), Vec2::new(width, row.height()))
+        Rect::from_min_size(
+            pos2(row.min.x + left, row.min.y),
+            Vec2::new(width, row.height()),
+        )
     };
 
     let type_rect = cell(0.0, 34.0);
@@ -64,7 +67,11 @@ pub fn render_value_row(
         7.5,
     );
     if is_date_kind(kind) {
-        calendar_button(ui, cell(256.0 + 130.0 - calendar_width, calendar_width), value);
+        calendar_button(
+            ui,
+            cell(256.0 + 130.0 - calendar_width, calendar_width),
+            value,
+        );
     }
     fixed_text(ui, cell(394.0, 88.0), unit, MODAL_TEXT_MUTED, true);
     field
@@ -73,7 +80,9 @@ pub fn render_value_row(
 fn read(text: &str) -> Moment {
     let text = text.trim();
     let full = NaiveDateTime::parse_from_str(text, "%d.%m.%Y %H:%M").ok();
-    let date = full.map(|moment| moment.date()).or_else(|| NaiveDate::parse_from_str(text, "%d.%m.%Y").ok());
+    let date = full
+        .map(|moment| moment.date())
+        .or_else(|| NaiveDate::parse_from_str(text, "%d.%m.%Y").ok());
     Moment::new(date, full.map(|moment| moment.time()))
 }
 
@@ -197,8 +206,5 @@ fn text_field(
         Layout::left_to_right(Align::Center)
     };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
-    child.add(
-        controls::bare(text).hint_text(hint),
-    )
+    child.add(controls::bare(text).hint_text(hint))
 }
-

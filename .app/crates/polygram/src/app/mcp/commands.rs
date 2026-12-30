@@ -1,13 +1,13 @@
 //! Маршрутизация MCP-команд и операции над универсальными источниками.
 
-use serde_json::{Value as JsonValue, json};
+use serde_json::{json, Value as JsonValue};
 
 use super::{arrange, brief::Brief, descriptions, metrics, notes, objects, room::Room, state};
-use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::state::ChatWidget;
 use crate::app::sources::catalog::Service;
 use crate::app::sources::model::{AuthMode, HttpMethod, MetricBinding, RefreshMode, SourceConfig};
+use crate::app::PolygramApp;
 use crate::app::{actions, persistence};
 
 pub(super) mod nodes;
@@ -29,7 +29,11 @@ pub fn execute(
     let poly = params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID;
     if method == "mark_result" {
         // Внешний помощник не человек: доказательство нужно и ему.
-        params["source_id"] = json!(if poly { crate::app::sidebar::model::AGENT_ROOT_ID } else { OUTSIDE });
+        params["source_id"] = json!(if poly {
+            crate::app::sidebar::model::AGENT_ROOT_ID
+        } else {
+            OUTSIDE
+        });
     }
     let room = Room::of(app, &mut params)?;
     if poly && method == "save_skill" {
@@ -61,36 +65,63 @@ pub fn execute(
 }
 
 /// Настройки Поли меняет карточкой в чате: важное ждёт «Да» человека.
-fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Result<JsonValue, String>> {
+fn by_poly(
+    app: &mut PolygramApp,
+    method: &str,
+    params: &JsonValue,
+) -> Option<Result<JsonValue, String>> {
     let text = |name: &str| params.get(name).and_then(JsonValue::as_str);
     let node = text("object_id").unwrap_or_default();
     let mut changes: Vec<(&str, &str, String)> = Vec::new();
     match method {
-        "ask_agent" => return Some(required_str(params, "task").and_then(|task| app.ask_helper(task))),
+        "ask_agent" => {
+            return Some(required_str(params, "task").and_then(|task| app.ask_helper(task)))
+        }
         "call_node" => return Some(app.call_by_poly(node, text("question").unwrap_or_default())),
         "connect_service" => return Some(app.connect_service(params)),
         "list_tools" => return Some(app.tools_for_poly(node)),
         "offer_tools" => return Some(app.offer_tools(node, params)),
-        "show_place" => return Some(required_str(params, "place").and_then(|place| app.show_by_poly(place, node))),
+        "show_place" => {
+            return Some(
+                required_str(params, "place").and_then(|place| app.show_by_poly(place, node)),
+            )
+        }
         "change_setting" => match required_str(params, "setting") {
-            Ok(setting) => changes.push((setting, node, text("value").unwrap_or_default().to_owned())),
+            Ok(setting) => {
+                changes.push((setting, node, text("value").unwrap_or_default().to_owned()))
+            }
             Err(error) => return Some(Err(error)),
         },
         "configure_model" => {
             if text("base_url").is_some_and(|url| !url.trim().is_empty()) {
-                return Some(Err("Адрес LiteLLM вписывает человек: настройки, «Аккаунты».".to_owned()));
+                return Some(Err(
+                    "Адрес LiteLLM вписывает человек: настройки, «Аккаунты».".to_owned(),
+                ));
             }
             let named = |name| text(name).unwrap_or_default();
-            changes.push(("model", text("capability").unwrap_or("text"), format!("{}:{}", named("provider"), named("model"))));
+            changes.push((
+                "model",
+                text("capability").unwrap_or("text"),
+                format!("{}:{}", named("provider"), named("model")),
+            ));
         }
         "configure_node" => {
             changes.extend(text("entity").map(|entity| ("executor", node, entity.to_owned())));
             changes.extend(text("model").map(|model| ("model", node, model.trim().to_owned())));
             let calls = params.get("accepts_calls").and_then(JsonValue::as_bool);
-            changes.extend(calls.map(|on| ("accepts_calls", node, if on { "on" } else { "off" }.to_owned())));
+            changes.extend(calls.map(|on| {
+                (
+                    "accepts_calls",
+                    node,
+                    if on { "on" } else { "off" }.to_owned(),
+                )
+            }));
         }
         "configure_node_models" => {
-            for (name, kind) in [("department_model", "departments"), ("process_model", "processes")] {
+            for (name, kind) in [
+                ("department_model", "departments"),
+                ("process_model", "processes"),
+            ] {
                 changes.extend(text(name).map(|model| ("model", kind, model.trim().to_owned())));
             }
         }
@@ -102,13 +133,22 @@ fn by_poly(app: &mut PolygramApp, method: &str, params: &JsonValue) -> Option<Re
     // Одна неудача не прячет от Поли то, что уже сделано.
     let mut results: Vec<JsonValue> = changes
         .into_iter()
-        .map(|(setting, node, value)| app.change_by_poly(setting, node, &value).unwrap_or_else(|error| json!({ "setting": setting, "changed": false, "error": error })))
+        .map(|(setting, node, value)| {
+            app.change_by_poly(setting, node, &value).unwrap_or_else(
+                |error| json!({ "setting": setting, "changed": false, "error": error }),
+            )
+        })
         .collect();
-    Some(match (results.len(), results[0].get("error").and_then(JsonValue::as_str)) {
-        (1, Some(error)) => Err(error.to_owned()),
-        (1, None) => Ok(results.remove(0)),
-        _ => Ok(json!({ "changes": results })),
-    })
+    Some(
+        match (
+            results.len(),
+            results[0].get("error").and_then(JsonValue::as_str),
+        ) {
+            (1, Some(error)) => Err(error.to_owned()),
+            (1, None) => Ok(results.remove(0)),
+            _ => Ok(json!({ "changes": results })),
+        },
+    )
 }
 
 /// Помощник человека вне Polygram.
@@ -133,7 +173,9 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         "remember" | "save_skill" => {
             let node = required_str(&params, "object_id")?;
             match method {
-                "remember" if crate::app::sidebar::model::is_root_id(&node) => Err("Память есть у Отделов и Процессов.".to_owned()),
+                "remember" if crate::app::sidebar::model::is_root_id(&node) => {
+                    Err("Память есть у Отделов и Процессов.".to_owned())
+                }
                 "remember" => app.remember_for_node(&node, &params),
                 _ => app.save_skill(&node, &params),
             }
@@ -163,14 +205,23 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
                 widgets.retain(|widget| !matches!(widget, ChatWidget::Note { .. }));
                 let hop = params.get("hop").and_then(JsonValue::as_u64).unwrap_or(0);
                 let hop = u8::try_from(hop).map_err(|_| "hop is too large".to_owned())?;
-                let session = params.get("source_session").and_then(JsonValue::as_str).filter(|id| !id.is_empty());
+                let session = params
+                    .get("source_session")
+                    .and_then(JsonValue::as_str)
+                    .filter(|id| !id.is_empty());
                 // Агенты Polygram подписаны своей сессией, внешний помощник — нет.
-                app.outside_message = match params.get("source_session").and_then(JsonValue::as_str) {
-                    Some(session) if params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID => !app.poly_speaks_for_person(session),
+                app.outside_message = match params.get("source_session").and_then(JsonValue::as_str)
+                {
+                    Some(session)
+                        if params["agent_node"] == crate::app::sidebar::model::AGENT_ROOT_ID =>
+                    {
+                        !app.poly_speaks_for_person(session)
+                    }
                     session => session.is_none(),
                 };
-                let routed =
-                    app.route_node_message(source_id, session, target_id, text, widgets, hop, event_id)?;
+                let routed = app.route_node_message(
+                    source_id, session, target_id, text, widgets, hop, event_id,
+                )?;
                 return Ok(json!({
                     "source_id": source_id,
                     "target_id": routed.target_id,

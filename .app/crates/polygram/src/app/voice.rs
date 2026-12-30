@@ -17,8 +17,8 @@ mod state;
 mod text_request;
 
 pub(crate) use config::{
-    MediaConfig, ModelCapability, ModelProvider, NodeModelSource, VoiceMode,
-    DEFAULT_IMAGE_MODEL, DEFAULT_LITELLM_BASE_URL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
+    MediaConfig, ModelCapability, ModelProvider, NodeModelSource, VoiceMode, DEFAULT_IMAGE_MODEL,
+    DEFAULT_LITELLM_BASE_URL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
 pub(crate) use dictation::DictationStep;
 pub(crate) use panel::VoicePanelData;

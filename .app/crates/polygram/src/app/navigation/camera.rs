@@ -124,7 +124,12 @@ impl PolygramApp {
     }
 
     /// Начать центрирование цели, запрошенной через живой MCP-контур.
-    pub(super) fn begin_agent_focus(&mut self, ctx: &Context, dynamic: &DynamicState, viewport: Rect) {
+    pub(super) fn begin_agent_focus(
+        &mut self,
+        ctx: &Context,
+        dynamic: &DynamicState,
+        viewport: Rect,
+    ) {
         let Some(request) = self.camera_navigation.pending_focus.take() else {
             return;
         };
@@ -250,7 +255,10 @@ impl PolygramApp {
 }
 
 /// Проверить, что цель не удалена и её влияющая на отображение геометрия не изменилась.
-pub(super) fn target_geometry_is_current(objects: &[ObjectGeom], transition: &CameraTransition) -> bool {
+pub(super) fn target_geometry_is_current(
+    objects: &[ObjectGeom],
+    transition: &CameraTransition,
+) -> bool {
     objects
         .iter()
         .find(|object| object.id == transition.target_object)

@@ -55,9 +55,7 @@ pub fn metric_from_json(
 ) -> Result<MetricValue, String> {
     let scale = if scale.is_finite() { scale } else { 1.0 };
     match kind {
-        MetricKind::Number => {
-            parse_number(value).map(|number| MetricValue::Number(number * scale))
-        }
+        MetricKind::Number => parse_number(value).map(|number| MetricValue::Number(number * scale)),
         MetricKind::Percentage => {
             parse_number(value).map(|number| MetricValue::Percentage(number * scale))
         }
@@ -101,11 +99,9 @@ pub(super) fn coercible_number(value: &MetricValue) -> Option<f64> {
 /// Приводит внешнее значение к типу показателя Polygram без потери числового смысла.
 pub fn coerce_metric_value(value: &MetricValue, target: MetricKind) -> MetricValue {
     match target {
-        MetricKind::Number => {
-            coercible_number(value)
-                .map(MetricValue::Number)
-                .unwrap_or_else(|| value.clone())
-        }
+        MetricKind::Number => coercible_number(value)
+            .map(MetricValue::Number)
+            .unwrap_or_else(|| value.clone()),
         MetricKind::Percentage => coercible_number(value)
             .map(MetricValue::Percentage)
             .unwrap_or_else(|| value.clone()),

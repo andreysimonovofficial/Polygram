@@ -22,10 +22,16 @@ pub fn url_contains_secret_query(url: &str) -> bool {
 pub fn split_url_secret(url: &str) -> Option<(String, String, String)> {
     let (base, query) = url.split_once('?')?;
     let query = query.split('#').next()?;
-    let secret = query.split('&').find(|pair| is_sensitive_query_parameter(pair))?;
+    let secret = query
+        .split('&')
+        .find(|pair| is_sensitive_query_parameter(pair))?;
     let (name, key) = secret.split_once('=').filter(|(_, key)| !key.is_empty())?;
     let rest: Vec<_> = query.split('&').filter(|pair| *pair != secret).collect();
-    let url = if rest.is_empty() { base.to_owned() } else { format!("{base}?{}", rest.join("&")) };
+    let url = if rest.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}?{}", rest.join("&"))
+    };
     Some((url, name.to_owned(), key.to_owned()))
 }
 

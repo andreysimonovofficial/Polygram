@@ -40,12 +40,20 @@ fn linked(
         .objects
         .iter()
         .find(|object| object.id == object_id)
-        .and_then(|object| entries(object, direction).iter().find(|entry| entry.name == entry_id));
+        .and_then(|object| {
+            entries(object, direction)
+                .iter()
+                .find(|entry| entry.name == entry_id)
+        });
     let Some(entry) = entry else {
         return Vec::new();
     };
     let owns = |object: &ObjectGeom, ix: u32| {
-        object.requests.iter().chain(&object.results).any(|entry| entry.ix == ix)
+        object
+            .requests
+            .iter()
+            .chain(&object.results)
+            .any(|entry| entry.ix == ix)
     };
     let mut processes: Vec<LinkedProcess> = Vec::new();
     for edge in &geometry.edges {
@@ -122,10 +130,10 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     } else {
         (list.anchor.top() - GAP - full_height).max(screen.top())
     };
-    let left = list
-        .anchor
-        .left()
-        .clamp(screen.left(), (screen.right() - full_width).max(screen.left()));
+    let left = list.anchor.left().clamp(
+        screen.left(),
+        (screen.right() - full_width).max(screen.left()),
+    );
 
     let mut chosen = None;
     let window = egui::Window::new("linked_processes")
@@ -172,7 +180,10 @@ pub fn render(app: &mut PolygramApp, ctx: &egui::Context) {
     // Любое действие мимо списка его закрывает: карта под ним может сдвинуться.
     let rect = window.map_or(egui::Rect::NOTHING, |window| window.response.rect);
     let left_list = ctx.input(|input| {
-        let outside = !input.pointer.hover_pos().is_some_and(|pos| rect.contains(pos));
+        let outside = !input
+            .pointer
+            .hover_pos()
+            .is_some_and(|pos| rect.contains(pos));
         let key = input
             .events
             .iter()
@@ -262,7 +273,10 @@ mod tests {
     }
 
     fn ids(processes: &[LinkedProcess]) -> Vec<&str> {
-        processes.iter().map(|process| process.id.as_str()).collect()
+        processes
+            .iter()
+            .map(|process| process.id.as_str())
+            .collect()
     }
 
     #[test]
@@ -308,13 +322,30 @@ mod tests {
             ]
         };
 
-        open(&mut app, &published, "001", Direction::Result, "alone", anchor);
+        open(
+            &mut app,
+            &published,
+            "001",
+            Direction::Result,
+            "alone",
+            anchor,
+        );
         assert!(app.menu.linked.is_none());
 
-        open(&mut app, &published, "001", Direction::Result, "out", anchor);
+        open(
+            &mut app,
+            &published,
+            "001",
+            Direction::Result,
+            "out",
+            anchor,
+        );
         frame(&mut app, Vec::new());
         let rect = frame(&mut app, Vec::new()).expect("list area");
-        assert!(rect.top() >= anchor.bottom(), "список закрыл показатель: {rect:?}");
+        assert!(
+            rect.top() >= anchor.bottom(),
+            "список закрыл показатель: {rect:?}"
+        );
 
         // Второй пункт — Процесс 003.
         let item = egui::pos2(rect.center().x, rect.bottom() - rect.height() / 4.0);
@@ -324,7 +355,14 @@ mod tests {
         assert!(app.menu.linked.is_none());
         assert_eq!(app.selected_objects, ["003"]);
 
-        open(&mut app, &published, "001", Direction::Result, "out", anchor);
+        open(
+            &mut app,
+            &published,
+            "001",
+            Direction::Result,
+            "out",
+            anchor,
+        );
         frame(&mut app, Vec::new());
         frame(&mut app, press(egui::pos2(900.0, 700.0), true));
         assert!(app.menu.linked.is_none());

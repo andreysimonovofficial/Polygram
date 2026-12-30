@@ -20,7 +20,7 @@ pub use metric_defs::{
 };
 pub use metric_entries::{
     handle_add_metric_entry, handle_remove_metric_entry, handle_rename_metric_entry,
-    handle_reorder_metric_entry, handle_set_entry_description, handle_set_formula, handle_set_fact,
+    handle_reorder_metric_entry, handle_set_entry_description, handle_set_fact, handle_set_formula,
     handle_set_in_process, handle_set_max, handle_set_required, handle_set_value,
 };
 
@@ -59,7 +59,17 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             description,
             author: _,
             direction,
-        } => handle_add_object(engine, id, name, kind, at, parent, icon, description, direction),
+        } => handle_add_object(
+            engine,
+            id,
+            name,
+            kind,
+            at,
+            parent,
+            icon,
+            description,
+            direction,
+        ),
         Command::RemoveObject { object } => handle_remove_object(engine, &object),
         Command::RenameObject { object, name } => handle_rename_object(engine, &object, name),
         Command::SetObjectParent { object, parent } => {
@@ -82,7 +92,9 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
         Command::RenameMetricDef { metric_def, name } => {
             handle_rename_metric_def(engine, &metric_def, name)
         }
-        Command::SetMetricDefKind { metric_def, kind } => handle_set_metric_def_kind(engine, &metric_def, kind),
+        Command::SetMetricDefKind { metric_def, kind } => {
+            handle_set_metric_def_kind(engine, &metric_def, kind)
+        }
         Command::SetMetricDefUnit { metric_def, unit } => {
             handle_set_metric_def_unit(engine, &metric_def, unit)
         }
@@ -132,7 +144,11 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             entry,
             required,
         } => handle_set_required(engine, &object, &entry, required),
-        Command::SetSupplied { object, entry, value } => metric_entries::handle_set_supplied(engine, &object, &entry, value),
+        Command::SetSupplied {
+            object,
+            entry,
+            value,
+        } => metric_entries::handle_set_supplied(engine, &object, &entry, value),
         Command::SetMax { object, entry, max } => handle_set_max(engine, &object, &entry, max),
         Command::SetFact {
             object,
@@ -150,7 +166,12 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             direction,
             description,
         } => handle_set_entry_description(engine, &object, &entry, direction, description),
-        Command::SetFormula { object, entry, formula, direction } => handle_set_formula(engine, &object, &entry, formula, direction),
+        Command::SetFormula {
+            object,
+            entry,
+            formula,
+            direction,
+        } => handle_set_formula(engine, &object, &entry, formula, direction),
         Command::Connect {
             from_object,
             from_entry,

@@ -233,7 +233,8 @@ impl WorkspaceSnapshot {
             eprintln!("Миграция рабочего пространства: {warning}");
         }
         app.engine = engine;
-        app.history.restore(self.history, app.engine.command_journal().len());
+        app.history
+            .restore(self.history, app.engine.command_journal().len());
         let result_folders = app.runs.restore(self.production);
         app.sources = SourcesState::from_snapshot(self.sources);
         let zoom = if self.camera.zoom.is_finite() {
@@ -322,10 +323,15 @@ impl WorkspaceSnapshot {
                 format!("команда миграции описания №{}: {error}", index + 1)
             })?;
         }
-        let (note_root, note_files) = (std::mem::take(&mut view.sidebar.note_root), std::mem::take(&mut view.sidebar.note_files));
+        let (note_root, note_files) = (
+            std::mem::take(&mut view.sidebar.note_root),
+            std::mem::take(&mut view.sidebar.note_files),
+        );
         let sessions_migrated = app.sidebar.restore(view.sidebar);
         let vault = Vault::new(app.persistence.backups.dir());
-        app.sidebar.notes.load(&note_root, note_files, &app.persistence.path, vault);
+        app.sidebar
+            .notes
+            .load(&note_root, note_files, &app.persistence.path, vault);
         for (id, folder) in result_folders {
             let mut config = app.sidebar.node_config(&id);
             if config.claude.folder.is_empty() && std::path::Path::new(&folder).is_dir() {
@@ -333,7 +339,11 @@ impl WorkspaceSnapshot {
                 app.sidebar.set_node_config(&id, config);
             }
         }
-        let waiting: Vec<String> = self.waiting.iter().map(|request| request.chat_session.clone()).collect();
+        let waiting: Vec<String> = self
+            .waiting
+            .iter()
+            .map(|request| request.chat_session.clone())
+            .collect();
         app.claude.restore_unfinished(self.waiting);
         let sessions_interrupted = app.sidebar.interrupt_running_sessions(&waiting);
         app.log_panel_open = view.log_panel_open;

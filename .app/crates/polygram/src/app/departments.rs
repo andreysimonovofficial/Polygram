@@ -1,5 +1,8 @@
 use crate::app::PolygramApp;
-use polygram_core::{geometry::{Geometry, ObjectGeom}, types::NodeKind};
+use polygram_core::{
+    geometry::{Geometry, ObjectGeom},
+    types::NodeKind,
+};
 
 /// Построить геометрию с учётом текущего перетаскивания, чтобы отделы
 /// растягивались под содержимое «на лету» ещё до подтверждения сервером.
@@ -30,7 +33,8 @@ const DEPT_HEADER_CELLS: i32 = 4;
 /// (перетаскиваемая карточка, чтобы отдел не «захватывал» её на лету).
 pub fn fit_departments_to_children(geometry: &mut Geometry, exclude_id: Option<&str>) {
     use polygram_core::layout::Rect;
-    let mut children: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+    let mut children: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
     for (i, o) in geometry.objects.iter().enumerate() {
         if exclude_id.is_some_and(|e| e == o.id) {
             continue;
@@ -129,17 +133,20 @@ pub fn stretch_department_for_drag(geometry: &mut Geometry, dept_id: &str) {
             max_x = max_x.max(obj.rect.x + obj.rect.w);
             max_y = max_y.max(obj.rect.y + obj.rect.h);
         }
-            let new_x = min_x - 1;
-            let new_y = min_y - DEPT_HEADER_CELLS;
-            let new_w = (max_x + 1) - new_x;
-            let new_h = (max_y + 1) - new_y;
+        let new_x = min_x - 1;
+        let new_y = min_y - DEPT_HEADER_CELLS;
+        let new_w = (max_x + 1) - new_x;
+        let new_h = (max_y + 1) - new_y;
         let new_rect = Rect::new(new_x, new_y, new_w, new_h);
         if new_rect == dept.rect {
             break;
         }
         geometry.objects[dept_idx].rect = new_rect;
         // Переходим к родительскому отделу через поле parent.
-        current = match geometry.objects.iter().find(|o| o.id == current)
+        current = match geometry
+            .objects
+            .iter()
+            .find(|o| o.id == current)
             .and_then(|o| o.parent.clone())
         {
             Some(p) => p,

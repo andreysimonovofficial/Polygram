@@ -13,7 +13,11 @@ pub(crate) fn find_free_cell_in_dept(
     h: i32,
     exclude_id: &str,
 ) -> Option<(i32, i32)> {
-    let dept = app.canvas.objects.iter().find(|o| o.id == dept_id && o.kind == NodeKind::Department)?;
+    let dept = app
+        .canvas
+        .objects
+        .iter()
+        .find(|o| o.id == dept_id && o.kind == NodeKind::Department)?;
     // Внутренняя область отдела: отступ 1 клетка по бокам, шапка занимает верхнюю строку.
     let inner_x0 = dept.rect.x + 1;
     let inner_y0 = dept.rect.y + 2;
@@ -26,9 +30,11 @@ pub(crate) fn find_free_cell_in_dept(
     for y in inner_y0..=inner_y1.saturating_sub(h) {
         for x in inner_x0..=inner_x1.saturating_sub(w) {
             let r = CoreRect::new(x, y, w, h);
-            let free = app.canvas.objects.iter().all(|o| {
-                o.id == exclude_id || o.id == dept_id || !o.rect.overlaps(&r)
-            });
+            let free = app
+                .canvas
+                .objects
+                .iter()
+                .all(|o| o.id == exclude_id || o.id == dept_id || !o.rect.overlaps(&r));
             if free {
                 return Some((x, y));
             }

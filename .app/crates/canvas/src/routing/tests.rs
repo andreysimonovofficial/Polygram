@@ -14,7 +14,10 @@ fn term_y(card: u32, r: Rect, y: f32) -> Terminal {
         card,
         rect: r,
         left: Pt::new(round_away((r.x as f32 + 0.75) * 16.0), round_away(y * 16.0)),
-        right: Pt::new(round_away(((r.x + r.w) as f32 - 0.75) * 16.0), round_away(y * 16.0)),
+        right: Pt::new(
+            round_away(((r.x + r.w) as f32 - 0.75) * 16.0),
+            round_away(y * 16.0),
+        ),
     }
 }
 
@@ -24,7 +27,11 @@ fn term_k(card: u32, r: Rect, k: u32) -> Terminal {
 }
 
 fn cards_of(rects: &[Rect]) -> Vec<(u32, Rect)> {
-    rects.iter().enumerate().map(|(i, r)| (i as u32, *r)).collect()
+    rects
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (i as u32, *r))
+        .collect()
 }
 
 fn seg_hits_open_rect(a: Pt, b: Pt, o: &obstacles::Obstacle) -> bool {
@@ -37,8 +44,18 @@ fn seg_hits_open_rect(a: Pt, b: Pt, o: &obstacles::Obstacle) -> bool {
 }
 
 fn segs_touch(a0: Pt, a1: Pt, b0: Pt, b1: Pt) -> bool {
-    let (ax0, ax1, ay0, ay1) = (a0.x.min(a1.x), a0.x.max(a1.x), a0.y.min(a1.y), a0.y.max(a1.y));
-    let (bx0, bx1, by0, by1) = (b0.x.min(b1.x), b0.x.max(b1.x), b0.y.min(b1.y), b0.y.max(b1.y));
+    let (ax0, ax1, ay0, ay1) = (
+        a0.x.min(a1.x),
+        a0.x.max(a1.x),
+        a0.y.min(a1.y),
+        a0.y.max(a1.y),
+    );
+    let (bx0, bx1, by0, by1) = (
+        b0.x.min(b1.x),
+        b0.x.max(b1.x),
+        b0.y.min(b1.y),
+        b0.y.max(b1.y),
+    );
     ax0 <= bx1 && bx0 <= ax1 && ay0 <= by1 && by0 <= ay1
 }
 
@@ -65,7 +82,10 @@ fn check_route(r: &Route, src: &Terminal, dst: &Terminal, cards: &[(u32, Rect)])
     // Нет самокасаний между несмежными отрезками.
     for i in 0..n - 1 {
         for j in i + 2..n - 1 {
-            assert!(!segs_touch(p[i], p[i + 1], p[j], p[j + 1]), "самокасание {i}/{j}");
+            assert!(
+                !segs_touch(p[i], p[i + 1], p[j], p[j + 1]),
+                "самокасание {i}/{j}"
+            );
         }
     }
     if r.quality == Quality::Fallback {
@@ -104,7 +124,11 @@ fn check_route(r: &Route, src: &Terminal, dst: &Terminal, cards: &[(u32, Rect)])
             if first_or_last && matches!(o.own, Own::Src | Own::Dst) {
                 continue;
             }
-            assert!(!seg_hits_open_rect(p[i], p[i + 1], o), "отрезок {i} задевает карточку {:?}", o);
+            assert!(
+                !seg_hits_open_rect(p[i], p[i + 1], o),
+                "отрезок {i} задевает карточку {:?}",
+                o
+            );
         }
     }
 }
@@ -147,7 +171,11 @@ fn straight_line() {
 
 #[test]
 fn detour_around_wall() {
-    let (a, b, w) = (Rect::new(0, 0, 10, 10), Rect::new(40, 0, 10, 10), Rect::new(20, -4, 6, 18));
+    let (a, b, w) = (
+        Rect::new(0, 0, 10, 10),
+        Rect::new(40, 0, 10, 10),
+        Rect::new(20, -4, 6, 18),
+    );
     let (s, d) = (term_y(0, a, 4.5), term_y(1, b, 4.5));
     let cards = cards_of(&[a, b, w]);
     let r = route(&cards, &s, &d);
@@ -192,7 +220,11 @@ fn boxed_in_falls_back() {
 
 #[test]
 fn deterministic() {
-    let (a, b, w) = (Rect::new(0, 0, 30, 30), Rect::new(33, 40, 30, 30), Rect::new(10, 31, 12, 8));
+    let (a, b, w) = (
+        Rect::new(0, 0, 30, 30),
+        Rect::new(33, 40, 30, 30),
+        Rect::new(10, 31, 12, 8),
+    );
     let (s, d) = (term_k(0, a, 1), term_k(1, b, 2));
     let cards = cards_of(&[a, b, w]);
     assert_eq!(route(&cards, &s, &d), route(&cards, &s, &d));
@@ -203,7 +235,10 @@ fn deterministic() {
 struct Lcg(u64);
 impl Lcg {
     fn next(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 33) as u32
     }
     fn range(&mut self, lo: i32, hi: i32) -> i32 {
@@ -233,7 +268,12 @@ fn scene(
         let mut tries = 0;
         while rects.len() < n && tries < 400 {
             tries += 1;
-            let r = Rect::new(rng.range(0, area.0), rng.range(0, area.1), rng.range(w.0, w.1), rng.range(h.0, h.1));
+            let r = Rect::new(
+                rng.range(0, area.0),
+                rng.range(0, area.1),
+                rng.range(w.0, w.1),
+                rng.range(h.0, h.1),
+            );
             if rects.iter().all(|o| !o.overlaps(&r)) {
                 rects.push(r);
             }
@@ -279,7 +319,11 @@ fn compressed_grid_matches_dense_grid() {
                     assert_eq!(cost_len(a.cost), cost_len(b.cost), "длина");
                     assert_eq!(cost_bends(a.cost), cost_bends(b.cost), "колена");
                 }
-                (a, b) => panic!("расхождение существования пути: {:?} / {:?}", a.is_some(), b.is_some()),
+                (a, b) => panic!(
+                    "расхождение существования пути: {:?} / {:?}",
+                    a.is_some(),
+                    b.is_some()
+                ),
             }
         }
     }
@@ -307,10 +351,17 @@ fn crowded_scenes_requirements_and_dense_match() {
                     assert_eq!(cost_len(a.cost), cost_len(b.cost), "длина");
                     assert_eq!(cost_bends(a.cost), cost_bends(b.cost), "колена");
                 }
-                (a, b) => panic!("расхождение существования пути: {:?} / {:?}", a.is_some(), b.is_some()),
+                (a, b) => panic!(
+                    "расхождение существования пути: {:?} / {:?}",
+                    a.is_some(),
+                    b.is_some()
+                ),
             }
         }
     }
-    println!("качество Чисто/Впритык/Коротко/Запасной = {:?}, сверок = {}", by_quality, searched);
+    println!(
+        "качество Чисто/Впритык/Коротко/Запасной = {:?}, сверок = {}",
+        by_quality, searched
+    );
     assert!(by_quality[0] > 0 && searched > 100);
 }

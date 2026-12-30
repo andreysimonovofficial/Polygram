@@ -207,14 +207,12 @@ fn request_fact_is_read_only_and_requires_linked_supply() {
 
     assert_eq!(engine.values().status[request], StatusCode::Expected);
 
-    assert!(
-        engine
-            .apply(
-                Scope::Root,
-                set_value("consumer", "output", MetricValue::Number(6.0)),
-            )
-            .is_err()
-    );
+    assert!(engine
+        .apply(
+            Scope::Root,
+            set_value("consumer", "output", MetricValue::Number(6.0)),
+        )
+        .is_err());
     assert_eq!(engine.values().status[request], StatusCode::Expected);
     assert_eq!(engine.values().supplied[request], MetricValue::Number(0.0));
 
@@ -294,14 +292,12 @@ fn linked_supply_is_full_and_request_never_becomes_surplus() {
     assert_eq!(engine.values().status[request], StatusCode::Expected);
     assert_eq!(engine.values().supplied[request], MetricValue::Number(6.0));
 
-    assert!(
-        engine
-            .apply(
-                Scope::Root,
-                set_value("consumer", "output", MetricValue::Number(7.0)),
-            )
-            .is_err()
-    );
+    assert!(engine
+        .apply(
+            Scope::Root,
+            set_value("consumer", "output", MetricValue::Number(7.0)),
+        )
+        .is_err());
     assert_eq!(engine.values().supplied[request], MetricValue::Number(6.0));
 
     apply(
@@ -706,30 +702,26 @@ fn description_commands_validate_target_without_journaling_errors() {
         )
         .unwrap();
     let journal_len = engine.command_journal().len();
-    assert!(
-        engine
-            .apply(
-                Scope::Root,
-                Command::SetEntryDescription {
-                    object: "process".to_owned(),
-                    entry: "shared".to_owned(),
-                    direction: Direction::Request,
-                    description: "Не та сторона".to_owned(),
-                }
-            )
-            .is_err()
-    );
-    assert!(
-        engine
-            .apply(
-                Scope::Root,
-                Command::SetObjectDescription {
-                    object: "shared".to_owned(),
-                    description: "Не объектная запись".to_owned(),
-                }
-            )
-            .is_err()
-    );
+    assert!(engine
+        .apply(
+            Scope::Root,
+            Command::SetEntryDescription {
+                object: "process".to_owned(),
+                entry: "shared".to_owned(),
+                direction: Direction::Request,
+                description: "Не та сторона".to_owned(),
+            }
+        )
+        .is_err());
+    assert!(engine
+        .apply(
+            Scope::Root,
+            Command::SetObjectDescription {
+                object: "shared".to_owned(),
+                description: "Не объектная запись".to_owned(),
+            }
+        )
+        .is_err());
     assert_eq!(engine.command_journal().len(), journal_len);
     let (_, entry_ix) = engine
         .find_entry_in_direction("process", "shared", Direction::Result)
@@ -778,12 +770,21 @@ fn a_renamed_metric_connects_but_another_kind_or_unit_does_not() {
         )
         .unwrap();
 
-    for (id, kind, unit) in [("money", MetricKind::Number, "$"), ("words", MetricKind::Text, "")] {
+    for (id, kind, unit) in [
+        ("money", MetricKind::Number, "$"),
+        ("words", MetricKind::Text, ""),
+    ] {
         engine
             .apply_batch(
                 Scope::Root,
                 vec![
-                    Command::AddMetricDef { id: Some(id.to_owned()), name: id.to_owned(), kind, unit: unit.to_owned(), api: None },
+                    Command::AddMetricDef {
+                        id: Some(id.to_owned()),
+                        name: id.to_owned(),
+                        kind,
+                        unit: unit.to_owned(),
+                        api: None,
+                    },
                     Command::AddMetricEntry {
                         object: "consumer".to_owned(),
                         dir: Direction::Request,
@@ -811,7 +812,10 @@ fn a_renamed_metric_connects_but_another_kind_or_unit_does_not() {
             },
         )
     };
-    assert!(connect("money").is_err(), "штуки не складываются с долларами");
+    assert!(
+        connect("money").is_err(),
+        "штуки не складываются с долларами"
+    );
     assert!(connect("words").is_err());
     connect("another_name").unwrap();
     assert_eq!(engine.hierarchy().live_edges().count(), 1);
@@ -924,20 +928,18 @@ fn metrics_cannot_be_added_to_department() {
             ],
         )
         .unwrap();
-    assert!(
-        engine
-            .apply(
-                Scope::Root,
-                add_metric(
-                    "department",
-                    Direction::Request,
-                    "output",
-                    MetricValue::Null,
-                    MetricValue::Number(1.0),
-                )
+    assert!(engine
+        .apply(
+            Scope::Root,
+            add_metric(
+                "department",
+                Direction::Request,
+                "output",
+                MetricValue::Null,
+                MetricValue::Number(1.0),
             )
-            .is_err()
-    );
+        )
+        .is_err());
 }
 
 #[test]
@@ -1078,7 +1080,10 @@ fn metrics_of_removed_kinds_open_as_numbers_without_losing_values() {
     let read = |json: &str| serde_json::from_str::<MetricValue>(json).unwrap();
     assert_eq!(read(r#"{"kind":"Money","value":1250}"#), Number(1250.0));
     assert_eq!(read(r#"{"kind":"Money","value":-3}"#), Number(-3.0));
-    assert_eq!(read(r#"{"kind":"Number","value":19.99}"#).to_string(), "19,99");
+    assert_eq!(
+        read(r#"{"kind":"Number","value":19.99}"#).to_string(),
+        "19,99"
+    );
     assert_eq!(Number(0.1 + 0.2).to_string(), "0,3");
     assert_eq!(Number(-0.0).to_string(), "0");
 }

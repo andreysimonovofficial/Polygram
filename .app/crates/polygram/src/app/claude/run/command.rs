@@ -5,7 +5,11 @@ use super::*;
 /// Правило, которое открывает агенту ровно этот файл или папку: `C:\\План.docx` → `Read(//c/План.docx)`.
 pub(super) fn read_rule(path: &str) -> Option<String> {
     let (disk, rest) = path.split_once(":\\")?;
-    let disk = disk.chars().next().filter(|sign| disk.len() == 1 && sign.is_ascii_alphabetic())?.to_ascii_lowercase();
+    let disk = disk
+        .chars()
+        .next()
+        .filter(|sign| disk.len() == 1 && sign.is_ascii_alphabetic())?
+        .to_ascii_lowercase();
     let mut name = String::new();
     for sign in rest.replace('\\', "/").trim_end_matches('/').chars() {
         if "[]()*?!".contains(sign) {
@@ -31,7 +35,11 @@ pub(in super::super) fn arguments(request: &Request, start: &Start, rules: &Path
         "--permission-prompts",
         "none",
         "--permission-mode",
-        if request.autopilot { "bypassPermissions" } else { request.access.mode() },
+        if request.autopilot {
+            "bypassPermissions"
+        } else {
+            request.access.mode()
+        },
         // Описание узла меняется, поэтому прежний системный текст не повторяется.
         "--system-prompt-snapshot",
         "off",
@@ -44,17 +52,41 @@ pub(in super::super) fn arguments(request: &Request, start: &Start, rules: &Path
     .to_vec();
     arguments.push(rules.to_string_lossy().into_owned());
     let helper = request.target_id == AGENT_ROOT_ID;
-    let access = if helper { "helper" } else if request.autopilot { "autopilot" } else { request.access.code() };
+    let access = if helper {
+        "helper"
+    } else if request.autopilot {
+        "autopilot"
+    } else {
+        request.access.code()
+    };
     let mut check = vec!["--ask-first".to_owned(), access.to_owned()];
     if let Some(decision) = &request.decision {
-        check.extend([decision.step.clone(), if decision.allow { "allow" } else { "deny" }.to_owned()]);
+        check.extend([
+            decision.step.clone(),
+            if decision.allow { "allow" } else { "deny" }.to_owned(),
+        ]);
     }
-    let hook = json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
+    let hook =
+        json!({ "type": "command", "command": agent::bridge_path(), "args": check, "timeout": 60 });
     let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell|Monitor|Read|Grep|NotebookRead|WebFetch|WebSearch|Agent|Task|mcp__.*", "hooks": [hook] }] });
-    let mut skills: serde_json::Map<_, _> = NAME_ONLY.iter().map(|name| ((*name).to_owned(), json!("name-only"))).collect();
-    skills.extend(request.skills_off.iter().map(|name| (name.clone(), json!("off"))));
-    let readable: Vec<String> = std::iter::once(SHARED_RESULTS.to_owned()).chain(request.attached.iter().filter_map(|path| read_rule(path))).collect();
-    arguments.extend(["--settings".to_owned(), json!({ "hooks": hooks, "permissions": { "allow": readable }, "skillOverrides": skills }).to_string()]);
+    let mut skills: serde_json::Map<_, _> = NAME_ONLY
+        .iter()
+        .map(|name| ((*name).to_owned(), json!("name-only")))
+        .collect();
+    skills.extend(
+        request
+            .skills_off
+            .iter()
+            .map(|name| (name.clone(), json!("off"))),
+    );
+    let readable: Vec<String> = std::iter::once(SHARED_RESULTS.to_owned())
+        .chain(request.attached.iter().filter_map(|path| read_rule(path)))
+        .collect();
+    arguments.extend([
+        "--settings".to_owned(),
+        json!({ "hooks": hooks, "permissions": { "allow": readable }, "skillOverrides": skills })
+            .to_string(),
+    ]);
     if let Some(budget) = request.budget {
         arguments.extend(["--max-budget-usd".to_owned(), argument(budget)]);
     }
@@ -89,7 +121,11 @@ pub(in super::super) fn arguments(request: &Request, start: &Start, rules: &Path
     }
     if helper {
         // Помощник Поли сам никому не пишет: его ответ вернётся к ней.
-        denied.extend(["mcp__polygram__send_message", "mcp__polygram__remember", "mcp__polygram__save_skill"]);
+        denied.extend([
+            "mcp__polygram__send_message",
+            "mcp__polygram__remember",
+            "mcp__polygram__save_skill",
+        ]);
         arguments.extend(["--allowedTools".to_owned(), "WebSearch".to_owned()]);
     }
     if request.alone {

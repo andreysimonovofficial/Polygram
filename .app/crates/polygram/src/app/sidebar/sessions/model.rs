@@ -33,7 +33,9 @@ pub enum SessionInitiator {
         name: String,
     },
     /// Отдел сам выполняет свой Процесс; какой именно, хранит `source`.
-    Work { name: String },
+    Work {
+        name: String,
+    },
     /// Сложное дело, которое Поли отдала своему помощнику на Claude; из какого разговора, хранит `source`.
     Helper,
     /// Служебные уведомления вне цикла.
@@ -140,7 +142,9 @@ impl ChatSession {
 
     /// Сессия Процесса, которую Отдел выполняет сам.
     pub fn own_work(&self) -> Option<&SessionLink> {
-        self.source.as_ref().filter(|_| matches!(self.initiator, SessionInitiator::Work { .. }))
+        self.source
+            .as_ref()
+            .filter(|_| matches!(self.initiator, SessionInitiator::Work { .. }))
     }
 
     /// Поручение помощнику Поли: лежит в её чате отдельно от разговора с человеком.

@@ -8,18 +8,18 @@ use polygram_core::{Command, Direction, EntryIx, MetricKind, MetricValue, NodeKi
 
 use serde_json::{json, Value as JsonValue};
 
+use super::result_card::{CardLine, CardState, ResultCard};
 use super::{
     model::{AGENT_ROOT_ID, USER_ROOT_ID},
     sessions::{now_label, SessionStatus, ANSWER},
     state::{ChatWidget, MessageRole, SidebarMessage},
     style,
 };
-use super::result_card::{CardLine, CardState, ResultCard};
 use crate::app::acceptance::NO_EVIDENCE;
 use crate::app::conversation::Marker;
 use crate::app::id::unique_id;
-use crate::app::mcp::commands::OUTSIDE;
 use crate::app::interaction::metric::{parse_metric_value, value_row::render_value_row};
+use crate::app::mcp::commands::OUTSIDE;
 use crate::app::node_agents::{entry_owner, transferable_widgets};
 use crate::app::{persistence, PolygramApp};
 
@@ -28,7 +28,8 @@ use acceptance::*;
 mod window;
 pub(super) use window::*;
 
-pub(crate) const NO_RESULT: &str = "В «Результате» процесса нет показателя. Сначала человек указывает, что должно получиться.";
+pub(crate) const NO_RESULT: &str =
+    "В «Результате» процесса нет показателя. Сначала человек указывает, что должно получиться.";
 
 /// Окно значений для одного сообщения. Пустые строки показатели не меняют.
 #[derive(Clone, Debug)]
@@ -108,7 +109,9 @@ impl ResultMetric {
         if input.is_empty() {
             return Err("Введите значение".to_owned());
         }
-        let (replaces, input) = input.strip_prefix('=').map_or((false, input), |rest| (true, rest.trim()));
+        let (replaces, input) = input
+            .strip_prefix('=')
+            .map_or((false, input), |rest| (true, rest.trim()));
         let grows = !replaces && (self.kind == MetricKind::Number || input.starts_with(['+', '-']));
         let parsed = if self.adds() {
             let number = input.trim_start_matches('+').replace(',', ".");
@@ -135,7 +138,10 @@ impl ResultMetric {
 impl PolygramApp {
     /// Без показателя в «Результате» отмечать нечего и работать не над чем.
     pub(crate) fn has_result(&self, process_id: &str) -> bool {
-        self.canvas.objects.iter().any(|object| object.id == process_id && !object.results.is_empty())
+        self.canvas
+            .objects
+            .iter()
+            .any(|object| object.id == process_id && !object.results.is_empty())
     }
 
     pub(crate) fn open_result_report(&mut self, process_id: &str, message_index: usize) {
@@ -177,7 +183,10 @@ impl PolygramApp {
         let process_id = text("object_id").ok_or("Укажите object_id Процесса")?;
         let parent = |id: &str| {
             let objects = &self.canvas.objects;
-            objects.iter().find(|object| object.id == id).and_then(|object| object.parent.clone())
+            objects
+                .iter()
+                .find(|object| object.id == id)
+                .and_then(|object| object.parent.clone())
         };
         if !self
             .canvas
@@ -200,7 +209,10 @@ impl PolygramApp {
                     .take(self.canvas.objects.len() + 1)
                     .any(|above| above == id);
                 if !allowed {
-                    return Err("Результат отмечает сам Процесс, Отдел над ним, Поли или пользователь.".to_owned());
+                    return Err(
+                        "Результат отмечает сам Процесс, Отдел над ним, Поли или пользователь."
+                            .to_owned(),
+                    );
                 }
                 let object = self.canvas.objects.iter().find(|object| object.id == id);
                 object.map_or_else(|| id.to_owned(), |object| format!("«{}»", object.name))
@@ -209,8 +221,16 @@ impl PolygramApp {
 
         let metrics = self.result_metrics(process_id);
         let mut values = BTreeMap::new();
-        for item in params.get("values").and_then(JsonValue::as_array).into_iter().flatten() {
-            let entry = item.get("entry_id").and_then(JsonValue::as_str).unwrap_or_default();
+        for item in params
+            .get("values")
+            .and_then(JsonValue::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let entry = item
+                .get("entry_id")
+                .and_then(JsonValue::as_str)
+                .unwrap_or_default();
             let metric = metrics
                 .iter()
                 .find(|metric| metric.id == entry)
@@ -244,22 +264,44 @@ impl PolygramApp {
         let session = text("source_session").filter(|id| !id.is_empty());
         // Отдел сдаёт Процесс, который выполняет сам: результатом станет ответ, который он сейчас пишет.
         let handed = source.and_then(|source| {
-            let id = session.map(str::to_owned).or_else(|| self.sidebar.running_request_session(source))?;
-            let session = self.sidebar.session(source, &id).filter(|session| session.status.is_open())?;
-            session.own_work().filter(|link| link.target_id == process_id).map(|link| link.session_id.clone())
+            let id = session
+                .map(str::to_owned)
+                .or_else(|| self.sidebar.running_request_session(source))?;
+            let session = self
+                .sidebar
+                .session(source, &id)
+                .filter(|session| session.status.is_open())?;
+            session
+                .own_work()
+                .filter(|link| link.target_id == process_id)
+                .map(|link| link.session_id.clone())
         });
         if let Some(session_id) = &handed {
             self.sidebar.reopen_session(process_id, session_id);
         }
         let by_worker = handed.is_some() || source == Some(process_id);
-        let own = session.filter(|id| source == Some(process_id) && self.sidebar.session(process_id, id).is_some());
-        if let Some(session_id) = handed.or_else(|| own.map(str::to_owned)).or_else(|| self.sidebar.running_request_session(process_id)) {
+        let own = session.filter(|id| {
+            source == Some(process_id) && self.sidebar.session(process_id, id).is_some()
+        });
+        if let Some(session_id) = handed
+            .or_else(|| own.map(str::to_owned))
+            .or_else(|| self.sidebar.running_request_session(process_id))
+        {
             if source.is_none() {
-                return Err("Процесс сейчас отвечает. Укажите source_id того, кто отмечает результат.".to_owned());
+                return Err(
+                    "Процесс сейчас отвечает. Укажите source_id того, кто отмечает результат."
+                        .to_owned(),
+                );
             }
             if by_worker {
-                self.sidebar.pending_results.retain(|pending| pending.session_id != session_id);
-                self.sidebar.pending_results.push(PendingResult { session_id, by, report });
+                self.sidebar
+                    .pending_results
+                    .retain(|pending| pending.session_id != session_id);
+                self.sidebar.pending_results.push(PendingResult {
+                    session_id,
+                    by,
+                    report,
+                });
                 return Ok(json!({
                     "object_id": process_id,
                     "marked": false,
@@ -278,19 +320,31 @@ impl PolygramApp {
             Outcome::Waiting => "Результат сдан и ждёт, пока человек нажмёт «Принять» в чате Процесса. До этого показатели не меняются. Второй раз не отмечай.",
             Outcome::NoProof => NO_EVIDENCE,
         };
-        Ok(json!({ "object_id": process_id, "marked": outcome == Outcome::Accepted, "pending": outcome != Outcome::Accepted, "message": message }))
+        Ok(
+            json!({ "object_id": process_id, "marked": outcome == Outcome::Accepted, "pending": outcome != Outcome::Accepted, "message": message }),
+        )
     }
 
     /// Отдел отмечает тот ответ, который вернулся в его сессию, а не самый свежий в чате Процесса.
-    fn returned_answer(&self, source: Option<&str>, session: Option<&str>, process_id: &str) -> Option<usize> {
+    fn returned_answer(
+        &self,
+        source: Option<&str>,
+        session: Option<&str>,
+        process_id: &str,
+    ) -> Option<usize> {
         let received = self.sidebar.chats.get(source?)?.iter().rfind(|message| {
             message.source_id.as_deref() == Some(process_id)
                 && message.session_id.as_deref() == session
-                && message.event_id.as_deref().is_some_and(|id| id.starts_with(ANSWER))
+                && message
+                    .event_id
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with(ANSWER))
         })?;
         let original = received.event_id.as_deref()?.strip_prefix(ANSWER)?;
         let messages = self.sidebar.chats.get(process_id)?;
-        messages.iter().rposition(|message| message.event_id.as_deref() == Some(original))
+        messages
+            .iter()
+            .rposition(|message| message.event_id.as_deref() == Some(original))
     }
 
     /// Последний ответ исполнителя; ответ, закончившийся ошибкой, результатом не бывает.
@@ -337,7 +391,13 @@ impl PolygramApp {
                     Ok(_) => {}
                     Err(error) => {
                         let text = format!("Результат не отмечен: {error}");
-                        self.sidebar.append_to_session(&process_id, &pending.session_id, text, unique_id("result-error"), Vec::new());
+                        self.sidebar.append_to_session(
+                            &process_id,
+                            &pending.session_id,
+                            text,
+                            unique_id("result-error"),
+                            Vec::new(),
+                        );
                     }
                 }
             }
@@ -354,13 +414,32 @@ impl PolygramApp {
     }
 
     fn write_proof_question(&mut self, process_id: &str, session_id: &str) -> bool {
-        let asked = self.sidebar.chats.get(process_id).into_iter().flatten().any(|message| {
-            message.session_id.as_deref() == Some(session_id) && message.event_id.as_deref().is_some_and(|id| id.starts_with(PROOF))
-        });
-        if asked || self.sidebar.node_entity(process_id).is_person() || self.is_object_paused(process_id) {
+        let asked = self
+            .sidebar
+            .chats
+            .get(process_id)
+            .into_iter()
+            .flatten()
+            .any(|message| {
+                message.session_id.as_deref() == Some(session_id)
+                    && message
+                        .event_id
+                        .as_deref()
+                        .is_some_and(|id| id.starts_with(PROOF))
+            });
+        if asked
+            || self.sidebar.node_entity(process_id).is_person()
+            || self.is_object_paused(process_id)
+        {
             return false;
         }
-        self.sidebar.ask_in_session(process_id, session_id, AGENT_ROOT_ID, ASK_PROOF.to_owned(), unique_id(PROOF));
+        self.sidebar.ask_in_session(
+            process_id,
+            session_id,
+            AGENT_ROOT_ID,
+            ASK_PROOF.to_owned(),
+            unique_id(PROOF),
+        );
         self.sidebar.reopen_session(process_id, session_id);
         true
     }
@@ -368,7 +447,6 @@ impl PolygramApp {
     fn result_message(&mut self, process_id: &str, index: usize) -> Option<&mut SidebarMessage> {
         self.sidebar.chats.get_mut(process_id)?.get_mut(index)
     }
-
 }
 
 #[cfg(test)]
@@ -458,38 +536,73 @@ pub(crate) mod tests {
         let mut report = app.sidebar.result_report.clone().expect("window is open");
         let set = |report: &mut ResultReport, leads: &str, revenue: &str| {
             report.values.insert("лиды".to_owned(), leads.to_owned());
-            report.values.insert("выручка".to_owned(), revenue.to_owned());
+            report
+                .values
+                .insert("выручка".to_owned(), revenue.to_owned());
         };
         let facts = |app: &PolygramApp| {
             let metrics = app.result_metrics("205");
-            metrics.into_iter().map(|metric| metric.fact).collect::<Vec<_>>()
+            metrics
+                .into_iter()
+                .map(|metric| metric.fact)
+                .collect::<Vec<_>>()
         };
 
-        assert!(app.apply_result_report(&report, None, Marker::Person).is_err());
+        assert!(app
+            .apply_result_report(&report, None, Marker::Person)
+            .is_err());
         // Ошибка во второй строке не даёт измениться и первой.
         set(&mut report, "+2", "много");
-        assert!(app.apply_result_report(&report, None, Marker::Person).is_err());
-        assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Number(100.0)]);
+        assert!(app
+            .apply_result_report(&report, None, Marker::Person)
+            .is_err());
+        assert_eq!(
+            facts(&app),
+            [MetricValue::Number(3.0), MetricValue::Number(100.0)]
+        );
         assert!(!app.sidebar.chats.contains_key("206"));
 
         set(&mut report, "2", "=250");
         // Без доказательства не засчитывается и отметка человека: карточка просит его приложить.
-        assert_eq!(app.apply_result_report(&report, None, Marker::Person), Ok(Outcome::NoProof));
-        assert_eq!(facts(&app), [MetricValue::Number(3.0), MetricValue::Number(100.0)]);
+        assert_eq!(
+            app.apply_result_report(&report, None, Marker::Person),
+            Ok(Outcome::NoProof)
+        );
+        assert_eq!(
+            facts(&app),
+            [MetricValue::Number(3.0), MetricValue::Number(100.0)]
+        );
         assert_eq!(app.sidebar.open_cards("205").count(), 1);
-        app.attach_proof("205", 0, Proof::Link("https://polygram.id/leads".to_owned())).expect("attach proof");
+        app.attach_proof(
+            "205",
+            0,
+            Proof::Link("https://polygram.id/leads".to_owned()),
+        )
+        .expect("attach proof");
         assert_eq!(app.sidebar.open_cards("205").count(), 0);
-        assert_eq!(facts(&app), [MetricValue::Number(5.0), MetricValue::Number(250.0)]);
+        assert_eq!(
+            facts(&app),
+            [MetricValue::Number(5.0), MetricValue::Number(250.0)]
+        );
         let status = |widgets: &[ChatWidget], change: &str| {
-            widgets
-                .iter()
-                .any(|widget| matches!(widget, ChatWidget::Status { text } if text.contains(change)))
+            widgets.iter().any(
+                |widget| matches!(widget, ChatWidget::Status { text } if text.contains(change)),
+            )
         };
         assert!(status(&app.sidebar.chats["205"][0].widgets, "3 → 5"));
-        assert!(status(&app.sidebar.chats["205"][0].widgets, "100 $ → 250 $"));
+        assert!(status(
+            &app.sidebar.chats["205"][0].widgets,
+            "100 $ → 250 $"
+        ));
         let received = &app.sidebar.chats["206"][0];
-        assert_eq!(received.text, "Нашлись два клиента\n\nПриложено: https://polygram.id/leads");
-        assert!(received.result.is_none(), "карточка остаётся у того, кто сдал");
+        assert_eq!(
+            received.text,
+            "Нашлись два клиента\n\nПриложено: https://polygram.id/leads"
+        );
+        assert!(
+            received.result.is_none(),
+            "карточка остаётся у того, кто сдал"
+        );
         assert_eq!(received.source_id.as_deref(), Some("205"));
         assert!(status(&received.widgets, "3 → 5"));
         assert!(!status(&received.widgets, "Выручка"));
@@ -498,8 +611,12 @@ pub(crate) mod tests {
 
         // Пустая строка оставляет показатель прежним.
         set(&mut report, "=4", " ");
-        app.apply_result_report(&report, None, Marker::Person).expect("replace fact");
-        assert_eq!(facts(&app), [MetricValue::Number(4.0), MetricValue::Number(250.0)]);
+        app.apply_result_report(&report, None, Marker::Person)
+            .expect("replace fact");
+        assert_eq!(
+            facts(&app),
+            [MetricValue::Number(4.0), MetricValue::Number(250.0)]
+        );
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove report directory");
     }
@@ -541,15 +658,26 @@ pub(crate) mod tests {
         let refused = mark(&mut app, "agent-poly", "+1").unwrap_err();
         assert!(refused.contains("Нет доказательства"), "{refused}");
         assert_eq!(fact(&app), MetricValue::Number(3.0));
-        app.sidebar.chats.get_mut("205").unwrap()[0].text.push_str(": https://polygram.id/leads");
+        app.sidebar.chats.get_mut("205").unwrap()[0]
+            .text
+            .push_str(": https://polygram.id/leads");
         let user = app.user_shown();
         assert_eq!(mark(&mut app, "agent-poly", "+1").unwrap()["pending"], true);
-        assert_eq!(fact(&app), MetricValue::Number(3.0), "без автопилота результат ждёт человека");
+        assert_eq!(
+            fact(&app),
+            MetricValue::Number(3.0),
+            "без автопилота результат ждёт человека"
+        );
         assert!(app.sidebar.waits_for_me("205"));
         let card = app.sidebar.chats["205"].len() - 1;
         app.accept_result("205", card, &user).unwrap();
-        assert!(app.accept_result("205", card, &user).is_err(), "второй раз не принимается");
-        assert!(mark(&mut app, "agent-poly", "+1").unwrap_err().contains("уже принят"));
+        assert!(
+            app.accept_result("205", card, &user).is_err(),
+            "второй раз не принимается"
+        );
+        assert!(mark(&mut app, "agent-poly", "+1")
+            .unwrap_err()
+            .contains("уже принят"));
         assert_eq!(fact(&app), MetricValue::Number(4.0));
         let marked = app.sidebar.chats["205"].last().unwrap();
         assert!(marked.widgets.contains(&ChatWidget::Status {
@@ -557,7 +685,12 @@ pub(crate) mod tests {
         }));
 
         // Свой ответ исполнитель отмечает до конца работы, поэтому отметка ждёт ответа.
-        app.sidebar.append_message_once("205", MessageRole::User, "Ещё".to_owned(), "more".to_owned());
+        app.sidebar.append_message_once(
+            "205",
+            MessageRole::User,
+            "Ещё".to_owned(),
+            "more".to_owned(),
+        );
         let session = app.sidebar.session_of_event("205", "more").unwrap();
         app.sidebar.bind_cycle("205", &session, "cycle");
         assert_eq!(mark(&mut app, "205", "+5").unwrap()["pending"], true);
@@ -576,34 +709,58 @@ pub(crate) mod tests {
         app.tick_results();
         assert_eq!(fact(&app), MetricValue::Number(4.0));
         // Пока работа ждала, число изменилось: сданное прибавляется к нынешнему.
-        app.apply_cmd(Command::SetValue { object: "205".to_owned(), entry: "лиды".to_owned(), value: MetricValue::Number(5.0) });
+        app.apply_cmd(Command::SetValue {
+            object: "205".to_owned(),
+            entry: "лиды".to_owned(),
+            value: MetricValue::Number(5.0),
+        });
         // Включённый автопилот принимает и то, что уже ждало.
         app.set_autopilot("agent-poly", true);
         assert_eq!(fact(&app), MetricValue::Number(10.0));
         let marked = app.sidebar.chats["205"].last().unwrap();
         assert!(marked.text.starts_with("Готово"));
-        let status = |app: &PolygramApp| match &app.sidebar.chats["205"].last().unwrap().widgets[0] {
+        let status = |app: &PolygramApp| match &app.sidebar.chats["205"].last().unwrap().widgets[0]
+        {
             ChatWidget::Status { text } => text.clone(),
             other => panic!("{other:?}"),
         };
         assert!(status(&app).contains("принял Поли на автопилоте"));
         let origin = app.history.origin("205", "лиды").unwrap();
-        assert_eq!((origin.who.as_str(), origin.basis.as_str()), ("«Процесс 205»", "https://polygram.id/done"));
+        assert_eq!(
+            (origin.who.as_str(), origin.basis.as_str()),
+            ("«Процесс 205»", "https://polygram.id/done")
+        );
 
         // Поли на автопилоте принимает работу сама, Отдел на автопилоте ближе и принимает раньше неё.
-        assert_eq!(app.accepts_alone("205").as_deref(), Some("Поли на автопилоте"));
-        app.apply_cmd(Command::SetObjectParent { object: "205".to_owned(), parent: Some("300".to_owned()) });
+        assert_eq!(
+            app.accepts_alone("205").as_deref(),
+            Some("Поли на автопилоте")
+        );
+        app.apply_cmd(Command::SetObjectParent {
+            object: "205".to_owned(),
+            parent: Some("300".to_owned()),
+        });
         let mut config = app.sidebar.node_config("300");
         (config.claude.enabled, config.claude.autopilot) = (true, true);
         app.sidebar.set_node_config("300", config);
-        assert_eq!(app.accepts_alone("205").as_deref(), Some("Отдел «Отдел» на автопилоте"));
+        assert_eq!(
+            app.accepts_alone("205").as_deref(),
+            Some("Отдел «Отдел» на автопилоте")
+        );
         // Отдел видит число своего Процесса вместе с тем, кто, когда и на чём его основал.
         let department = crate::app::sidebar::model::SidebarTarget {
-            id: "300".to_owned(), kind: crate::app::sidebar::model::SidebarTargetKind::Department, name: "Отдел".to_owned(),
-            description: String::new(), icon: egui_lucide::Lucide::Bot, has_result: false,
+            id: "300".to_owned(),
+            kind: crate::app::sidebar::model::SidebarTargetKind::Department,
+            name: "Отдел".to_owned(),
+            description: String::new(),
+            icon: egui_lucide::Lucide::Bot,
+            has_result: false,
         };
         let state = app.node_state(&department, None);
-        assert!(state.contains("доказательство: https://polygram.id/done"), "{state}");
+        assert!(
+            state.contains("доказательство: https://polygram.id/done"),
+            "{state}"
+        );
         assert!(state.contains("источник и дата неизвестны"), "{state}");
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove result report directory");
@@ -612,27 +769,56 @@ pub(crate) mod tests {
     #[test]
     fn returned_work_keeps_the_number_and_missing_proof_is_asked_once() {
         let (mut app, directory) = app_with_consumer("result_card_return");
-        app.sidebar.append_message_once("205", MessageRole::User, "Найди клиентов".to_owned(), "ask".to_owned());
+        app.sidebar.append_message_once(
+            "205",
+            MessageRole::User,
+            "Найди клиентов".to_owned(),
+            "ask".to_owned(),
+        );
         let session = app.sidebar.session_of_event("205", "ask").unwrap();
         let answer = |app: &mut PolygramApp, text: &str, event: &str| {
-            app.sidebar.append_to_session("205", &session, text.to_owned(), event.to_owned(), Vec::new());
+            app.sidebar.append_to_session(
+                "205",
+                &session,
+                text.to_owned(),
+                event.to_owned(),
+                Vec::new(),
+            );
             app.sidebar.chats["205"].len() - 1
         };
         let report = |message_index| ResultReport {
-            process_id: "205".to_owned(), message_index, values: BTreeMap::from([("лиды".to_owned(), "+2".to_owned())]), error: None,
+            process_id: "205".to_owned(),
+            message_index,
+            values: BTreeMap::from([("лиды".to_owned(), "+2".to_owned())]),
+            error: None,
         };
         let first = answer(&mut app, "Нашёл двоих", "one");
-        assert_eq!(app.apply_result_report(&report(first), Some("«Процесс 205»"), Marker::Worker), Ok(Outcome::NoProof));
-        assert!(!app.write_proof_question("205", &session), "людям программа не напоминает");
-        let config = crate::app::sidebar::state::NodeAgentConfig { entity: crate::app::sidebar::state::NodeEntityKind::Agent, ..Default::default() };
+        assert_eq!(
+            app.apply_result_report(&report(first), Some("«Процесс 205»"), Marker::Worker),
+            Ok(Outcome::NoProof)
+        );
+        assert!(
+            !app.write_proof_question("205", &session),
+            "людям программа не напоминает"
+        );
+        let config = crate::app::sidebar::state::NodeAgentConfig {
+            entity: crate::app::sidebar::state::NodeEntityKind::Agent,
+            ..Default::default()
+        };
         app.sidebar.set_node_config("205", config);
         assert!(app.write_proof_question("205", &session));
         assert!(!app.write_proof_question("205", &session));
-        let asked = app.sidebar.chats["205"].iter().filter(|message| message.text == ASK_PROOF).count();
+        let asked = app.sidebar.chats["205"]
+            .iter()
+            .filter(|message| message.text == ASK_PROOF)
+            .count();
         assert_eq!(asked, 1);
         // Новая сдача той же работы заменяет прежнюю карточку.
         let second = answer(&mut app, "Нашёл двоих: https://polygram.id/two", "two");
-        assert_eq!(app.apply_result_report(&report(second), Some("«Процесс 205»"), Marker::Worker), Ok(Outcome::Waiting));
+        assert_eq!(
+            app.apply_result_report(&report(second), Some("«Процесс 205»"), Marker::Worker),
+            Ok(Outcome::Waiting)
+        );
         assert!(app.sidebar.chats["205"][first].result.is_none());
         app.return_result("205", second).unwrap();
         let user = app.user_shown();

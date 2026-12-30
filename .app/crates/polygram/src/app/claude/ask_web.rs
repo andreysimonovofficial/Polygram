@@ -15,11 +15,28 @@ pub(crate) fn installed() -> bool {
 }
 
 /// Ждёт ответ. Когда `wanted` говорит «нет», работа прекращается.
-pub(crate) fn ask_web(prompt: &str, key: Option<&str>, wanted: impl Fn() -> bool) -> Result<String, String> {
+pub(crate) fn ask_web(
+    prompt: &str,
+    key: Option<&str>,
+    wanted: impl Fn() -> bool,
+) -> Result<String, String> {
     let mut command = paths::hidden_command(&program()?.to_string_lossy());
     command
-        .args(["-p", "--model", "sonnet", "--strict-mcp-config", "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"])
-        .args(["--no-session-persistence", "--system-prompt", "Выполни задание из сообщения. Ответ читает программа, поэтому он идёт без вступлений."])
+        .args([
+            "-p",
+            "--model",
+            "sonnet",
+            "--strict-mcp-config",
+            "--tools",
+            "WebSearch,WebFetch",
+            "--allowedTools",
+            "WebSearch,WebFetch",
+        ])
+        .args([
+            "--no-session-persistence",
+            "--system-prompt",
+            "Выполни задание из сообщения. Ответ читает программа, поэтому он идёт без вступлений.",
+        ])
         .current_dir(super::default_folder()?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -45,5 +62,9 @@ pub(crate) fn ask_web(prompt: &str, key: Option<&str>, wanted: impl Fn() -> bool
         std::thread::sleep(Duration::from_millis(200));
     }
     let answer = reader.join().unwrap_or_default();
-    if answer.trim().is_empty() { Err(SILENT.to_owned()) } else { Ok(answer) }
+    if answer.trim().is_empty() {
+        Err(SILENT.to_owned())
+    } else {
+        Ok(answer)
+    }
 }

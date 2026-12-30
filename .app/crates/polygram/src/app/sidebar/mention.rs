@@ -39,7 +39,8 @@ impl Mention {
             .iter()
             .filter(|target| {
                 let id = query.trim_start_matches('#');
-                target.name.to_lowercase().contains(&query) || !id.is_empty() && target.id.starts_with(id)
+                target.name.to_lowercase().contains(&query)
+                    || !id.is_empty() && target.id.starts_with(id)
             })
             .cloned()
             .collect()
@@ -247,7 +248,11 @@ mod tests {
         };
         assert_eq!(ids("@"), ["1", "2"]);
         assert_eq!(ids("@ТОВ"), ["1"]);
-        assert_eq!((ids("@2"), ids("@#2")), (vec!["2".to_owned()], vec!["2".to_owned()]), "по номеру");
+        assert_eq!(
+            (ids("@2"), ids("@#2")),
+            (vec!["2".to_owned()], vec!["2".to_owned()]),
+            "по номеру"
+        );
         assert!(ids("@нет такого").is_empty());
     }
 

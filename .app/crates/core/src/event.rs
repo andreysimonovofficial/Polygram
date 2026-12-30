@@ -37,7 +37,10 @@ pub struct EventLog {
 
 impl EventLog {
     pub fn new(capacity: usize) -> Self {
-        Self { events: Vec::new(), capacity }
+        Self {
+            events: Vec::new(),
+            capacity,
+        }
     }
 
     pub fn push(&mut self, rev: u64, kind: EventKind) {
@@ -48,7 +51,12 @@ impl EventLog {
     }
 
     pub fn since(&self, rev: u64) -> std::result::Result<Vec<Event>, EventGap> {
-        let events: Vec<Event> = self.events.iter().filter(|e| e.rev > rev).cloned().collect();
+        let events: Vec<Event> = self
+            .events
+            .iter()
+            .filter(|e| e.rev > rev)
+            .cloned()
+            .collect();
         if events.is_empty() && rev != 0 {
             Err(EventGap::Missing)
         } else {

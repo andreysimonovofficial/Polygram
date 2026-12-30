@@ -5,7 +5,10 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{mpsc::{Receiver, TryRecvError}, Arc},
+    sync::{
+        mpsc::{Receiver, TryRecvError},
+        Arc,
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -28,19 +31,48 @@ const SCAN_EVERY: Duration = Duration::from_secs(3);
 pub fn root_for(map: &Path) -> PathBuf {
     let map = std::path::absolute(map).unwrap_or_else(|_| map.to_path_buf());
     let folder = map.parent().unwrap_or(Path::new(""));
-    let home = if folder.file_name().is_some_and(|name| name == "Данные") { folder.parent().unwrap_or(folder) } else { folder };
+    let home = if folder.file_name().is_some_and(|name| name == "Данные") {
+        folder.parent().unwrap_or(folder)
+    } else {
+        folder
+    };
     home.join("Заметки")
 }
 
 /// Имя, которое Windows разрешает файлу или папке.
 pub(crate) fn file_name(text: &str) -> String {
-    let clean: String = text.chars().map(|sign| if sign.is_control() || "\\/:*?\"<>|".contains(sign) { ' ' } else { sign }).collect();
-    let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
+    let clean: String = text
+        .chars()
+        .map(|sign| {
+            if sign.is_control() || "\\/:*?\"<>|".contains(sign) {
+                ' '
+            } else {
+                sign
+            }
+        })
+        .collect();
+    let short: String = clean
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect();
     let short = short.trim_matches(['.', ' ']).to_owned();
     let stem = short.split('.').next().unwrap_or_default().to_uppercase();
-    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|rest| rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit());
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || numbered("COM") || numbered("LPT");
-    if short.is_empty() { "Без названия".to_owned() } else if reserved { format!("{short}_") } else { short }
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix)
+            .is_some_and(|rest| rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit())
+    };
+    let reserved =
+        ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || numbered("COM") || numbered("LPT");
+    if short.is_empty() {
+        "Без названия".to_owned()
+    } else if reserved {
+        format!("{short}_")
+    } else {
+        short
+    }
 }
 
 fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
@@ -59,7 +91,11 @@ fn read_text(path: &Path) -> Option<String> {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
-    Some(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').replace("\r\n", "\n"))
+    Some(
+        String::from_utf8_lossy(&bytes)
+            .trim_start_matches('\u{feff}')
+            .replace("\r\n", "\n"),
+    )
 }
 
 type Stamp = (SystemTime, u64);
@@ -72,7 +108,11 @@ struct Seen {
 }
 
 fn look(root: &Path, writes: u64) -> Seen {
-    let mut seen = Seen { whole: true, files: Vec::new(), writes };
+    let mut seen = Seen {
+        whole: true,
+        files: Vec::new(),
+        writes,
+    };
     let mut folders = vec![(root.to_path_buf(), String::new())];
     while let Some((folder, place)) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -80,11 +120,23 @@ fn look(root: &Path, writes: u64) -> Seen {
             continue;
         };
         for entry in entries.filter_map(Result::ok) {
-            let (name, Ok(data)) = (entry.file_name().to_string_lossy().into_owned(), entry.metadata()) else { continue };
-            if name.starts_with('.') || data.file_type().is_symlink() || place.is_empty() && name == ATTACHMENTS {
+            let (name, Ok(data)) = (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.metadata(),
+            ) else {
+                continue;
+            };
+            if name.starts_with('.')
+                || data.file_type().is_symlink()
+                || place.is_empty() && name == ATTACHMENTS
+            {
                 continue;
             }
-            let place = if place.is_empty() { name } else { format!("{place}/{name}") };
+            let place = if place.is_empty() {
+                name
+            } else {
+                format!("{place}/{name}")
+            };
             if data.is_dir() {
                 folders.push((entry.path(), place));
             } else if place.to_lowercase().ends_with(".md") {
@@ -128,7 +180,8 @@ impl NoteFiles {
 
     /// Всё записано, или записать пока не получается.
     pub fn stored(&self) -> bool {
-        self.changed.is_empty() && self.gone.is_empty() || self.retry.is_some_and(|retry| Instant::now() < retry)
+        self.changed.is_empty() && self.gone.is_empty()
+            || self.retry.is_some_and(|retry| Instant::now() < retry)
     }
 
     pub fn paths(&self) -> &BTreeMap<String, String> {
@@ -155,19 +208,36 @@ impl NoteFiles {
 
     pub fn attachment_folders(&self, beside_map: &Path) -> [PathBuf; 3] {
         let copies = self.vault.0.with_file_name(ATTACHMENTS);
-        [self.root.join(ATTACHMENTS), beside_map.to_path_buf(), copies]
+        [
+            self.root.join(ATTACHMENTS),
+            beside_map.to_path_buf(),
+            copies,
+        ]
     }
 
     /// Возвращает тексты, которые карта хранит отдельными файлами. Файл, пропавший с диска, заменяет последняя версия.
-    pub fn load(&mut self, items: &mut NoteMap, root: &Path, paths: BTreeMap<String, String>, map: &Path, vault: Vault) {
-        *self = Self { root: root_for(map), vault, writes: self.writes + 1, ..Self::default() };
+    pub fn load(
+        &mut self,
+        items: &mut NoteMap,
+        root: &Path,
+        paths: BTreeMap<String, String>,
+        map: &Path,
+        vault: Vault,
+    ) {
+        *self = Self {
+            root: root_for(map),
+            vault,
+            writes: self.writes + 1,
+            ..Self::default()
+        };
         let same = root == self.root;
         for (id, note) in items.iter_mut() {
             let path = paths.get(id).map(|path| root.join(path));
             if note.text.is_empty() {
                 if let Some(path) = &path {
                     let text = read_text(path);
-                    self.changed.extend(text.is_none().then(|| (id.clone(), false)));
+                    self.changed
+                        .extend(text.is_none().then(|| (id.clone(), false)));
                     let text = text.or_else(|| self.vault.current(id)).unwrap_or_default();
                     if !text.is_empty() {
                         Arc::make_mut(note).text = text;
@@ -180,7 +250,8 @@ impl NoteFiles {
             match path {
                 Some(path) if same => {
                     if !self.changed.contains_key(id) {
-                        self.stamps.extend(stamp(&path).map(|stamp| (id.clone(), stamp)));
+                        self.stamps
+                            .extend(stamp(&path).map(|stamp| (id.clone(), stamp)));
                     }
                     self.paths.insert(id.clone(), paths[id].clone());
                 }
@@ -195,17 +266,47 @@ impl NoteFiles {
     /// Папка и имя, под которыми заметка должна лежать.
     fn place(note: &Note, names: &Names) -> (String, String) {
         let owner = names.get(&note.owner).map(|name| file_name(name));
-        let folders = note.folder.split('/').filter(|part| !part.trim().is_empty()).map(file_name);
-        (owner.into_iter().chain(folders).collect::<Vec<_>>().join("/"), file_name(&note.name()))
+        let folders = note
+            .folder
+            .split('/')
+            .filter(|part| !part.trim().is_empty())
+            .map(file_name);
+        (
+            owner
+                .into_iter()
+                .chain(folders)
+                .collect::<Vec<_>>()
+                .join("/"),
+            file_name(&note.name()),
+        )
     }
 
     /// Записывает изменённые заметки. То, что записать не удалось, остаётся изменённым, и его текст хранит карта.
     /// Заметка `writing` без названия ещё пишется, и её файл пока не переименовывается.
-    pub fn store(&mut self, items: &NoteMap, writing: Option<&str>, names: &Names, map: &Path, vault: Vault) {
+    pub fn store(
+        &mut self,
+        items: &NoteMap,
+        writing: Option<&str>,
+        names: &Names,
+        map: &Path,
+        vault: Vault,
+    ) {
         let root = root_for(map);
         if root != self.root {
-            *self = Self { root, vault, changed: std::mem::take(&mut self.changed), gone: std::mem::take(&mut self.gone), ..Self::default() };
-            self.changed.extend(items.keys().map(|id| (id.clone(), false)).filter(|(id, _)| !self.changed.contains_key(id)).collect::<Vec<_>>());
+            *self = Self {
+                root,
+                vault,
+                changed: std::mem::take(&mut self.changed),
+                gone: std::mem::take(&mut self.gone),
+                ..Self::default()
+            };
+            self.changed.extend(
+                items
+                    .keys()
+                    .map(|id| (id.clone(), false))
+                    .filter(|(id, _)| !self.changed.contains_key(id))
+                    .collect::<Vec<_>>(),
+            );
         } else {
             self.vault = vault;
         }
@@ -220,28 +321,44 @@ impl NoteFiles {
                 self.gone.push((id, note));
             }
         }
-        let mut taken: HashSet<String> = self.paths.values().map(|path| path.to_lowercase()).collect();
+        let mut taken: HashSet<String> = self
+            .paths
+            .values()
+            .map(|path| path.to_lowercase())
+            .collect();
         for (id, note) in items {
             let (folder, name) = Self::place(note, names);
             let now = self.paths.get(id).cloned();
             if now.is_some() && writing == Some(id.as_str()) && note.untitled() {
                 continue;
             }
-            let plain = if folder.is_empty() { format!("{name}.md") } else { format!("{folder}/{name}.md") }.to_lowercase();
-            if now.as_deref().is_some_and(|path| path.to_lowercase() == plain || fits(path, &folder, &name) && taken.contains(&plain)) {
+            let plain = if folder.is_empty() {
+                format!("{name}.md")
+            } else {
+                format!("{folder}/{name}.md")
+            }
+            .to_lowercase();
+            if now.as_deref().is_some_and(|path| {
+                path.to_lowercase() == plain || fits(path, &folder, &name) && taken.contains(&plain)
+            }) {
                 continue;
             }
             let path = self.free(&folder, &name, &note.text, &mut taken);
             if let Some(now) = now {
                 // Свой файл переезжает вместе с правками, которых Polygram ещё не видел.
-                let moved = std::fs::create_dir_all(self.root.join(&folder)).and_then(|()| std::fs::rename(self.root.join(&now), self.root.join(&path)));
+                let moved = std::fs::create_dir_all(self.root.join(&folder))
+                    .and_then(|()| std::fs::rename(self.root.join(&now), self.root.join(&path)));
                 self.writes += 1;
                 if moved.is_err() && self.root.join(&now).exists() {
-                    self.error = format!("Файл заметки «{}» занят другой программой, название файла пока прежнее.", note.title);
+                    self.error = format!(
+                        "Файл заметки «{}» занят другой программой, название файла пока прежнее.",
+                        note.title
+                    );
                     continue;
                 }
                 taken.remove(&now.to_lowercase());
-                self.changed.extend(moved.is_err().then(|| (id.clone(), false)));
+                self.changed
+                    .extend(moved.is_err().then(|| (id.clone(), false)));
             } else {
                 self.changed.entry(id.clone()).or_insert(false);
             }
@@ -259,11 +376,21 @@ impl NoteFiles {
 
     fn free(&self, folder: &str, name: &str, text: &str, taken: &mut HashSet<String>) -> String {
         for number in 1.. {
-            let name = if number == 1 { format!("{name}.md") } else { format!("{name} {number}.md") };
-            let path = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+            let name = if number == 1 {
+                format!("{name}.md")
+            } else {
+                format!("{name} {number}.md")
+            };
+            let path = if folder.is_empty() {
+                name
+            } else {
+                format!("{folder}/{name}")
+            };
             let full = self.root.join(&path);
             // Чужой файл не перезаписывается; свой прежний с тем же текстом подходит.
-            if !taken.contains(&path.to_lowercase()) && (!full.exists() || read_text(&full).as_deref() == Some(text)) {
+            if !taken.contains(&path.to_lowercase())
+                && (!full.exists() || read_text(&full).as_deref() == Some(text))
+            {
                 taken.insert(path.to_lowercase());
                 return path;
             }
@@ -274,14 +401,21 @@ impl NoteFiles {
     fn write(&mut self, id: &str, note: &Note, whole: bool) -> std::io::Result<()> {
         let path = self.path(id).ok_or(std::io::ErrorKind::NotFound)?;
         self.vault.unbury(id);
-        let disk = if stamp(&path).is_some_and(|now| self.stamps.get(id) != Some(&now)) { read_text(&path) } else { None };
-        if let Some(disk) = disk.filter(|disk| *disk != note.text && self.vault.current(id).as_ref() != Some(disk)) {
+        let disk = if stamp(&path).is_some_and(|now| self.stamps.get(id) != Some(&now)) {
+            read_text(&path)
+        } else {
+            None
+        };
+        if let Some(disk) =
+            disk.filter(|disk| *disk != note.text && self.vault.current(id).as_ref() != Some(disk))
+        {
             self.vault.rescue(id, &disk)?;
         }
         self.vault.keep(id, &note.text, whole)?;
         write_whole(&path, &note.text)?;
         self.writes += 1;
-        self.stamps.extend(stamp(&path).map(|stamp| (id.to_owned(), stamp)));
+        self.stamps
+            .extend(stamp(&path).map(|stamp| (id.to_owned(), stamp)));
         Ok(())
     }
 
@@ -307,7 +441,12 @@ impl NoteFiles {
     }
 
     /// Правки из Блокнота и Obsidian. Возвращает изменённые, переименованные и новые заметки.
-    pub fn outside(&mut self, ctx: &egui::Context, items: &NoteMap, names: &Names) -> Vec<(String, Note)> {
+    pub fn outside(
+        &mut self,
+        ctx: &egui::Context,
+        items: &NoteMap,
+        names: &Names,
+    ) -> Vec<(String, Note)> {
         match self.looking.as_ref().map(Receiver::try_recv) {
             Some(Err(TryRecvError::Empty)) => return Vec::new(),
             Some(Ok(seen)) => {
@@ -317,7 +456,9 @@ impl NoteFiles {
             Some(Err(TryRecvError::Disconnected)) => self.looking = None,
             None => {}
         }
-        if !self.root.as_os_str().is_empty() && self.next_look.is_none_or(|next| Instant::now() >= next) {
+        if !self.root.as_os_str().is_empty()
+            && self.next_look.is_none_or(|next| Instant::now() >= next)
+        {
             self.next_look = Some(Instant::now() + SCAN_EVERY);
             let (root, writes, ctx) = (self.root.clone(), self.writes, ctx.clone());
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -335,7 +476,11 @@ impl NoteFiles {
         if seen.writes != self.writes || !seen.whole {
             return Vec::new();
         }
-        let known: HashMap<String, String> = self.paths.iter().map(|(id, path)| (path.to_lowercase(), id.clone())).collect();
+        let known: HashMap<String, String> = self
+            .paths
+            .iter()
+            .map(|(id, path)| (path.to_lowercase(), id.clone()))
+            .collect();
         let (mut result, mut fresh, mut found) = (Vec::new(), Vec::new(), HashSet::new());
         for (path, stamp) in &seen.files {
             let Some(id) = known.get(&path.to_lowercase()) else {
@@ -346,24 +491,52 @@ impl NoteFiles {
             if self.stamps.get(id) == Some(stamp) || self.changed.contains_key(id) {
                 continue;
             }
-            let (Some(note), Some(text)) = (items.get(id), read_text(&self.root.join(path))) else { continue };
+            let (Some(note), Some(text)) = (items.get(id), read_text(&self.root.join(path))) else {
+                continue;
+            };
             self.stamps.insert(id.clone(), *stamp);
             if text != note.text {
-                result.push((id.clone(), Note { text, changed: stamp.0.into(), ..note.as_ref().clone() }));
+                result.push((
+                    id.clone(),
+                    Note {
+                        text,
+                        changed: stamp.0.into(),
+                        ..note.as_ref().clone()
+                    },
+                ));
             }
         }
-        let mut missing: Vec<String> = self.paths.keys().filter(|id| !found.contains(*id) && items.contains_key(*id)).cloned().collect();
+        let mut missing: Vec<String> = self
+            .paths
+            .keys()
+            .filter(|id| !found.contains(*id) && items.contains_key(*id))
+            .cloned()
+            .collect();
         for (path, stamp) in fresh {
-            let Some(text) = read_text(&self.root.join(path)) else { continue };
+            let Some(text) = read_text(&self.root.join(path)) else {
+                continue;
+            };
             let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
             let title = clean_title(&name[..name.len() - ".md".len()]);
             let (first, rest) = folder.split_once('/').unwrap_or((folder, ""));
-            let owner = names.iter().find(|(_, name)| !first.is_empty() && file_name(name).eq_ignore_ascii_case(first)).map(|(id, _)| id.clone());
+            let owner = names
+                .iter()
+                .find(|(_, name)| !first.is_empty() && file_name(name).eq_ignore_ascii_case(first))
+                .map(|(id, _)| id.clone());
             let folder = if owner.is_some() { rest } else { folder }.to_owned();
             let owner = owner.unwrap_or_else(|| super::model::USER_ROOT_ID.to_owned());
-            let mut note = Note { owner, title, folder, text, changed: stamp.0.into(), place: 0 };
+            let mut note = Note {
+                owner,
+                title,
+                folder,
+                text,
+                changed: stamp.0.into(),
+                place: 0,
+            };
             // Тот же текст под другим именем: файл переименовали или перенесли.
-            let renamed = missing.iter().position(|id| !note.text.is_empty() && items.get(id).is_some_and(|old| old.text == note.text));
+            let renamed = missing.iter().position(|id| {
+                !note.text.is_empty() && items.get(id).is_some_and(|old| old.text == note.text)
+            });
             let id = renamed.map_or_else(|| unique_id("note"), |at| missing.swap_remove(at));
             note.place = items.get(&id).map_or(0, |old| old.place);
             self.paths.insert(id.clone(), path.clone());
@@ -371,33 +544,51 @@ impl NoteFiles {
             result.push((id, note));
         }
         // Удаляют заметку в Polygram. Просто пропавший файл появляется снова.
-        self.changed.extend(missing.into_iter().map(|id| (id, false)));
+        self.changed
+            .extend(missing.into_iter().map(|id| (id, false)));
         result
     }
 
     /// Собирает вложения в папку заметок и держит их копию. Существующие файлы не меняет.
     /// Копия — второе имя того же файла: удаление она переживает, а места не занимает. На другом диске это обычная копия.
     pub fn copy_attachments(&mut self, beside_map: &Path) {
-        if self.attachments.as_ref().is_some_and(|work| matches!(work.try_recv(), Err(TryRecvError::Empty))) || !std::mem::take(&mut self.attachments_changed) {
+        if self
+            .attachments
+            .as_ref()
+            .is_some_and(|work| matches!(work.try_recv(), Err(TryRecvError::Empty)))
+            || !std::mem::take(&mut self.attachments_changed)
+        {
             return;
         }
         let [main, old, copies] = self.attachment_folders(beside_map);
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for (from, to) in [(&old, &main), (&main, &copies)] {
-                for file in std::fs::read_dir(from).into_iter().flatten().filter_map(Result::ok) {
+                for file in std::fs::read_dir(from)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Result::ok)
+                {
                     let target = to.join(file.file_name());
                     if !file.path().is_file() || target.exists() {
                         continue;
                     }
                     let partial = to.join(format!(".{}.tmp", unique_id("file")));
-                    if std::fs::create_dir_all(to).and_then(|()| std::fs::hard_link(file.path(), &target)).is_ok() {
+                    if std::fs::create_dir_all(to)
+                        .and_then(|()| std::fs::hard_link(file.path(), &target))
+                        .is_ok()
+                    {
                         continue;
                     }
-                    let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(file.path(), &partial)).and_then(|_| std::fs::rename(&partial, &target));
+                    let copied = std::fs::create_dir_all(to)
+                        .and_then(|()| std::fs::copy(file.path(), &partial))
+                        .and_then(|_| std::fs::rename(&partial, &target));
                     if let Err(error) = copied {
                         let _ = std::fs::remove_file(&partial);
-                        eprintln!("Копия вложения {} не сделана: {error}", file.path().display());
+                        eprintln!(
+                            "Копия вложения {} не сделана: {error}",
+                            file.path().display()
+                        );
                     }
                 }
             }
@@ -410,9 +601,18 @@ impl NoteFiles {
 /// Файл уже лежит в нужной папке под нужным именем или под ним же с номером.
 fn fits(path: &str, folder: &str, name: &str) -> bool {
     let (place, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let stem = file.strip_suffix(".md").or_else(|| file.strip_suffix(".MD")).unwrap_or(file);
-    let number = stem.strip_prefix(name).and_then(|rest| rest.strip_prefix(' '));
-    place == folder && (stem == name || number.is_some_and(|number| !number.is_empty() && number.bytes().all(|sign| sign.is_ascii_digit())))
+    let stem = file
+        .strip_suffix(".md")
+        .or_else(|| file.strip_suffix(".MD"))
+        .unwrap_or(file);
+    let number = stem
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix(' '));
+    place == folder
+        && (stem == name
+            || number.is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|sign| sign.is_ascii_digit())
+            }))
 }
 
 /// Возвращает в карту тексты, которые она хранит файлами: копия карты должна быть целой сама по себе.
@@ -424,7 +624,9 @@ pub fn whole_map(data: Vec<u8>) -> Vec<u8> {
         let paths = sidebar.get("note_files")?.as_object()?.clone();
         let notes = sidebar.get_mut("notes")?.as_object_mut()?;
         for (id, path) in &paths {
-            let Some(note) = notes.get_mut(id).filter(|note| note["text"] == "") else { continue };
+            let Some(note) = notes.get_mut(id).filter(|note| note["text"] == "") else {
+                continue;
+            };
             if let Some(text) = path.as_str().and_then(|path| read_text(&root.join(path))) {
                 note["text"] = text.into();
             }
@@ -444,8 +646,15 @@ mod tests {
     fn app_with_node(name: &str) -> (PolygramApp, PathBuf) {
         let (mut app, directory) = test_app(name);
         app.apply_cmd(Command::AddObject {
-            id: Some("370".to_owned()), name: "Маркетинг: и PR".to_owned(), kind: NodeKind::Department, author: None,
-            at: Some([0, 0]), parent: None, direction: None, icon: None, description: None,
+            id: Some("370".to_owned()),
+            name: "Маркетинг: и PR".to_owned(),
+            kind: NodeKind::Department,
+            author: None,
+            at: Some([0, 0]),
+            parent: None,
+            direction: None,
+            icon: None,
+            description: None,
         });
         (app, directory)
     }
@@ -479,9 +688,15 @@ mod tests {
     #[test]
     fn every_note_is_a_file_and_the_map_opens_with_its_text() {
         let (mut app, directory) = app_with_node("note_files");
-        let plan = app.sidebar.notes.add("370", "План: 1/2?", "## Цель\nЗрители");
+        let plan = app
+            .sidebar
+            .notes
+            .add("370", "План: 1/2?", "## Цель\nЗрители");
         let same = app.sidebar.notes.add("370", "план  1 2", "Другая");
-        let own = app.sidebar.notes.add(super::super::model::USER_ROOT_ID, "CON", "Моя");
+        let own = app
+            .sidebar
+            .notes
+            .add(super::super::model::USER_ROOT_ID, "CON", "Моя");
         persistence::save_now_result(&mut app).unwrap();
         let root = directory.join("Заметки");
         let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
@@ -494,7 +709,10 @@ mod tests {
         // Файл, пропавший, пока Polygram был закрыт, возвращается вместе с текстом.
         std::fs::remove_file(root.join("CON_.md")).unwrap();
         let mut app = reopen(app, &directory);
-        assert_eq!((text(&app, &plan), text(&app, &same), text(&app, &own)), ("## Цель\nЗрители".into(), "Другая".into(), "Моя".into()));
+        assert_eq!(
+            (text(&app, &plan), text(&app, &same), text(&app, &own)),
+            ("## Цель\nЗрители".into(), "Другая".into(), "Моя".into())
+        );
         assert!(!app.sidebar.notes.disk.stored());
         persistence::save_now_result(&mut app).unwrap();
         assert_eq!(read("CON_.md"), "Моя");
@@ -516,14 +734,20 @@ mod tests {
         app.sidebar.notes.rewrite(&id, "Переписал агент".to_owned());
         persistence::save_now_result(&mut app).unwrap();
         let versions = app.sidebar.notes.disk.vault().versions(&id);
-        assert_eq!(versions.iter().map(Version::text).collect::<Vec<_>>(), ["Первый день"]);
+        assert_eq!(
+            versions.iter().map(Version::text).collect::<Vec<_>>(),
+            ["Первый день"]
+        );
         // Набор не создаёт версию на каждую букву, но пропажу большого куска запоминает.
         app.sidebar.notes.write(&id, "а".repeat(500));
         persistence::save_now_result(&mut app).unwrap();
         assert_eq!(app.sidebar.notes.disk.vault().versions(&id).len(), 1);
         app.sidebar.notes.write(&id, String::new());
         persistence::save_now_result(&mut app).unwrap();
-        assert_eq!(app.sidebar.notes.disk.vault().versions(&id)[0].text(), "а".repeat(500));
+        assert_eq!(
+            app.sidebar.notes.disk.vault().versions(&id)[0].text(),
+            "а".repeat(500)
+        );
 
         app.sidebar.notes.write(&id, "Важное".to_owned());
         // Удаление, которое пришло с другого компьютера, обратимо так же.
@@ -532,10 +756,17 @@ mod tests {
         assert!(!directory.join("Заметки/Маркетинг и PR").exists());
         let mut app = reopen(app, &directory);
         let deleted = app.sidebar.notes.disk.vault().deleted();
-        assert_eq!((deleted.len(), deleted[0].note.text.as_str()), (1, "Важное"));
+        assert_eq!(
+            (deleted.len(), deleted[0].note.text.as_str()),
+            (1, "Важное")
+        );
         app.sidebar.notes.undelete(&id, deleted[0].note.clone());
         persistence::save_now_result(&mut app).unwrap();
-        assert_eq!(std::fs::read_to_string(directory.join("Заметки/Маркетинг и PR/Год записей.md")).unwrap(), "Важное");
+        assert_eq!(
+            std::fs::read_to_string(directory.join("Заметки/Маркетинг и PR/Год записей.md"))
+                .unwrap(),
+            "Важное"
+        );
         assert!(app.sidebar.notes.disk.vault().deleted().is_empty());
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
@@ -551,7 +782,16 @@ mod tests {
         std::fs::write(&file, "\u{feff}Из Блокнота\r\nвторая").unwrap();
         look_now(&mut app, &directory);
         assert_eq!(text(&app, &id), "Из Блокнота\nвторая");
-        let versions = |app: &PolygramApp| app.sidebar.notes.disk.vault().versions(&id).iter().map(Version::text).collect::<Vec<_>>();
+        let versions = |app: &PolygramApp| {
+            app.sidebar
+                .notes
+                .disk
+                .vault()
+                .versions(&id)
+                .iter()
+                .map(Version::text)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(versions(&app), ["Было"]);
 
         // Правки в двух местах сразу: в файле остаётся последняя, вторая видна в версиях.
@@ -566,11 +806,17 @@ mod tests {
         look_now(&mut app, &directory);
         assert_eq!(app.sidebar.notes.items().len(), 2);
         let note = app.sidebar.notes.get(&id).unwrap();
-        assert_eq!((note.title.as_str(), note.owner.as_str()), ("Новый план", super::super::model::USER_ROOT_ID));
+        assert_eq!(
+            (note.title.as_str(), note.owner.as_str()),
+            ("Новый план", super::super::model::USER_ROOT_ID)
+        );
         // Пропавший файл не удаляет заметку.
         std::fs::remove_file(root.join("Новый план.md")).unwrap();
         look_now(&mut app, &directory);
-        assert_eq!(std::fs::read_to_string(root.join("Новый план.md")).unwrap(), "Из Polygram");
+        assert_eq!(
+            std::fs::read_to_string(root.join("Новый план.md")).unwrap(),
+            "Из Polygram"
+        );
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -579,24 +825,49 @@ mod tests {
     fn a_copy_of_the_map_keeps_the_notes_of_its_day() {
         let (mut app, directory) = app_with_node("note_backup");
         let id = app.sidebar.notes.add("370", "План", "Тогда");
-        let copy = persistence::backup_now(&mut app, crate::app::backups::BackupKind::Manual).unwrap().unwrap();
+        let copy = persistence::backup_now(&mut app, crate::app::backups::BackupKind::Manual)
+            .unwrap()
+            .unwrap();
         app.sidebar.notes.rewrite(&id, "Сейчас".to_owned());
         persistence::save_now_result(&mut app).unwrap();
         persistence::replace_with_backup(&mut app, &copy).unwrap();
         let mut app = reopen(app, &directory);
         assert_eq!(text(&app, &id), "Тогда");
         persistence::save_now_result(&mut app).unwrap();
-        assert_eq!(std::fs::read_to_string(directory.join("Заметки/Маркетинг и PR/План.md")).unwrap(), "Тогда");
-        assert!(app.sidebar.notes.disk.vault().versions(&id).iter().any(|version| version.text() == "Сейчас"));
+        assert_eq!(
+            std::fs::read_to_string(directory.join("Заметки/Маркетинг и PR/План.md")).unwrap(),
+            "Тогда"
+        );
+        assert!(app
+            .sidebar
+            .notes
+            .disk
+            .vault()
+            .versions(&id)
+            .iter()
+            .any(|version| version.text() == "Сейчас"));
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn installed_program_keeps_notes_beside_its_data() {
-        assert_eq!(root_for(Path::new("C:/Users/a/Polygram/Данные/polygram.workspace.json")), Path::new("C:/Users/a/Polygram/Заметки"));
-        assert_eq!(root_for(Path::new("C:/Проверка/карта.json")), Path::new("C:/Проверка/Заметки"));
-        assert!(Vault(PathBuf::from("C:/x")).folder("../../y").starts_with("C:/x"));
-        assert!(!Vault(PathBuf::from("C:/x")).folder("../../y").to_string_lossy().contains(".."));
+        assert_eq!(
+            root_for(Path::new(
+                "C:/Users/a/Polygram/Данные/polygram.workspace.json"
+            )),
+            Path::new("C:/Users/a/Polygram/Заметки")
+        );
+        assert_eq!(
+            root_for(Path::new("C:/Проверка/карта.json")),
+            Path::new("C:/Проверка/Заметки")
+        );
+        assert!(Vault(PathBuf::from("C:/x"))
+            .folder("../../y")
+            .starts_with("C:/x"));
+        assert!(!Vault(PathBuf::from("C:/x"))
+            .folder("../../y")
+            .to_string_lossy()
+            .contains(".."));
     }
 }

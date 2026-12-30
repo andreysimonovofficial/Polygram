@@ -52,13 +52,19 @@ pub(crate) struct RunsState {
 
 impl RunsState {
     pub(crate) fn snapshot(&self) -> RunsSnapshot {
-        RunsSnapshot { output_roots: BTreeMap::new(), ..self.data.clone() }
+        RunsSnapshot {
+            output_roots: BTreeMap::new(),
+            ..self.data.clone()
+        }
     }
 
     /// Возвращает папки прежних производств по номерам узлов.
     pub(crate) fn restore(&mut self, mut snapshot: RunsSnapshot) -> BTreeMap<String, String> {
         let folders = std::mem::take(&mut snapshot.output_roots);
-        *self = Self { data: snapshot, ..Self::default() };
+        *self = Self {
+            data: snapshot,
+            ..Self::default()
+        };
         folders
     }
 
@@ -101,7 +107,11 @@ impl PolygramApp {
     pub(crate) fn tick_runs(&mut self, ctx: &egui::Context) {
         self.poll_images();
         ctx.request_repaint_after(TICK);
-        if self.runs.last_tick.is_some_and(|last| last.elapsed() < TICK) {
+        if self
+            .runs
+            .last_tick
+            .is_some_and(|last| last.elapsed() < TICK)
+        {
             return;
         }
         self.runs.last_tick = Some(Instant::now());

@@ -52,9 +52,7 @@ impl Canvas {
             let process_count = self
                 .objects
                 .iter()
-                .filter(|candidate| {
-                    candidate.parent.as_ref() == Some(&object.id)
-                })
+                .filter(|candidate| candidate.parent.as_ref() == Some(&object.id))
                 .count();
             crate::paint_department_frame(
                 painter,
@@ -120,9 +118,7 @@ impl Canvas {
             let process_count = self
                 .objects
                 .iter()
-                .filter(|candidate| {
-                    candidate.parent.as_ref() == Some(&object.id)
-                })
+                .filter(|candidate| candidate.parent.as_ref() == Some(&object.id))
                 .count();
             crate::paint_department_frame(
                 painter,

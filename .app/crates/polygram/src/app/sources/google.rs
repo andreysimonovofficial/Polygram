@@ -4,7 +4,10 @@ use super::*;
 
 impl SourcesState {
     /// Запускает Google consent в системном браузере для черновика или сохранённого источника.
-    pub(in super::super) fn start_google_authorization(&mut self, source_id: &str) -> Result<(), String> {
+    pub(in super::super) fn start_google_authorization(
+        &mut self,
+        source_id: &str,
+    ) -> Result<(), String> {
         if !self.oauth_receivers.is_empty() {
             return Err("Сначала завершите уже запущенную Google-авторизацию.".to_owned());
         }
@@ -125,7 +128,9 @@ impl SourcesState {
                             .get(&source_id)
                             .and_then(|status| status.property_error.as_ref())
                         {
-                            draft.error = Some(format!("Вход выполнен, но сайты Google Analytics не найдены: {error}"));
+                            draft.error = Some(format!(
+                                "Вход выполнен, но сайты Google Analytics не найдены: {error}"
+                            ));
                         } else {
                             draft.error = None;
                         }
@@ -233,17 +238,24 @@ impl SourcesState {
 
     /// Программа Google, данные которой уже вводили: второй раз их не спрашиваем.
     pub(in super::super) fn google_client(&self) -> Option<&model::SourceConfig> {
-        self.registry
-            .sources()
-            .iter()
-            .find(|source| !source.oauth_client_id.trim().is_empty() && !source.auth_secret_ref.is_empty())
+        self.registry.sources().iter().find(|source| {
+            !source.oauth_client_id.trim().is_empty() && !source.auth_secret_ref.is_empty()
+        })
     }
 
     /// Открывает вход Google для черновика.
     pub(in super::super) fn login_google(&mut self) {
-        let known = self.google_client().map(|source| (source.oauth_client_id.clone(), source.auth_secret_ref.clone()));
-        let Some(draft) = &mut self.ui.editor else { return };
-        let mut secret = Some(std::mem::take(&mut draft.oauth_client_secret_input)).filter(|text| !text.trim().is_empty());
+        let known = self.google_client().map(|source| {
+            (
+                source.oauth_client_id.clone(),
+                source.auth_secret_ref.clone(),
+            )
+        });
+        let Some(draft) = &mut self.ui.editor else {
+            return;
+        };
+        let mut secret = Some(std::mem::take(&mut draft.oauth_client_secret_input))
+            .filter(|text| !text.trim().is_empty());
         if draft.config.oauth_client_id.trim().is_empty() {
             let Some((client, reference)) = known else {
                 draft.error = Some("Вставьте Client ID из Google Cloud.".to_owned());
@@ -259,7 +271,8 @@ impl SourcesState {
             Some(secret) => {
                 let reference = format!("source:{id}");
                 let secret = serde_json::json!({ "client_secret": secret.trim() }).to_string();
-                crate::app::voice::key_store::save_source_secret(&reference, &secret).map(|()| draft.config.auth_secret_ref = reference)
+                crate::app::voice::key_store::save_source_secret(&reference, &secret)
+                    .map(|()| draft.config.auth_secret_ref = reference)
             }
             None => Ok(()),
         };
@@ -271,8 +284,12 @@ impl SourcesState {
 
     /// После входа выбирает единственный сайт сам или ждёт выбора человека.
     pub(in super::super) fn continue_google(&mut self) {
-        let Some(draft) = self.ui.editor.as_mut().filter(|draft| draft.google_pending) else { return };
-        let Some(status) = self.oauth_status.get(&draft.config.id) else { return };
+        let Some(draft) = self.ui.editor.as_mut().filter(|draft| draft.google_pending) else {
+            return;
+        };
+        let Some(status) = self.oauth_status.get(&draft.config.id) else {
+            return;
+        };
         if !status.authorized || status.properties_pending {
             return;
         }
@@ -286,8 +303,11 @@ impl SourcesState {
     }
 
     pub(in super::super) fn choose_property(&mut self, id: &str) {
-        let Some(draft) = &mut self.ui.editor else { return };
-        draft.config.url = format!("https://analyticsdata.googleapis.com/v1beta/properties/{id}:runReport");
+        let Some(draft) = &mut self.ui.editor else {
+            return;
+        };
+        draft.config.url =
+            format!("https://analyticsdata.googleapis.com/v1beta/properties/{id}:runReport");
         draft.config.method = model::HttpMethod::Post;
         if draft.config.body.trim().is_empty() {
             draft.config.body = catalog::analytics_body();

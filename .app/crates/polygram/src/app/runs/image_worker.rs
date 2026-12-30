@@ -48,7 +48,13 @@ pub(super) fn spawn(
     });
     std::fs::write(folder.join("request.json"), request.to_string())
         .map_err(|error| format!("Изображение не начато: {error}"))?;
-    let key = |provider| if config.provider == provider { config.api_key.as_str() } else { "" };
+    let key = |provider| {
+        if config.provider == provider {
+            config.api_key.as_str()
+        } else {
+            ""
+        }
+    };
     let child = paths::hidden_command(&python.to_string_lossy())
         .arg(script)
         .arg("--request")
@@ -73,7 +79,9 @@ impl Worker {
             Ok(status) => status?,
             Err(error) => return Some(Err(error.to_string())),
         };
-        let answer = std::fs::read(self.folder.join("result.json")).ok().and_then(|text| serde_json::from_slice::<Answer>(&text).ok());
+        let answer = std::fs::read(self.folder.join("result.json"))
+            .ok()
+            .and_then(|text| serde_json::from_slice::<Answer>(&text).ok());
         Some(match answer {
             Some(answer) if answer.success => Ok(()),
             Some(answer) => Err(answer.error),

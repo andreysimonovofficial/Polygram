@@ -3,19 +3,18 @@
 //! Запрещено: Процесс в Процесс, Отдел в Процесс (обрабатывается на этапе вызова).
 //! Спецификация: Документация/Продукт/Интерфейс/Сущности/Модальные окна/Модальные окна - Поместить Объект в Объект - Оформление.md
 
-use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
-use polygram_canvas::modal::{
-    modal_frame, paint_overlay,
-    MODAL_BG, MODAL_BORDER, MODAL_TEXT, MODAL_TEXT_MUTED,
-};
-use polygram_canvas::paint_lucide;
-use polygram_core::{Command, NodeKind, runtime::Published};
+use crate::app::PolygramApp;
 use egui::{
     Color32, Context, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke,
     StrokeKind, Vec2, Window,
 };
 use egui_lucide::Lucide;
+use polygram_canvas::modal::{
+    modal_frame, paint_overlay, MODAL_BG, MODAL_BORDER, MODAL_TEXT, MODAL_TEXT_MUTED,
+};
+use polygram_canvas::paint_lucide;
+use polygram_core::{runtime::Published, Command, NodeKind};
 
 /// Размер окна: 540 × 201 px (строго по макету).
 const MODAL_SIZE: [f32; 2] = [540.0, 201.0];
@@ -51,11 +50,7 @@ fn object_icon(kind: NodeKind) -> Lucide {
 }
 
 /// Модальное окно «Поместить Объект в Объект».
-pub fn handle_place_object_confirm(
-    app: &mut PolygramApp,
-    ctx: &Context,
-    published: &Published,
-) {
+pub fn handle_place_object_confirm(app: &mut PolygramApp, ctx: &Context, published: &Published) {
     let Some(data) = app.dialogs.place_object_confirm.clone() else {
         app.opened.place_object = false;
         return;
@@ -123,10 +118,12 @@ pub fn handle_place_object_confirm(
                 .show(ui, |ui| {
                     // Информационная плашка объекта: 498×34 px, bg #252525, рамка 1 px #373839, radius 2.
                     let plate_size = Vec2::new(498.0, 34.0);
-                    let (plate_rect, _) =
-                        ui.allocate_exact_size(plate_size, Sense::hover());
-                    ui.painter()
-                        .rect_filled(plate_rect, CornerRadius::same(2), Color32::from_rgb(0x25, 0x25, 0x25));
+                    let (plate_rect, _) = ui.allocate_exact_size(plate_size, Sense::hover());
+                    ui.painter().rect_filled(
+                        plate_rect,
+                        CornerRadius::same(2),
+                        Color32::from_rgb(0x25, 0x25, 0x25),
+                    );
                     ui.painter().rect_stroke(
                         plate_rect,
                         CornerRadius::same(2),
@@ -147,30 +144,25 @@ pub fn handle_place_object_confirm(
                         egui::pos2(plate_rect.min.x + padding_x, icon_y),
                         Vec2::splat(icon_size),
                     );
-                    paint_lucide(
-                        ui,
-                        icon_rect,
-                        object_icon(data.object_kind),
-                        MODAL_TEXT,
-                    );
+                    paint_lucide(ui, icon_rect, object_icon(data.object_kind), MODAL_TEXT);
 
                     // Название объекта #1: Inter 14 px, medium 500, #FFFFFF, flex-grow.
                     let name_font = FontId::new(14.0, FontFamily::Name("inter_medium".into()));
-                    let name_galley = ui
-                        .fonts_mut(|f| f.layout_no_wrap(data.object_name.clone(), name_font, MODAL_TEXT));
+                    let name_galley = ui.fonts_mut(|f| {
+                        f.layout_no_wrap(data.object_name.clone(), name_font, MODAL_TEXT)
+                    });
                     let name_y = plate_center_y - name_galley.size().y / 2.0;
 
                     // Идентификатор объекта #1: Inter 14 px, medium 500, #A1A1AA.
                     let id_text = format!("#{}", data.object_id);
                     let id_font = FontId::new(14.0, FontFamily::Name("inter_medium".into()));
-                    let id_galley = ui
-                        .fonts_mut(|f| f.layout_no_wrap(id_text, id_font, MODAL_TEXT_MUTED));
+                    let id_galley =
+                        ui.fonts_mut(|f| f.layout_no_wrap(id_text, id_font, MODAL_TEXT_MUTED));
                     let id_y = plate_center_y - id_galley.size().y / 2.0;
 
                     // Название занимает оставшуюся ширину между иконкой и идентификатором.
                     let name_x = plate_rect.min.x + padding_x + icon_size + gap;
-                    let name_max_x =
-                        plate_rect.max.x - padding_x - gap - id_galley.size().x - gap;
+                    let name_max_x = plate_rect.max.x - padding_x - gap - id_galley.size().x - gap;
                     let name_w = (name_max_x - name_x).max(0.0);
 
                     let name_rect = Rect::from_min_size(
@@ -182,7 +174,8 @@ pub fn handle_place_object_confirm(
                     // Идентификатор: прижат к правому краю плашки.
                     let id_x = plate_rect.max.x - padding_x - id_galley.size().x;
                     let id_rect = Rect::from_min_size(egui::pos2(id_x, id_y), id_galley.size());
-                    ui.painter().galley(id_rect.min, id_galley, MODAL_TEXT_MUTED);
+                    ui.painter()
+                        .galley(id_rect.min, id_galley, MODAL_TEXT_MUTED);
                 });
 
             // ---- Нижняя панель действий (высота 52, отступы 20/20/20, вправо, по центру вертикали) ----
@@ -245,12 +238,7 @@ pub fn handle_place_object_confirm(
             let dx = data.drop_cell.0 - data.start_cell.0;
             let dy = data.drop_cell.1 - data.start_cell.1;
             for child_id in children {
-                if let Some(child) = published
-                    .geometry
-                    .objects
-                    .iter()
-                    .find(|o| o.id == child_id)
-                {
+                if let Some(child) = published.geometry.objects.iter().find(|o| o.id == child_id) {
                     cmds.push(Command::MoveObject {
                         object: child_id.clone(),
                         at: [child.rect.x + dx, child.rect.y + dy],

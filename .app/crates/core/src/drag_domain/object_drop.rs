@@ -1,14 +1,14 @@
 //! Точка входа для расчёта команд при дропе любого объекта (Отдел, Процесс, Контейнер, Показатель).
 
 use crate::command::Command;
+use crate::drag_domain::free_cell::target_object_at;
 use crate::geometry::Geometry;
 use crate::types::{ContainerDirection, NodeKind};
-use crate::drag_domain::free_cell::target_object_at;
 
-use super::dept_drop::compute_department_drop;
-use super::process_drop::compute_process_drop;
 use super::container_drop::compute_container_drop;
+use super::dept_drop::compute_department_drop;
 use super::metric_drop_object::compute_metric_drop_object;
+use super::process_drop::compute_process_drop;
 
 /// Входное состояние для расчёта команд при дропе любого объекта.
 pub struct ObjectDropContext {
@@ -55,13 +55,19 @@ pub fn compute_object_drop_commands_with_target(
     let drop_cell = *drop_cell;
     let dragged_size = *dragged_size;
 
-    let dragged = match geometry.objects.iter().find(|o| o.id == dragged_id.as_str()) {
+    let dragged = match geometry
+        .objects
+        .iter()
+        .find(|o| o.id == dragged_id.as_str())
+    {
         Some(d) => d,
-        None => return ObjectDropResult {
-            commands: Vec::new(),
-            final_cell: start_cell,
-            reparent_dept: None,
-        },
+        None => {
+            return ObjectDropResult {
+                commands: Vec::new(),
+                final_cell: start_cell,
+                reparent_dept: None,
+            }
+        }
     };
 
     let over_dept_str = over_dept.as_deref();
@@ -77,7 +83,16 @@ pub fn compute_object_drop_commands_with_target(
     // Если перетаскивается шапка контейнера (из карточки процесса или автономная),
     // используется логика контейнера независимо от NodeKind dragged_id.
     if let Some(dir) = dragged_dir {
-        let result = compute_container_drop(geometry, dragged_id, *dir, start_cell, drop_cell, over_dept_str, dragged_size, target);
+        let result = compute_container_drop(
+            geometry,
+            dragged_id,
+            *dir,
+            start_cell,
+            drop_cell,
+            over_dept_str,
+            dragged_size,
+            target,
+        );
         return ObjectDropResult {
             commands: result.commands,
             final_cell: result.final_cell,
@@ -87,7 +102,15 @@ pub fn compute_object_drop_commands_with_target(
 
     match dragged.kind {
         NodeKind::Department => {
-            let result = compute_department_drop(geometry, dragged_id, start_cell, drop_cell, over_dept_str, dragged_size, target);
+            let result = compute_department_drop(
+                geometry,
+                dragged_id,
+                start_cell,
+                drop_cell,
+                over_dept_str,
+                dragged_size,
+                target,
+            );
             ObjectDropResult {
                 commands: result.commands,
                 final_cell: result.final_cell,
@@ -95,7 +118,15 @@ pub fn compute_object_drop_commands_with_target(
             }
         }
         NodeKind::Process => {
-            let result = compute_process_drop(geometry, dragged_id, start_cell, drop_cell, over_dept_str, dragged_size, target);
+            let result = compute_process_drop(
+                geometry,
+                dragged_id,
+                start_cell,
+                drop_cell,
+                over_dept_str,
+                dragged_size,
+                target,
+            );
             ObjectDropResult {
                 commands: result.commands,
                 final_cell: result.final_cell,
@@ -104,7 +135,16 @@ pub fn compute_object_drop_commands_with_target(
         }
         NodeKind::Container => {
             let dir = dragged.direction.unwrap_or(ContainerDirection::Request);
-            let result = compute_container_drop(geometry, dragged_id, dir, start_cell, drop_cell, over_dept_str, dragged_size, target);
+            let result = compute_container_drop(
+                geometry,
+                dragged_id,
+                dir,
+                start_cell,
+                drop_cell,
+                over_dept_str,
+                dragged_size,
+                target,
+            );
             ObjectDropResult {
                 commands: result.commands,
                 final_cell: result.final_cell,

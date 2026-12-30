@@ -18,13 +18,20 @@ const RING_EDGE: f32 = 0.1;
 pub(crate) const RING_EVERY: std::time::Duration = std::time::Duration::from_millis(2_400);
 
 fn wave(beeps: usize, beep: f32, pause: f32, edge: f32) -> Vec<u8> {
-    let (beep, pause, edge) = ((RATE as f32 * beep) as usize, (RATE as f32 * pause) as usize, RATE as f32 * edge);
+    let (beep, pause, edge) = (
+        (RATE as f32 * beep) as usize,
+        (RATE as f32 * pause) as usize,
+        RATE as f32 * edge,
+    );
     let mut sound = Vec::new();
     for _ in 0..beeps {
         for index in 0..beep {
-            let fade = (index as f32 / edge).min((beep - index) as f32 / edge).min(1.0);
+            let fade = (index as f32 / edge)
+                .min((beep - index) as f32 / edge)
+                .min(1.0);
             let angle = std::f32::consts::TAU * TONE * index as f32 / RATE as f32;
-            sound.extend(((f32::from(i16::MAX) * VOLUME * fade * angle.sin()) as i16).to_le_bytes());
+            sound
+                .extend(((f32::from(i16::MAX) * VOLUME * fade * angle.sin()) as i16).to_le_bytes());
         }
         sound.resize(sound.len() + pause * 2, 0);
     }
@@ -72,7 +79,13 @@ fn start(sound: &'static [u8]) {
         const ASYNC: u32 = 1;
         const NO_DEFAULT: u32 = 2;
         const MEMORY: u32 = 4;
-        unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), ASYNC | NO_DEFAULT | MEMORY) };
+        unsafe {
+            PlaySoundW(
+                sound.as_ptr(),
+                std::ptr::null_mut(),
+                ASYNC | NO_DEFAULT | MEMORY,
+            )
+        };
     }
     #[cfg(any(not(windows), test))]
     let _ = sound;
@@ -86,12 +99,29 @@ mod tests {
     fn three_short_beeps_make_a_correct_sound_file() {
         let file = wave(BEEPS, BEEP, PAUSE, EDGE);
         let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
-        assert_eq!((&file[..4], number(4), number(40)), (&b"RIFF"[..], file.len() - 8, file.len() - 44));
-        let samples: Vec<i32> = file[44..].chunks(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]).into()).collect();
-        assert!((0.9..1.1).contains(&(samples.len() as f32 / RATE as f32)), "звук короткий");
+        assert_eq!(
+            (&file[..4], number(4), number(40)),
+            (&b"RIFF"[..], file.len() - 8, file.len() - 44)
+        );
+        let samples: Vec<i32> = file[44..]
+            .chunks(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]).into())
+            .collect();
+        assert!(
+            (0.9..1.1).contains(&(samples.len() as f32 / RATE as f32)),
+            "звук короткий"
+        );
         let loud = |part: &[i32]| part.iter().any(|sample| sample.abs() > 5_000);
-        let parts: Vec<bool> = samples.chunks((RATE as f32 * (BEEP + PAUSE)) as usize).map(|part| loud(part) && part.ends_with(&[0; 100])).collect();
+        let parts: Vec<bool> = samples
+            .chunks((RATE as f32 * (BEEP + PAUSE)) as usize)
+            .map(|part| loud(part) && part.ends_with(&[0; 100]))
+            .collect();
         assert_eq!(parts, [true; BEEPS]);
-        assert!(samples.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 1_000), "без щелчков");
+        assert!(
+            samples
+                .windows(2)
+                .all(|pair| (pair[0] - pair[1]).abs() < 1_000),
+            "без щелчков"
+        );
     }
 }

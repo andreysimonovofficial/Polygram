@@ -475,11 +475,9 @@ mod tests {
             for page in 0..2 {
                 let (mut stream, _) = listener.accept().expect("accept Admin API request");
                 let request = read_http_request(&mut stream);
-                assert!(
-                    request
-                        .to_ascii_lowercase()
-                        .contains("authorization: bearer temporary-access")
-                );
+                assert!(request
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer temporary-access"));
                 let body = if page == 0 {
                     r#"{"accountSummaries":[{"displayName":"Account","propertySummaries":[{"property":"properties/111","displayName":"Site"}]}],"nextPageToken":"page/2"}"#
                 } else {

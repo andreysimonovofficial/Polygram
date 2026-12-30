@@ -5,7 +5,8 @@ use std::{cell::RefCell, ops::Range, path::PathBuf, sync::Arc};
 use egui::{
     text::{CCursor, CCursorRange, LayoutJob},
     text_edit::TextEditState,
-    Align, Color32, CornerRadius, CursorIcon, Event, FontId, Frame, Id, Key, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, TextBuffer,     TextFormat, Ui, Vec2,
+    Align, Color32, CornerRadius, CursorIcon, Event, FontId, Frame, Id, Key, Modifiers, Pos2, Rect,
+    Sense, Stroke, StrokeKind, TextBuffer, TextFormat, Ui, Vec2,
 };
 use egui_lucide::Lucide;
 
@@ -53,28 +54,83 @@ const FORMAT: [Item; 8] = [
     ("Код", Lucide::Code, Command::Wrap("`")),
     ("Формула", Lucide::Sigma, Command::Wrap("$")),
     ("Комментарий", Lucide::MessageSquareOff, Command::Wrap("%%")),
-    ("Очистить форматирование", Lucide::RemoveFormatting, Command::Clear),
+    (
+        "Очистить форматирование",
+        Lucide::RemoveFormatting,
+        Command::Clear,
+    ),
 ];
 const PARAGRAPH: [Item; 8] = [
-    ("Маркированный список", Lucide::List, Command::Paragraph(Paragraph::Bullet)),
-    ("Нумерованный список", Lucide::ListOrdered, Command::Paragraph(Paragraph::Number)),
-    ("Список задач", Lucide::ListTodo, Command::Paragraph(Paragraph::Task)),
-    ("Заголовок 1", Lucide::Heading1, Command::Paragraph(Paragraph::Heading(1))),
-    ("Заголовок 2", Lucide::Heading2, Command::Paragraph(Paragraph::Heading(2))),
-    ("Заголовок 3", Lucide::Heading3, Command::Paragraph(Paragraph::Heading(3))),
-    ("Обычный текст", Lucide::Type, Command::Paragraph(Paragraph::Plain)),
-    ("Цитата", Lucide::TextQuote, Command::Paragraph(Paragraph::Quote)),
+    (
+        "Маркированный список",
+        Lucide::List,
+        Command::Paragraph(Paragraph::Bullet),
+    ),
+    (
+        "Нумерованный список",
+        Lucide::ListOrdered,
+        Command::Paragraph(Paragraph::Number),
+    ),
+    (
+        "Список задач",
+        Lucide::ListTodo,
+        Command::Paragraph(Paragraph::Task),
+    ),
+    (
+        "Заголовок 1",
+        Lucide::Heading1,
+        Command::Paragraph(Paragraph::Heading(1)),
+    ),
+    (
+        "Заголовок 2",
+        Lucide::Heading2,
+        Command::Paragraph(Paragraph::Heading(2)),
+    ),
+    (
+        "Заголовок 3",
+        Lucide::Heading3,
+        Command::Paragraph(Paragraph::Heading(3)),
+    ),
+    (
+        "Обычный текст",
+        Lucide::Type,
+        Command::Paragraph(Paragraph::Plain),
+    ),
+    (
+        "Цитата",
+        Lucide::TextQuote,
+        Command::Paragraph(Paragraph::Quote),
+    ),
 ];
 const INSERT: [Item; 6] = [
-    ("Сноска", Lucide::Superscript, Command::Insert(Insert::Footnote)),
+    (
+        "Сноска",
+        Lucide::Superscript,
+        Command::Insert(Insert::Footnote),
+    ),
     ("Таблица", Lucide::Table, Command::Insert(Insert::Table)),
-    ("Выноска", Lucide::MessageSquareQuote, Command::Insert(Insert::Callout)),
-    ("Горизонтальная линия", Lucide::Minus, Command::Insert(Insert::Rule)),
-    ("Блок кода", Lucide::SquareCode, Command::Insert(Insert::Code)),
+    (
+        "Выноска",
+        Lucide::MessageSquareQuote,
+        Command::Insert(Insert::Callout),
+    ),
+    (
+        "Горизонтальная линия",
+        Lucide::Minus,
+        Command::Insert(Insert::Rule),
+    ),
+    (
+        "Блок кода",
+        Lucide::SquareCode,
+        Command::Insert(Insert::Code),
+    ),
     ("Блок формулы", Lucide::Sigma, Command::Insert(Insert::Math)),
 ];
-const GROUPS: [(&str, Lucide, &[Item]); 3] =
-    [("Форматирование", Lucide::Type, &FORMAT), ("Абзац", Lucide::Pilcrow, &PARAGRAPH), ("Вставка", Lucide::Plus, &INSERT)];
+const GROUPS: [(&str, Lucide, &[Item]); 3] = [
+    ("Форматирование", Lucide::Type, &FORMAT),
+    ("Абзац", Lucide::Pilcrow, &PARAGRAPH),
+    ("Вставка", Lucide::Plus, &INSERT),
+];
 const MENTION: &str = "Поставить дату, отметить отдел, процесс, показатель";
 const PLAIN: [Item; 4] = [
     ("Вырезать", Lucide::Scissors, Command::Cut),
@@ -99,7 +155,9 @@ pub(super) struct Output {
 }
 
 fn byte(text: &str, index: usize) -> usize {
-    text.char_indices().nth(index).map_or(text.len(), |(at, _)| at)
+    text.char_indices()
+        .nth(index)
+        .map_or(text.len(), |(at, _)| at)
 }
 
 fn cursor(text: &str, at: usize) -> CCursor {
@@ -107,14 +165,20 @@ fn cursor(text: &str, at: usize) -> CCursor {
 }
 
 fn selection(ctx: &egui::Context, id: Id, text: &str) -> Option<Range<usize>> {
-    let range = TextEditState::load(ctx, id)?.cursor.char_range()?.as_sorted_char_range();
+    let range = TextEditState::load(ctx, id)?
+        .cursor
+        .char_range()?
+        .as_sorted_char_range();
     let (start, end) = (byte(text, range.start.0), byte(text, range.end.0));
     Some(start..end.max(start))
 }
 
 fn select(ctx: &egui::Context, id: Id, text: &str, range: &Range<usize>) {
     let mut state = TextEditState::load(ctx, id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(cursor(text, range.start), cursor(text, range.end))));
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        cursor(text, range.start),
+        cursor(text, range.end),
+    )));
     state.store(ctx, id);
 }
 
@@ -137,8 +201,13 @@ pub(super) fn pasted_image(ctx: &egui::Context, id: Id) -> Option<Arc<egui::Colo
         return None;
     }
     ctx.input_mut(|input| {
-        let at = input.events.iter().position(|event| matches!(event, Event::PasteImage(_)))?;
-        let Event::PasteImage(picture) = input.events.remove(at) else { return None };
+        let at = input
+            .events
+            .iter()
+            .position(|event| matches!(event, Event::PasteImage(_)))?;
+        let Event::PasteImage(picture) = input.events.remove(at) else {
+            return None;
+        };
         Some(picture)
     })
 }
@@ -146,8 +215,16 @@ pub(super) fn pasted_image(ctx: &egui::Context, id: Id) -> Option<Arc<egui::Colo
 /// Ставит отдельную строку вместо выделения; курсор остаётся на следующей.
 pub(super) fn insert_line(ctx: &egui::Context, id: Id, text: &mut String, line: &str) {
     let range = selection(ctx, id, text).unwrap_or(text.len()..text.len());
-    let before = if range.start == 0 || text[..range.start].ends_with('\n') { "" } else { "\n" };
-    let after = if text[range.end..].starts_with('\n') { "" } else { "\n" };
+    let before = if range.start == 0 || text[..range.start].ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let after = if text[range.end..].starts_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
     text.replace_range(range.clone(), &format!("{before}{line}{after}"));
     let at = range.start + before.len() + line.len() + 1;
     select(ctx, id, text, &(at..at));
@@ -164,18 +241,35 @@ pub(super) fn begin_mention(ctx: &egui::Context, id: Id, text: &mut String) {
 /// Клавиши, у которых в заметке своё действие.
 fn keys(ui: &Ui, text: &mut String, range: &Range<usize>) -> Option<Range<usize>> {
     let events = ui.input(|input| {
-        input.events.iter().filter(|event| matches!(event, Event::Text(_) | Event::Paste(_) | Event::Key { pressed: true, .. })).take(2).cloned().collect::<Vec<_>>()
+        input
+            .events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    Event::Text(_) | Event::Paste(_) | Event::Key { pressed: true, .. }
+                )
+            })
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
     });
     // Несколько нажатий за один кадр обрабатываются по порядку обычным полем.
-    let [Event::Key { key, modifiers, .. }] = events.as_slice() else { return None };
+    let [Event::Key { key, modifiers, .. }] = events.as_slice() else {
+        return None;
+    };
     let new = match (key, *modifiers) {
         (Key::Enter, Modifiers::NONE) => note_text::enter(text, range),
         (Key::Backspace, Modifiers::NONE) => note_text::backspace(text, range),
         (Key::Delete, Modifiers::NONE) => note_text::delete(text, range),
         (Key::Tab, Modifiers::NONE) => note_text::indent(text, range, false),
         (Key::Tab, Modifiers::SHIFT) => note_text::indent(text, range, true),
-        (Key::B, modifiers) if modifiers.command_only() => Some(note_text::toggle(text, range.clone(), "**")),
-        (Key::I, modifiers) if modifiers.command_only() => Some(note_text::toggle(text, range.clone(), "*")),
+        (Key::B, modifiers) if modifiers.command_only() => {
+            Some(note_text::toggle(text, range.clone(), "**"))
+        }
+        (Key::I, modifiers) if modifiers.command_only() => {
+            Some(note_text::toggle(text, range.clone(), "*"))
+        }
         _ => None,
     }?;
     let (key, modifiers) = (*key, *modifiers);
@@ -183,13 +277,24 @@ fn keys(ui: &Ui, text: &mut String, range: &Range<usize>) -> Option<Range<usize>
     Some(new)
 }
 
-pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str, find: &mut dyn FnMut(&str) -> Picture, catalog: &Catalog) -> Output {
+pub(super) fn show(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    size: f32,
+    hint: &str,
+    find: &mut dyn FnMut(&str) -> Picture,
+    catalog: &Catalog,
+) -> Output {
     let mut result = Output::default();
     let ctx = ui.ctx().clone();
     let menu_id = id.with("menu");
     let mut menu = ctx.data(|data| data.get_temp::<Menu>(menu_id));
     let asked = id.with("focus");
-    if ctx.data(|data| data.get_temp::<u64>(asked)).is_some_and(|frame| frame < ctx.cumulative_frame_nr()) {
+    if ctx
+        .data(|data| data.get_temp::<u64>(asked))
+        .is_some_and(|frame| frame < ctx.cumulative_frame_nr())
+    {
         ctx.data_mut(|data| data.remove::<u64>(asked));
         ctx.memory_mut(|memory| memory.request_focus(id));
     }
@@ -205,27 +310,45 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     }
     let before = selection(&ctx, id, text);
     let lines = RefCell::new((text.clone(), note_text::parse(text)));
-    let around = |lines: &[Line], range: &Range<usize>| note_text::line_at(lines, range.start)..note_text::line_at(lines, range.end) + 1;
-    let active = before.as_ref().filter(|_| focused || menu.is_some()).map(|range| around(&lines.borrow().1, range));
+    let around = |lines: &[Line], range: &Range<usize>| {
+        note_text::line_at(lines, range.start)..note_text::line_at(lines, range.end) + 1
+    };
+    let active = before
+        .as_ref()
+        .filter(|_| focused || menu.is_some())
+        .map(|range| around(&lines.borrow().1, range));
     let pictures: std::collections::HashMap<String, Picture> = lines
         .borrow()
         .1
         .iter()
-        .filter_map(|line| if let Block::Image(name) = &line.block { Some((name.clone(), find(name))) } else { None })
+        .filter_map(|line| {
+            if let Block::Image(name) = &line.block {
+                Some((name.clone(), find(name)))
+            } else {
+                None
+            }
+        })
         .collect();
     let picture = |name: &str| pictures.get(name).copied().flatten();
     let mut layouter = |ui: &Ui, buffer: &dyn TextBuffer, width: f32| {
         // Поле само меняет текст внутри кадра и просит разложить уже новый.
         let mut known = lines.borrow_mut();
         if known.0 != buffer.as_str() {
-            *known = (buffer.as_str().to_owned(), note_text::parse(buffer.as_str()));
+            *known = (
+                buffer.as_str().to_owned(),
+                note_text::parse(buffer.as_str()),
+            );
         }
         let job = layout(&known.0, &known.1, active.as_ref(), size, width, &picture);
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     let output = crate::app::controls::bare_area(text)
         .id(id)
-        .hint_text(egui::RichText::new(hint).font(style::regular(size)).color(style::TEXT_DIM))
+        .hint_text(
+            egui::RichText::new(hint)
+                .font(style::regular(size))
+                .color(style::TEXT_DIM),
+        )
         .font(style::regular(size))
         .desired_rows(12)
         .lock_focus(true)
@@ -264,7 +387,11 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         starts.push(count);
         count += text[line.range.clone()].chars().count() + 1;
     }
-    let place = |index: usize| galley.pos_from_cursor(CCursor::new(index)).translate(origin.to_vec2());
+    let place = |index: usize| {
+        galley
+            .pos_from_cursor(CCursor::new(index))
+            .translate(origin.to_vec2())
+    };
     let clip = ui.clip_rect();
     let painter = ui.painter().clone();
     let (left, right) = (origin.x, origin.x + response.rect.width());
@@ -274,53 +401,111 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
             let sign = starts[index] + text[line.range.start..piece.range.start].chars().count();
             let (at, next) = (place(sign), place(sign + 1));
             if clip.intersects(at) {
-                style::paint_icon(ui, Rect::from_center_size(egui::pos2((at.left() + next.left()) / 2.0 - 1.0, at.center().y), Vec2::splat(size * 0.85)), "calendar", style::TEXT);
+                style::paint_icon(
+                    ui,
+                    Rect::from_center_size(
+                        egui::pos2((at.left() + next.left()) / 2.0 - 1.0, at.center().y),
+                        Vec2::splat(size * 0.85),
+                    ),
+                    "calendar",
+                    style::TEXT,
+                );
             }
         }
-        if matches!(line.block, Block::Text | Block::Heading(_) | Block::Number | Block::Table) {
+        if matches!(
+            line.block,
+            Block::Text | Block::Heading(_) | Block::Number | Block::Table
+        ) {
             continue;
         }
         let first = place(starts[index]);
         if first.top() > clip.bottom() {
             break;
         }
-        let shown = active.as_ref().is_some_and(|active| active.contains(&index));
+        let shown = active
+            .as_ref()
+            .is_some_and(|active| active.contains(&index));
         let indent = |lead: &Range<usize>| {
-            let blank = text[lead.clone()].chars().take_while(|sign| sign.is_whitespace()).count();
+            let blank = text[lead.clone()]
+                .chars()
+                .take_while(|sign| sign.is_whitespace())
+                .count();
             place(starts[index] + blank)
         };
         match (&line.block, line.lead()) {
             (Block::Bullet, Some(lead)) => {
                 let at = indent(&lead);
-                painter.circle_filled(egui::pos2(at.left() + size * 0.3, at.center().y), size * 0.17, style::TEXT_MUTED);
+                painter.circle_filled(
+                    egui::pos2(at.left() + size * 0.3, at.center().y),
+                    size * 0.17,
+                    style::TEXT_MUTED,
+                );
             }
             (Block::Task(done), Some(lead)) => {
                 let at = indent(&lead);
                 let side = (size * 0.95).round();
-                let rect = Rect::from_center_size(egui::pos2(at.left() + side / 2.0 + 1.0, at.center().y), Vec2::splat(side));
+                let rect = Rect::from_center_size(
+                    egui::pos2(at.left() + side / 2.0 + 1.0, at.center().y),
+                    Vec2::splat(side),
+                );
                 if *done {
                     painter.rect_filled(rect, CornerRadius::same(4), style::TEXT);
-                    style::paint_icon(ui, rect.shrink(1.5), "check", Color32::from_rgb(0x11, 0x11, 0x11));
+                    style::paint_icon(
+                        ui,
+                        rect.shrink(1.5),
+                        "check",
+                        Color32::from_rgb(0x11, 0x11, 0x11),
+                    );
                 } else {
-                    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::TEXT_MUTED), StrokeKind::Inside);
+                    painter.rect_stroke(
+                        rect,
+                        CornerRadius::same(4),
+                        Stroke::new(1.0, style::TEXT_MUTED),
+                        StrokeKind::Inside,
+                    );
                 }
-                let press = ui.interact(rect.expand(3.0), id.with(("check", index)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                press.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *done, text[lead.end..line.range.end].to_owned()));
+                let press = ui
+                    .interact(rect.expand(3.0), id.with(("check", index)), Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand);
+                press.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::CheckBox,
+                        true,
+                        *done,
+                        text[lead.end..line.range.end].to_owned(),
+                    )
+                });
                 if press.clicked() {
                     checked = Some(index);
                 }
             }
             (Block::Quote, _) => {
                 let last = place(starts[index] + text[line.range.clone()].chars().count());
-                painter.rect_filled(Rect::from_min_max(egui::pos2(left, first.top()), egui::pos2(left + 3.0, last.bottom())), CornerRadius::ZERO, style::BORDER_FOCUS);
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        egui::pos2(left, first.top()),
+                        egui::pos2(left + 3.0, last.bottom()),
+                    ),
+                    CornerRadius::ZERO,
+                    style::BORDER_FOCUS,
+                );
             }
             (Block::Rule, _) if !shown => {
-                painter.hline(left..=right, first.center().y, Stroke::new(1.0, style::BORDER_HOVER));
+                painter.hline(
+                    left..=right,
+                    first.center().y,
+                    Stroke::new(1.0, style::BORDER_HOVER),
+                );
             }
             (Block::Image(name), _) if !shown => {
                 if let Some((texture, picture)) = picture(name) {
-                    let rect = Rect::from_min_size(egui::pos2(left, first.center().y - fit(picture, right - left).y / 2.0), fit(picture, right - left));
-                    egui::Image::new((texture, picture)).corner_radius(4.0).paint_at(ui, rect);
+                    let rect = Rect::from_min_size(
+                        egui::pos2(left, first.center().y - fit(picture, right - left).y / 2.0),
+                        fit(picture, right - left),
+                    );
+                    egui::Image::new((texture, picture))
+                        .corner_radius(4.0)
+                        .paint_at(ui, rect);
                 }
             }
             _ => {}
@@ -334,23 +519,50 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     if ctx.input(|input| input.pointer.any_pressed()) {
         ctx.data_mut(|data| data.insert_temp(press_id, active.clone()));
     }
-    let edited = if response.clicked() { ctx.data(|data| data.get_temp::<Option<Range<usize>>>(press_id)).flatten() } else { active.clone() };
+    let edited = if response.clicked() {
+        ctx.data(|data| data.get_temp::<Option<Range<usize>>>(press_id))
+            .flatten()
+    } else {
+        active.clone()
+    };
     let pressed = pointer.and_then(|pointer| {
         let index = galley.cursor_from_pos(pointer - origin).index.0;
         let at = byte(text, index);
         let number = note_text::line_at(&known, at);
         let line = known.get(number)?;
-        let open = !edited.as_ref().is_some_and(|edited| edited.contains(&number)) || ctx.input(|input| input.modifiers.command);
-        let piece = line.pieces.iter().find(|piece| piece.range.start <= at && at <= piece.range.end && matches!(piece.role, Role::Link(_) | Role::Mention(_)))?;
-        let (from, to) = (cursor(text, piece.range.start), cursor(text, piece.range.end));
+        let open = !edited
+            .as_ref()
+            .is_some_and(|edited| edited.contains(&number))
+            || ctx.input(|input| input.modifiers.command);
+        let piece = line.pieces.iter().find(|piece| {
+            piece.range.start <= at
+                && at <= piece.range.end
+                && matches!(piece.role, Role::Link(_) | Role::Mention(_))
+        })?;
+        let (from, to) = (
+            cursor(text, piece.range.start),
+            cursor(text, piece.range.end),
+        );
         let (from, to) = (galley.pos_from_cursor(from), galley.pos_from_cursor(to));
         let local = pointer - origin;
         // Пустое место справа от строки — не ссылка.
-        let inside = local.y >= from.top() && local.y <= to.bottom() && (from.top() != to.top() || (from.left()..=to.right()).contains(&local.x));
-        (inside && (open || matches!(piece.role, Role::Mention(_)))).then(|| (piece.role.clone(), line, at))
+        let inside = local.y >= from.top()
+            && local.y <= to.bottom()
+            && (from.top() != to.top() || (from.left()..=to.right()).contains(&local.x));
+        (inside && (open || matches!(piece.role, Role::Mention(_))))
+            .then(|| (piece.role.clone(), line, at))
     });
-    let pressed = pressed.map(|(role, line, at)| (role, note_text::atoms(line).into_iter().find(|atom| atom.start <= at && at <= atom.end).map_or(at, |atom| atom.start)));
-    if let Some(start) = note_dates::opened(&ctx, id).filter(|start| text.is_char_boundary(*start)) {
+    let pressed = pressed.map(|(role, line, at)| {
+        (
+            role,
+            note_text::atoms(line)
+                .into_iter()
+                .find(|atom| atom.start <= at && at <= atom.end)
+                .map_or(at, |atom| atom.start),
+        )
+    });
+    if let Some(start) = note_dates::opened(&ctx, id).filter(|start| text.is_char_boundary(*start))
+    {
         let chip = place(text[..start].chars().count());
         if note_dates::show(ui, id, text, chip, chrono::Local::now().date_naive()) {
             select(&ctx, id, text, &(start..start));
@@ -359,8 +571,18 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
         }
     }
     if menu.is_none() {
-        let caret = after.as_ref().map_or(Rect::NOTHING, |range| place(text[..range.start].chars().count()));
-        if let Some(at) = note_mention::show(ui, id, text, after.as_ref(), response.has_focus(), caret, catalog) {
+        let caret = after.as_ref().map_or(Rect::NOTHING, |range| {
+            place(text[..range.start].chars().count())
+        });
+        if let Some(at) = note_mention::show(
+            ui,
+            id,
+            text,
+            after.as_ref(),
+            response.has_focus(),
+            caret,
+            catalog,
+        ) {
             select(&ctx, id, text, &(at..at));
             ctx.memory_mut(|memory| memory.request_focus(id));
             result.changed = true;
@@ -371,15 +593,23 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     if let Some((role, start)) = pressed {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
         let target = match &role {
-            Role::Link(Link::Url(target) | Link::File(target) | Link::Note(target)) => target.clone(),
+            Role::Link(Link::Url(target) | Link::File(target) | Link::Note(target)) => {
+                target.clone()
+            }
             _ => String::new(),
         };
         // Подпись может скрывать другой адрес, поэтому он виден до нажатия.
-        let response = if target.is_empty() || menu.is_some() { response.clone() } else { response.clone().on_hover_text(target) };
+        let response = if target.is_empty() || menu.is_some() {
+            response.clone()
+        } else {
+            response.clone().on_hover_text(target)
+        };
         if response.clicked() {
             match role {
                 Role::Link(link) => result.link = Some(link),
-                Role::Mention(mark) if note_dates::of_mark(&mark).is_some() => note_dates::open(&ctx, id, start),
+                Role::Mention(mark) if note_dates::of_mark(&mark).is_some() => {
+                    note_dates::open(&ctx, id, start)
+                }
                 Role::Mention(id) => result.mention = Some(id),
                 _ => {}
             }
@@ -393,11 +623,16 @@ pub(super) fn show(ui: &mut Ui, id: Id, text: &mut String, size: f32, hint: &str
     if response.secondary_clicked() {
         if let Some(pos) = response.interact_pointer_pos() {
             let at = byte(text, galley.cursor_from_pos(pos - origin).index.0);
-            let kept = before.filter(|range| !range.is_empty() && range.start <= at && at <= range.end);
+            let kept =
+                before.filter(|range| !range.is_empty() && range.start <= at && at <= range.end);
             let selection = kept.unwrap_or(at..at);
             select(&ctx, id, text, &selection);
             response.request_focus();
-            menu = Some(Menu { pos, group: None, selection });
+            menu = Some(Menu {
+                pos,
+                group: None,
+                selection,
+            });
         }
     } else if let Some(open) = &mut menu {
         let (command, close) = render_menu(ui, menu_id, open);
@@ -436,7 +671,12 @@ mod tests {
         fn new(text: &str) -> Self {
             let ctx = egui::Context::default();
             polygram_canvas::register_inter_fonts(&ctx);
-            let mut page = Self { ctx, text: text.to_owned(), output: Output::default(), found: Vec::new() };
+            let mut page = Self {
+                ctx,
+                text: text.to_owned(),
+                output: Output::default(),
+                found: Vec::new(),
+            };
             page.frame(Vec::new());
             focus_end(&page.ctx.clone(), Id::new("note"), &page.text.clone());
             page.frame(Vec::new());
@@ -444,10 +684,22 @@ mod tests {
         }
 
         fn frame(&mut self, events: Vec<Event>) {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 700.0))), events, ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 700.0))),
+                events,
+                ..Default::default()
+            };
             let (text, output, found) = (&mut self.text, &mut self.output, &mut self.found);
             let mut full = self.ctx.run_ui(input, |ui| {
-                *output = show(ui, Id::new("note"), text, 14.0, "", &mut |_| None, &Catalog::default());
+                *output = show(
+                    ui,
+                    Id::new("note"),
+                    text,
+                    14.0,
+                    "",
+                    &mut |_| None,
+                    &Catalog::default(),
+                );
             });
             found.clear();
             for shape in &full.shapes {
@@ -459,7 +711,13 @@ mod tests {
         }
 
         fn key(&mut self, key: Key) {
-            self.frame(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
             self.frame(Vec::new());
         }
 
@@ -473,7 +731,12 @@ mod tests {
         fn click(&mut self, pos: Pos2, button: egui::PointerButton) {
             self.frame(vec![Event::PointerMoved(pos)]);
             for pressed in [true, false] {
-                self.frame(vec![Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]);
+                self.frame(vec![Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }]);
             }
         }
     }
@@ -507,10 +770,17 @@ mod tests {
             let job = layout(text, &lines, active.as_ref(), 14.0, 900.0, &|_| None);
             let galley = page.ctx.fonts_mut(|fonts| fonts.layout_job(job));
             assert_eq!(galley.job.text, text);
-            galley.rows.iter().map(|row| row.rect().size()).collect::<Vec<_>>()
+            galley
+                .rows
+                .iter()
+                .map(|row| row.rect().size())
+                .collect::<Vec<_>>()
         };
         let (closed, open) = (widths(None), widths(Some(0..2)));
-        assert!(open[0].x > closed[0].x + 10.0 && open[1].x > closed[1].x + 15.0, "{closed:?} {open:?}");
+        assert!(
+            open[0].x > closed[0].x + 10.0 && open[1].x > closed[1].x + 15.0,
+            "{closed:?} {open:?}"
+        );
         assert!(closed[1].x < 180.0, "{closed:?}");
         assert!(closed[0].y > closed[1].y);
     }
@@ -522,15 +792,30 @@ mod tests {
         // Первый кадр область меню только измеряет.
         page.frame(Vec::new());
         page.frame(Vec::new());
-        for name in ["Форматирование", "Абзац", "Вставка", "Вырезать", "Вставить"] {
-            assert!(page.found.iter().any(|text| text == name), "{name}: {:?}", page.found);
+        for name in ["Форматирование", "Абзац", "Вставка", "Вырезать", "Вставить"]
+        {
+            assert!(
+                page.found.iter().any(|text| text == name),
+                "{name}: {:?}",
+                page.found
+            );
         }
         let height = 12.0 + 10.0;
         page.frame(vec![Event::PointerMoved(egui::pos2(60.0, height + 60.0))]);
         page.frame(Vec::new());
         page.frame(Vec::new());
-        assert!(page.found.iter().any(|text| text == "Заголовок 2"), "{:?}", page.found);
-        assert!(run(&page.ctx.clone(), Id::new("note"), &mut page.text, 0..0, Command::Paragraph(Paragraph::Heading(2))));
+        assert!(
+            page.found.iter().any(|text| text == "Заголовок 2"),
+            "{:?}",
+            page.found
+        );
+        assert!(run(
+            &page.ctx.clone(),
+            Id::new("note"),
+            &mut page.text,
+            0..0,
+            Command::Paragraph(Paragraph::Heading(2))
+        ));
         assert_eq!(page.text, "## План на год");
         page.key(Key::Escape);
         page.frame(Vec::new());
@@ -553,12 +838,19 @@ mod tests {
         let mut page = Page::new("Эфир ");
         page.write("@1.1.2027");
         page.key(Key::Enter);
-        assert_eq!(page.text.trim_end(), "Эфир [@1 января 2027](polygram:date/2027-01-01)");
+        assert_eq!(
+            page.text.trim_end(),
+            "Эфир [@1 января 2027](polygram:date/2027-01-01)"
+        );
         page.click(egui::pos2(70.0, 11.0), egui::PointerButton::Primary);
         // Первый кадр окна только измеряет его.
         page.frame(Vec::new());
         page.frame(Vec::new());
-        assert!(page.output.mention.is_none() && page.found.iter().any(|text| text == "Январь 2027"), "{:?}", page.found);
+        assert!(
+            page.output.mention.is_none() && page.found.iter().any(|text| text == "Январь 2027"),
+            "{:?}",
+            page.found
+        );
         assert!(page.found.iter().any(|text| text.starts_with("Один день")));
         page.key(Key::Escape);
         page.frame(Vec::new());

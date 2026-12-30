@@ -31,7 +31,10 @@ pub fn set(enabled: bool) -> Result<(), String> {
         return remove(RUN_KEY);
     }
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
-    add(RUN_KEY, &format!("\"{}\" {MINIMIZED_ARG}", program.display()))
+    add(
+        RUN_KEY,
+        &format!("\"{}\" {MINIMIZED_ARG}", program.display()),
+    )
 }
 
 fn is_set(key: &str) -> bool {
@@ -71,12 +74,19 @@ mod tests {
         let key = format!(r"HKCU\Software\PolygramTest{}", std::process::id());
         assert!(!is_set(&key));
         remove(&key).expect("nothing to remove");
-        add(&key, r#""C:\Program Files\Polygram\polygram.exe" --minimized"#).expect("add");
+        add(
+            &key,
+            r#""C:\Program Files\Polygram\polygram.exe" --minimized"#,
+        )
+        .expect("add");
         let stored = reg(&["query", &key, "/v", VALUE]).expect("query");
         remove(&key).expect("remove");
         let left = is_set(&key);
         reg(&["delete", &key, "/f"]).expect("delete test key");
-        assert!(stored.contains(r#""C:\Program Files\Polygram\polygram.exe" --minimized"#), "{stored}");
+        assert!(
+            stored.contains(r#""C:\Program Files\Polygram\polygram.exe" --minimized"#),
+            "{stored}"
+        );
         assert!(!left);
     }
 }

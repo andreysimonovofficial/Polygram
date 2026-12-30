@@ -23,7 +23,10 @@ const AGAIN: Duration = Duration::from_secs(60);
 
 enum Done {
     /// Эти файлы на сервере уже есть, а этих нет.
-    Known { present: Vec<String>, missing: Vec<String> },
+    Known {
+        present: Vec<String>,
+        missing: Vec<String>,
+    },
     Sent(String),
     Taken(String),
     Failed(Option<String>),
@@ -44,9 +47,18 @@ pub(super) struct NoteImages {
 }
 
 fn local_files(folder: &Path) -> Vec<String> {
-    let files = std::fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok);
-    let files = files.filter(|file| file.metadata().is_ok_and(|data| data.is_file() && data.len() <= MAX_FILE));
-    files.filter_map(|file| file.file_name().into_string().ok()).filter(|name| plain(name).is_some()).collect()
+    let files = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok);
+    let files = files.filter(|file| {
+        file.metadata()
+            .is_ok_and(|data| data.is_file() && data.len() <= MAX_FILE)
+    });
+    files
+        .filter_map(|file| file.file_name().into_string().ok())
+        .filter(|name| plain(name).is_some())
+        .collect()
 }
 
 fn unclear() -> Failure {
@@ -55,14 +67,19 @@ fn unclear() -> Failure {
 
 fn ask(remote: &Remote, names: Vec<String>) -> Result<Done, Failure> {
     let answer = remote.map(json!({ "op": "map_files", "names": names }))?;
-    let missing: Vec<String> = serde_json::from_value(answer["missing"].clone()).map_err(|_| unclear())?;
-    let present = names.into_iter().filter(|name| !missing.contains(name)).collect();
+    let missing: Vec<String> =
+        serde_json::from_value(answer["missing"].clone()).map_err(|_| unclear())?;
+    let present = names
+        .into_iter()
+        .filter(|name| !missing.contains(name))
+        .collect();
     Ok(Done::Known { present, missing })
 }
 
 fn send(remote: &Remote, folder: &Path, name: &str) -> Result<Done, Failure> {
     for part in 0.. {
-        let (data, last) = read_part(&folder.join(name), part).map_err(|error| Failure::Refused(error.to_string()))?;
+        let (data, last) = read_part(&folder.join(name), part)
+            .map_err(|error| Failure::Refused(error.to_string()))?;
         remote.map(json!({ "op": "map_file_put", "name": name, "part": part, "last": last, "data": encode(&data) }))?;
         if last {
             break;
@@ -74,7 +91,10 @@ fn send(remote: &Remote, folder: &Path, name: &str) -> Result<Done, Failure> {
 fn take(remote: &Remote, folder: &Path, name: &str) -> Result<Done, Failure> {
     for part in 0.. {
         let answer = remote.map(json!({ "op": "map_file_get", "name": name, "part": part }))?;
-        let (data, last) = (decode(&answer["data"]).ok_or_else(unclear)?, answer["last"] == true);
+        let (data, last) = (
+            decode(&answer["data"]).ok_or_else(unclear)?,
+            answer["last"] == true,
+        );
         write_part(folder, name, part, &data, last).map_err(Failure::Refused)?;
         if last {
             break;
@@ -105,7 +125,9 @@ impl PolygramApp {
                 Done::Failed(name) => {
                     let again = Instant::now() + AGAIN;
                     match name {
-                        Some(name) => { state.later.insert(name, again); }
+                        Some(name) => {
+                            state.later.insert(name, again);
+                        }
                         None => state.pause = Some(again),
                     }
                 }
@@ -115,48 +137,76 @@ impl PolygramApp {
             return;
         }
         let map = self.claude.links.map.shared_id().to_owned();
-        let Some(remote) = self.claude.links.remote().filter(|_| !map.is_empty()) else { return };
-        let (folder, version): (PathBuf, u64) = (self.sidebar.notes.files.clone(), self.sidebar.notes.disk.attachments_version());
+        let Some(remote) = self.claude.links.remote().filter(|_| !map.is_empty()) else {
+            return;
+        };
+        let (folder, version): (PathBuf, u64) = (
+            self.sidebar.notes.files.clone(),
+            self.sidebar.notes.disk.attachments_version(),
+        );
         let state = &mut self.claude.links.images;
         if state.map != map {
-            *state = NoteImages { map, ..NoteImages::default() };
+            *state = NoteImages {
+                map,
+                ..NoteImages::default()
+            };
         }
         let now = Instant::now();
         state.later.retain(|_, time| *time > now);
-        let next = wanted.into_iter().find(|name| plain(name).is_some() && !state.later.contains_key(name));
+        let next = wanted
+            .into_iter()
+            .find(|name| plain(name).is_some() && !state.later.contains_key(name));
         if let Some(name) = next {
-            state.work = Some(background(move || take(&remote, &folder, &name).unwrap_or(Done::Failed(Some(name)))));
+            state.work = Some(background(move || {
+                take(&remote, &folder, &name).unwrap_or(Done::Failed(Some(name)))
+            }));
             return;
         }
         if state.pause.is_some_and(|time| time > now) {
             return;
         }
         if let Some(name) = state.to_send.first().cloned() {
-            state.work = Some(background(move || send(&remote, &folder, &name).unwrap_or(Done::Failed(None))));
+            state.work = Some(background(move || {
+                send(&remote, &folder, &name).unwrap_or(Done::Failed(None))
+            }));
             return;
         }
         if state.checked == Some(version) {
             return;
         }
-        let mut names: Vec<String> = local_files(&folder).into_iter().filter(|name| !state.on_server.contains(name)).collect();
+        let mut names: Vec<String> = local_files(&folder)
+            .into_iter()
+            .filter(|name| !state.on_server.contains(name))
+            .collect();
         if names.len() <= NAMES {
             state.checked = Some(version);
         }
         names.truncate(NAMES);
         if !names.is_empty() {
-            state.work = Some(background(move || ask(&remote, names).unwrap_or(Done::Failed(None))));
+            state.work = Some(background(move || {
+                ask(&remote, names).unwrap_or(Done::Failed(None))
+            }));
         }
     }
 
     /// Сторона сервера.
     pub(super) fn image_command(&mut self, command: &Value) -> Result<Value, String> {
         let folder = self.sidebar.notes.files.clone();
-        let name = || command["name"].as_str().and_then(plain).ok_or("Неверное имя вложения.");
+        let name = || {
+            command["name"]
+                .as_str()
+                .and_then(plain)
+                .ok_or("Неверное имя вложения.")
+        };
         let part = command["part"].as_u64().unwrap_or_default();
         match command["op"].as_str() {
             Some("map_files") => {
-                let names: Vec<String> = serde_json::from_value(command["names"].clone()).map_err(|_| "Неверный список вложений.")?;
-                let missing: Vec<String> = names.into_iter().filter(|name| plain(name).is_some() && !folder.join(name).is_file()).collect();
+                let names: Vec<String> = serde_json::from_value(command["names"].clone())
+                    .map_err(|_| "Неверный список вложений.")?;
+                let missing: Vec<String> = names
+                    .into_iter()
+                    .filter(|name| plain(name).is_some() && !folder.join(name).is_file())
+                    .collect();
                 Ok(json!({ "missing": missing }))
             }
             Some("map_file_put") => {
@@ -169,7 +219,8 @@ impl PolygramApp {
                 Ok(json!({}))
             }
             _ => {
-                let (data, last) = read_part(&folder.join(name()?), part).map_err(|_| "Этого вложения на сервере нет.")?;
+                let (data, last) = read_part(&folder.join(name()?), part)
+                    .map_err(|_| "Этого вложения на сервере нет.")?;
                 Ok(json!({ "data": encode(&data), "last": last }))
             }
         }

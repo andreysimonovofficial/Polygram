@@ -51,10 +51,18 @@ pub(super) struct Dictation {
 
 impl Dictation {
     fn poll(&mut self) -> Option<Report> {
-        let exited = self.child.as_mut().is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
-        let report = std::fs::read(&self.report).ok().and_then(|data| serde_json::from_slice::<Report>(&data).ok());
+        let exited = self
+            .child
+            .as_mut()
+            .is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
+        let report = std::fs::read(&self.report)
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Report>(&data).ok());
         if let Some(report) = report {
-            if matches!(report.state, DictationStep::Completed | DictationStep::Error) {
+            if matches!(
+                report.state,
+                DictationStep::Completed | DictationStep::Error
+            ) {
                 return Some(report);
             }
             self.step = report.state;
@@ -106,7 +114,11 @@ impl VoiceState {
         let report = self.requests_path.join("dictation.json");
         let _ = std::fs::remove_file(&report);
         let config = self.text_config();
-        let model = if config.provider == ModelProvider::Gemini { config.model.as_str() } else { DEFAULT_TEXT_MODEL };
+        let model = if config.provider == ModelProvider::Gemini {
+            config.model.as_str()
+        } else {
+            DEFAULT_TEXT_MODEL
+        };
         let order = serde_json::json!({
             "dictation": report,
             "environment": { "GEMINI_API_KEY": self.gemini_key.trim(), "POLYGRAM_DICTATION_MODEL": model },
@@ -140,7 +152,11 @@ impl VoiceState {
         let report = self.requests_path.join("meeting.json");
         let _ = std::fs::remove_file(&report);
         let config = self.text_config();
-        let model = if config.provider == ModelProvider::Gemini { config.model.as_str() } else { DEFAULT_TEXT_MODEL };
+        let model = if config.provider == ModelProvider::Gemini {
+            config.model.as_str()
+        } else {
+            DEFAULT_TEXT_MODEL
+        };
         let order = serde_json::json!({
             "meeting": report,
             "environment": {
@@ -149,16 +165,25 @@ impl VoiceState {
                 "POLYGRAM_GEMINI_LIVE_MODEL": self.live_model(),
             },
         });
-        let (child, input) = Helper::ready(self.helper.take(), &self.requests_path)?.assign_and_hold(&order)?;
+        let (child, input) =
+            Helper::ready(self.helper.take(), &self.requests_path)?.assign_and_hold(&order)?;
         Ok((child, input, report))
     }
 
     pub(super) fn tick_dictation(&mut self) {
-        let Some(report) = self.dictation.as_mut().and_then(Dictation::poll) else { return };
-        let Some(dictation) = self.dictation.take() else { return };
+        let Some(report) = self.dictation.as_mut().and_then(Dictation::poll) else {
+            return;
+        };
+        let Some(dictation) = self.dictation.take() else {
+            return;
+        };
         let target_id = dictation.target_id.clone();
         // Слова уже были на экране: неудачное уточнение их не стирает.
-        let text = if report.text.trim().is_empty() { dictation.words.clone() } else { report.text.trim().to_owned() };
+        let text = if report.text.trim().is_empty() {
+            dictation.words.clone()
+        } else {
+            report.text.trim().to_owned()
+        };
         dictation.stop();
         let notice = if text.is_empty() && report.notice.is_empty() {
             "Речи не слышно. Нажмите «Диктовать», дождитесь кнопки «Готово» и говорите.".to_owned()
@@ -193,12 +218,18 @@ impl VoiceState {
 
     /// Уже услышанные слова идущей диктовки для этого чата.
     pub(crate) fn dictated_so_far(&self, target_id: &str) -> &str {
-        self.dictation.as_ref().filter(|dictation| dictation.target_id == target_id).map_or("", |dictation| &dictation.words)
+        self.dictation
+            .as_ref()
+            .filter(|dictation| dictation.target_id == target_id)
+            .map_or("", |dictation| &dictation.words)
     }
 
     /// Готовый текст ждёт, пока открыт чат, для которого говорили.
     pub(crate) fn take_dictated(&mut self, target_id: &str) -> Option<String> {
-        let index = self.dictated.iter().position(|(target, _)| target == target_id)?;
+        let index = self
+            .dictated
+            .iter()
+            .position(|(target, _)| target == target_id)?;
         Some(self.dictated.remove(index).1)
     }
 
@@ -212,7 +243,8 @@ mod tests {
     use super::*;
 
     fn state(name: &str) -> VoiceState {
-        let folder = std::env::temp_dir().join(format!("polygram-dictation-{name}-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("polygram-dictation-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let report = folder.join("dictation.json");
         let _ = std::fs::remove_file(&report);
@@ -237,13 +269,22 @@ mod tests {
     #[test]
     fn text_waits_for_its_own_chat() {
         let mut voice = state("text");
-        report(&voice, r#"{"state":"completed","text":" Проверь остатки. ","notice":""}"#);
+        report(
+            &voice,
+            r#"{"state":"completed","text":" Проверь остатки. ","notice":""}"#,
+        );
         voice.tick_dictation();
         assert!(!voice.dictating());
         assert_eq!(voice.take_dictated("other"), None);
-        assert_eq!(voice.take_dictated("sales").as_deref(), Some("Проверь остатки."));
+        assert_eq!(
+            voice.take_dictated("sales").as_deref(),
+            Some("Проверь остатки.")
+        );
         assert_eq!(voice.take_dictated("sales"), None);
-        assert!(!voice.requests_path.join("dictation.json").exists(), "сказанное не остаётся на диске");
+        assert!(
+            !voice.requests_path.join("dictation.json").exists(),
+            "сказанное не остаётся на диске"
+        );
     }
 
     #[test]
@@ -252,22 +293,37 @@ mod tests {
         report(&voice, r#"{"state":"listening","text":"проверь остатки"}"#);
         // Помощник жив: записи без процесса закончились бы ошибкой.
         voice.dictation.as_mut().unwrap().poll();
-        assert_eq!((voice.dictated_so_far("sales"), voice.dictated_so_far("other")), ("проверь остатки", ""));
+        assert_eq!(
+            (
+                voice.dictated_so_far("sales"),
+                voice.dictated_so_far("other")
+            ),
+            ("проверь остатки", "")
+        );
     }
 
     #[test]
     fn failure_is_shown_in_the_same_chat() {
         let mut voice = state("error");
-        report(&voice, r#"{"state":"error","notice":"Микрофон недоступен"}"#);
+        report(
+            &voice,
+            r#"{"state":"error","notice":"Микрофон недоступен"}"#,
+        );
         voice.tick_dictation();
-        assert_eq!(voice.panel_data("sales", false).dictation_notice, "Микрофон недоступен");
+        assert_eq!(
+            voice.panel_data("sales", false).dictation_notice,
+            "Микрофон недоступен"
+        );
         assert_eq!(voice.panel_data("other", false).dictation_notice, "");
 
         // Помощник закрылся молча: запись не должна висеть вечно.
         let mut voice = state("exit");
         voice.tick_dictation();
         assert!(!voice.dictating());
-        assert!(voice.panel_data("sales", false).dictation_notice.contains("Попробуйте ещё раз"));
+        assert!(voice
+            .panel_data("sales", false)
+            .dictation_notice
+            .contains("Попробуйте ещё раз"));
     }
 
     #[test]
@@ -275,25 +331,38 @@ mod tests {
         let mut voice = state("silence");
         report(&voice, r#"{"state":"completed","text":""}"#);
         voice.tick_dictation();
-        assert!(voice.panel_data("sales", false).dictation_notice.contains("Речи не слышно"));
+        assert!(voice
+            .panel_data("sales", false)
+            .dictation_notice
+            .contains("Речи не слышно"));
 
         let mut voice = state("shown");
         report(&voice, r#"{"state":"listening","text":"проверь остатки"}"#);
         voice.tick_dictation();
         report(&voice, r#"{"state":"completed","text":""}"#);
         voice.tick_dictation();
-        assert_eq!(voice.take_dictated("sales").as_deref(), Some("проверь остатки"));
+        assert_eq!(
+            voice.take_dictated("sales").as_deref(),
+            Some("проверь остатки")
+        );
     }
 
     #[test]
     fn second_press_finishes_and_another_chat_takes_its_turn() {
         let mut voice = state("press");
-        assert!(!voice.panel_data("other", false).dictation_busy, "кнопка нажимается и в другом чате");
+        assert!(
+            !voice.panel_data("other", false).dictation_busy,
+            "кнопка нажимается и в другом чате"
+        );
         voice.toggle_dictation("other");
         assert_eq!(voice.dictation_step("sales"), DictationStep::Writing);
         assert_eq!(voice.dictation_step("other"), DictationStep::Starting);
         voice.toggle_dictation("sales");
         assert_eq!(voice.dictation_step("sales"), DictationStep::Writing);
-        assert_eq!(voice.dictation_step("other"), DictationStep::Off, "передумали");
+        assert_eq!(
+            voice.dictation_step("other"),
+            DictationStep::Off,
+            "передумали"
+        );
     }
 }

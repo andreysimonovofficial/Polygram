@@ -1,14 +1,19 @@
 //! Карточка предпросмотра обложки.
 
-use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
-use polygram_core::types::NodeKind;
 use crate::app::controls;
+use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use polygram_canvas::{default_icon_for, paint_lucide};
+use polygram_core::types::NodeKind;
 
 /// Карточка предпросмотра обложки: строка «иконка + текст | кнопка Сбросить».
 /// `object_name` — имя объекта для отображения в заголовке карточки.
 /// Возвращает `true`, если нажата кнопка «Сбросить».
-pub fn preview_block(ui: &mut egui::Ui, object_name: &str, icon_name: &str, object_kind: NodeKind) -> bool {
+pub fn preview_block(
+    ui: &mut egui::Ui,
+    object_name: &str,
+    icon_name: &str,
+    object_kind: NodeKind,
+) -> bool {
     let card_bg = Color32::from_rgb(0x22, 0x22, 0x22);
     let card_border = Color32::from_rgb(0x37, 0x38, 0x39);
 
@@ -36,7 +41,8 @@ pub fn preview_block(ui: &mut egui::Ui, object_name: &str, icon_name: &str, obje
         Pos2::new(inner_x, inner_top + (inner_h - 40.0) / 2.0),
         Vec2::splat(40.0),
     );
-    ui.painter().rect_filled(icon_frame_rect, 4.0, Color32::from_rgb(0x25, 0x25, 0x25));
+    ui.painter()
+        .rect_filled(icon_frame_rect, 4.0, Color32::from_rgb(0x25, 0x25, 0x25));
     ui.painter().rect_stroke(
         icon_frame_rect,
         4.0,
@@ -70,6 +76,9 @@ pub fn preview_block(ui: &mut egui::Ui, object_name: &str, icon_name: &str, obje
         Vec2::new(available_width, card_h),
     ));
 
-    let place = Rect::from_center_size(egui::pos2(card_rect.max.x - 62.0, card_rect.center().y), Vec2::new(104.0, controls::HEIGHT));
+    let place = Rect::from_center_size(
+        egui::pos2(card_rect.max.x - 62.0, card_rect.center().y),
+        Vec2::new(104.0, controls::HEIGHT),
+    );
     controls::place(ui, place, "Сбросить").clicked()
 }

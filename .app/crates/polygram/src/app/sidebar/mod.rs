@@ -3,6 +3,7 @@
 pub(crate) mod attach;
 pub(crate) use attach::Attach;
 pub(crate) use notes_view::row as note_row;
+pub(crate) mod branch;
 pub(crate) mod catalog;
 mod chat;
 mod chat_image;
@@ -12,19 +13,18 @@ mod evidence;
 pub(crate) mod markdown;
 pub(crate) mod meeting;
 mod mention;
+pub(crate) mod model;
 pub(crate) mod note_dates;
+mod note_editor;
 pub(crate) mod note_files;
 pub(crate) mod note_history;
-pub(crate) mod notes;
-mod note_editor;
 pub(crate) mod note_mention;
 pub(crate) mod note_orders;
 mod note_text;
+pub(crate) mod notes;
 pub(crate) mod notes_screen;
 mod notes_view;
-pub(crate) mod model;
 mod process;
-pub(crate) mod branch;
 pub(crate) mod result_card;
 pub(crate) mod result_report;
 mod session_panel;
@@ -50,8 +50,8 @@ use crate::app::{persistence, runs::RunControl, PolygramApp};
 
 mod forward;
 use forward::*;
-mod note_links;
 mod live_map;
+mod note_links;
 use live_map::*;
 
 /// Нарисовать панели до CentralPanel, сохранив холст рабочим центром справа.
@@ -103,28 +103,37 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
     if let Some(text) = app.voice.take_dictated(&target.id) {
         composer::insert_dictated(&ctx, &mut app.sidebar, &target.id, &text);
     }
-    composer::show_dictated(&ctx, &mut app.sidebar, &target.id, app.voice.dictated_so_far(&target.id));
+    composer::show_dictated(
+        &ctx,
+        &mut app.sidebar,
+        &target.id,
+        app.voice.dictated_so_far(&target.id),
+    );
     if app.voice.dictating() {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
     if std::mem::take(&mut app.sidebar.focus_composer) {
         ctx.memory_mut(|memory| memory.request_focus(composer::input_id(&target.id)));
     }
-    let voice_data = app
-        .voice
-        .panel_data(&target.id, app.calls_off(&target.id));
+    let voice_data = app.voice.panel_data(&target.id, app.calls_off(&target.id));
     let supervisor_children = if target.kind == model::SidebarTargetKind::Department {
         app.supervisor_children(&target.id)
     } else {
         Vec::new()
     };
     let recipients = app.allowed_message_targets(&target.id);
-    let shown = app.sidebar.shown_session(&target.id).map(|session| session.id.clone()).unwrap_or_default();
+    let shown = app
+        .sidebar
+        .shown_session(&target.id)
+        .map(|session| session.id.clone())
+        .unwrap_or_default();
     let claude_activity = app.claude.activity(&target.id, &shown);
     let waits_for_server = app.claude.waits_for_server(&target.id, &shown);
-    let target_text_active =
-        claude_activity.is_some() || app.voice.text_target_active(&target.id);
-    let partial_answer = app.claude.partial_answer(&target.id, &shown).or_else(|| app.voice.partial_answer(&target.id));
+    let target_text_active = claude_activity.is_some() || app.voice.text_target_active(&target.id);
+    let partial_answer = app
+        .claude
+        .partial_answer(&target.id, &shown)
+        .or_else(|| app.voice.partial_answer(&target.id));
     if target_text_active {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
@@ -168,7 +177,9 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         app.append_agent_chat(&target.id, text, "pause", Vec::new());
     }
     match action.usage {
-        Some(usage_panel::Press::Limit) => app.open_settings(super::settings_window::Section::Agents),
+        Some(usage_panel::Press::Limit) => {
+            app.open_settings(super::settings_window::Section::Agents)
+        }
         Some(usage_panel::Press::NewSession) => app.sidebar.start_session(&target.id),
         None => {}
     }
@@ -206,7 +217,13 @@ fn save_description(app: &mut PolygramApp, object_id: String, description: Strin
         persistence::save_now(app);
         return;
     }
-    let before = app.canvas.objects.iter().find(|object| object.id == object_id).map(|object| object.description.clone()).unwrap_or_default();
+    let before = app
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.id == object_id)
+        .map(|object| object.description.clone())
+        .unwrap_or_default();
     app.person_described(&before, &description);
     match app.engine.apply(
         Scope::Root,
@@ -234,17 +251,35 @@ impl PolygramApp {
     /// Номера показателей и список того, что можно отметить в заметке, следуют за картой.
     fn refresh_catalog(&mut self, published: &Published) {
         let user = model::user_display_name(&self.sidebar.user_name).to_owned();
-        if !std::mem::take(&mut self.sidebar.catalog_stale) && self.sidebar.catalog.is_fresh(published.rev, &user) {
+        if !std::mem::take(&mut self.sidebar.catalog_stale)
+            && self.sidebar.catalog.is_fresh(published.rev, &user)
+        {
             return;
         }
         let numbered = catalog::number_metrics(published, &mut self.sidebar.metric_ids);
         // Номер удалённого узла новому не достаётся: иначе он получил бы чужие привязки, чат и историю.
-        let past = self.engine.command_journal().iter().filter_map(|command| match command {
-            polygram_core::Command::AddObject { id, .. } => id.clone(),
-            _ => None,
-        });
-        polygram_core::id_allocator::reserve(self.sidebar.metric_ids.values().cloned().chain(past).collect());
-        let fresh = catalog::Catalog::new(published, self.engine.hierarchy(), &self.sidebar.metric_ids, &user);
+        let past = self
+            .engine
+            .command_journal()
+            .iter()
+            .filter_map(|command| match command {
+                polygram_core::Command::AddObject { id, .. } => id.clone(),
+                _ => None,
+            });
+        polygram_core::id_allocator::reserve(
+            self.sidebar
+                .metric_ids
+                .values()
+                .cloned()
+                .chain(past)
+                .collect(),
+        );
+        let fresh = catalog::Catalog::new(
+            published,
+            self.engine.hierarchy(),
+            &self.sidebar.metric_ids,
+            &user,
+        );
         let renamed = fresh.renamed(&self.sidebar.catalog);
         self.sidebar.catalog = std::sync::Arc::new(fresh);
         for (id, name) in renamed {
@@ -257,10 +292,22 @@ impl PolygramApp {
 
     /// Видимый номер показателя, который стоит у Процесса.
     pub(crate) fn metric_code(&self, object: &str, entry: &str) -> Option<String> {
-        let object = self.canvas.objects.iter().find(|known| known.id == object)?;
-        let entry = object.requests.iter().chain(&object.results).find(|known| known.name == entry)?;
+        let object = self
+            .canvas
+            .objects
+            .iter()
+            .find(|known| known.id == object)?;
+        let entry = object
+            .requests
+            .iter()
+            .chain(&object.results)
+            .find(|known| known.name == entry)?;
         let hierarchy = self.engine.hierarchy();
-        let definition = hierarchy.metric_def(hierarchy.object_metric(polygram_core::EntryIx(entry.ix)).metric_def);
+        let definition = hierarchy.metric_def(
+            hierarchy
+                .object_metric(polygram_core::EntryIx(entry.ix))
+                .metric_def,
+        );
         self.sidebar.metric_ids.get(&definition.ext_id).cloned()
     }
 
@@ -279,7 +326,9 @@ impl PolygramApp {
             self.selected_objects = vec![id.to_owned()];
             self.sidebar.select_target(id.to_owned());
             self.focus_object(id.to_owned());
-            self.sidebar.expanded.extend(model::ancestor_ids(&self.canvas.objects, id));
+            self.sidebar
+                .expanded
+                .extend(model::ancestor_ids(&self.canvas.objects, id));
         }
     }
 }

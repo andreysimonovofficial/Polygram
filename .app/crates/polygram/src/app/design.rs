@@ -83,7 +83,9 @@ pub fn status_dot(ui: &mut Ui, color: Color32) {
 
 /// Иконка источника из ограниченного набора понятных вариантов.
 pub fn source_icon(icon: &str) -> Lucide {
-    let known = super::sources::catalog::Service::ALL.into_iter().find(|service| service.code() == icon);
+    let known = super::sources::catalog::Service::ALL
+        .into_iter()
+        .find(|service| service.code() == icon);
     if let Some(service) = known {
         return service.icon();
     }

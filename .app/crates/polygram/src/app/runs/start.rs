@@ -5,7 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use polygram_core::{types::local_clock, Command, EntryIx, MetricValue, NodeKind, Scope, StatusCode};
+use polygram_core::{
+    types::local_clock, Command, EntryIx, MetricValue, NodeKind, Scope, StatusCode,
+};
 
 use super::Seen;
 use crate::app::{
@@ -29,18 +31,31 @@ const PREVIOUS_LIMIT: usize = 4_000;
 /// Новый показатель сам по себе работу не начинает.
 fn became_ready(before: &Seen, now: &Seen) -> bool {
     now.values().all(Option::is_some)
-        && now.iter().any(|(entry, value)| before.get(entry).is_some_and(|old| old != value))
+        && now
+            .iter()
+            .any(|(entry, value)| before.get(entry).is_some_and(|old| old != value))
 }
 
 impl PolygramApp {
     pub(super) fn requests(&self, process_id: &str) -> Vec<EntryIx> {
-        let process = self.canvas.objects.iter().find(|object| object.id == process_id);
-        process.into_iter().flat_map(|object| &object.requests).map(|entry| EntryIx(entry.ix)).collect()
+        let process = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == process_id);
+        process
+            .into_iter()
+            .flat_map(|object| &object.requests)
+            .map(|entry| EntryIx(entry.ix))
+            .collect()
     }
 
     pub(super) fn request_ready(&self, process_id: &str) -> bool {
         let requests = self.requests(process_id);
-        !requests.is_empty() && requests.iter().all(|entry| self.engine.values().status[entry.idx()] == StatusCode::Ok)
+        !requests.is_empty()
+            && requests
+                .iter()
+                .all(|entry| self.engine.values().status[entry.idx()] == StatusCode::Ok)
     }
 
     fn seen_now(&self, process_id: &str) -> Seen {
@@ -59,14 +74,25 @@ impl PolygramApp {
             .map(|entry| {
                 // Число из сервиса меняется при каждом обновлении: важно только, удовлетворён ли Запрос.
                 let own = hierarchy.object_metric(entry).ext_id.as_str();
-                let outside = from_service.contains(&(process_id, own)) || hierarchy.in_entries(entry).any(|edge| {
-                    let from = hierarchy.edge(edge).from;
-                    let owner = entry_owner(hierarchy, from);
-                    from_service.contains(&(owner.as_str(), hierarchy.object_metric(from).ext_id.as_str()))
-                });
-                let value = if outside { String::new() } else { values.value[entry.idx()].to_string() };
+                let outside = from_service.contains(&(process_id, own))
+                    || hierarchy.in_entries(entry).any(|edge| {
+                        let from = hierarchy.edge(edge).from;
+                        let owner = entry_owner(hierarchy, from);
+                        from_service.contains(&(
+                            owner.as_str(),
+                            hierarchy.object_metric(from).ext_id.as_str(),
+                        ))
+                    });
+                let value = if outside {
+                    String::new()
+                } else {
+                    values.value[entry.idx()].to_string()
+                };
                 let ready = values.status[entry.idx()] == StatusCode::Ok;
-                (hierarchy.object_metric(entry).ext_id.clone(), ready.then_some(value))
+                (
+                    hierarchy.object_metric(entry).ext_id.clone(),
+                    ready.then_some(value),
+                )
             })
             .collect()
     }
@@ -94,7 +120,10 @@ impl PolygramApp {
                         continue;
                     }
                     // Изменение не теряется: работа начнётся после паузы или после идущей работы.
-                    if self.is_object_paused(&process_id) || self.sidebar.running_start(&process_id).is_some() || self.executor_is_busy(&process_id) {
+                    if self.is_object_paused(&process_id)
+                        || self.sidebar.running_start(&process_id).is_some()
+                        || self.executor_is_busy(&process_id)
+                    {
                         continue;
                     }
                     if self.too_many_runs(&process_id) {
@@ -113,7 +142,12 @@ impl PolygramApp {
                         continue;
                     }
                     if let Err(error) = self.start_process(&process_id) {
-                        self.append_agent_chat(&process_id, format!("Работа не началась: {error}"), "start-error", Vec::new());
+                        self.append_agent_chat(
+                            &process_id,
+                            format!("Работа не началась: {error}"),
+                            "start-error",
+                            Vec::new(),
+                        );
                         self.runs.data.seen.insert(process_id, now);
                     }
                     changed = true;
@@ -127,10 +161,12 @@ impl PolygramApp {
     }
 
     fn too_many_runs(&mut self, process_id: &str) -> bool {
-        let scheduled = self
-            .requests(process_id)
-            .iter()
-            .any(|entry| matches!(self.engine.values().required[entry.idx()], MetricValue::Repeat(_)));
+        let scheduled = self.requests(process_id).iter().any(|entry| {
+            matches!(
+                self.engine.values().required[entry.idx()],
+                MetricValue::Repeat(_)
+            )
+        });
         if scheduled {
             return false;
         }
@@ -158,7 +194,9 @@ impl PolygramApp {
             return Err("Процесс уже работает.".to_owned());
         }
         if self.executor_is_busy(process_id) {
-            return Err("Отдел сейчас выполняет другой процесс. Дождитесь, когда он закончит.".to_owned());
+            return Err(
+                "Отдел сейчас выполняет другой процесс. Дождитесь, когда он закончит.".to_owned(),
+            );
         }
         let ready = self.request_ready(process_id);
         // Наступившее время израсходовано: следующий запуск — в следующий раз.
@@ -189,7 +227,13 @@ impl PolygramApp {
         }
         let seen = self.seen_now(process_id);
         self.runs.data.seen.insert(process_id.to_owned(), seen);
-        self.sidebar.append_start(process_id, text, unique_id(&format!("start-{process_id}")), widgets, source);
+        self.sidebar.append_start(
+            process_id,
+            text,
+            unique_id(&format!("start-{process_id}")),
+            widgets,
+            source,
+        );
         // Ошибка запуска уже видна в этой сессии; повторяет работу человек.
         let _ = self.queue_node_agent_reply(process_id, 0);
         Ok(())
@@ -213,31 +257,61 @@ impl PolygramApp {
     /// Начать пора, но Отдел занят другим своим Процессом.
     pub(super) fn waits_for_executor(&self, process_id: &str) -> bool {
         self.executor_is_busy(process_id)
-            && self.runs.data.seen.get(process_id).is_some_and(|before| became_ready(before, &self.seen_now(process_id)))
+            && self
+                .runs
+                .data
+                .seen
+                .get(process_id)
+                .is_some_and(|before| became_ready(before, &self.seen_now(process_id)))
     }
 
     /// Задание: значения Запроса с единицами и последние результаты процессов, которые его питают.
-    fn start_words(&self, process_id: &str, ready: bool) -> (String, Vec<ChatWidget>, Option<SessionLink>) {
+    fn start_words(
+        &self,
+        process_id: &str,
+        ready: bool,
+    ) -> (String, Vec<ChatWidget>, Option<SessionLink>) {
         let (hierarchy, values) = (self.engine.hierarchy(), self.engine.values());
         let title = |id: &str| {
-            self.canvas.objects.iter().find(|object| object.id == id).map_or_else(|| id.to_owned(), |object| object.name.clone())
+            self.canvas
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .map_or_else(|| id.to_owned(), |object| object.name.clone())
         };
-        let mut text = if ready { "Запрос готов, начинай работу." } else { "Человек запустил работу." }.to_owned();
-        let process = self.canvas.objects.iter().find(|object| object.id == process_id);
+        let mut text = if ready {
+            "Запрос готов, начинай работу."
+        } else {
+            "Человек запустил работу."
+        }
+        .to_owned();
+        let process = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == process_id);
         for entry in process.into_iter().flat_map(|object| &object.requests) {
             let ix = EntryIx(entry.ix);
-            let unit = &hierarchy.metric_def(hierarchy.object_metric(ix).metric_def).unit;
+            let unit = &hierarchy
+                .metric_def(hierarchy.object_metric(ix).metric_def)
+                .unit;
             let (value, required) = (&values.value[ix.idx()], &values.required[ix.idx()]);
             let shown = match (value.is_null(), required.is_null()) {
                 (true, _) => with_unit(required, unit),
                 (false, true) => with_unit(value, unit),
-                (false, false) => format!("{} (нужно {})", with_unit(value, unit), with_unit(required, unit)),
+                (false, false) => format!(
+                    "{} (нужно {})",
+                    with_unit(value, unit),
+                    with_unit(required, unit)
+                ),
             };
             text.push_str(&format!("\n- {}: {}", entry.title, shown.trim()));
         }
         let (mut widgets, mut source) = (Vec::new(), None);
         for producer in self.producers(process_id) {
-            let Some(message) = self.last_result(&producer) else { continue };
+            let Some(message) = self.last_result(&producer) else {
+                continue;
+            };
             let mut words: String = message.text.chars().take(PREVIOUS_LIMIT).collect();
             if words.len() < message.text.len() {
                 words.push('…');
@@ -246,7 +320,10 @@ impl PolygramApp {
             let files = transferable_widgets(message.widgets.clone()).into_iter();
             widgets.extend(files.filter(|widget| !matches!(widget, ChatWidget::Status { .. })));
             if source.is_none() {
-                source = message.session_id.clone().map(|session_id| SessionLink { target_id: producer.clone(), session_id });
+                source = message.session_id.clone().map(|session_id| SessionLink {
+                    target_id: producer.clone(),
+                    session_id,
+                });
             }
         }
         text.push_str("\n\nКогда закончишь, отметь результат и запиши, сколько сделано по каждому показателю Результата. Приложи файл или ссылку: без них результат не засчитывается.");

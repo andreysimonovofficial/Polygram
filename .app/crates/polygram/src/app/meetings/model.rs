@@ -124,11 +124,19 @@ pub(crate) fn is_meeting(id: &str) -> bool {
 impl Meeting {
     /// Участники и ведущий, если он не участник: так они стоят на экране.
     pub fn people(&self) -> Vec<String> {
-        let chair = Some(&self.chair).filter(|chair| !chair.is_empty() && !self.members.contains(chair));
+        let chair =
+            Some(&self.chair).filter(|chair| !chair.is_empty() && !self.members.contains(chair));
         chair.into_iter().chain(&self.members).cloned().collect()
     }
 
-    pub(super) fn push(&mut self, author: &str, name: &str, kind: LineKind, text: String, widgets: Vec<ChatWidget>) -> String {
+    pub(super) fn push(
+        &mut self,
+        author: &str,
+        name: &str,
+        kind: LineKind,
+        text: String,
+        widgets: Vec<ChatWidget>,
+    ) -> String {
         let id = unique_id("line");
         self.messages.push(Line {
             id: id.clone(),
@@ -146,12 +154,18 @@ impl Meeting {
 
     /// Участники ещё ничего не сказали: ведущего можно сменить.
     pub fn is_fresh(&self) -> bool {
-        self.messages.iter().all(|line| line.author == USER_ROOT_ID || line.kind == LineKind::Waiting)
+        self.messages
+            .iter()
+            .all(|line| line.author == USER_ROOT_ID || line.kind == LineKind::Waiting)
     }
 
     /// Человек ещё не ответил на последний вопрос.
     pub fn waits_for(&self, node: &str) -> bool {
-        self.messages.iter().rev().find(|line| line.author == node).is_some_and(|line| line.kind == LineKind::Waiting)
+        self.messages
+            .iter()
+            .rev()
+            .find(|line| line.author == node)
+            .is_some_and(|line| line.kind == LineKind::Waiting)
     }
 }
 
@@ -159,9 +173,13 @@ impl Round {
     /// Кто скажет следующим, если это уже известно.
     pub fn next<'a>(&'a self, chair: &'a str) -> Option<&'a str> {
         match &self.turn {
-            Some(Turn { part: Part::Speak, .. }) => {
-                self.left.first().map(String::as_str).or(Some(chair).filter(|chair| !self.solo && !chair.is_empty()))
-            }
+            Some(Turn {
+                part: Part::Speak, ..
+            }) => self
+                .left
+                .first()
+                .map(String::as_str)
+                .or(Some(chair).filter(|chair| !self.solo && !chair.is_empty())),
             _ => None,
         }
     }

@@ -1,7 +1,9 @@
 //! Команды агента над показателями, их значениями и вычислительными связями.
 
 use chrono::DateTime;
-use polygram_core::{types::local_clock, Command, Direction, MetricKind, MetricValue, NodeKind, Repeat, Scope};
+use polygram_core::{
+    types::local_clock, Command, Direction, MetricKind, MetricValue, NodeKind, Repeat, Scope,
+};
 use serde_json::{json, Value as JsonValue};
 
 use super::commands::{optional_str, required_str};
@@ -28,7 +30,9 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     let unit = optional_str(params, "unit")?;
     let kind = match optional_str(params, "kind")?.as_deref() {
         // Единица бывает только у числа: «5 шт.» текстом не складывается и не сравнивается.
-        Some("text") if unit.as_ref().is_some_and(|unit| !unit.trim().is_empty()) => MetricKind::Number,
+        Some("text") if unit.as_ref().is_some_and(|unit| !unit.trim().is_empty()) => {
+            MetricKind::Number
+        }
         named => parse_kind(named, direction)?,
     };
     // Как и в UI, человекочитаемое имя является ID записи по умолчанию.
@@ -46,7 +50,13 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
     let definition_id = existing
         .as_ref()
         .map(|definition| definition.id.clone())
-        .unwrap_or_else(|| if app.engine.find_metric_def(&name).is_ok() { crate::app::id::unique_id("metric") } else { name.clone() });
+        .unwrap_or_else(|| {
+            if app.engine.find_metric_def(&name).is_ok() {
+                crate::app::id::unique_id("metric")
+            } else {
+                name.clone()
+            }
+        });
     let unit = unit.unwrap_or_else(|| {
         existing
             .as_ref()
@@ -122,7 +132,11 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         Some(name) => parse_kind(Some(&name), metadata.direction)?,
         None => definition.kind,
     };
-    if metadata.direction == Direction::Request && ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null())) {
+    if metadata.direction == Direction::Request
+        && ["value", "fact"]
+            .iter()
+            .any(|key| params.get(*key).is_some_and(|value| !value.is_null()))
+    {
         return Err("Значение Запроса приходит по связи из Результата другого Процесса. Здесь задаётся только нужное: required. \
 Связанные показатели — одно и то же число: разными в двух Процессах они быть не могут, так человеку и скажи".to_owned());
     }
@@ -138,7 +152,10 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         });
     }
     if kind != definition.kind {
-        commands.push(Command::SetMetricDefKind { metric_def: definition.ext_id.clone(), kind });
+        commands.push(Command::SetMetricDefKind {
+            metric_def: definition.ext_id.clone(),
+            kind,
+        });
     }
     if let Some(unit) = optional_str(params, "unit")? {
         commands.push(Command::SetMetricDefUnit {
@@ -162,9 +179,21 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             "" => String::new(),
             text => app.engine.read_formula(object_id, text)?,
         };
-        commands.push(Command::SetFormula { object: object_id.to_owned(), entry: entry_id.to_owned(), formula, direction: metadata.direction });
-    } else if !metadata.formula.is_empty() && ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null())) {
-        return Err("Это значение считает формула. Чтобы записать своё, сначала убери её: formula=\"\"".to_owned());
+        commands.push(Command::SetFormula {
+            object: object_id.to_owned(),
+            entry: entry_id.to_owned(),
+            formula,
+            direction: metadata.direction,
+        });
+    } else if !metadata.formula.is_empty()
+        && ["value", "fact"]
+            .iter()
+            .any(|key| params.get(*key).is_some_and(|value| !value.is_null()))
+    {
+        return Err(
+            "Это значение считает формула. Чтобы записать своё, сначала убери её: formula=\"\""
+                .to_owned(),
+        );
     }
     for (key, required) in [("value", false), ("required", true)] {
         if let Some(value) = field(key)? {
@@ -218,7 +247,12 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
 }
 
 /// Где записана норма. У Результата своей нет: он обеспечивает Запросы, с которыми связан.
-fn goal_place(app: &PolygramApp, object: &str, entry: &str, ix: polygram_core::EntryIx) -> Result<(String, String), String> {
+fn goal_place(
+    app: &PolygramApp,
+    object: &str,
+    entry: &str,
+    ix: polygram_core::EntryIx,
+) -> Result<(String, String), String> {
     let hierarchy = app.engine.hierarchy();
     if hierarchy.object_metric(ix).direction == Direction::Request {
         return Ok((object.to_owned(), entry.to_owned()));
@@ -226,7 +260,12 @@ fn goal_place(app: &PolygramApp, object: &str, entry: &str, ix: polygram_core::E
     let linked: Vec<(String, String)> = hierarchy
         .out_entries(ix)
         .map(|edge| hierarchy.edge(edge).to)
-        .map(|to| (crate::app::node_agents::entry_owner(hierarchy, to), hierarchy.object_metric(to).ext_id.clone()))
+        .map(|to| {
+            (
+                crate::app::node_agents::entry_owner(hierarchy, to),
+                hierarchy.object_metric(to).ext_id.clone(),
+            )
+        })
         .collect();
     match linked.as_slice() {
         [one] => Ok(one.clone()),
@@ -245,7 +284,11 @@ fn parse_kind(name: Option<&str>, direction: Direction) -> Result<MetricKind, St
         Some("date") => MetricKind::Date,
         Some("deadline") => MetricKind::Deadline,
         Some("repeat") if direction == Direction::Request => MetricKind::Repeat,
-        Some("repeat") => return Err("Повтор бывает только в Запросе: по нему Процесс начинает работу сам".to_owned()),
+        Some("repeat") => {
+            return Err(
+                "Повтор бывает только в Запросе: по нему Процесс начинает работу сам".to_owned(),
+            )
+        }
         Some("percentage") => MetricKind::Percentage,
         Some("binary") => MetricKind::Binary,
         Some("duration") => MetricKind::Duration,

@@ -167,7 +167,15 @@ pub(super) fn search_between(
     // --- Старты: первый отрезок и ножка ---
     for s in Side::BOTH {
         let ps = src.port(s);
-        let Some((lo, hi)) = columns(obs, Own::Src, src.edge_x(s), s, ps.y, min_stub, Some((wx0, wx1))) else {
+        let Some((lo, hi)) = columns(
+            obs,
+            Own::Src,
+            src.edge_x(s),
+            s,
+            ps.y,
+            min_stub,
+            Some((wx0, wx1)),
+        ) else {
             continue;
         };
         let out_dir = if s == Side::Right { RIGHT } else { LEFT };
@@ -188,7 +196,9 @@ pub(super) fn search_between(
             }
             let first = (xs[a] * U - ps.x).abs();
             for &(row, dir) in &rows {
-                let Ok(b) = ys.binary_search(&row) else { continue };
+                let Ok(b) = ys.binary_search(&row) else {
+                    continue;
+                };
                 let (len, bends) = if aligned {
                     (first, 0u64)
                 } else {
@@ -214,7 +224,15 @@ pub(super) fn search_between(
     let mut goals_at: HashMap<usize, Vec<usize>> = HashMap::new();
     for t in Side::BOTH {
         let pt = dst.port(t);
-        let Some((lo, hi)) = columns(obs, Own::Dst, dst.edge_x(t), t, pt.y, min_stub, Some((wx0, wx1))) else {
+        let Some((lo, hi)) = columns(
+            obs,
+            Own::Dst,
+            dst.edge_x(t),
+            t,
+            pt.y,
+            min_stub,
+            Some((wx0, wx1)),
+        ) else {
             continue;
         };
         let last_dir = if t == Side::Left { RIGHT } else { LEFT };
@@ -229,7 +247,9 @@ pub(super) fn search_between(
                 continue;
             }
             for &row in &rows {
-                let Ok(b) = ys.binary_search(&row) else { continue };
+                let Ok(b) = ys.binary_search(&row) else {
+                    continue;
+                };
                 if !v_free(obs, xs[a], row * U, pt.y)
                     || line_v(xs[a] * U, row * U, pt.y)
                     || line_h(pt.y, xs[a] * U, pt.x)
@@ -256,7 +276,16 @@ pub(super) fn search_between(
     while let Some(Reverse((_f, g, s_idx, goal))) = heap.pop() {
         if goal != NONE {
             return Some(rebuild(
-                s_idx as usize, &goals[goal as usize], g, &parent, &start_side, &xs, &ys, nx, src, dst,
+                s_idx as usize,
+                &goals[goal as usize],
+                g,
+                &parent,
+                &start_side,
+                &xs,
+                &ys,
+                nx,
+                src,
+                dst,
             ));
         }
         let s_idx = s_idx as usize;
@@ -281,8 +310,12 @@ pub(super) fn search_between(
                 continue;
             }
             let (na, nb, cells, horizontal) = match nd {
-                RIGHT if a + 1 < nx && !hblock[b * (nx - 1) + a] => (a + 1, b, xs[a + 1] - xs[a], true),
-                LEFT if a > 0 && !hblock[b * (nx - 1) + a - 1] => (a - 1, b, xs[a] - xs[a - 1], true),
+                RIGHT if a + 1 < nx && !hblock[b * (nx - 1) + a] => {
+                    (a + 1, b, xs[a + 1] - xs[a], true)
+                }
+                LEFT if a > 0 && !hblock[b * (nx - 1) + a - 1] => {
+                    (a - 1, b, xs[a] - xs[a - 1], true)
+                }
                 DOWN if b + 1 < ny && !vblock[b * nx + a] => (a, b + 1, ys[b + 1] - ys[b], false),
                 UP if b > 0 && !vblock[(b - 1) * nx + a] => (a, b - 1, ys[b] - ys[b - 1], false),
                 _ => continue,
@@ -368,5 +401,11 @@ fn rebuild(
         .windows(2)
         .map(|w| ((w[1].x - w[0].x).abs() + (w[1].y - w[0].y).abs()) as i64)
         .sum();
-    Candidate { src_side: side, dst_side: goal.side, points, cost: total, len }
+    Candidate {
+        src_side: side,
+        dst_side: goal.side,
+        points,
+        cost: total,
+        len,
+    }
 }

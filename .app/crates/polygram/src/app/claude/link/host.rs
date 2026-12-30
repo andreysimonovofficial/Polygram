@@ -14,7 +14,9 @@ use super::store;
 use crate::app::claude::approval::Decision;
 use crate::app::claude::connections::Connections;
 use crate::app::claude::run::{in_use, Event, Run};
-use crate::app::claude::{has_place, named_files, own_folder, ClaudeAccess, ClaudeStep, Request, Start};
+use crate::app::claude::{
+    has_place, named_files, own_folder, ClaudeAccess, ClaudeStep, Request, Start,
+};
 use crate::app::usage::Usage;
 
 const SETTINGS: &str = "claude-server.json";
@@ -74,7 +76,12 @@ fn secret_name(device: &str) -> String {
 #[cfg(test)]
 impl Host {
     pub(super) fn finish_for_tests(&mut self, id: &str, device: &str, finished: JsonValue) {
-        self.jobs.push(Job { id: id.to_owned(), device: device.to_owned(), run: None, finished: Some(finished) });
+        self.jobs.push(Job {
+            id: id.to_owned(),
+            device: device.to_owned(),
+            run: None,
+            finished: Some(finished),
+        });
     }
 }
 
@@ -83,7 +90,10 @@ impl Host {
         if let Ok(text) = std::fs::read_to_string(SETTINGS) {
             match serde_json::from_str(&text) {
                 Ok(settings) => self.settings = settings,
-                Err(_) => self.notice = "Настройки устройств повреждены, отметьте сервер заново.".to_owned(),
+                Err(_) => {
+                    self.notice =
+                        "Настройки устройств повреждены, отметьте сервер заново.".to_owned()
+                }
             }
         }
         if !self.settings.linked_device.is_empty() {
@@ -102,7 +112,11 @@ impl Host {
         if cfg!(test) {
             return;
         }
-        let finished: Vec<_> = self.jobs.iter().filter(|job| job.finished.is_some()).collect();
+        let finished: Vec<_> = self
+            .jobs
+            .iter()
+            .filter(|job| job.finished.is_some())
+            .collect();
         let saved = serde_json::to_vec(&finished)
             .map_err(|error| error.to_string())
             .and_then(|data| std::fs::write(ANSWERS, data).map_err(|error| error.to_string()));
@@ -149,7 +163,13 @@ impl Host {
             self.save_answers();
         }
         self.waiting.retain(|device| !gone(&device.id));
-        let known: Vec<String> = self.secrets.keys().chain(&self.settings.devices).filter(|id| gone(id)).cloned().collect();
+        let known: Vec<String> = self
+            .secrets
+            .keys()
+            .chain(&self.settings.devices)
+            .filter(|id| gone(id))
+            .cloned()
+            .collect();
         for id in known {
             self.secrets.remove(&id);
             if let Err(error) = store::delete(&secret_name(&id)) {
@@ -190,9 +210,13 @@ impl Host {
             return json!({ "error": "Этот компьютер больше не сервер." });
         }
         match message["step"].as_str() {
-            Some("hello") => self.hello(device, name, message).unwrap_or_else(|error| json!({ "error": error })),
+            Some("hello") => self
+                .hello(device, name, message)
+                .unwrap_or_else(|error| json!({ "error": error })),
             Some("work") => {
-                let Some((secret, id, command)) = self.unseal(device, message) else { return json!({ "unknown": true }) };
+                let Some((secret, id, command)) = self.unseal(device, message) else {
+                    return json!({ "unknown": true });
+                };
                 let reply = if !self.allowed(device) {
                     json!({ "waiting": true })
                 } else {
@@ -217,7 +241,12 @@ impl Host {
 
     /// Согласие владельца — его галочка на этом компьютере. Первое устройство входит сразу,
     /// следующее владелец узнаёт сам: украденного входа в Google мало.
-    fn hello(&mut self, device: &str, name: &str, message: &JsonValue) -> Result<JsonValue, String> {
+    fn hello(
+        &mut self,
+        device: &str,
+        name: &str,
+        message: &JsonValue,
+    ) -> Result<JsonValue, String> {
         let (secret, reply) = give_key(message)?;
         store::save(&secret_name(device), &secret.stored())?;
         self.secrets.insert(device.to_owned(), secret);
@@ -227,7 +256,10 @@ impl Host {
             self.save();
         }
         if !self.allowed(device) && !self.waiting.iter().any(|known| known.id == device) {
-            self.waiting.push(Newcomer { id: device.to_owned(), name: name.to_owned() });
+            self.waiting.push(Newcomer {
+                id: device.to_owned(),
+                name: name.to_owned(),
+            });
         }
         Ok(reply)
     }
@@ -242,7 +274,9 @@ impl Host {
             return None;
         }
         if !self.secrets.contains_key(device) {
-            let secret = store::load(&secret_name(device)).as_deref().and_then(Secret::from_stored)?;
+            let secret = store::load(&secret_name(device))
+                .as_deref()
+                .and_then(Secret::from_stored)?;
             self.secrets.insert(device.to_owned(), secret);
         }
         let secret = self.secrets.get(device)?.clone();
@@ -252,7 +286,10 @@ impl Host {
     }
 
     pub(super) fn running(&self) -> usize {
-        self.jobs.iter().filter(|job| job.finished.is_none()).count()
+        self.jobs
+            .iter()
+            .filter(|job| job.finished.is_none())
+            .count()
     }
 
     pub(super) fn advance(&mut self) {
@@ -260,14 +297,26 @@ impl Host {
         for job in &mut self.jobs {
             let Some(run) = &mut job.run else { continue };
             while let Some(event) = run.poll() {
-                if let Event::Finished { result, session, asked } = event {
+                if let Event::Finished {
+                    result,
+                    session,
+                    asked,
+                } = event
+                {
                     let (text, failed) = match result {
                         Ok(text) => (text, false),
                         Err(text) => (text, true),
                     };
                     // Ноутбук спросит эти файлы по номеру: других файлов сервера он не получит.
-                    let made = if failed { Vec::new() } else { named_files(&text, &run.request.written, Path::new(&run.request.folder)) };
-                    let names: Vec<_> = made.iter().map(|path| path.file_name().unwrap_or_default().to_string_lossy()).collect();
+                    let made = if failed {
+                        Vec::new()
+                    } else {
+                        named_files(&text, &run.request.written, Path::new(&run.request.folder))
+                    };
+                    let names: Vec<_> = made
+                        .iter()
+                        .map(|path| path.file_name().unwrap_or_default().to_string_lossy())
+                        .collect();
                     job.finished = Some(json!({
                         "files": made, "names": names,
                         "text": text, "failed": failed, "session": session, "message": run.last_message, "asked": asked, "spent": run.total.cost,
@@ -286,7 +335,13 @@ impl Host {
         }
     }
 
-    fn work(&mut self, device: &str, command: &JsonValue, key: Result<Option<String>, String>, on_map: bool) -> Result<JsonValue, String> {
+    fn work(
+        &mut self,
+        device: &str,
+        command: &JsonValue,
+        key: Result<Option<String>, String>,
+        on_map: bool,
+    ) -> Result<JsonValue, String> {
         let text = |name: &str| command[name].as_str().unwrap_or_default().to_owned();
         if text("op") == "info" {
             return Ok(json!({ "boot": self.boot, "waiting": self.waiting }));
@@ -302,7 +357,10 @@ impl Host {
         // Спросить об ответе и остановить можно и после перезапуска: нового это не начинает.
         let harmless = matches!(text("op").as_str(), "poll" | "stop" | "file_get");
         if !harmless && (self.boot.is_empty() || text("boot") != self.boot) {
-            return Err("Polygram на сервере перезапустился, работа прервана. Отправьте сообщение ещё раз.".to_owned());
+            return Err(
+                "Polygram на сервере перезапустился, работа прервана. Отправьте сообщение ещё раз."
+                    .to_owned(),
+            );
         }
         match text("op").as_str() {
             "start" => self.start(device, id, command, key, on_map),
@@ -322,7 +380,10 @@ impl Host {
             }
             "file_put" => files::receive(&id, command),
             "file_get" => {
-                let job = self.jobs.iter().find(|job| job.id == id && job.device == device);
+                let job = self
+                    .jobs
+                    .iter()
+                    .find(|job| job.id == id && job.device == device);
                 files::give(job.and_then(|job| job.finished.as_ref()), command)
             }
             "stop" => {
@@ -338,9 +399,20 @@ impl Host {
         }
     }
 
-    fn start(&mut self, device: &str, id: String, command: &JsonValue, key: Result<Option<String>, String>, on_map: bool) -> Result<JsonValue, String> {
+    fn start(
+        &mut self,
+        device: &str,
+        id: String,
+        command: &JsonValue,
+        key: Result<Option<String>, String>,
+        on_map: bool,
+    ) -> Result<JsonValue, String> {
         // Повтор после обрыва связи не запускает работу второй раз.
-        if self.jobs.iter().any(|job| job.id == id && job.device == device) {
+        if self
+            .jobs
+            .iter()
+            .any(|job| job.id == id && job.device == device)
+        {
             return Ok(json!({}));
         }
         if self.started.contains(&id) {
@@ -349,7 +421,11 @@ impl Host {
         let request = checked(&id, command, on_map)?;
         let start = checked_start(&command["start"], &request)?;
         let own_work = |job: &&Job| job.run.as_ref().is_some_and(|run| !run.request.by_person());
-        let full = !has_place(self.running(), self.jobs.iter().filter(own_work).count(), request.by_person());
+        let full = !has_place(
+            self.running(),
+            self.jobs.iter().filter(own_work).count(),
+            request.by_person(),
+        );
         if full || in_use(&start) {
             return Ok(json!({ "busy": true }));
         }
@@ -360,7 +436,12 @@ impl Host {
             }
         }
         self.started.insert(id.clone());
-        self.jobs.push(Job { id, device: device.to_owned(), run: Some(run), finished: None });
+        self.jobs.push(Job {
+            id,
+            device: device.to_owned(),
+            run: Some(run),
+            finished: None,
+        });
         Ok(json!({}))
     }
 }
@@ -371,20 +452,29 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
     let folder = match text("folder") {
         folder if folder.is_empty() => own_folder(&text("own_folder"))?,
         folder if Path::new(&folder).is_absolute() && Path::new(&folder).is_dir() => folder,
-        folder => return Err(format!("Папки «{folder}» на сервере нет. Измените её в настройках чата.")),
+        folder => {
+            return Err(format!(
+                "Папки «{folder}» на сервере нет. Измените её в настройках чата."
+            ))
+        }
     };
-    let access: ClaudeAccess =
-        serde_json::from_value(command["access"].clone()).map_err(|_| "Неизвестный доступ.".to_owned())?;
-    let decision: Option<Decision> =
-        serde_json::from_value(command["decision"].clone()).map_err(|_| "Неизвестный ответ человека.".to_owned())?;
+    let access: ClaudeAccess = serde_json::from_value(command["access"].clone())
+        .map_err(|_| "Неизвестный доступ.".to_owned())?;
+    let decision: Option<Decision> = serde_json::from_value(command["decision"].clone())
+        .map_err(|_| "Неизвестный ответ человека.".to_owned())?;
     // Номер шага попадает в командную строку.
     let plain = |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_');
-    if decision.as_ref().is_some_and(|decision| decision.step.is_empty() || !decision.step.chars().all(plain)) {
+    if decision
+        .as_ref()
+        .is_some_and(|decision| decision.step.is_empty() || !decision.step.chars().all(plain))
+    {
         return Err("Неверный номер шага.".to_owned());
     }
     let mut system = text("system");
     if !on_map {
-        system.push_str(" Инструментов карты у тебя нет, результат отмечает человек или руководитель.");
+        system.push_str(
+            " Инструментов карты у тебя нет, результат отмечает человек или руководитель.",
+        );
     }
     Ok(Request {
         request_id: id.to_owned(),
@@ -394,6 +484,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         again: false,
         event_id: String::new(),
         prompt: text("prompt"),
+        codex: false,
         system,
         folder,
         from_user: command["from_user"] == true,
@@ -412,7 +503,10 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         alone: command["alone"] == true,
         map: on_map,
         server: false,
-        hop: command["hop"].as_u64().and_then(|hop| u8::try_from(hop).ok()).unwrap_or_default(),
+        hop: command["hop"]
+            .as_u64()
+            .and_then(|hop| u8::try_from(hop).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -422,8 +516,12 @@ fn checked_start(start: &JsonValue, request: &Request) -> Result<Start, String> 
         let text = start[name].as_str().unwrap_or_default();
         let valid = !text.is_empty()
             && !text.starts_with('-')
-            && text.chars().all(|sign| sign.is_ascii_alphanumeric() || sign == '-');
-        valid.then(|| text.to_owned()).ok_or_else(|| "Неверный номер сессии.".to_owned())
+            && text
+                .chars()
+                .all(|sign| sign.is_ascii_alphanumeric() || sign == '-');
+        valid
+            .then(|| text.to_owned())
+            .ok_or_else(|| "Неверный номер сессии.".to_owned())
     };
     Ok(match start["kind"].as_str() {
         Some("new") => Start::New,

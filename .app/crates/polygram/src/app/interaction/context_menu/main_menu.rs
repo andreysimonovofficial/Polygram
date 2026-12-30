@@ -105,7 +105,11 @@ pub(super) fn render_main_menu(
 
                 // Общие пункты отделены от действий с объектом.
                 if *item == "Вид" {
-                    ui.painter().hline(item_rect.x_range(), item_rect.top(), (1.0, theme.card_border));
+                    ui.painter().hline(
+                        item_rect.x_range(),
+                        item_rect.top(),
+                        (1.0, theme.card_border),
+                    );
                 }
 
                 let response =
@@ -130,13 +134,19 @@ pub(super) fn render_main_menu(
                     item_rect.min + egui::vec2(button_padding.x + icon_size + icon_gap, text_y_rel);
                 ui.painter().galley(text_pos, galley, text_color);
 
-                let has_submenu = *item == "Создать"
-                    || *item == "Вид"
-                    || *item == "Сеанс";
+                let has_submenu = *item == "Создать" || *item == "Вид" || *item == "Сеанс";
                 if has_submenu {
-                    let center = egui::pos2(item_rect.max.x - button_padding.x - icon_size / 2.0, item_rect.center().y);
+                    let center = egui::pos2(
+                        item_rect.max.x - button_padding.x - icon_size / 2.0,
+                        item_rect.center().y,
+                    );
                     let place = egui::Rect::from_center_size(center, egui::Vec2::splat(icon_size));
-                    crate::app::icons::paint_lucide_image(ui, place, egui_lucide::Lucide::ChevronRight, text_color);
+                    crate::app::icons::paint_lucide_image(
+                        ui,
+                        place,
+                        egui_lucide::Lucide::ChevronRight,
+                        text_color,
+                    );
                 }
 
                 if response.clicked() {

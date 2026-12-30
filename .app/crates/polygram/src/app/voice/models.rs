@@ -167,7 +167,10 @@ impl ModelCatalog {
             self.error = format!("Каталог моделей завершился без результата: {status}");
             return;
         }
-        if self.started.is_some_and(|started| started.elapsed() >= CATALOG_TIMEOUT) {
+        if self
+            .started
+            .is_some_and(|started| started.elapsed() >= CATALOG_TIMEOUT)
+        {
             self.stop();
             self.error = "Время получения списка моделей истекло.".to_owned();
         }
@@ -268,7 +271,10 @@ mod tests {
     fn fresh_models_are_first_and_methods_are_separated() {
         let models = vec![
             model("gemini-2.5-flash", &["generateContent"]),
-            model("gemini-3.5-flash-lite", &["generateContent", "bidiGenerateContent"]),
+            model(
+                "gemini-3.5-flash-lite",
+                &["generateContent", "bidiGenerateContent"],
+            ),
             model("gemini-3.1-flash", &["generateContent"]),
             model("gemini-4-live", &["bidiGenerateContent"]),
             model("gemini-embedding-001", &["embedContent"]),
@@ -277,13 +283,21 @@ mod tests {
         let text: Vec<&str> = text.iter().map(|model| model.id.as_str()).collect();
         let live = filtered_sorted(models, "bidiGenerateContent");
         let live: Vec<&str> = live.iter().map(|model| model.id.as_str()).collect();
-        assert_eq!(text, ["gemini-3.5-flash-lite", "gemini-3.1-flash", "gemini-2.5-flash"]);
+        assert_eq!(
+            text,
+            [
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash",
+                "gemini-2.5-flash"
+            ]
+        );
         assert_eq!(live, ["gemini-4-live", "gemini-3.5-flash-lite"]);
     }
 
     #[test]
     fn valid_catalog_is_read_from_isolated_json() {
-        let directory = std::env::temp_dir().join(format!("polygram_models_test_{}", std::process::id()));
+        let directory =
+            std::env::temp_dir().join(format!("polygram_models_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("create model test directory");
         let path = directory.join("catalog.json");

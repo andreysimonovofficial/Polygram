@@ -4,14 +4,25 @@ use super::*;
 
 impl PolygramApp {
     /// Всё, что знает о себе агент в звонке. У Поли свой общий промпт.
-    pub(crate) fn node_system_instruction(&self, target: &SidebarTarget, session_id: Option<&str>) -> Option<String> {
-        Some(format!("{}\n\n{}", self.node_rules(target)?, self.node_news(target, session_id)))
+    pub(crate) fn node_system_instruction(
+        &self,
+        target: &SidebarTarget,
+        session_id: Option<&str>,
+    ) -> Option<String> {
+        Some(format!(
+            "{}\n\n{}",
+            self.node_rules(target)?,
+            self.node_news(target, session_id)
+        ))
     }
 
     /// Меняющееся для модели без Claude Code. Оно идёт после переписки, рядом с новым сообщением:
     /// правила и переписка остаются прежними, и модель читает их повторно дёшево.
     pub(crate) fn node_news(&self, target: &SidebarTarget, session_id: Option<&str>) -> String {
-        if matches!(target.kind, SidebarTargetKind::Poly | SidebarTargetKind::User) {
+        if matches!(
+            target.kind,
+            SidebarTargetKind::Poly | SidebarTargetKind::User
+        ) {
             return String::new();
         }
         self.node_state(target, session_id)
@@ -95,8 +106,16 @@ impl PolygramApp {
     /// Чему узел научился: подключённые навыки и память.
     pub(in super::super) fn experience(&self, node: &str) -> String {
         let memory = self.node_memory(node);
-        let memory = if memory.is_empty() { memory } else { format!("ПАМЯТЬ УЗЛА (её дополняешь ты, человек её видит и правит):\n{memory}") };
-        [self.skill_lines(node), memory].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n")
+        let memory = if memory.is_empty() {
+            memory
+        } else {
+            format!("ПАМЯТЬ УЗЛА (её дополняешь ты, человек её видит и правит):\n{memory}")
+        };
+        [self.skill_lines(node), memory]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 
     /// План и факт каждого показателя Процесса.
@@ -141,19 +160,37 @@ impl PolygramApp {
                 if ids.contains(&node.id) {
                     return true;
                 }
-                at = node.parent.as_ref().and_then(|parent| objects.iter().find(|object| object.id == *parent));
+                at = node
+                    .parent
+                    .as_ref()
+                    .and_then(|parent| objects.iter().find(|object| object.id == *parent));
             }
             false
         };
-        let found: Vec<&ObjectGeom> = objects.iter().filter(|object| object.kind == NodeKind::Process && inside(object)).collect();
+        let found: Vec<&ObjectGeom> = objects
+            .iter()
+            .filter(|object| object.kind == NodeKind::Process && inside(object))
+            .collect();
         let mut facts = String::new();
         for process in found.iter().take(MOST) {
-            facts.push_str(&format!("«{}» #{}: {}\n", process.name, process.id, self.object_status(process, &objects)));
+            facts.push_str(&format!(
+                "«{}» #{}: {}\n",
+                process.name,
+                process.id,
+                self.object_status(process, &objects)
+            ));
             let lines = self.metric_lines(process);
-            facts.push_str(if lines.is_empty() { "- показателей нет, данных нет\n" } else { &lines });
+            facts.push_str(if lines.is_empty() {
+                "- показателей нет, данных нет\n"
+            } else {
+                &lines
+            });
         }
         if found.len() > MOST {
-            facts.push_str(&format!("Показаны {MOST} Процессов из {}, остальные читай через get_workspace.\n", found.len()));
+            facts.push_str(&format!(
+                "Показаны {MOST} Процессов из {}, остальные читай через get_workspace.\n",
+                found.len()
+            ));
         }
         facts
     }
@@ -162,7 +199,9 @@ impl PolygramApp {
     pub(crate) fn node_state(&self, target: &SidebarTarget, session_id: Option<&str>) -> String {
         let objects = self.engine.geometry().objects;
         let hierarchy = self.engine.hierarchy();
-        let mut prompt = "СОСТОЯНИЕ УЗЛА СЕЙЧАС (его сообщает Polygram).\n\nПРЯМЫЕ ДЕТИ И ИХ СОСТОЯНИЕ:\n".to_owned();
+        let mut prompt =
+            "СОСТОЯНИЕ УЗЛА СЕЙЧАС (его сообщает Polygram).\n\nПРЯМЫЕ ДЕТИ И ИХ СОСТОЯНИЕ:\n"
+                .to_owned();
         let children = self.supervisor_children(&target.id);
         if children.is_empty() {
             prompt.push_str("- Нет прямых детей\n");
@@ -173,10 +212,17 @@ impl PolygramApp {
                     node_kind_title(child.kind),
                     child.name,
                     child.id,
-                    if self.executor_of(&child.id).is_some() { format!("{}. Выполняешь ты сам", child.status) } else { child.status.clone() }
+                    if self.executor_of(&child.id).is_some() {
+                        format!("{}. Выполняешь ты сам", child.status)
+                    } else {
+                        child.status.clone()
+                    }
                 ));
                 // Без чисел своих Процессов Отдел судил бы о работе по словам исполнителей.
-                if let Some(process) = objects.iter().find(|object| object.id == child.id && object.kind == NodeKind::Process) {
+                if let Some(process) = objects
+                    .iter()
+                    .find(|object| object.id == child.id && object.kind == NodeKind::Process)
+                {
                     for line in self.metric_lines(process).lines() {
                         prompt.push_str(&format!("  {line}\n"));
                     }
@@ -208,8 +254,15 @@ impl PolygramApp {
         let notes = &self.sidebar.notes;
         let own = notes.search("", |note| note.owner == target.id);
         if !own.is_empty() {
-            prompt.push_str(&format!("\nЗАМЕТКИ ЭТОГО УЗЛА, всего {} (читай через find_notes и read_note):\n", own.len()));
-            let titles: Vec<String> = own.iter().take(20).filter_map(|id| Some(notes.get(id)?.title.clone())).collect();
+            prompt.push_str(&format!(
+                "\nЗАМЕТКИ ЭТОГО УЗЛА, всего {} (читай через find_notes и read_note):\n",
+                own.len()
+            ));
+            let titles: Vec<String> = own
+                .iter()
+                .take(20)
+                .filter_map(|id| Some(notes.get(id)?.title.clone()))
+                .collect();
             push_lines(&mut prompt, &titles);
         }
 

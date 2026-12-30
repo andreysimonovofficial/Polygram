@@ -38,12 +38,21 @@ pub enum Place {
     Start,
     CreateProcess,
     Backups,
-    Autopilot { node: String },
-    Access { node: String },
+    Autopilot {
+        node: String,
+    },
+    Access {
+        node: String,
+    },
     /// Поле, куда вставляют ключ.
-    Key { claude: bool },
+    Key {
+        claude: bool,
+    },
     Devices,
-    Setting { setting: Setting, node: String },
+    Setting {
+        setting: Setting,
+        node: String,
+    },
 }
 
 /// Кнопка в ответе Поли.
@@ -53,7 +62,11 @@ pub enum Ask {
     Show(Place),
     /// Сразу открыть нужное окно, без пути к нему.
     Open(Place),
-    Change { setting: Setting, node: String, value: String },
+    Change {
+        setting: Setting,
+        node: String,
+        value: String,
+    },
     /// Человек нажал готовый вопрос.
     Question(String),
     Nothing(String),
@@ -88,7 +101,11 @@ impl Guide {
 }
 
 fn reply(label: &str, ask: Ask) -> ChatAction {
-    ChatAction { id: format!("{SAID}:{label}"), label: label.to_owned(), kind: ChatActionKind::Guide(ask) }
+    ChatAction {
+        id: format!("{SAID}:{label}"),
+        label: label.to_owned(),
+        kind: ChatActionKind::Guide(ask),
+    }
 }
 
 fn replies(actions: Vec<ChatAction>) -> Vec<ChatWidget> {
@@ -107,7 +124,10 @@ impl Place {
             "access" => Self::Access { node },
             "key" => Self::Key { claude: false },
             "devices" => Self::Devices,
-            other => Self::Setting { setting: Setting::from_code(other)?, node },
+            other => Self::Setting {
+                setting: Setting::from_code(other)?,
+                node,
+            },
         })
     }
 
@@ -126,7 +146,9 @@ impl Place {
             Self::Backups => Section::Backups,
             Self::Devices => Section::Devices,
             Self::Autopilot { node } if node == AGENT_ROOT_ID => Section::Poly,
-            Self::Setting { setting, node } if !setting.in_node_window(node) => setting.section()?,
+            Self::Setting { setting, node } if !setting.in_node_window(node) => {
+                setting.section()?
+            }
             _ => return None,
         })
     }
@@ -134,8 +156,15 @@ impl Place {
 
 impl PolygramApp {
     fn first_department(&self) -> Option<(String, String)> {
-        let departments = || self.canvas.objects.iter().filter(|object| object.kind == NodeKind::Department);
-        let first = departments().find(|object| object.parent.is_none()).or_else(|| departments().next())?;
+        let departments = || {
+            self.canvas
+                .objects
+                .iter()
+                .filter(|object| object.kind == NodeKind::Department)
+        };
+        let first = departments()
+            .find(|object| object.parent.is_none())
+            .or_else(|| departments().next())?;
         Some((first.id.clone(), first.name.clone()))
     }
 
@@ -145,15 +174,23 @@ impl PolygramApp {
             if !self.canvas.objects.iter().any(|object| object.id == node) {
                 return Err("этого отдела или процесса на карте нет".to_owned());
             }
-            self.sidebar.expanded.extend(ancestor_ids(&self.canvas.objects, node));
+            self.sidebar
+                .expanded
+                .extend(ancestor_ids(&self.canvas.objects, node));
         }
         if let Place::Setting { setting, node } = &place {
             let (setting, node) = (*setting, node.clone());
             self.setting(setting, &node)?;
         }
         // Окно инструментов открывается сразу: путь к нему лежит через скрепку того же чата.
-        if let Place::Setting { setting: Setting::Tools, node } = &place {
-            self.sidebar.attach = Some(crate::app::sidebar::Attach::Tools(crate::app::claude::ToolsView::of(node)));
+        if let Place::Setting {
+            setting: Setting::Tools,
+            node,
+        } = &place
+        {
+            self.sidebar.attach = Some(crate::app::sidebar::Attach::Tools(
+                crate::app::claude::ToolsView::of(node),
+            ));
             return Ok(());
         }
         self.sidebar.full = false;
@@ -172,14 +209,23 @@ impl PolygramApp {
             // Путь к полю ключа человеку не нужен: поле открывается сразу.
             Place::Key { claude } => {
                 self.open_settings(Section::Accounts);
-                self.accounts.page = Some(if *claude { crate::app::accounts::Page::ClaudeKey } else { crate::app::accounts::Page::Gemini });
+                self.accounts.page = Some(if *claude {
+                    crate::app::accounts::Page::ClaudeKey
+                } else {
+                    crate::app::accounts::Page::Gemini
+                });
             }
             _ => {}
         }
         self.guide.show = Some(Show {
             place,
             had_poly: self.poly_thinks(),
-            objects: self.canvas.objects.iter().map(|object| object.id.clone()).collect(),
+            objects: self
+                .canvas
+                .objects
+                .iter()
+                .map(|object| object.id.clone())
+                .collect(),
             missing: None,
             missed: None,
             wrong_button: false,
@@ -220,7 +266,11 @@ impl PolygramApp {
                 }
                 Ok(())
             }
-            Ask::Change { setting, node, value } => {
+            Ask::Change {
+                setting,
+                node,
+                value,
+            } => {
                 let change = self.propose_change(setting, &node, &value)?;
                 self.tell_change(setting, &node, change);
                 Ok(())
@@ -237,8 +287,14 @@ impl PolygramApp {
     }
 
     /// Команда Поли: подсветить место в программе.
-    pub(crate) fn show_by_poly(&mut self, code: &str, node: &str) -> Result<serde_json::Value, String> {
+    pub(crate) fn show_by_poly(
+        &mut self,
+        code: &str,
+        node: &str,
+    ) -> Result<serde_json::Value, String> {
         self.begin_show(Place::from_code(code, node)?)?;
-        Ok(serde_json::json!({ "shown": true, "message": "Нужная кнопка подсвечена. Нажимает её человек." }))
+        Ok(
+            serde_json::json!({ "shown": true, "message": "Нужная кнопка подсвечена. Нажимает её человек." }),
+        )
     }
 }

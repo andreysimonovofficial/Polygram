@@ -76,9 +76,7 @@ pub fn handle_connect(
     engine.sync_sizes();
     engine.vals.mark_out(from);
     engine.vals.mark_in(to);
-    engine
-        .pending
-        .push(crate::event::EventKind::EdgeAdded);
+    engine.pending.push(crate::event::EventKind::EdgeAdded);
     Ok(Applied::default())
 }
 
@@ -98,8 +96,6 @@ pub fn handle_disconnect(
     engine.hier.remove_edge_internal(edge);
     engine.vals.mark_out(from);
     engine.vals.mark_in(to);
-    engine
-        .pending
-        .push(crate::event::EventKind::EdgeRemoved);
+    engine.pending.push(crate::event::EventKind::EdgeRemoved);
     Ok(Applied::default())
 }

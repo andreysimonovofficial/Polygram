@@ -18,7 +18,10 @@ impl Notes {
         let (above, below) = ids.split_at(at.min(ids.len()));
         let above: Vec<&String> = above.iter().filter(|other| *other != id).collect();
         let upper = above.last().and_then(|other| now(self, other));
-        let lower = below.iter().find(|other| *other != id).and_then(|other| now(self, other));
+        let lower = below
+            .iter()
+            .find(|other| *other != id)
+            .and_then(|other| now(self, other));
         let mut place = match (upper, lower) {
             (Some(upper), Some(lower)) if upper - lower > 1 => lower + (upper - lower) / 2,
             (_, Some(lower)) => lower + STEP,
@@ -46,13 +49,28 @@ impl Notes {
     /// Заметки узла и те, где он отмечен; у «Я» — всей карты: в порядке человека, а в поиске и по дням — недавно изменённые.
     /// `marks` — номера, под которыми отмечают узел.
     pub(in super::super) fn list(&mut self, owner: &str, marks: &[String]) -> &[String] {
-        let key = (self.revision, self.by_day, owner.to_owned(), self.query.trim().to_lowercase(), marks.to_vec());
+        let key = (
+            self.revision,
+            self.by_day,
+            owner.to_owned(),
+            self.query.trim().to_lowercase(),
+            marks.to_vec(),
+        );
         if self.found.as_ref().is_none_or(|(known, _)| *known != key) {
             let index = self.marked();
-            let marked: HashSet<String> = marks.iter().filter_map(|mark| index.get(mark)).flatten().cloned().collect();
-            let mut ids = self.search_by(&key.3, |id, note| owner == USER_ROOT_ID || note.owner == owner || marked.contains(id));
+            let marked: HashSet<String> = marks
+                .iter()
+                .filter_map(|mark| index.get(mark))
+                .flatten()
+                .cloned()
+                .collect();
+            let mut ids = self.search_by(&key.3, |id, note| {
+                owner == USER_ROOT_ID || note.owner == owner || marked.contains(id)
+            });
             if self.movable() {
-                ids.sort_by_cached_key(|id| std::cmp::Reverse((height(id, &self.items[id]), id.clone())));
+                ids.sort_by_cached_key(|id| {
+                    std::cmp::Reverse((height(id, &self.items[id]), id.clone()))
+                });
             }
             self.found = Some((key, ids));
         }
@@ -63,7 +81,11 @@ impl Notes {
         self.search_by(query, |_, note| allowed(note))
     }
 
-    pub(super) fn search_by(&self, query: &str, allowed: impl Fn(&str, &Note) -> bool) -> Vec<String> {
+    pub(super) fn search_by(
+        &self,
+        query: &str,
+        allowed: impl Fn(&str, &Note) -> bool,
+    ) -> Vec<String> {
         let query = query.trim().to_lowercase();
         let mut found: Vec<_> = self
             .items
@@ -71,10 +93,18 @@ impl Notes {
             .filter(|(id, note)| allowed(id, note))
             .filter_map(|(id, note)| {
                 let by_title = note.title.to_lowercase().contains(&query);
-                (by_title || note.text.to_lowercase().contains(&query)).then_some((by_title, note.changed, id))
+                (by_title || note.text.to_lowercase().contains(&query)).then_some((
+                    by_title,
+                    note.changed,
+                    id,
+                ))
             })
             .collect();
-        found.sort_by(|left, right| (right.0, right.1).cmp(&(left.0, left.1)).then(left.2.cmp(right.2)));
+        found.sort_by(|left, right| {
+            (right.0, right.1)
+                .cmp(&(left.0, left.1))
+                .then(left.2.cmp(right.2))
+        });
         found.into_iter().map(|(_, _, id)| id.clone()).collect()
     }
 }

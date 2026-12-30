@@ -1,8 +1,6 @@
 //! Навигация по сессиям внутри чата: текущая сессия, список, поиск и архив.
 
-use egui::{
-    Align, Color32, CursorIcon, Frame, Layout, Margin, Rect, RichText, Sense, Ui, Vec2,
-};
+use egui::{Align, Color32, CursorIcon, Frame, Layout, Margin, Rect, RichText, Sense, Ui, Vec2};
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
 
@@ -130,9 +128,7 @@ fn render_tip(ui: &mut Ui, state: &SidebarState, session: &ChatSession) -> Optio
     let source = session.source.as_ref()?;
     let origin = state.session(&source.target_id, &source.session_id)?;
     let title = format!("Из сессии «{}»", origin.title);
-    controls::link(ui, title)
-        .clicked()
-        .then(|| source.clone())
+    controls::link(ui, title).clicked().then(|| source.clone())
 }
 
 /// Точка статуса, «Сессия N» и, в списке, текст запроса.
@@ -154,9 +150,19 @@ fn paint_session(
     if with_title {
         let figure = usage_panel::in_list(session);
         let font = style::regular(12.0);
-        let size = ui.fonts_mut(|fonts| fonts.layout_no_wrap(figure.clone(), font.clone(), color).size());
+        let size = ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(figure.clone(), font.clone(), color)
+                .size()
+        });
         if rest.width() > size.x + 180.0 {
-            ui.painter().text(rest.right_center(), egui::Align2::RIGHT_CENTER, figure, font, style::TEXT_DIM);
+            ui.painter().text(
+                rest.right_center(),
+                egui::Align2::RIGHT_CENTER,
+                figure,
+                font,
+                style::TEXT_DIM,
+            );
             rest.max.x -= size.x + 12.0;
         }
     }
@@ -193,7 +199,11 @@ pub fn render_list(ui: &mut Ui, state: &mut SidebarState, target_id: &str, pause
     if state.chat_sessions(target_id).is_empty() {
         return;
     }
-    ui.add(controls::field(&mut state.session_query).id(egui::Id::new(("session_search", target_id))).hint_text("Найти сессию"));
+    ui.add(
+        controls::field(&mut state.session_query)
+            .id(egui::Id::new(("session_search", target_id)))
+            .hint_text("Найти сессию"),
+    );
     let query = state.session_query.trim().to_lowercase();
     let shown = state
         .shown_session(target_id)

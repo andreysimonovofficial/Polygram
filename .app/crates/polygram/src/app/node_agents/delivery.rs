@@ -69,7 +69,10 @@ impl PolygramApp {
         }
         // Задача внешнего помощника остаётся такой же, когда Отдел передаёт её дальше.
         let outside = outside
-            || source_session.as_deref().and_then(|id| self.sidebar.session(source_id, id)).is_some_and(|session| session.outside);
+            || source_session
+                .as_deref()
+                .and_then(|id| self.sidebar.session(source_id, id))
+                .is_some_and(|session| session.outside);
         let widgets = transferable_widgets(widgets);
         if text.trim().is_empty() && widgets.is_empty() {
             return Err("Сообщение и передаваемые вложения пусты.".to_owned());
@@ -130,17 +133,32 @@ impl PolygramApp {
         if self.deliver_work(worker_id, session_id) {
             return;
         }
-        let Some(session) = self.sidebar.session(worker_id, session_id) else { return };
-        let (SessionInitiator::Node { .. } | SessionInitiator::Helper, Some(link), false) =
-            (&session.initiator, session.source.clone(), session.status.is_open())
-        else {
+        let Some(session) = self.sidebar.session(worker_id, session_id) else {
             return;
         };
-        let messages = self.sidebar.chats.get(worker_id).map_or(&[][..], Vec::as_slice);
-        let mut own = messages.iter().filter(|message| message.session_id.as_deref() == Some(session_id));
-        let hop = own.clone().find(|message| message.source_id.is_some()).map_or(1, |message| message.hop);
+        let (SessionInitiator::Node { .. } | SessionInitiator::Helper, Some(link), false) = (
+            &session.initiator,
+            session.source.clone(),
+            session.status.is_open(),
+        ) else {
+            return;
+        };
+        let messages = self
+            .sidebar
+            .chats
+            .get(worker_id)
+            .map_or(&[][..], Vec::as_slice);
+        let mut own = messages
+            .iter()
+            .filter(|message| message.session_id.as_deref() == Some(session_id));
+        let hop = own
+            .clone()
+            .find(|message| message.source_id.is_some())
+            .map_or(1, |message| message.hop);
         let person = self.sidebar.node_entity(worker_id).is_person();
-        let Some(last) = own.rfind(|message| message.source_id.is_none() && (person || message.role == MessageRole::Agent)) else {
+        let Some(last) = own.rfind(|message| {
+            message.source_id.is_none() && (person || message.role == MessageRole::Agent)
+        }) else {
             return;
         };
         let answer = Answer {
@@ -152,7 +170,11 @@ impl PolygramApp {
         let name = if worker_id == AGENT_ROOT_ID {
             super::super::poly_helper::NAME.to_owned()
         } else {
-            let worker = self.canvas.objects.iter().find(|object| object.id == worker_id);
+            let worker = self
+                .canvas
+                .objects
+                .iter()
+                .find(|object| object.id == worker_id);
             worker.map_or_else(|| worker_id.to_owned(), |object| object.name.clone())
         };
         let (told_id, told) = (answer.event_id.clone(), answer.text.clone());
@@ -165,15 +187,20 @@ impl PolygramApp {
             self.sidebar.complete_session(
                 &link.target_id,
                 &link.session_id,
-                format!("Уже {MAX_ANSWERS} ответов подряд разобраны без Вас. Напишите, продолжать ли."),
+                format!(
+                    "Уже {MAX_ANSWERS} ответов подряд разобраны без Вас. Напишите, продолжать ли."
+                ),
                 unique_id("answers-limit"),
                 Vec::new(),
                 SessionStatus::Done,
             );
         } else if link.target_id == AGENT_ROOT_ID && self.voice.tell_poly(&told_id, &name, &told) {
             // Звонок ещё идёт: Поли перескажет ответ голосом, писать второй раз не нужно.
-            self.sidebar.finish_session(&link.target_id, &link.session_id, SessionStatus::Done);
-        } else if link.target_id == AGENT_ROOT_ID || !self.sidebar.node_entity(&link.target_id).is_person() {
+            self.sidebar
+                .finish_session(&link.target_id, &link.session_id, SessionStatus::Done);
+        } else if link.target_id == AGENT_ROOT_ID
+            || !self.sidebar.node_entity(&link.target_id).is_person()
+        {
             // Ошибка запуска видна в чате.
             let _ = self.queue_node_agent_reply(&link.target_id, hop);
         }
@@ -257,14 +284,36 @@ pub(crate) fn message_attachment_lines(widgets: &[ChatWidget]) -> Vec<String> {
                 path,
                 open_label: _,
             } => format!("Файл «{title}»: {path}"),
-            ChatWidget::Note { id, title, text, quote } => {
-                let what = if quote { "Цитата из заметки" } else { "Заметка" };
+            ChatWidget::Note {
+                id,
+                title,
+                text,
+                quote,
+            } => {
+                let what = if quote {
+                    "Цитата из заметки"
+                } else {
+                    "Заметка"
+                };
                 // Ограда длиннее любой ограды внутри: текст заметки не выдаст себя за сообщение.
-                let fence = "`".repeat(text.split(|sign| sign != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
-                let whole = if quote { String::new() } else { format!(" (note_id {id}; целиком: read_note)") };
+                let fence = "`".repeat(
+                    text.split(|sign| sign != '`')
+                        .map(str::len)
+                        .max()
+                        .unwrap_or(0)
+                        .max(2)
+                        + 1,
+                );
+                let whole = if quote {
+                    String::new()
+                } else {
+                    format!(" (note_id {id}; целиком: read_note)")
+                };
                 format!("{what} «{title}»{whole}:\n{fence}markdown\n{text}\n{fence}")
             }
-            ChatWidget::Secret { .. } | ChatWidget::Actions { .. } | ChatWidget::Change(_) => unreachable!(),
+            ChatWidget::Secret { .. } | ChatWidget::Actions { .. } | ChatWidget::Change(_) => {
+                unreachable!()
+            }
         })
         .collect()
 }

@@ -4,10 +4,10 @@
 //! и кнопка «Разрешить» остаются прежними. Очередь слова и итог ведёт Polygram.
 //! Решение описано в `docs/DECISIONS/ADR-022-meetings.md`.
 
-pub(crate) mod call;
-mod talk;
 mod approve;
+pub(crate) mod call;
 mod direct;
+mod talk;
 pub(crate) mod voices;
 
 use std::collections::BTreeMap;
@@ -43,7 +43,10 @@ impl SidebarState {
                 chair: meeting.chair.clone(),
                 search: String::new(),
             },
-            None => Draft { chair: AGENT_ROOT_ID.to_owned(), ..Draft::default() },
+            None => Draft {
+                chair: AGENT_ROOT_ID.to_owned(),
+                ..Draft::default()
+            },
         });
         // Участников отмечают в древе, поэтому оно остаётся на экране.
         (self.tree_hidden, self.pinned) = (false, true);
@@ -53,7 +56,8 @@ impl SidebarState {
     pub fn meeting_waits(&self, meeting: &Meeting) -> bool {
         let turn = meeting.round.as_ref().and_then(|round| round.turn.as_ref());
         let seat = turn.and_then(|turn| Some((&turn.node, meeting.seats.get(&turn.node)?)));
-        seat.and_then(|(node, seat)| self.session(node, &seat.session)).is_some_and(|session| session.approval.is_some())
+        seat.and_then(|(node, seat)| self.session(node, &seat.session))
+            .is_some_and(|session| session.approval.is_some())
     }
 }
 
@@ -63,39 +67,68 @@ impl PolygramApp {
         match id {
             AGENT_ROOT_ID => Some("Поли".to_owned()),
             USER_ROOT_ID => Some(user_display_name(&self.sidebar.user_name).to_owned()),
-            _ => self.canvas.objects.iter().find(|object| object.id == id).map(|object| object.name.clone()),
+            _ => self
+                .canvas
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .map(|object| object.name.clone()),
         }
     }
 
     pub(crate) fn is_agent(&self, id: &str) -> bool {
-        id == AGENT_ROOT_ID || self.person_name(id).is_some() && self.sidebar.node_entity(id) == NodeEntityKind::Agent
+        id == AGENT_ROOT_ID
+            || self.person_name(id).is_some()
+                && self.sidebar.node_entity(id) == NodeEntityKind::Agent
     }
 
     fn agents_of(&self, meeting: &Meeting) -> Vec<String> {
-        meeting.members.iter().filter(|id| self.is_agent(id)).cloned().collect()
+        meeting
+            .members
+            .iter()
+            .filter(|id| self.is_agent(id))
+            .cloned()
+            .collect()
     }
 
     /// Почему выбранным составом начать нельзя.
     pub(crate) fn draft_refusal(&self, draft: &Draft) -> Option<String> {
         // Процесс, который выполняет Отдел, своего голоса не имеет.
-        let led = draft.members.iter().find_map(|id| Some((self.person_name(id)?, self.person_name(&self.executor_of(id)?)?)));
+        let led = draft.members.iter().find_map(|id| {
+            Some((
+                self.person_name(id)?,
+                self.person_name(&self.executor_of(id)?)?,
+            ))
+        });
         if let Some((process, department)) = led {
-            return Some(format!("«{process}» выполняет отдел «{department}». Пригласите сам отдел."));
+            return Some(format!(
+                "«{process}» выполняет отдел «{department}». Пригласите сам отдел."
+            ));
         }
         let agents = draft.members.iter().filter(|id| self.is_agent(id)).count();
-        (agents > MAX_REPLIES).then(|| format!("В Совещании может быть до {MAX_REPLIES} агентов, сейчас {agents}."))
+        (agents > MAX_REPLIES)
+            .then(|| format!("В Совещании может быть до {MAX_REPLIES} агентов, сейчас {agents}."))
     }
 
     /// «Начать» и «Готово».
     pub(crate) fn save_draft(&mut self) {
-        let Some(draft) = self.sidebar.meeting_draft.take() else { return };
+        let Some(draft) = self.sidebar.meeting_draft.take() else {
+            return;
+        };
         if draft.members.is_empty() || self.draft_refusal(&draft).is_some() {
             self.sidebar.meeting_draft = Some(draft);
             return;
         }
         let id = draft.id.clone().unwrap_or_else(|| unique_id(PREFIX));
         let topic = draft.topic.split_whitespace().collect::<Vec<_>>().join(" ");
-        let meeting = self.sidebar.meetings.entry(id.clone()).or_insert_with(|| Meeting { id: id.clone(), ..Meeting::default() });
+        let meeting = self
+            .sidebar
+            .meetings
+            .entry(id.clone())
+            .or_insert_with(|| Meeting {
+                id: id.clone(),
+                ..Meeting::default()
+            });
         if !topic.is_empty() {
             meeting.topic = topic;
         } else if meeting.topic.is_empty() {
@@ -109,7 +142,11 @@ impl PolygramApp {
             round.left.retain(|node| people.contains(node));
         }
         // Говорящего могли убрать из состава.
-        let speaker = meeting.round.as_ref().and_then(|round| round.turn.as_ref()).map(|turn| turn.node.clone());
+        let speaker = meeting
+            .round
+            .as_ref()
+            .and_then(|round| round.turn.as_ref())
+            .map(|turn| turn.node.clone());
         if speaker.is_some_and(|node| !people.contains(&node)) {
             self.skip_turn(&id);
         }
@@ -156,7 +193,13 @@ impl PolygramApp {
         self.stop_round(id);
         let name = self.person_name(USER_ROOT_ID).unwrap_or_default();
         if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
-            meeting.push(USER_ROOT_ID, &name, LineKind::Speech, text.to_owned(), Vec::new());
+            meeting.push(
+                USER_ROOT_ID,
+                &name,
+                LineKind::Speech,
+                text.to_owned(),
+                Vec::new(),
+            );
             // Разговор продолжился: ему место в общем списке.
             meeting.archived = false;
             if let (Some(line), Some(to)) = (meeting.messages.last_mut(), to) {
@@ -169,8 +212,18 @@ impl PolygramApp {
 
     /// Ведущего меняют, пока участники не начали говорить.
     pub(crate) fn set_chair(&mut self, id: &str, chair: String) {
-        let Some(meeting) = self.sidebar.meetings.get_mut(id).filter(|meeting| meeting.is_fresh()) else { return };
-        let alone = meeting.messages.last().is_some_and(|line| !line.to.is_empty());
+        let Some(meeting) = self
+            .sidebar
+            .meetings
+            .get_mut(id)
+            .filter(|meeting| meeting.is_fresh())
+        else {
+            return;
+        };
+        let alone = meeting
+            .messages
+            .last()
+            .is_some_and(|line| !line.to.is_empty());
         if let Some(round) = &mut meeting.round {
             round.solo = alone || chair.is_empty();
         }
@@ -191,15 +244,29 @@ impl PolygramApp {
 
     /// Ответ другого человека вписывает пользователь. Участники на него откликаются.
     pub(crate) fn answer_for_person(&mut self, id: &str, node: &str, text: &str) {
-        let Some(name) = self.person_name(node).filter(|_| !text.trim().is_empty()) else { return };
-        let Some(meeting) = self.sidebar.meetings.get_mut(id) else { return };
-        meeting.push(node, &name, LineKind::Speech, text.trim().to_owned(), Vec::new());
+        let Some(name) = self.person_name(node).filter(|_| !text.trim().is_empty()) else {
+            return;
+        };
+        let Some(meeting) = self.sidebar.meetings.get_mut(id) else {
+            return;
+        };
+        meeting.push(
+            node,
+            &name,
+            LineKind::Speech,
+            text.trim().to_owned(),
+            Vec::new(),
+        );
         if meeting.round.is_none() && !meeting.chair.is_empty() {
             let meeting = meeting.clone();
             let agents = self.agents_of(&meeting);
             let round = match agents.len() {
                 0 => None,
-                1 => Some(Round { left: agents, solo: true, ..Round::default() }),
+                1 => Some(Round {
+                    left: agents,
+                    solo: true,
+                    ..Round::default()
+                }),
                 _ => Some(Round::default()),
             };
             if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
@@ -208,7 +275,6 @@ impl PolygramApp {
         }
         persistence::save_now(self);
     }
-
 }
 
 #[cfg(test)]

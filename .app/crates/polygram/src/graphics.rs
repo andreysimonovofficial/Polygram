@@ -43,7 +43,11 @@ impl Mode {
     const REMOTE: [Self; 3] = [Self::DirectX, Self::OpenGl, Self::Software];
 
     fn order(remote: bool) -> [Self; 3] {
-        if remote { Self::REMOTE } else { Self::ALL }
+        if remote {
+            Self::REMOTE
+        } else {
+            Self::ALL
+        }
     }
 
     fn name(self) -> &'static str {
@@ -170,7 +174,9 @@ fn remote_session() -> bool {
 }
 
 fn argument(arguments: impl Iterator<Item = String>) -> Option<Mode> {
-    arguments.filter_map(|argument| Mode::parse(argument.strip_prefix(ARGUMENT)?)).last()
+    arguments
+        .filter_map(|argument| Mode::parse(argument.strip_prefix(ARGUMENT)?))
+        .last()
 }
 
 /// Выбор действует до смены версии: в новой способы проверяются заново.
@@ -184,7 +190,10 @@ fn save(remote: bool, mode: Mode) {
     let path = choice_path(remote);
     if saved(path).unwrap_or(Mode::order(remote)[0]) != mode {
         let _ = std::fs::create_dir_all("logs");
-        let _ = std::fs::write(path, format!("{} {}", env!("CARGO_PKG_VERSION"), mode.name()));
+        let _ = std::fs::write(
+            path,
+            format!("{} {}", env!("CARGO_PKG_VERSION"), mode.name()),
+        );
     }
 }
 
@@ -211,7 +220,9 @@ fn fall_back(mode: Mode, reason: &str) {
             .set_title("Polygram")
             .set_description(format!(
                 "Не удалось открыть окно: {reason}.\nПодробности: {}",
-                std::path::absolute(LOG).unwrap_or_else(|_| LOG.into()).display()
+                std::path::absolute(LOG)
+                    .unwrap_or_else(|_| LOG.into())
+                    .display()
             ))
             .show();
         stop();
@@ -248,8 +259,17 @@ fn stop() -> ! {
 fn note(text: &str) {
     eprintln!("Графика: {text}");
     let _ = std::fs::create_dir_all("logs");
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(LOG) {
-        let _ = writeln!(file, "{} {} {text}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), env!("CARGO_PKG_VERSION"));
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(LOG)
+    {
+        let _ = writeln!(
+            file,
+            "{} {} {text}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            env!("CARGO_PKG_VERSION")
+        );
     }
 }
 
@@ -294,8 +314,18 @@ mod tests {
     #[test]
     fn last_graphics_argument_wins() {
         let arguments = ["polygram.exe", "--graphics=directx", "--graphics=software"];
-        assert_eq!(argument(arguments.into_iter().map(str::to_owned)), Some(Mode::Software));
-        assert_eq!(argument(["polygram.exe", "--graphics=x"].into_iter().map(str::to_owned)), None);
+        assert_eq!(
+            argument(arguments.into_iter().map(str::to_owned)),
+            Some(Mode::Software)
+        );
+        assert_eq!(
+            argument(
+                ["polygram.exe", "--graphics=x"]
+                    .into_iter()
+                    .map(str::to_owned)
+            ),
+            None
+        );
     }
 
     #[test]
@@ -310,7 +340,8 @@ mod tests {
 
     #[test]
     fn saved_choice_is_dropped_after_an_update() {
-        let path = std::env::temp_dir().join(format!("polygram_graphics_{}.txt", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("polygram_graphics_{}.txt", std::process::id()));
         std::fs::write(&path, format!("{} directx", env!("CARGO_PKG_VERSION"))).unwrap();
         assert_eq!(saved(&path), Some(Mode::DirectX));
         std::fs::write(&path, "0.0.1 directx").unwrap();

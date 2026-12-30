@@ -46,11 +46,22 @@ fn when(moment: DateTime<Utc>, now: DateTime<Utc>) -> String {
 
 impl PolygramApp {
     pub(crate) fn run_line(&self, process_id: &str) -> Option<RunLine> {
-        let process = self.canvas.objects.iter().find(|object| object.id == process_id)?;
+        let process = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == process_id)?;
         let line = |state, text: String| Some(RunLine { text, state });
-        if let (Some(id), Some(_)) = (self.executor_of(process_id), self.sidebar.running_start(process_id)) {
+        if let (Some(id), Some(_)) = (
+            self.executor_of(process_id),
+            self.sidebar.running_start(process_id),
+        ) {
             let department = self.person_name(&id).unwrap_or_default();
-            let text = if self.executor_asks(process_id) { format!("Отдел «{department}» ждёт Вашего ответа в своём чате") } else { format!("Выполняет отдел «{department}»") };
+            let text = if self.executor_asks(process_id) {
+                format!("Отдел «{department}» ждёт Вашего ответа в своём чате")
+            } else {
+                format!("Выполняет отдел «{department}»")
+            };
             return line(RunState::Working, text);
         }
         if process.kind != NodeKind::Process
@@ -61,46 +72,79 @@ impl PolygramApp {
         }
         if let Some(status) = self.sidebar.running_start(process_id) {
             let waits = status == SessionStatus::AwaitingHuman;
-            return line(RunState::Working, if waits { "Ждёт Вашего ответа" } else { "Работает…" }.to_owned());
+            return line(
+                RunState::Working,
+                if waits {
+                    "Ждёт Вашего ответа"
+                } else {
+                    "Работает…"
+                }
+                .to_owned(),
+            );
         }
         if !self.has_result(process_id) {
-            return line(RunState::NoResult, "Не начнёт работу: укажите на карте его Результат".to_owned());
+            return line(
+                RunState::NoResult,
+                "Не начнёт работу: укажите на карте его Результат".to_owned(),
+            );
         }
         if self.runs.data.paused.contains(process_id) {
             return line(RunState::Paused, "На паузе".to_owned());
         }
         if self.is_object_paused(process_id) {
-            return line(RunState::PausedAbove, "На паузе вместе с отделом".to_owned());
+            return line(
+                RunState::PausedAbove,
+                "На паузе вместе с отделом".to_owned(),
+            );
         }
         if self.waits_for_executor(process_id) {
-            return line(RunState::Waiting, "Начнёт, когда отдел закончит другой процесс".to_owned());
+            return line(
+                RunState::Waiting,
+                "Начнёт, когда отдел закончит другой процесс".to_owned(),
+            );
         }
         let last = self.sidebar.last_start(process_id);
         if last.is_some_and(|session| session.status == SessionStatus::Error) {
-            return line(RunState::Failed, "Последняя работа не получилась".to_owned());
+            return line(
+                RunState::Failed,
+                "Последняя работа не получилась".to_owned(),
+            );
         }
-        line(RunState::Waiting, format!("Начнёт сам: {}", self.start_condition(process_id)))
+        line(
+            RunState::Waiting,
+            format!("Начнёт сам: {}", self.start_condition(process_id)),
+        )
     }
 
     /// Чего ждёт Процесс, чтобы начать самому.
     fn start_condition(&self, process_id: &str) -> String {
         let (hierarchy, values) = (self.engine.hierarchy(), self.engine.values());
         let now = local_clock(Utc::now());
-        let process = self.canvas.objects.iter().find(|object| object.id == process_id);
+        let process = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == process_id);
         let waits: Vec<String> = process
             .into_iter()
             .flat_map(|object| &object.requests)
             .filter(|entry| values.status[entry.ix as usize] != StatusCode::Ok)
             .map(|entry| {
                 let ix = EntryIx(entry.ix);
-                let unit = &hierarchy.metric_def(hierarchy.object_metric(ix).metric_def).unit;
+                let unit = &hierarchy
+                    .metric_def(hierarchy.object_metric(ix).metric_def)
+                    .unit;
                 match &values.required[ix.idx()] {
                     MetricValue::Repeat(repeat) => when(repeat.next, now),
                     MetricValue::Date(moment) => when(*moment, now),
                     MetricValue::Deadline(_) => format!("«{}», срок уже прошёл", entry.title),
                     required if required.as_f64().is_some() => {
                         let fact = values.value[ix.idx()].to_string();
-                        format!("«{}», есть {fact} из {}", entry.title, with_unit(required, unit).trim())
+                        format!(
+                            "«{}», есть {fact} из {}",
+                            entry.title,
+                            with_unit(required, unit).trim()
+                        )
                     }
                     _ => format!("«{}»", entry.title),
                 }
@@ -118,7 +162,11 @@ impl PolygramApp {
         let ids = match object_id {
             Some(id) => self.processes_within(id),
             None => {
-                let processes = self.canvas.objects.iter().filter(|object| object.kind == NodeKind::Process);
+                let processes = self
+                    .canvas
+                    .objects
+                    .iter()
+                    .filter(|object| object.kind == NodeKind::Process);
                 processes.map(|object| object.id.clone()).collect()
             }
         };
@@ -165,7 +213,12 @@ impl PolygramApp {
             let text: String = answer.map(|message| message.text.chars().take(ANSWER_LIMIT).collect()).unwrap_or_default();
             json!({ "status": session.status, "started": session.started, "finished": session.finished, "answer": text, "files": files })
         });
-        let name = self.canvas.objects.iter().find(|object| object.id == id).map(|object| object.name.clone());
+        let name = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == id)
+            .map(|object| object.name.clone());
         json!({
             "process_id": id,
             "name": name,

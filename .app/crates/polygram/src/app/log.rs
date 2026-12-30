@@ -87,10 +87,8 @@ impl LogEntry {
                 if m.is_empty() {
                     String::new()
                 } else {
-                    let pairs: Vec<String> = m
-                        .iter()
-                        .map(|(k, v)| format!("{}={}", k, v))
-                        .collect();
+                    let pairs: Vec<String> =
+                        m.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
                     format!(" [{}]", pairs.join(", "))
                 }
             })
@@ -102,7 +100,13 @@ impl LogEntry {
             .unwrap_or_default();
         format!(
             "[{}] [{}] {} {} — {}{}{}",
-            self.ts, self.cat.as_str(), self.action, target_part, self.message, meta_part, trace_part
+            self.ts,
+            self.cat.as_str(),
+            self.action,
+            target_part,
+            self.message,
+            meta_part,
+            trace_part
         )
     }
 }
@@ -206,7 +210,8 @@ impl LogState {
     pub fn render_sidebar(&mut self, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
             let mut enabled = self.enabled;
-            if crate::app::controls::checkbox(ui, &mut enabled, "Записывать действия").changed() {
+            if crate::app::controls::checkbox(ui, &mut enabled, "Записывать действия").changed()
+            {
                 self.enabled = enabled;
                 if enabled {
                     self.log(

@@ -82,7 +82,10 @@ pub fn verify_file(path: &Path, release: &Release) -> Result<(), String> {
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
     if size != release.size {
-        return Err(format!("файл скачан не полностью: {size} из {} байт", release.size));
+        return Err(format!(
+            "файл скачан не полностью: {size} из {} байт",
+            release.size
+        ));
     }
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 1 << 20];
@@ -93,7 +96,11 @@ pub fn verify_file(path: &Path, release: &Release) -> Result<(), String> {
         }
         hash.update(&buffer[..read]);
     }
-    let actual: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    let actual: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     if actual.eq_ignore_ascii_case(&release.sha256) {
         Ok(())
     } else {
@@ -131,12 +138,16 @@ mod tests {
             version: "0.1.6".to_owned(),
             url: "https://example.com/a.exe".to_owned(),
             size: content.len() as u64,
-            sha256: Sha256::digest(content).iter().map(|byte| format!("{byte:02x}")).collect(),
+            sha256: Sha256::digest(content)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
         }
     }
 
     fn directory(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("polygram_update_{name}_{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("polygram_update_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         path
     }
@@ -147,12 +158,19 @@ mod tests {
         let release = release(b"installer");
         for bad in [&b"instal"[..], b"INSTALLER", b"installer plus"] {
             assert!(store(bad, &release, &directory).is_err());
-            assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 0, "обрывок удалён");
+            assert_eq!(
+                std::fs::read_dir(&directory).unwrap().count(),
+                0,
+                "обрывок удалён"
+            );
         }
         let path = store(&b"installer"[..], &release, &directory).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"installer");
         std::fs::write(&path, b"INSTALLER").unwrap();
-        assert!(verify_file(&path, &release).is_err(), "подмена после загрузки");
+        assert!(
+            verify_file(&path, &release).is_err(),
+            "подмена после загрузки"
+        );
         std::fs::remove_dir_all(directory).unwrap();
     }
 
@@ -174,7 +192,12 @@ mod tests {
     fn prune_keeps_only_newer_installer_and_foreign_files() {
         let directory = directory("prune");
         std::fs::create_dir_all(&directory).unwrap();
-        for name in ["Polygram-Setup-0.1.5.exe", "Polygram-Setup-0.1.6.exe", "Polygram-Setup-0.1.7.partial", "заметка.txt"] {
+        for name in [
+            "Polygram-Setup-0.1.5.exe",
+            "Polygram-Setup-0.1.6.exe",
+            "Polygram-Setup-0.1.7.partial",
+            "заметка.txt",
+        ] {
             std::fs::write(directory.join(name), "").unwrap();
         }
         prune(&directory, "0.1.5");

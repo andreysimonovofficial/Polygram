@@ -77,8 +77,12 @@ fn poly_is_default_chat_and_legacy_window_is_absent() {
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
     assert!(text.contains("Поли"), "{text}");
-    for button in ["Прикрепить", "Звонок", "Диктовать", "Отправить"] {
-        assert!(crate::app::test_support::labelled(&output, button).is_some(), "нет кнопки {button}");
+    for button in ["Прикрепить", "Звонок", "Диктовать", "Отправить"]
+    {
+        assert!(
+            crate::app::test_support::labelled(&output, button).is_some(),
+            "нет кнопки {button}"
+        );
     }
     assert!(!text.contains("Выключена"));
     assert!(!text.contains("Агент #"));
@@ -105,7 +109,10 @@ fn user_row_opens_settings_where_the_name_is_changed() {
     for gone in ["Сегодня", "Задачи", "Ждут Вас"] {
         assert!(!text.lines().any(|line| line == gone), "{gone}: {text}");
     }
-    assert!(crate::app::test_support::labelled(&output, "Отправить").is_none(), "{text}");
+    assert!(
+        crate::app::test_support::labelled(&output, "Отправить").is_none(),
+        "{text}"
+    );
     let position = |name: &str| text.lines().position(|line| line == name);
     assert!(position("Я") < position("Поли"), "{text}");
     assert_eq!(
@@ -140,7 +147,10 @@ fn renders_selected_process_without_permanent_execution_sections() {
     assert!(!text.contains("Доказательство выполнения"));
     assert!(!text.contains("Агент #205"));
     output.textures_delta.clear();
-    assert!(crate::app::test_support::labelled(&output, "Звонок").is_some(), "{text}");
+    assert!(
+        crate::app::test_support::labelled(&output, "Звонок").is_some(),
+        "{text}"
+    );
     assert_eq!(app.sidebar.selected_tree.as_deref(), Some("205"));
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Process Sidebar test directory");
@@ -287,7 +297,10 @@ fn new_node_belongs_to_the_user_and_waits_for_a_manual_reply() {
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
     output.textures_delta.clear();
-    assert!(crate::app::test_support::labelled(&output, "Ответить").is_some(), "{text}");
+    assert!(
+        crate::app::test_support::labelled(&output, "Ответить").is_some(),
+        "{text}"
+    );
     assert!(text.lines().any(|line| line == "Ожидает ответа"), "{text}");
     assert!(app.sidebar.awaiting_human_reply("205"));
 
@@ -325,11 +338,13 @@ fn human_chat_waits_and_offers_manual_reply() {
     context.enable_accesskit();
     let mut output = run_frame(&mut app, &context, input());
     let text = rendered_text(&output);
-    let reply = crate::app::test_support::labelled(&output, state::NodeEntityKind::Human.reply_label().unwrap()).is_some();
-    for expected in [
-        "Написать человеку...",
-        "Ожидает ответа человека",
-    ] {
+    let reply = crate::app::test_support::labelled(
+        &output,
+        state::NodeEntityKind::Human.reply_label().unwrap(),
+    )
+    .is_some();
+    for expected in ["Написать человеку...", "Ожидает ответа человека"]
+    {
         assert!(text.contains(expected), "missing {expected}: {text}");
     }
     output.textures_delta.clear();
@@ -394,12 +409,7 @@ fn poly_settings_open_in_the_common_window() {
         text.contains("Настройки") && app.sidebar.settings_target.is_none(),
         "text={text}"
     );
-    for expected in [
-        "Модели",
-        "Текст",
-        "Изображения",
-        "Видео",
-    ] {
+    for expected in ["Модели", "Текст", "Изображения", "Видео"] {
         assert!(text.contains(expected), "missing {expected}: text={text}");
     }
     let has_fullscreen_backdrop = output.shapes.iter().any(|clipped| match &clipped.shape {
@@ -450,7 +460,10 @@ fn poly_settings_open_in_the_common_window() {
             break;
         }
     }
-    assert!(text.contains("Голос") && text.contains("Ключи меняются"), "text={text}");
+    assert!(
+        text.contains("Голос") && text.contains("Ключи меняются"),
+        "text={text}"
+    );
     drop(app);
     std::fs::remove_dir_all(directory).expect("remove Poly settings test directory");
 }
@@ -475,14 +488,23 @@ fn frame_text(app: &mut PolygramApp, context: &egui::Context, input: egui::RawIn
 #[test]
 fn meetings_are_folded_until_opened_and_stay_open() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_meetings_fold");
-    let meeting = crate::app::meetings::Meeting { id: "meeting-1".to_owned(), topic: "Старт года".to_owned(), ..Default::default() };
+    let meeting = crate::app::meetings::Meeting {
+        id: "meeting-1".to_owned(),
+        topic: "Старт года".to_owned(),
+        ..Default::default()
+    };
     app.sidebar.meetings.insert(meeting.id.clone(), meeting);
     let context = egui::Context::default();
     assert!(!frame_text(&mut app, &context, input()).contains("Старт года"));
     app.sidebar.query = "старт".to_owned();
-    assert!(frame_text(&mut app, &context, input()).contains("Старт года"), "поиск раскрывает список");
+    assert!(
+        frame_text(&mut app, &context, input()).contains("Старт года"),
+        "поиск раскрывает список"
+    );
     app.sidebar.query.clear();
-    app.sidebar.expanded.insert(super::tree::MEETINGS.to_owned());
+    app.sidebar
+        .expanded
+        .insert(super::tree::MEETINGS.to_owned());
     frame_text(&mut app, &context, input());
     assert!(frame_text(&mut app, &context, input()).contains("Старт года"));
     drop(app);
@@ -493,26 +515,41 @@ fn meetings_are_folded_until_opened_and_stay_open() {
 fn a_meeting_goes_to_the_archive_comes_back_and_is_deleted_only_after_a_question() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_meetings_archive");
     let id = "meeting-1".to_owned();
-    let meeting = crate::app::meetings::Meeting { id: id.clone(), topic: "Старт года".to_owned(), ..Default::default() };
+    let meeting = crate::app::meetings::Meeting {
+        id: id.clone(),
+        topic: "Старт года".to_owned(),
+        ..Default::default()
+    };
     app.sidebar.meetings.insert(id.clone(), meeting);
-    app.sidebar.expanded.insert(super::tree::MEETINGS.to_owned());
+    app.sidebar
+        .expanded
+        .insert(super::tree::MEETINGS.to_owned());
     app.sidebar.unread.insert(id.clone());
     app.archive_meeting(&id, true);
     assert!(!app.sidebar.unread.contains(&id));
     let context = egui::Context::default();
     frame_text(&mut app, &context, input());
     let shown = frame_text(&mut app, &context, input());
-    assert!(shown.contains("Архив: 1") && !shown.contains("Старт года"), "{shown}");
+    assert!(
+        shown.contains("Архив: 1") && !shown.contains("Старт года"),
+        "{shown}"
+    );
 
     app.sidebar.selected_tree = Some(id.clone());
     app.sidebar.pinned = true;
     app.sidebar.confirm_meeting_delete = Some(id.clone());
     frame_text(&mut app, &context, input());
     assert!(frame_text(&mut app, &context, input()).contains("Точно удалить"));
-    assert!(app.sidebar.meetings.contains_key(&id), "без ответа ничего не удаляется");
+    assert!(
+        app.sidebar.meetings.contains_key(&id),
+        "без ответа ничего не удаляется"
+    );
 
     app.say_in_meeting(&id, "Продолжим", None);
-    assert!(!app.sidebar.meetings[&id].archived, "слово возвращает разговор в список");
+    assert!(
+        !app.sidebar.meetings[&id].archived,
+        "слово возвращает разговор в список"
+    );
     app.delete_meeting(&id);
     assert!(app.sidebar.meetings.is_empty() && app.sidebar.selected_tree.is_none());
     drop(app);
@@ -942,8 +979,16 @@ fn message_actions_appear_on_hover_and_answer_the_sender() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_hover_actions");
     add_test_objects(&mut app);
     make_human(&mut app, "1");
-    app.route_node_message("205", None, "1", "Готово 42".to_owned(), Vec::new(), 0, None)
-        .expect("process reports to its department");
+    app.route_node_message(
+        "205",
+        None,
+        "1",
+        "Готово 42".to_owned(),
+        Vec::new(),
+        0,
+        None,
+    )
+    .expect("process reports to its department");
     app.selected_objects = vec!["1".to_owned()];
     let mut screen = Screen::new();
     screen.frame(&mut app, Vec::new());
@@ -1015,7 +1060,10 @@ fn dictation_buttons_of_a_chat_are_heard() {
     add_test_objects(&mut app);
     app.sidebar.pinned = true;
     let target = model::SidebarTarget::resolve(&app.published().geometry.objects, None);
-    let voice = crate::app::voice::VoicePanelData { dictation_notice: "Речи не слышно.".to_owned(), ..Default::default() };
+    let voice = crate::app::voice::VoicePanelData {
+        dictation_notice: "Речи не слышно.".to_owned(),
+        ..Default::default()
+    };
     let context = egui::Context::default();
     context.enable_accesskit();
     let mut time = 1.0;
@@ -1030,7 +1078,19 @@ fn dictation_buttons_of_a_chat_are_heard() {
             egui_extras::loaders::install_image_loaders(ctx);
             egui::CentralPanel::default().show(ctx, |ui| {
                 action = process::show(
-                    ui, &mut app.sidebar, &target, &voice, &[], &[], false, None, None, false, false, None, &Default::default(),
+                    ui,
+                    &mut app.sidebar,
+                    &target,
+                    &voice,
+                    &[],
+                    &[],
+                    false,
+                    None,
+                    None,
+                    false,
+                    false,
+                    None,
+                    &Default::default(),
                 );
             });
         });

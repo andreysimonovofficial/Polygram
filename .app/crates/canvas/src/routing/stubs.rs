@@ -1,8 +1,8 @@
 //! Допустимые колонки первого и последнего отрезков (заглушек).
 
 use super::model::Side;
-use super::obstacles::{Obstacle, Own};
 use super::model::U;
+use super::obstacles::{Obstacle, Own};
 
 /// Предельный вылет заглушки от ближней допустимой колонки (клетки).
 pub const MAX_STUB_REACH: i32 = 150;

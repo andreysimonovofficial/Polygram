@@ -6,9 +6,9 @@
 use polygram_core::layout::Rect;
 
 use super::model::{Pt, Quality, Route, Terminal, U};
+use super::obstacles;
 use super::router::{region, TIERS};
 use super::search::search_between;
-use super::obstacles;
 
 /// Параллельные линии ближе половины клетки на глаз сливаются в одну.
 const GAP: i32 = U / 2;
@@ -28,14 +28,21 @@ impl Lines {
         let segments = routes
             .flat_map(|points| points.windows(2).map(|pair| (pair[0], pair[1])))
             .collect();
-        Self { segments, may_cross: false }
+        Self {
+            segments,
+            may_cross: false,
+        }
     }
 
     /// Колонки и ряды рядом с чужими линиями: по ним проходит обход (клетки).
     pub(super) fn tracks(&self) -> (Vec<i32>, Vec<i32>) {
         let (mut xs, mut ys) = (Vec::new(), Vec::new());
         for (a, b) in &self.segments {
-            let (track, at) = if a.x == b.x { (&mut xs, a.x) } else { (&mut ys, a.y) };
+            let (track, at) = if a.x == b.x {
+                (&mut xs, a.x)
+            } else {
+                (&mut ys, a.y)
+            };
             // Ближайшие клетки по обе стороны, где зазор уже соблюдён.
             track.extend([(at - GAP).div_euclid(U), -(-(at + GAP)).div_euclid(U)]);
         }
@@ -48,21 +55,35 @@ impl Lines {
         let nx = xs.len();
         for (a, b) in &self.segments {
             if a.y == b.y {
-                self.mark_one(a.y, a.x.min(b.x), a.x.max(b.x), ys, xs, |row, column, along| {
-                    if along {
-                        hblock[row * (nx - 1) + column] = true;
-                    } else {
-                        vblock[row * nx + column] = true;
-                    }
-                });
+                self.mark_one(
+                    a.y,
+                    a.x.min(b.x),
+                    a.x.max(b.x),
+                    ys,
+                    xs,
+                    |row, column, along| {
+                        if along {
+                            hblock[row * (nx - 1) + column] = true;
+                        } else {
+                            vblock[row * nx + column] = true;
+                        }
+                    },
+                );
             } else {
-                self.mark_one(a.x, a.y.min(b.y), a.y.max(b.y), xs, ys, |column, row, along| {
-                    if along {
-                        vblock[row * nx + column] = true;
-                    } else {
-                        hblock[row * (nx - 1) + column] = true;
-                    }
-                });
+                self.mark_one(
+                    a.x,
+                    a.y.min(b.y),
+                    a.y.max(b.y),
+                    xs,
+                    ys,
+                    |column, row, along| {
+                        if along {
+                            vblock[row * nx + column] = true;
+                        } else {
+                            hblock[row * (nx - 1) + column] = true;
+                        }
+                    },
+                );
             }
         }
     }
@@ -81,8 +102,12 @@ impl Lines {
         let first = across.partition_point(|&line| line * U <= at - GAP);
         let last = across.partition_point(|&line| line * U < at + GAP);
         // Рёбра [i, i + 1], строго пересекающие отрезок по длине.
-        let from = along.partition_point(|&point| point * U <= lo).saturating_sub(1);
-        let to = along.partition_point(|&point| point * U < hi).min(along.len() - 1);
+        let from = along
+            .partition_point(|&point| point * U <= lo)
+            .saturating_sub(1);
+        let to = along
+            .partition_point(|&point| point * U < hi)
+            .min(along.len() - 1);
         for line in first..last {
             for edge in from..to {
                 if along[edge + 1] * U > lo {
@@ -94,8 +119,12 @@ impl Lines {
             return;
         }
         // Поперечные рёбра, задевающие отрезок, в том числе его концы.
-        let from = across.partition_point(|&line| line * U < at).saturating_sub(1);
-        let to = across.partition_point(|&line| line * U <= at).min(across.len() - 1);
+        let from = across
+            .partition_point(|&line| line * U < at)
+            .saturating_sub(1);
+        let to = across
+            .partition_point(|&line| line * U <= at)
+            .min(across.len() - 1);
         let points = along.partition_point(|&point| point * U < lo)
             ..along.partition_point(|&point| point * U <= hi);
         for point in points {
@@ -164,7 +193,10 @@ impl Lines {
             })
             .copied()
             .collect();
-        Self { segments, may_cross: self.may_cross }
+        Self {
+            segments,
+            may_cross: self.may_cross,
+        }
     }
 }
 

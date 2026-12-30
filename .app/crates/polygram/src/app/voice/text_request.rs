@@ -132,7 +132,10 @@ impl Helper {
         let child = command
             .spawn()
             .map_err(|error| format!("Не удалось запустить текстовую Поли: {error}"))?;
-        Ok(Self { child, started: Instant::now() })
+        Ok(Self {
+            child,
+            started: Instant::now(),
+        })
     }
 
     /// Готовый помощник мог завершиться, пока ждал.
@@ -162,7 +165,10 @@ impl Helper {
     }
 
     /// Поручение длится, пока открыт возвращённый ввод.
-    pub(super) fn assign_and_hold(mut self, order: &serde_json::Value) -> Result<(Child, ChildStdin), String> {
+    pub(super) fn assign_and_hold(
+        mut self,
+        order: &serde_json::Value,
+    ) -> Result<(Child, ChildStdin), String> {
         let written = match self.child.stdin.take() {
             Some(mut input) => writeln!(input, "{order}").map(|()| input),
             None => Err(std::io::ErrorKind::BrokenPipe.into()),
@@ -188,7 +194,11 @@ pub(crate) struct TextRequest {
 }
 
 impl TextRequest {
-    pub(crate) fn spawn(spec: TextRequestSpec, directory: PathBuf, helper: Option<Helper>) -> Result<Self, String> {
+    pub(crate) fn spawn(
+        spec: TextRequestSpec,
+        directory: PathBuf,
+        helper: Option<Helper>,
+    ) -> Result<Self, String> {
         let TextRequestSpec {
             request_id,
             target_id,
@@ -242,7 +252,13 @@ impl TextRequest {
             .and_then(|_| std::fs::rename(&temporary, &request_path))
             .map_err(|error| format!("Не удалось записать текстовый запрос Поли: {error}"))?;
 
-        let key = |provider| if config.provider == provider { config.api_key.as_str() } else { "" };
+        let key = |provider| {
+            if config.provider == provider {
+                config.api_key.as_str()
+            } else {
+                ""
+            }
+        };
         let child = helper.assign(&serde_json::json!({
             "request": request_path,
             "result": result_path,
@@ -303,7 +319,10 @@ impl TextRequest {
                         } else {
                             result.error
                         };
-                        VoiceMessageEvent { usage: result.usage, ..self.event(result.response, error) }
+                        VoiceMessageEvent {
+                            usage: result.usage,
+                            ..self.event(result.response, error)
+                        }
                     }
                     Ok(_) => self.event(
                         String::new(),
@@ -334,9 +353,10 @@ impl TextRequest {
             ));
         }
         // Файл может как раз заменяться; тогда часть ответа прочитается в следующий раз.
-        if let Some(status) = std::fs::read_to_string(self.result_path.with_extension("status.json"))
-            .ok()
-            .and_then(|text| serde_json::from_str::<VoiceStatus>(&text).ok())
+        if let Some(status) =
+            std::fs::read_to_string(self.result_path.with_extension("status.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str::<VoiceStatus>(&text).ok())
         {
             self.partial = status.response;
         }

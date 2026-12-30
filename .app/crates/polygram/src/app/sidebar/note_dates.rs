@@ -7,7 +7,12 @@ use super::{day::MONTHS, note_orders, note_text, style};
 use crate::app::calendar::Span;
 
 const DATE: &str = "date/";
-const WORDS: [(&str, i64); 4] = [("сегодня", 0), ("завтра", 1), ("вчера", -1), ("послезавтра", 2)];
+const WORDS: [(&str, i64); 4] = [
+    ("сегодня", 0),
+    ("завтра", 1),
+    ("вчера", -1),
+    ("послезавтра", 2),
+];
 
 pub type Dates = (NaiveDate, NaiveDate);
 
@@ -26,7 +31,11 @@ pub fn is_date(id: &str) -> bool {
 /// «29 декабря», «28–30 декабря», «30 декабря – 2 января 2027».
 pub fn say((from, to): Dates, today: NaiveDate) -> String {
     let day = |date: NaiveDate| format!("{} {}", date.day(), MONTHS[date.month0() as usize]);
-    let year = if to.year() == today.year() { String::new() } else { format!(" {}", to.year()) };
+    let year = if to.year() == today.year() {
+        String::new()
+    } else {
+        format!(" {}", to.year())
+    };
     if from == to {
         format!("{}{year}", day(to))
     } else if (from.year(), from.month()) == (to.year(), to.month()) {
@@ -37,7 +46,11 @@ pub fn say((from, to): Dates, today: NaiveDate) -> String {
 }
 
 pub fn mark((from, to): Dates, today: NaiveDate) -> String {
-    let id = if from == to { format!("{DATE}{from}") } else { format!("{DATE}{from}..{to}") };
+    let id = if from == to {
+        format!("{DATE}{from}")
+    } else {
+        format!("{DATE}{from}..{to}")
+    };
     note_orders::mark(&id, &say((from, to), today))
 }
 
@@ -52,24 +65,49 @@ pub struct Offer {
 
 pub fn offers(query: &str, today: NaiveDate) -> Vec<Offer> {
     let query = query.trim().to_lowercase();
-    let shifted = |days: i64| today.checked_add_signed(chrono::Duration::days(days)).unwrap_or(today);
+    let shifted = |days: i64| {
+        today
+            .checked_add_signed(chrono::Duration::days(days))
+            .unwrap_or(today)
+    };
     let word = |(name, days): (&str, i64)| {
         let date = shifted(days);
         let name: String = name[..2].to_uppercase() + &name[2..];
-        Offer { label: format!("{name}, {}", say((date, date), today)), dates: (date, date), pick: false }
+        Offer {
+            label: format!("{name}, {}", say((date, date), today)),
+            dates: (date, date),
+            pick: false,
+        }
     };
-    let calendar = Offer { label: "Выбрать дату".to_owned(), dates: (today, today), pick: true };
+    let calendar = Offer {
+        label: "Выбрать дату".to_owned(),
+        dates: (today, today),
+        pick: true,
+    };
     if query.is_empty() {
         return vec![word(WORDS[0]), word(WORDS[1]), calendar];
     }
     if let Some(dates) = read(&query, today) {
-        return vec![Offer { label: say(dates, today), dates, pick: false }];
+        return vec![Offer {
+            label: say(dates, today),
+            dates,
+            pick: false,
+        }];
     }
     if query.chars().count() < 3 {
         return Vec::new();
     }
-    let mut found: Vec<Offer> = WORDS.into_iter().filter(|(name, _)| name.starts_with(&query)).map(word).collect();
-    found.extend(["дата", "выбрать дату", "календарь"].iter().any(|name| name.starts_with(&query)).then_some(calendar));
+    let mut found: Vec<Offer> = WORDS
+        .into_iter()
+        .filter(|(name, _)| name.starts_with(&query))
+        .map(word)
+        .collect();
+    found.extend(
+        ["дата", "выбрать дату", "календарь"]
+            .iter()
+            .any(|name| name.starts_with(&query))
+            .then_some(calendar),
+    );
     found
 }
 
@@ -78,7 +116,11 @@ fn read(query: &str, today: NaiveDate) -> Option<Dates> {
     if let Ok(date) = query.parse::<NaiveDate>() {
         return Some((date, date));
     }
-    let (first, last) = query.split_once(['-', '–', '—']).map_or((None, query), |(first, last)| (Some(first.trim()), last.trim()));
+    let (first, last) = query
+        .split_once(['-', '–', '—'])
+        .map_or((None, query), |(first, last)| {
+            (Some(first.trim()), last.trim())
+        });
     let to = one(last, today)?;
     let from = match first {
         None => to,
@@ -92,12 +134,16 @@ fn read(query: &str, today: NaiveDate) -> Option<Dates> {
 
 /// Один день. Год без указания — тот, где день ближе всего к `near`.
 fn one(text: &str, near: NaiveDate) -> Option<NaiveDate> {
-    let mut parts = text.split(|sign: char| sign == '.' || sign.is_whitespace()).filter(|part| !part.is_empty());
+    let mut parts = text
+        .split(|sign: char| sign == '.' || sign.is_whitespace())
+        .filter(|part| !part.is_empty());
     let day: u32 = parts.next()?.parse().ok()?;
     let month = parts.next()?;
     let month = match month.parse::<u32>() {
         Ok(number) => number,
-        Err(_) if month.chars().count() >= 3 => MONTHS.iter().position(|name| name.starts_with(month))? as u32 + 1,
+        Err(_) if month.chars().count() >= 3 => {
+            MONTHS.iter().position(|name| name.starts_with(month))? as u32 + 1
+        }
         Err(_) => return None,
     };
     let year = parts.next().map(str::parse::<i32>).transpose().ok()?;
@@ -105,8 +151,12 @@ fn one(text: &str, near: NaiveDate) -> Option<NaiveDate> {
         return None;
     }
     match year {
-        Some(year) => NaiveDate::from_ymd_opt(if year < 100 { year + 2000 } else { year }, month, day),
-        None => (-1..=1).filter_map(|shift| NaiveDate::from_ymd_opt(near.year() + shift, month, day)).min_by_key(|date| (*date - near).num_days().abs()),
+        Some(year) => {
+            NaiveDate::from_ymd_opt(if year < 100 { year + 2000 } else { year }, month, day)
+        }
+        None => (-1..=1)
+            .filter_map(|shift| NaiveDate::from_ymd_opt(near.year() + shift, month, day))
+            .min_by_key(|date| (*date - near).num_days().abs()),
     }
 }
 
@@ -123,17 +173,30 @@ pub fn dated(text: &str) -> Vec<Dated> {
     }
     let mut found = Vec::new();
     for line in note_text::parse(text) {
-        let marks: Vec<_> = note_orders::mentions(&line).filter_map(|(range, id)| Some((range, of_mark(id)?))).collect();
+        let marks: Vec<_> = note_orders::mentions(&line)
+            .filter_map(|(range, id)| Some((range, of_mark(id)?)))
+            .collect();
         if marks.is_empty() {
             continue;
         }
         let mut rest = text[line.range.clone()].to_owned();
         for (range, _) in marks.iter().rev() {
-            rest.replace_range(range.start - line.range.start..range.end - line.range.start, "");
+            rest.replace_range(
+                range.start - line.range.start..range.end - line.range.start,
+                "",
+            );
         }
-        let words = note_orders::plain(&rest).split_whitespace().collect::<Vec<_>>().join(" ");
-        let words = words.trim_matches(|sign: char| " ,;:–—-".contains(sign)).to_owned();
-        found.extend(marks.into_iter().map(|(_, dates)| Dated { dates, line: words.clone() }));
+        let words = note_orders::plain(&rest)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let words = words
+            .trim_matches(|sign: char| " ,;:–—-".contains(sign))
+            .to_owned();
+        found.extend(marks.into_iter().map(|(_, dates)| Dated {
+            dates,
+            line: words.clone(),
+        }));
     }
     found
 }
@@ -150,7 +213,13 @@ pub enum Term {
 }
 
 impl Term {
-    pub const ALL: [(Self, &'static str); 5] = [(Self::Day, "Сегодня"), (Self::Week, "7 дней"), (Self::Month, "30 дней"), (Self::All, "Все"), (Self::Own, "Свой срок")];
+    pub const ALL: [(Self, &'static str); 5] = [
+        (Self::Day, "Сегодня"),
+        (Self::Week, "7 дней"),
+        (Self::Month, "30 дней"),
+        (Self::All, "Все"),
+        (Self::Own, "Свой срок"),
+    ];
 
     fn dates(self, own: Option<Dates>, today: NaiveDate) -> Option<Dates> {
         let ahead = |days| (today, today + Days::new(days));
@@ -164,12 +233,25 @@ impl Term {
     }
 
     /// Нужные строки: сначала идущие и будущие, ближние выше, затем прошедшие, недавние выше.
-    pub fn choose<'a, T>(self, own: Option<Dates>, today: NaiveDate, all: impl Iterator<Item = (&'a Dated, T)>) -> Vec<(&'a Dated, T)> {
+    pub fn choose<'a, T>(
+        self,
+        own: Option<Dates>,
+        today: NaiveDate,
+        all: impl Iterator<Item = (&'a Dated, T)>,
+    ) -> Vec<(&'a Dated, T)> {
         let term = self.dates(own, today);
-        let mut found: Vec<_> = all.filter(|(dated, _)| term.is_none_or(|(from, to)| dated.dates.0 <= to && dated.dates.1 >= from)).collect();
+        let mut found: Vec<_> = all
+            .filter(|(dated, _)| {
+                term.is_none_or(|(from, to)| dated.dates.0 <= to && dated.dates.1 >= from)
+            })
+            .collect();
         found.sort_by_key(|(dated, _)| {
             let (from, to) = dated.dates;
-            if to < today { (true, (today - to).num_days()) } else { (false, (from - today).num_days().max(-1)) }
+            if to < today {
+                (true, (today - to).num_days())
+            } else {
+                (false, (from - today).num_days().max(-1))
+            }
         });
         found
     }
@@ -185,43 +267,83 @@ struct Open {
 }
 
 pub(super) fn open(ctx: &egui::Context, id: Id, start: usize) {
-    ctx.data_mut(|data| data.insert_temp(id.with("date"), Open { start, fresh: true, ..Open::default() }));
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            id.with("date"),
+            Open {
+                start,
+                fresh: true,
+                ..Open::default()
+            },
+        )
+    });
     ctx.request_repaint();
 }
 
 /// Где в тексте стоит отметка, чей календарь открыт.
 pub(super) fn opened(ctx: &egui::Context, id: Id) -> Option<usize> {
-    ctx.data(|data| data.get_temp::<Open>(id.with("date"))).map(|open| open.start)
+    ctx.data(|data| data.get_temp::<Open>(id.with("date")))
+        .map(|open| open.start)
 }
 
 /// Календарь у отметки даты. `true` — дату в тексте поменяли.
 pub(super) fn show(ui: &Ui, id: Id, text: &mut String, chip: Rect, today: NaiveDate) -> bool {
     const SIZE: Vec2 = Vec2::new(290.0, 372.0);
     let key = id.with("date");
-    let Some(mut open) = ui.data(|data| data.get_temp::<Open>(key)) else { return false };
+    let Some(mut open) = ui.data(|data| data.get_temp::<Open>(key)) else {
+        return false;
+    };
     let close = || ui.data_mut(|data| data.remove::<Open>(key));
-    let Some((range, dates)) = note_orders::mention_at(text, open.start).and_then(|(range, mark)| Some((range, of_mark(&mark)?))) else {
+    let Some((range, dates)) = note_orders::mention_at(text, open.start)
+        .and_then(|(range, mark)| Some((range, of_mark(&mark)?)))
+    else {
         // Отметку стёрли.
         close();
         return false;
     };
     let screen = ui.ctx().content_rect();
     let under = chip.bottom() + 6.0 + SIZE.y <= screen.bottom();
-    let top = if under { chip.bottom() + 6.0 } else { (chip.top() - 6.0 - SIZE.y).max(8.0) };
-    let pos = egui::pos2(chip.left().min(screen.right() - SIZE.x - 40.0).max(8.0), top);
-    let area = egui::Area::new(key).order(Order::Foreground).fixed_pos(pos).constrain(true).show(ui.ctx(), |ui| {
-        let frame = Frame::new().fill(style::PAUSE_BG).stroke(Stroke::new(1.0, style::BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(14));
-        frame.show(ui, |ui| {
-            ui.set_width(SIZE.x);
-            open.span.ui(ui, Some(dates), today)
-        }).inner
+    let top = if under {
+        chip.bottom() + 6.0
+    } else {
+        (chip.top() - 6.0 - SIZE.y).max(8.0)
+    };
+    let pos = egui::pos2(
+        chip.left().min(screen.right() - SIZE.x - 40.0).max(8.0),
+        top,
+    );
+    let area = egui::Area::new(key)
+        .order(Order::Foreground)
+        .fixed_pos(pos)
+        .constrain(true)
+        .show(ui.ctx(), |ui| {
+            let frame = Frame::new()
+                .fill(style::PAUSE_BG)
+                .stroke(Stroke::new(1.0, style::BORDER))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::same(14));
+            frame
+                .show(ui, |ui| {
+                    ui.set_width(SIZE.x);
+                    open.span.ui(ui, Some(dates), today)
+                })
+                .inner
+        });
+    let outside = ui.input(|input| {
+        input.pointer.any_pressed()
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|pos| !area.response.rect.contains(pos))
     });
-    let outside = ui.input(|input| input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|pos| !area.response.rect.contains(pos)));
     let changed = area.inner.map(|(dates, done)| {
         text.replace_range(range, &mark(dates, today));
         done
     });
-    if changed == Some(true) || outside && !open.fresh || ui.input(|input| input.key_pressed(Key::Escape)) {
+    if changed == Some(true)
+        || outside && !open.fresh
+        || ui.input(|input| input.key_pressed(Key::Escape))
+    {
         close();
     } else {
         open.fresh = false;
@@ -249,14 +371,29 @@ mod tests {
             ("3.12.2025", one(day(2025, 12, 3))),
             ("5-9 янв", Some((day(2027, 1, 5), day(2027, 1, 9)))),
             ("30 дек – 2 янв", Some((day(2026, 12, 30), day(2027, 1, 2)))),
-            ("370", None), ("29", None), ("31 фев", None), ("Маркетинг", None), ("9-5 янв", None),
+            ("370", None),
+            ("29", None),
+            ("31 фев", None),
+            ("Маркетинг", None),
+            ("9-5 янв", None),
         ] {
             assert_eq!(read(&text.to_lowercase(), today), dates, "{text}");
         }
-        let labels = |query: &str| offers(query, today).into_iter().map(|offer| offer.label).collect::<Vec<_>>();
-        assert_eq!(labels(""), ["Сегодня, 29 декабря", "Завтра, 30 декабря", "Выбрать дату"]);
+        let labels = |query: &str| {
+            offers(query, today)
+                .into_iter()
+                .map(|offer| offer.label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            labels(""),
+            ["Сегодня, 29 декабря", "Завтра, 30 декабря", "Выбрать дату"]
+        );
         assert_eq!(labels("Завт"), ["Завтра, 30 декабря"]);
-        assert!(labels("За").is_empty() && labels("Мар").is_empty(), "имена отделов дата не заслоняет");
+        assert!(
+            labels("За").is_empty() && labels("Мар").is_empty(),
+            "имена отделов дата не заслоняет"
+        );
     }
 
     #[test]
@@ -264,16 +401,32 @@ mod tests {
         let today = day(2026, 12, 29);
         let text = format!(
             "План\n- [ ] Снять ролик {}\nРепетиция {}: дома\n{}\nСтарое {}\n[@Склад](polygram:370)",
-            mark((today, today), today), mark((day(2026, 12, 28), day(2026, 12, 30)), today),
-            mark((day(2027, 1, 1), day(2027, 1, 1)), today), mark((day(2026, 11, 3), day(2026, 11, 3)), today)
+            mark((today, today), today),
+            mark((day(2026, 12, 28), day(2026, 12, 30)), today),
+            mark((day(2027, 1, 1), day(2027, 1, 1)), today),
+            mark((day(2026, 11, 3), day(2026, 11, 3)), today)
         );
-        assert!(text.contains("[@28–30 декабря](polygram:date/2026-12-28..2026-12-30)") && text.contains("@1 января 2027"));
+        assert!(
+            text.contains("[@28–30 декабря](polygram:date/2026-12-28..2026-12-30)")
+                && text.contains("@1 января 2027")
+        );
         let all = dated(&text);
-        let lines = |term: Term, own| term.choose(own, today, all.iter().map(|dated| (dated, ()))).into_iter().map(|(dated, ())| dated.line.as_str()).collect::<Vec<_>>();
+        let lines = |term: Term, own| {
+            term.choose(own, today, all.iter().map(|dated| (dated, ())))
+                .into_iter()
+                .map(|(dated, ())| dated.line.as_str())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(lines(Term::Day, None), ["Репетиция : дома", "Снять ролик"]);
-        assert_eq!(lines(Term::Week, None), ["Репетиция : дома", "Снять ролик", ""]);
+        assert_eq!(
+            lines(Term::Week, None),
+            ["Репетиция : дома", "Снять ролик", ""]
+        );
         assert_eq!(lines(Term::All, None).last(), Some(&"Старое"));
-        assert_eq!(lines(Term::Own, Some((day(2026, 11, 1), day(2026, 11, 30)))), ["Старое"]);
+        assert_eq!(
+            lines(Term::Own, Some((day(2026, 11, 1), day(2026, 11, 30)))),
+            ["Старое"]
+        );
         assert_eq!(note_orders::marked(&text), ["370"], "дата — не узел");
     }
 }

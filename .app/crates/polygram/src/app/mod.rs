@@ -20,14 +20,15 @@ mod autostart;
 mod background;
 mod backups;
 mod backups_window;
+mod calendar;
 mod chat_actions;
 mod claude;
 mod connection;
 mod controls;
-mod department_work;
-mod description;
 mod conversation;
+mod department_work;
 mod departments;
+mod description;
 mod design;
 mod dialogs;
 mod drag;
@@ -42,27 +43,26 @@ mod keys;
 mod log;
 mod log_panel;
 mod lost_map;
-mod calendar;
-mod node_memory;
-mod poly_helper;
-mod poly_memory;
-mod skills;
 mod map_settings;
 mod mcp;
 mod meetings;
 mod native_window;
-mod notices;
-mod open_path;
 mod navigation;
 mod node_agents;
+mod node_memory;
+mod notices;
+mod open_path;
 mod paths;
 mod persistence;
+mod poly_helper;
+mod poly_memory;
 mod runs;
 mod screen_bounds;
 mod selection;
 mod settings_window;
 mod shared_map;
 mod sidebar;
+mod skills;
 mod sources;
 mod spending;
 mod ui_event;
@@ -173,13 +173,20 @@ impl PolygramApp {
             log_state: log::LogState::new(),
             log_panel_open: false,
             log_panel_was_open: false,
-            camera_seen: ui_event::CameraSeen { zoom: 1.0, ..Default::default() },
+            camera_seen: ui_event::CameraSeen {
+                zoom: 1.0,
+                ..Default::default()
+            },
             camera_navigation: navigation::CameraNavigation::default(),
             opened: dialogs::OpenedDialogs::default(),
             cached_geometry: None,
             sources: sources::SourcesState::new(),
             window: persistence::NativeWindowSnapshot::default(),
-            startup: native_window::Startup { fullscreen: true, minimize: autostart::starts_minimized(), ..Default::default() },
+            startup: native_window::Startup {
+                fullscreen: true,
+                minimize: autostart::starts_minimized(),
+                ..Default::default()
+            },
             notices: notices::Notices::default(),
             background: background::Background::default(),
             persistence: persistence::PersistenceState::new(),
@@ -203,7 +210,9 @@ impl PolygramApp {
             guide: guide::Guide::default(),
         };
         app.sync_canvas_from_engine();
-        let restored = saved_workspace.and_then(|snapshot| snapshot.map_or(Ok(()), |snapshot| persistence::restore(&mut app, snapshot)));
+        let restored = saved_workspace.and_then(|snapshot| {
+            snapshot.map_or(Ok(()), |snapshot| persistence::restore(&mut app, snapshot))
+        });
         if let Err(error) = restored {
             eprintln!("Карта не открылась: {error}");
             app.lose_map(error);
@@ -231,14 +240,22 @@ impl PolygramApp {
         // Единственное место, через которое проходит каждый новый объект: меню, перетаскивание, агент.
         for object in &geometry.objects {
             if matches!(object.kind, NodeKind::Department | NodeKind::Process)
-                && !self.canvas.objects.iter().any(|known| known.id == object.id)
+                && !self
+                    .canvas
+                    .objects
+                    .iter()
+                    .any(|known| known.id == object.id)
             {
                 self.sidebar.assign_new_node(&object.id);
             }
         }
         // Карту меняют и посреди перетаскивания: подключение, агент. То, что держат мышью, остаётся под курсором.
         if self.drag.start_screen.is_some() && self.drag.object_dir.is_none() {
-            for object in geometry.objects.iter_mut().filter(|object| self.drag.visual_ids.contains(&object.id)) {
+            for object in geometry
+                .objects
+                .iter_mut()
+                .filter(|object| self.drag.visual_ids.contains(&object.id))
+            {
                 if let Some(held) = self.canvas.objects.iter().find(|held| held.id == object.id) {
                     (object.rect.x, object.rect.y) = (held.rect.x, held.rect.y);
                 }
@@ -267,7 +284,9 @@ impl PolygramApp {
     /// Отмечает показатели, чей внешний источник давно не отвечал.
     fn mark_stale(&self, published: &mut Published) {
         for binding in self.sources.stale_bindings() {
-            let Ok((_, entry)) = self.engine.find_entry(&binding.object, &binding.entry) else { continue };
+            let Ok((_, entry)) = self.engine.find_entry(&binding.object, &binding.entry) else {
+                continue;
+            };
             let stale = &mut published.dynamic.stale;
             stale.resize(published.dynamic.value.len(), false);
             if let Some(stale) = stale.get_mut(entry.idx()) {

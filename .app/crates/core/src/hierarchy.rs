@@ -2,10 +2,7 @@
 //! Связи каждого показателя — интрузивные связные списки внутри массива рёбер.
 
 use crate::{
-    edges::EdgeData,
-    entries::ObjectMetricData,
-    metric_defs::MetricDefData,
-    objects::ObjectData,
+    edges::EdgeData, entries::ObjectMetricData, metric_defs::MetricDefData, objects::ObjectData,
     types::*,
 };
 
@@ -178,16 +175,32 @@ impl Hierarchy {
     }
 
     pub fn live_objects(&self) -> impl Iterator<Item = ObjectIx> + '_ {
-        self.objects.iter().enumerate().filter(|(_, o)| o.alive).map(|(i, _)| ObjectIx(i as u32))
+        self.objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.alive)
+            .map(|(i, _)| ObjectIx(i as u32))
     }
     pub fn live_metric_defs(&self) -> impl Iterator<Item = MetricDefIx> + '_ {
-        self.metric_defs.iter().enumerate().filter(|(_, m)| m.alive).map(|(i, _)| MetricDefIx(i as u32))
+        self.metric_defs
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.alive)
+            .map(|(i, _)| MetricDefIx(i as u32))
     }
     pub fn live_object_metrics(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.object_metrics.iter().enumerate().filter(|(_, m)| m.alive).map(|(i, _)| EntryIx(i as u32))
+        self.object_metrics
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.alive)
+            .map(|(i, _)| EntryIx(i as u32))
     }
     pub fn live_edges(&self) -> impl Iterator<Item = EdgeIx> + '_ {
-        self.edges.iter().enumerate().filter(|(_, e)| e.alive).map(|(i, _)| EdgeIx(i as u32))
+        self.edges
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.alive)
+            .map(|(i, _)| EdgeIx(i as u32))
     }
 
     pub fn edges_of_object(&self, object: ObjectIx) -> Vec<EdgeIx> {

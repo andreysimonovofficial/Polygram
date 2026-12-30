@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use polygram_core::NodeKind;
 use serde_json::{json, Value as JsonValue};
 
-use crate::app::sidebar::model::{AGENT_ROOT_ID};
+use crate::app::sidebar::model::AGENT_ROOT_ID;
 use crate::app::sidebar::state::{ChatWidget, MessageRole};
 use crate::app::PolygramApp;
 
@@ -26,15 +26,26 @@ pub(super) struct Room {
 }
 
 fn text<'a>(params: &'a JsonValue, name: &str) -> Option<&'a str> {
-    params.get(name).and_then(JsonValue::as_str).filter(|text| !text.trim().is_empty())
+    params
+        .get(name)
+        .and_then(JsonValue::as_str)
+        .filter(|text| !text.trim().is_empty())
 }
 
 impl Room {
     /// `None` — команда человека, Поли или внешнего помощника: им видна вся карта.
     pub(super) fn of(app: &PolygramApp, params: &mut JsonValue) -> Result<Option<Self>, String> {
-        let Some(fields) = params.as_object_mut() else { return Ok(None) };
-        let hop = fields.remove(HOP).and_then(|hop| hop.as_u64()).unwrap_or_default();
-        let session = fields.remove(SESSION).and_then(|session| session.as_str().map(str::to_owned)).unwrap_or_default();
+        let Some(fields) = params.as_object_mut() else {
+            return Ok(None);
+        };
+        let hop = fields
+            .remove(HOP)
+            .and_then(|hop| hop.as_u64())
+            .unwrap_or_default();
+        let session = fields
+            .remove(SESSION)
+            .and_then(|session| session.as_str().map(str::to_owned))
+            .unwrap_or_default();
         fields.remove("source_session");
         let node = match fields.remove(NODE) {
             None => return Ok(None),
@@ -43,13 +54,22 @@ impl Room {
             Some(_) => return Err("Неверный узел агента.".to_owned()),
         };
         let objects = &app.canvas.objects;
-        let own = objects.iter().find(|object| object.id == node).ok_or("Узла этого агента больше нет на карте.")?;
+        let own = objects
+            .iter()
+            .find(|object| object.id == node)
+            .ok_or("Узла этого агента больше нет на карте.")?;
         let children = objects
             .iter()
             .filter(|object| object.parent.as_deref() == Some(&node))
             .map(|object| object.id.clone())
             .collect();
-        Ok(Some(Self { hop, session, department: own.kind == NodeKind::Department, children, node }))
+        Ok(Some(Self {
+            hop,
+            session,
+            department: own.kind == NodeKind::Department,
+            children,
+            node,
+        }))
     }
 
     fn has(&self, id: &str) -> bool {
@@ -59,7 +79,9 @@ impl Room {
     fn inside(&self, params: &JsonValue, name: &str) -> Result<(), String> {
         match text(params, name) {
             Some(id) if self.has(id) => Ok(()),
-            Some(id) => Err(format!("«{id}» вне комнаты этого агента. Доступны он сам и его прямые дети.")),
+            Some(id) => Err(format!(
+                "«{id}» вне комнаты этого агента. Доступны он сам и его прямые дети."
+            )),
             None => Err(format!("Укажите {name}.")),
         }
     }
@@ -72,32 +94,64 @@ impl Room {
     }
 
     fn writes_result(&self, app: &PolygramApp, params: &JsonValue) -> bool {
-        let writes = ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()))
-            || params.get("clear").and_then(JsonValue::as_array).is_some_and(|names| names.iter().any(|name| name == "value" || name == "fact"));
-        let entry = text(params, "object_id").zip(text(params, "entry_id")).and_then(|(object, entry)| app.engine.find_entry(object, entry).ok());
-        writes && entry.is_some_and(|(_, entry)| app.engine.hierarchy().object_metric(entry).direction == polygram_core::Direction::Result)
+        let writes = ["value", "fact"]
+            .iter()
+            .any(|key| params.get(*key).is_some_and(|value| !value.is_null()))
+            || params
+                .get("clear")
+                .and_then(JsonValue::as_array)
+                .is_some_and(|names| names.iter().any(|name| name == "value" || name == "fact"));
+        let entry = text(params, "object_id")
+            .zip(text(params, "entry_id"))
+            .and_then(|(object, entry)| app.engine.find_entry(object, entry).ok());
+        writes
+            && entry.is_some_and(|(_, entry)| {
+                app.engine.hierarchy().object_metric(entry).direction
+                    == polygram_core::Direction::Result
+            })
     }
 
     fn attached_notes(&self, app: &PolygramApp) -> Vec<String> {
         let messages = app.sidebar.chats.get(&self.node).into_iter().flatten();
-        let asked = messages.filter(|message| message.role == MessageRole::User && message.session_id.as_ref() == Some(&self.session));
-        let notes = asked.flat_map(|message| &message.widgets).filter_map(|widget| match widget {
-            ChatWidget::Note { id, quote: false, .. } => Some(id.clone()),
-            _ => None,
+        let asked = messages.filter(|message| {
+            message.role == MessageRole::User && message.session_id.as_ref() == Some(&self.session)
         });
-        let skills = self.children.iter().chain([&self.node]).flat_map(|node| app.skills_of(node));
+        let notes = asked
+            .flat_map(|message| &message.widgets)
+            .filter_map(|widget| match widget {
+                ChatWidget::Note {
+                    id, quote: false, ..
+                } => Some(id.clone()),
+                _ => None,
+            });
+        let skills = self
+            .children
+            .iter()
+            .chain([&self.node])
+            .flat_map(|node| app.skills_of(node));
         notes.chain(skills).collect()
     }
 
     fn not_outside(&self, app: &PolygramApp) -> Result<(), String> {
-        if app.sidebar.session(&self.node, &self.session).is_some_and(|session| session.outside) {
-            return Err("Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned());
+        if app
+            .sidebar
+            .session(&self.node, &self.session)
+            .is_some_and(|session| session.outside)
+        {
+            return Err(
+                "Эту задачу дал внешний помощник, поэтому здесь можно только читать.".to_owned(),
+            );
         }
         Ok(())
     }
 
     /// Проверяет команду и подписывает её узлом агента. Незнакомая команда запрещена.
-    pub(super) fn check(&self, app: &PolygramApp, method: &str, params: &mut JsonValue) -> Result<(), String> {
+    pub(super) fn check(
+        &self,
+        app: &PolygramApp,
+        method: &str,
+        params: &mut JsonValue,
+    ) -> Result<(), String> {
         match method {
             "get_workspace" | "get_action_result" | "save_workspace" | "list_sources" | "get_source" | "add_source"
             | "refresh_source" | "authorize_source" | "get_google_oauth_status" => Ok(()),
@@ -215,9 +269,15 @@ impl Room {
     pub(super) fn trim(&self, app: &PolygramApp, method: &str, result: &mut JsonValue) {
         self.hide_bindings(result);
         for status in [&["processes"][..], &["status", "processes"]] {
-            let list = status.iter().try_fold(&mut *result, |value, name| value.get_mut(name));
+            let list = status
+                .iter()
+                .try_fold(&mut *result, |value, name| value.get_mut(name));
             if let Some(list) = list.and_then(JsonValue::as_array_mut) {
-                list.retain(|process| process["process_id"].as_str().is_some_and(|id| self.has(id)));
+                list.retain(|process| {
+                    process["process_id"]
+                        .as_str()
+                        .is_some_and(|id| self.has(id))
+                });
             }
         }
         if method != "get_workspace" {
@@ -229,7 +289,9 @@ impl Room {
                 items.retain(|item| test(item));
             }
         };
-        keep(&mut result["objects"], &|object| is(&object["id"], &|id| self.has(id)));
+        keep(&mut result["objects"], &|object| {
+            is(&object["id"], &|id| self.has(id))
+        });
         // Связь с соседом видна только тому, кого она касается.
         keep(&mut result["edges"], &|edge| {
             let (from, to) = (&edge["from_object"], &edge["to_object"]);
@@ -238,13 +300,20 @@ impl Room {
                 || is(from, &|id| self.has(id)) && is(to, &|id| self.has(id))
         });
         keep(&mut result["sources"], &|source| {
-            source["metrics"]
-                .as_array()
-                .is_some_and(|metrics| metrics.iter().any(|metric| metric["bindings"].as_array().is_some_and(|list| !list.is_empty())))
+            source["metrics"].as_array().is_some_and(|metrics| {
+                metrics.iter().any(|metric| {
+                    metric["bindings"]
+                        .as_array()
+                        .is_some_and(|list| !list.is_empty())
+                })
+            })
         });
         let recipients = app.allowed_message_targets(&self.node);
         result["agent_id"] = json!(self.node);
-        result["recipients"] = recipients.iter().map(|target| json!({ "id": target.id, "name": target.name })).collect();
+        result["recipients"] = recipients
+            .iter()
+            .map(|target| json!({ "id": target.id, "name": target.name }))
+            .collect();
         result["execution"] = app.execution_status(Some(&self.node));
     }
 
@@ -253,9 +322,13 @@ impl Room {
             JsonValue::Array(items) => items.iter_mut().for_each(|item| self.hide_bindings(item)),
             JsonValue::Object(fields) => {
                 if let Some(JsonValue::Array(bindings)) = fields.get_mut("bindings") {
-                    bindings.retain(|binding| binding["object"].as_str().is_some_and(|id| self.has(id)));
+                    bindings.retain(|binding| {
+                        binding["object"].as_str().is_some_and(|id| self.has(id))
+                    });
                 }
-                fields.values_mut().for_each(|item| self.hide_bindings(item));
+                fields
+                    .values_mut()
+                    .for_each(|item| self.hide_bindings(item));
             }
             _ => {}
         }
@@ -285,33 +358,58 @@ mod tests {
         .enumerate()
         {
             app.apply_cmd(Command::AddObject {
-                id: Some(id.to_owned()), name: id.to_owned(), kind, author: None, at: Some([index as i32 * 40, 0]),
-                parent: parent.map(str::to_owned), direction: None, icon: None, description: None,
+                id: Some(id.to_owned()),
+                name: id.to_owned(),
+                kind,
+                author: None,
+                at: Some([index as i32 * 40, 0]),
+                parent: parent.map(str::to_owned),
+                direction: None,
+                icon: None,
+                description: None,
             });
         }
         (app, directory)
     }
 
-    fn ask(app: &mut PolygramApp, node: &str, method: &str, mut params: JsonValue) -> Result<JsonValue, String> {
+    fn ask(
+        app: &mut PolygramApp,
+        node: &str,
+        method: &str,
+        mut params: JsonValue,
+    ) -> Result<JsonValue, String> {
         params[NODE] = json!(node);
         execute(app, method, params)
     }
 
     fn ids(list: &JsonValue) -> BTreeSet<&str> {
-        list.as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap()).collect()
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect()
     }
 
     #[test]
     fn an_agent_sees_only_itself_and_its_children() {
         let (mut app, directory) = company("room_view");
         let seen = ask(&mut app, "marketing", "get_workspace", json!({})).unwrap();
-        assert_eq!(ids(&seen["objects"]), BTreeSet::from(["marketing", "youtube", "ads"]));
+        assert_eq!(
+            ids(&seen["objects"]),
+            BTreeSet::from(["marketing", "youtube", "ads"])
+        );
         assert_eq!(ids(&seen["recipients"]), BTreeSet::from(["youtube", "ads"]));
         let seen = ask(&mut app, "youtube", "get_workspace", json!({})).unwrap();
         assert_eq!(ids(&seen["objects"]), BTreeSet::from(["youtube"]));
         assert_eq!(ids(&seen["recipients"]), BTreeSet::from(["marketing"]));
         for whole in [json!({}), json!({ "agent_node": "agent-poly" })] {
-            assert_eq!(execute(&mut app, "get_workspace", whole).unwrap()["objects"].as_array().unwrap().len(), 6);
+            assert_eq!(
+                execute(&mut app, "get_workspace", whole).unwrap()["objects"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                6
+            );
         }
         assert!(ask(&mut app, "gone", "get_workspace", json!({})).is_err());
         drop(app);
@@ -322,43 +420,116 @@ mod tests {
     fn an_agent_changes_nothing_outside_of_its_room() {
         let (mut app, directory) = company("room_changes");
         for (method, params) in [
-            ("rename_object", json!({ "object_id": "dev", "name": "Чужое" })),
-            ("rename_object", json!({ "object_id": "banner", "name": "Внук" })),
-            ("create_object", json!({ "name": "Новый", "kind": "process", "parent_id": "dev" })),
-            ("move_object", json!({ "object_id": "youtube", "parent_id": "dev" })),
+            (
+                "rename_object",
+                json!({ "object_id": "dev", "name": "Чужое" }),
+            ),
+            (
+                "rename_object",
+                json!({ "object_id": "banner", "name": "Внук" }),
+            ),
+            (
+                "create_object",
+                json!({ "name": "Новый", "kind": "process", "parent_id": "dev" }),
+            ),
+            (
+                "move_object",
+                json!({ "object_id": "youtube", "parent_id": "dev" }),
+            ),
             ("move_object", json!({ "object_id": "marketing" })),
-            ("delete_objects", json!({ "object_ids": ["youtube", "app"] })),
-            ("mark_result", json!({ "object_id": "app", "source_id": "agent-poly" })),
-            ("send_message", json!({ "target_id": "app", "text": "Привет", "source_id": "dev" })),
-            ("configure_model", json!({ "capability": "text", "provider": "gemini", "model": "x" })),
+            (
+                "delete_objects",
+                json!({ "object_ids": ["youtube", "app"] }),
+            ),
+            (
+                "mark_result",
+                json!({ "object_id": "app", "source_id": "agent-poly" }),
+            ),
+            (
+                "send_message",
+                json!({ "target_id": "app", "text": "Привет", "source_id": "dev" }),
+            ),
+            (
+                "configure_model",
+                json!({ "capability": "text", "provider": "gemini", "model": "x" }),
+            ),
             ("account_message", json!({})),
         ] {
-            assert!(ask(&mut app, "marketing", method, params.clone()).is_err(), "{method} {params}");
+            assert!(
+                ask(&mut app, "marketing", method, params.clone()).is_err(),
+                "{method} {params}"
+            );
         }
-        ask(&mut app, "marketing", "rename_object", json!({ "object_id": "youtube", "name": "Видео" })).unwrap();
+        ask(
+            &mut app,
+            "marketing",
+            "rename_object",
+            json!({ "object_id": "youtube", "name": "Видео" }),
+        )
+        .unwrap();
         let foreign = app.sidebar.notes.add("app", "Чужая", "секрет соседа");
-        let mine = ask(&mut app, "marketing", "write_note", json!({ "title": "План", "text": "Первый шаг" })).unwrap();
+        let mine = ask(
+            &mut app,
+            "marketing",
+            "write_note",
+            json!({ "title": "План", "text": "Первый шаг" }),
+        )
+        .unwrap();
         let find = json!({ "query": "", "visible_nodes": ["app"] });
         let found = ask(&mut app, "marketing", "find_notes", find).unwrap();
-        assert_eq!((&found["total"], &found["notes"][0]["note_id"]), (&json!(1), &mine["note_id"]));
+        assert_eq!(
+            (&found["total"], &found["notes"][0]["note_id"]),
+            (&json!(1), &mine["note_id"])
+        );
         for (method, params) in [
             ("read_note", json!({ "note_id": foreign })),
             ("read_note", json!({ "title": "Чужая" })),
             ("write_note", json!({ "note_id": foreign, "text": "x" })),
             // Удаляет только Поли по просьбе человека.
             ("delete_note", json!({ "title": "План" })),
-            ("write_note", json!({ "title": "Новая", "text": "x", "object_id": "app" })),
+            (
+                "write_note",
+                json!({ "title": "Новая", "text": "x", "object_id": "app" }),
+            ),
             // Совпавшее название не затирает готовый текст.
             ("write_note", json!({ "title": "план", "text": "x" })),
         ] {
-            assert!(ask(&mut app, "marketing", method, params.clone()).is_err(), "{method} {params}");
+            assert!(
+                ask(&mut app, "marketing", method, params.clone()).is_err(),
+                "{method} {params}"
+            );
         }
-        ask(&mut app, "marketing", "write_note", json!({ "title": "План", "text": "Второй", "append": true })).unwrap();
-        let read = ask(&mut app, "marketing", "read_note", json!({ "title": "план" })).unwrap();
+        ask(
+            &mut app,
+            "marketing",
+            "write_note",
+            json!({ "title": "План", "text": "Второй", "append": true }),
+        )
+        .unwrap();
+        let read = ask(
+            &mut app,
+            "marketing",
+            "read_note",
+            json!({ "title": "план" }),
+        )
+        .unwrap();
         assert_eq!(read["text"], "Первый шаг\n\nВторой");
         // Сообщение подписано самим агентом, а не тем, кем он назвался.
-        ask(&mut app, "marketing", "send_message", json!({ "target_id": "youtube", "text": "Сними видео", "source_id": "dev" })).unwrap();
-        assert_eq!(app.sidebar.chats["youtube"].last().unwrap().source_id.as_deref(), Some("marketing"));
+        ask(
+            &mut app,
+            "marketing",
+            "send_message",
+            json!({ "target_id": "youtube", "text": "Сними видео", "source_id": "dev" }),
+        )
+        .unwrap();
+        assert_eq!(
+            app.sidebar.chats["youtube"]
+                .last()
+                .unwrap()
+                .source_id
+                .as_deref(),
+            Some("marketing")
+        );
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -370,15 +541,27 @@ mod tests {
         let confirm = |app: &mut PolygramApp, asked: JsonValue, yes: bool| {
             assert_eq!(asked["status"], "pending", "{asked}");
             crate::app::actions::resolve_confirmation(app, yes);
-            ask(app, "marketing", "get_action_result", json!({ "action_id": asked["action_id"] })).unwrap()["status"].clone()
+            ask(
+                app,
+                "marketing",
+                "get_action_result",
+                json!({ "action_id": asked["action_id"] }),
+            )
+            .unwrap()["status"]
+                .clone()
         };
         let mut create = |app: &mut PolygramApp, name: &str, kind: &str| {
-            let params = json!({ "name": name, "kind": kind, "icon": "box", "description": "Проба" });
+            let params =
+                json!({ "name": name, "kind": kind, "icon": "box", "description": "Проба" });
             let made = ask(app, "marketing", "create_object", params).unwrap();
             assert_eq!(made["parent_id"], "marketing");
             made["id"].as_str().unwrap().to_owned()
         };
-        let (section, from, to) = (create(&mut app, "Посты", "department"), create(&mut app, "Текст", "process"), create(&mut app, "Выпуск", "process"));
+        let (section, from, to) = (
+            create(&mut app, "Посты", "department"),
+            create(&mut app, "Текст", "process"),
+            create(&mut app, "Выпуск", "process"),
+        );
         for (object, direction) in [(&from, "result"), (&to, "request")] {
             let params = json!({ "object_id": object, "name": "Статья", "kind": "number", "direction": direction, "description": "Готовый текст" });
             ask(&mut app, "marketing", "add_metric", params).unwrap();
@@ -390,7 +573,12 @@ mod tests {
         assert_eq!(seen["edges"].as_array().unwrap().len(), 1);
 
         ask(&mut app, "marketing", "disconnect_metrics", link).unwrap();
-        assert!(ask(&mut app, "marketing", "get_workspace", json!({})).unwrap()["edges"].as_array().unwrap().is_empty());
+        assert!(
+            ask(&mut app, "marketing", "get_workspace", json!({})).unwrap()["edges"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         let metric = json!({ "object_id": from, "entry_id": "Статья" });
         let asked = ask(&mut app, "marketing", "delete_metric", metric.clone()).unwrap();
         assert_eq!(confirm(&mut app, asked, false), "cancelled");
@@ -398,15 +586,31 @@ mod tests {
         let asked = ask(&mut app, "marketing", "delete_metric", metric).unwrap();
         assert_eq!(confirm(&mut app, asked, true), "completed");
         assert!(app.engine.find_entry(&from, "Статья").is_err());
-        let asked = ask(&mut app, "marketing", "delete_objects", json!({ "object_ids": [section, from, to] })).unwrap();
+        let asked = ask(
+            &mut app,
+            "marketing",
+            "delete_objects",
+            json!({ "object_ids": [section, from, to] }),
+        )
+        .unwrap();
         assert_eq!(confirm(&mut app, asked, true), "completed");
         let seen = ask(&mut app, "marketing", "get_workspace", json!({})).unwrap();
-        assert_eq!(ids(&seen["objects"]), BTreeSet::from(["marketing", "youtube", "ads"]));
+        assert_eq!(
+            ids(&seen["objects"]),
+            BTreeSet::from(["marketing", "youtube", "ads"])
+        );
 
         // Процесс узлов не создаёт, а чужое Отдел не строит и не удаляет.
-        let new = json!({ "name": "Новый", "kind": "process", "icon": "box", "description": "Проба" });
+        let new =
+            json!({ "name": "Новый", "kind": "process", "icon": "box", "description": "Проба" });
         assert!(ask(&mut app, "youtube", "create_object", new).is_err());
-        assert!(ask(&mut app, "marketing", "delete_metric", json!({ "object_id": "app", "entry_id": "Статья" })).is_err());
+        assert!(ask(
+            &mut app,
+            "marketing",
+            "delete_metric",
+            json!({ "object_id": "app", "entry_id": "Статья" })
+        )
+        .is_err());
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

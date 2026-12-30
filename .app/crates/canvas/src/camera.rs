@@ -34,13 +34,22 @@ mod tests {
     #[test]
     fn a_zoomed_out_map_follows_the_cursor() {
         for zoom in [1.0, 0.5, 0.1] {
-            let mut camera = Camera { zoom, ..Camera::new() };
+            let mut camera = Camera {
+                zoom,
+                ..Camera::new()
+            };
             camera.pan(Vec2::new(100.0, -40.0));
             let on_screen = camera.offset * zoom;
-            assert!((on_screen - Vec2::new(100.0, -40.0)).length() < 0.001, "{zoom}: {on_screen:?}");
+            assert!(
+                (on_screen - Vec2::new(100.0, -40.0)).length() < 0.001,
+                "{zoom}: {on_screen:?}"
+            );
         }
         // Вблизи всё как прежде.
-        let mut camera = Camera { zoom: 4.0, ..Camera::new() };
+        let mut camera = Camera {
+            zoom: 4.0,
+            ..Camera::new()
+        };
         camera.pan(Vec2::new(100.0, 0.0));
         assert_eq!(camera.offset, Vec2::new(100.0, 0.0));
     }

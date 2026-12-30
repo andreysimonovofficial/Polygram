@@ -32,7 +32,13 @@ pub(super) fn render_forward_picker(app: &mut PolygramApp, ctx: &egui::Context) 
                     .max_height(300.0)
                     .show(ui, |ui| {
                         for target in &targets {
-                            if crate::app::controls::list_item(ui, None, &format!("{}  #{}", target.name, target.id), false).clicked()
+                            if crate::app::controls::list_item(
+                                ui,
+                                None,
+                                &format!("{}  #{}", target.name, target.id),
+                                false,
+                            )
+                            .clicked()
                             {
                                 selected = Some(target.id.clone());
                             }

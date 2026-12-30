@@ -66,18 +66,39 @@ pub(crate) fn last_words<'a>(
     words
 }
 
-fn transcript<'a>(messages: impl DoubleEndedIterator<Item = &'a SidebarMessage>, limit: usize) -> String {
+fn transcript<'a>(
+    messages: impl DoubleEndedIterator<Item = &'a SidebarMessage>,
+    limit: usize,
+) -> String {
     let line = |(role, text): (MessageRole, String)| {
-        let author = if role == MessageRole::User { "Собеседник" } else { "Ты" };
+        let author = if role == MessageRole::User {
+            "Собеседник"
+        } else {
+            "Ты"
+        };
         format!("{author}: {text}")
     };
-    last_words(messages, limit).into_iter().map(line).collect::<Vec<_>>().join("\n")
+    last_words(messages, limit)
+        .into_iter()
+        .map(line)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 impl PolygramApp {
-    fn session_messages<'a>(&'a self, target_id: &str, session_id: &'a str) -> impl DoubleEndedIterator<Item = &'a SidebarMessage> {
-        let messages = self.sidebar.chats.get(target_id).map_or(&[][..], Vec::as_slice);
-        messages.iter().filter(move |message| message.session_id.as_deref() == Some(session_id))
+    fn session_messages<'a>(
+        &'a self,
+        target_id: &str,
+        session_id: &'a str,
+    ) -> impl DoubleEndedIterator<Item = &'a SidebarMessage> {
+        let messages = self
+            .sidebar
+            .chats
+            .get(target_id)
+            .map_or(&[][..], Vec::as_slice);
+        messages
+            .iter()
+            .filter(move |message| message.session_id.as_deref() == Some(session_id))
     }
 
     /// Слова сессии до сообщения `event_id`, которых агент не слышал. `heard` узнаёт
@@ -93,17 +114,37 @@ impl PolygramApp {
         let current = messages
             .iter()
             .rposition(|message| message.event_id.as_deref() == Some(event_id))
-            .or_else(|| messages.iter().rposition(|message| message.role == MessageRole::User))?;
-        let from = messages.iter().rposition(|message| heard(message)).map_or(0, |index| index + 1);
-        let asked = |message: &SidebarMessage| message.event_id.as_deref().is_some_and(|id| id.starts_with(ASKED));
-        let missed: Vec<_> = messages.get(from..current)?.iter().copied().filter(|message| !asked(message)).collect();
+            .or_else(|| {
+                messages
+                    .iter()
+                    .rposition(|message| message.role == MessageRole::User)
+            })?;
+        let from = messages
+            .iter()
+            .rposition(|message| heard(message))
+            .map_or(0, |index| index + 1);
+        let asked = |message: &SidebarMessage| {
+            message
+                .event_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with(ASKED))
+        };
+        let missed: Vec<_> = messages
+            .get(from..current)?
+            .iter()
+            .copied()
+            .filter(|message| !asked(message))
+            .collect();
         let words = transcript(missed.into_iter(), WORDS_LIMIT);
         (!words.is_empty()).then(|| format!("Раньше в этом разговоре:\n{words}"))
     }
 
     /// Последние слова чата: звонок продолжает тот же разговор.
     pub(crate) fn call_words(&self, target_id: &str) -> String {
-        let session = self.sidebar.conversation_session(target_id).unwrap_or_default();
+        let session = self
+            .sidebar
+            .conversation_session(target_id)
+            .unwrap_or_default();
         transcript(self.session_messages(target_id, &session), CALL_LIMIT)
     }
 }

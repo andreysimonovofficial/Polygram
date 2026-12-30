@@ -28,11 +28,11 @@ use account::{background, ready, Account};
 use api::Listing;
 pub(super) use client::Remote;
 use client::{Failure, Newcomer, ServerInfo};
-use host::Host;
-use secure::Secret;
 pub(crate) use cloud::render_internet_backups;
 pub(crate) use drive::render_drive;
-pub(crate) use window::{render_account, render as render_devices, render_confirmation};
+use host::Host;
+use secure::Secret;
+pub(crate) use window::{render as render_devices, render_account, render_confirmation};
 
 use crate::app::{autostart, voice::key_store, PolygramApp};
 
@@ -93,14 +93,23 @@ impl ClaudeLinks {
 
     /// Сервер с общей картой. Она одна, где бы ни работали агенты.
     pub(super) fn server(&self) -> Option<Server> {
-        let known = self.host.settings.known.clone().filter(|_| self.account.signed_in())?;
+        let known = self
+            .host
+            .settings
+            .known
+            .clone()
+            .filter(|_| self.account.signed_in())?;
         let online = match self.account.device(&known.id) {
             // Человек снял с него галочку «Это сервер».
             Some(device) if !device.server => return None,
             Some(device) => device.online && self.account.online(),
             None => false,
         };
-        Some(Server { id: known.id, name: known.name, online })
+        Some(Server {
+            id: known.id,
+            name: known.name,
+            online,
+        })
     }
 
     /// Почему задача ещё не началась.
@@ -116,7 +125,11 @@ impl ClaudeLinks {
         let server = self.server().filter(|server| server.online)?;
         let (_, secret) = self.secret.as_ref().filter(|(id, _)| *id == server.id)?;
         let api = self.account.api()?;
-        Some(Remote::new(secret.clone(), std::sync::Arc::new(move |message| api.send(&server.id, message)), self.map.shared_id().to_owned()))
+        Some(Remote::new(
+            secret.clone(),
+            std::sync::Arc::new(move |message| api.send(&server.id, message)),
+            self.map.shared_id().to_owned(),
+        ))
     }
 
     /// Карта этого компьютера и сервера одна и та же.
@@ -169,7 +182,9 @@ impl ClaudeLinks {
         }
         match ready(ctx, &mut self.waiting) {
             Some(Answer::Key(server, Ok(secret))) => {
-                self.problem = store::save(&secret_name(&server), &secret.stored()).err().unwrap_or_default();
+                self.problem = store::save(&secret_name(&server), &secret.stored())
+                    .err()
+                    .unwrap_or_default();
                 self.secret = Some((server, secret));
                 self.next = None;
             }
@@ -196,7 +211,12 @@ impl ClaudeLinks {
 
     /// Знакомится с сервером сам, как только оба на связи.
     fn meet(&mut self, ctx: &egui::Context) {
-        let Some(server) = self.server().filter(|server| server.online && self.waiting.is_none()) else { return };
+        let Some(server) = self
+            .server()
+            .filter(|server| server.online && self.waiting.is_none())
+        else {
+            return;
+        };
         if self.next.is_some_and(|next| Instant::now() < next) {
             return ctx.request_repaint_after(RETRY);
         }
@@ -215,7 +235,9 @@ impl ClaudeLinks {
                 background(move || {
                     let key = secure::ask_key(|message| {
                         let reply = api.send(&server.id, message)?;
-                        reply["error"].as_str().map_or(Ok(reply.clone()), |error| Err(error.to_owned()))
+                        reply["error"]
+                            .as_str()
+                            .map_or(Ok(reply.clone()), |error| Err(error.to_owned()))
                     });
                     Answer::Key(server.id, key)
                 })
@@ -226,26 +248,42 @@ impl ClaudeLinks {
     fn forget_server(&mut self) {
         self.info = None;
         if let Some((server, _)) = self.secret.take() {
-            self.problem = store::delete(&secret_name(&server)).err().unwrap_or_default();
+            self.problem = store::delete(&secret_name(&server))
+                .err()
+                .unwrap_or_default();
         }
     }
 
     fn accept(&mut self, listing: &Listing) {
         self.host.keep_only(&listing.devices);
-        if self.secret.as_ref().is_some_and(|(id, _)| self.account.device(id).is_none()) {
+        if self
+            .secret
+            .as_ref()
+            .is_some_and(|(id, _)| self.account.device(id).is_none())
+        {
             self.forget_server();
         }
         // Отметку «сервер» ставит только сам компьютер, сервис лишь показывает её остальным.
         let mine = self.host.settings.server;
-        if self.account.device(&listing.me).is_some_and(|me| me.server != mine) {
+        if self
+            .account
+            .device(&listing.me)
+            .is_some_and(|me| me.server != mine)
+        {
             self.account.change(move |api| api.mark_server(mine));
         }
         // Первый сервер выбирается сам, дальше решает человек. Сам сервер работу никому не передаёт.
         let settings = &mut self.host.settings;
         if settings.known.is_none() && !mine {
-            let server = listing.devices.iter().find(|device| device.server && device.id != listing.me);
+            let server = listing
+                .devices
+                .iter()
+                .find(|device| device.server && device.id != listing.me);
             if let Some(server) = server {
-                settings.known = Some(Newcomer { id: server.id.clone(), name: server.name.clone() });
+                settings.known = Some(Newcomer {
+                    id: server.id.clone(),
+                    name: server.name.clone(),
+                });
                 self.host.save();
             }
         }
@@ -271,7 +309,11 @@ impl super::ClaudeState {
         self.links.account.load(ctx);
         self.links.map.load();
         // Ключи прежней связи по коду больше не нужны.
-        for old in ["CLAUDE_SERVER_HOST", "CLAUDE_SERVER_LAPTOP", "ACCOUNT_LINKED_SERVER"] {
+        for old in [
+            "CLAUDE_SERVER_HOST",
+            "CLAUDE_SERVER_LAPTOP",
+            "ACCOUNT_LINKED_SERVER",
+        ] {
             let _ = store::delete(old);
         }
     }
@@ -298,10 +340,21 @@ impl super::ClaudeState {
 
     #[cfg(test)]
     pub(super) fn sleeping_server_for_tests(&mut self) {
-        let device = |id: &str, server| api::Device { id: id.to_owned(), name: id.to_owned(), server, online: !server };
-        self.links.host.settings.known = Some(Newcomer { id: "СЕРВЕР".to_owned(), name: "СЕРВЕР".to_owned() });
-        self.links.account.listing =
-            Some(Listing { me: "НОУТБУК".to_owned(), devices: vec![device("НОУТБУК", false), device("СЕРВЕР", true)], ..Default::default() });
+        let device = |id: &str, server| api::Device {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            server,
+            online: !server,
+        };
+        self.links.host.settings.known = Some(Newcomer {
+            id: "СЕРВЕР".to_owned(),
+            name: "СЕРВЕР".to_owned(),
+        });
+        self.links.account.listing = Some(Listing {
+            me: "НОУТБУК".to_owned(),
+            devices: vec![device("НОУТБУК", false), device("СЕРВЕР", true)],
+            ..Default::default()
+        });
     }
 
     pub(crate) fn signed_in(&self) -> bool {
@@ -313,10 +366,23 @@ impl super::ClaudeState {
     }
 
     fn other_server(&self) -> Option<Newcomer> {
-        let known = self.links.server().map(|server| Newcomer { id: server.id, name: server.name });
+        let known = self.links.server().map(|server| Newcomer {
+            id: server.id,
+            name: server.name,
+        });
         let listing = self.links.account.listing.as_ref()?;
-        let first = || listing.devices.iter().find(|device| device.server && device.id != listing.me);
-        known.or_else(|| first().map(|device| Newcomer { id: device.id.clone(), name: device.name.clone() }))
+        let first = || {
+            listing
+                .devices
+                .iter()
+                .find(|device| device.server && device.id != listing.me)
+        };
+        known.or_else(|| {
+            first().map(|device| Newcomer {
+                id: device.id.clone(),
+                name: device.name.clone(),
+            })
+        })
     }
 
     /// Сервер, на который можно отдать работу агентов.
@@ -355,7 +421,12 @@ impl PolygramApp {
         let device = text(&from["id"]);
         // Сервер говорит, что карта изменилась: пора её забрать.
         if message["step"] == "changed" {
-            if self.claude.links.server().is_some_and(|server| server.id == device) {
+            if self
+                .claude
+                .links
+                .server()
+                .is_some_and(|server| server.id == device)
+            {
                 self.claude.links.map.wake();
                 self.claude.links.keys.wake();
             }
@@ -363,7 +434,9 @@ impl PolygramApp {
         }
         let mut host = std::mem::take(&mut self.claude.links.host);
         let name = text(&from["name"]);
-        let reply = host.request(&device, &name, &message, key, &mut |device, command| self.map_command(device, command));
+        let reply = host.request(&device, &name, &message, key, &mut |device, command| {
+            self.map_command(device, command)
+        });
         self.claude.links.host = host;
         json!({ "body": reply.to_string() })
     }
@@ -383,7 +456,9 @@ impl PolygramApp {
         if !self.sidebar.claude_own_key {
             return Ok(None);
         }
-        key_store::load_claude_key().ok_or_else(|| super::run::NO_KEY.to_owned()).map(Some)
+        key_store::load_claude_key()
+            .ok_or_else(|| super::run::NO_KEY.to_owned())
+            .map(Some)
     }
 }
 

@@ -15,9 +15,12 @@ pub(super) fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     if app.runs.retain_live(&live_objects) {
         persistence::save_now(app);
     }
-    app.sidebar
-        .expanded
-        .retain(|id| model::is_root_id(id) || id == tree::MEETINGS || id == tree::ARCHIVE || live_objects.contains(id.as_str()));
+    app.sidebar.expanded.retain(|id| {
+        model::is_root_id(id)
+            || id == tree::MEETINGS
+            || id == tree::ARCHIVE
+            || live_objects.contains(id.as_str())
+    });
     app.sidebar
         .chats
         .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));
@@ -31,7 +34,11 @@ pub(super) fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
         .node_configs
         .retain(|id, _| live_objects.contains(id.as_str()));
     let meetings = &app.sidebar.meetings;
-    app.sidebar.unread.retain(|id| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()) || meetings.contains_key(id));
+    app.sidebar.unread.retain(|id| {
+        id == model::AGENT_ROOT_ID
+            || live_objects.contains(id.as_str())
+            || meetings.contains_key(id)
+    });
     if app
         .sidebar
         .outgoing_target
@@ -61,12 +68,12 @@ pub(super) fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     {
         app.sidebar.close_settings();
     }
-    if app
-        .sidebar
-        .selected_tree
-        .as_deref()
-        .is_some_and(|id| !model::is_root_id(id) && !model::is_screen_id(id) && !live_objects.contains(id) && !app.sidebar.meetings.contains_key(id))
-    {
+    if app.sidebar.selected_tree.as_deref().is_some_and(|id| {
+        !model::is_root_id(id)
+            && !model::is_screen_id(id)
+            && !live_objects.contains(id)
+            && !app.sidebar.meetings.contains_key(id)
+    }) {
         app.sidebar.select_poly();
     }
     if app.sidebar.selected_tree.is_none() {

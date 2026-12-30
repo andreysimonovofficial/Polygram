@@ -181,7 +181,9 @@ impl Layout {
             for bx in bx0..=bx1 {
                 if let Some(v) = self.grid.buckets.get(&(bx, by)) {
                     for &id in v {
-                        if Some(ObjectIx(id)) != ignore && self.rect[id as usize].overlaps_with_buffer(r, 2) {
+                        if Some(ObjectIx(id)) != ignore
+                            && self.rect[id as usize].overlaps_with_buffer(r, 2)
+                        {
                             out.push(id);
                         }
                     }
@@ -332,7 +334,10 @@ mod tests {
         assert!(result.is_some());
         let (x, y) = result.unwrap();
         let dist_sq = (x - 10) * (x - 10) + (y - 10) * (y - 10);
-        assert_eq!(dist_sq, 4, "ожидалась ближайшая клетка на расстоянии 2, получен ({x},{y})");
+        assert_eq!(
+            dist_sq, 4,
+            "ожидалась ближайшая клетка на расстоянии 2, получен ({x},{y})"
+        );
     }
 
     #[test]

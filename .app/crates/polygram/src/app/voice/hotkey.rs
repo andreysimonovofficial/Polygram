@@ -65,7 +65,10 @@ pub(crate) enum Hotkey {
     #[serde(rename = "turned_off")]
     Off,
     Double(Modifier),
-    Combination { modifiers: Vec<Modifier>, key: u32 },
+    Combination {
+        modifiers: Vec<Modifier>,
+        key: u32,
+    },
 }
 
 impl Default for Hotkey {
@@ -87,7 +90,10 @@ impl Hotkey {
     }
 
     fn load() -> Self {
-        std::fs::read(FILE).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+        std::fs::read(FILE)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default()
     }
 
     fn save(&self) -> Result<(), String> {
@@ -108,13 +114,20 @@ fn key_title(key: u32) -> Option<String> {
 /// Код Windows клавиши, которую видит окно. Остальные клавиши сочетанию не подходят.
 fn window_key(key: egui::Key) -> Option<u32> {
     let name = key.name();
-    if let Some(number) = name.strip_prefix('F').and_then(|number| number.parse::<u32>().ok()) {
+    if let Some(number) = name
+        .strip_prefix('F')
+        .and_then(|number| number.parse::<u32>().ok())
+    {
         return Some(0x6F + number).filter(|key| *key <= 0x87);
     }
     match key {
         egui::Key::Escape => Some(ESCAPE),
         egui::Key::Space => Some(0x20),
-        _ => name.bytes().next().filter(|sign| name.len() == 1 && sign.is_ascii_alphanumeric()).map(u32::from),
+        _ => name
+            .bytes()
+            .next()
+            .filter(|sign| name.len() == 1 && sign.is_ascii_alphanumeric())
+            .map(u32::from),
     }
 }
 
@@ -142,15 +155,23 @@ struct Detector {
 impl Detector {
     /// Второе значение — забрать ли нажатие у других программ.
     fn feed(&mut self, key: u32, down: bool, now: Instant) -> (Option<Heard>, bool) {
-        let Some(modifier) = Modifier::of(key) else { return self.ordinary(key, down) };
+        let Some(modifier) = Modifier::of(key) else {
+            return self.ordinary(key, down);
+        };
         if !down {
             self.held.retain(|held| *held != modifier);
-            let tapped = self.alone.take().is_some_and(|(held, since)| held == modifier && now - since <= TAP);
+            let tapped = self
+                .alone
+                .take()
+                .is_some_and(|(held, since)| held == modifier && now - since <= TAP);
             if !tapped {
                 self.first = None;
                 return (None, false);
             }
-            let second = self.first.take().is_some_and(|(first, at)| first == modifier && now - at <= GAP + TAP);
+            let second = self
+                .first
+                .take()
+                .is_some_and(|(first, at)| first == modifier && now - at <= GAP + TAP);
             if !second {
                 self.first = Some((modifier, now));
                 return (None, false);
@@ -158,12 +179,18 @@ impl Detector {
             if self.choosing {
                 return (Some(self.choose(Hotkey::Double(modifier))), false);
             }
-            return ((self.hotkey == Some(Hotkey::Double(modifier))).then_some(Heard::Pressed), false);
+            return (
+                (self.hotkey == Some(Hotkey::Double(modifier))).then_some(Heard::Pressed),
+                false,
+            );
         }
         // Удерживаемая клавиша повторяется сама.
         if !self.held.contains(&modifier) {
             self.alone = self.held.is_empty().then_some((modifier, now));
-            if self.first.is_some_and(|(first, at)| first != modifier || now - at > GAP) {
+            if self
+                .first
+                .is_some_and(|(first, at)| first != modifier || now - at > GAP)
+            {
                 self.first = None;
             }
             self.held.push(modifier);
@@ -188,7 +215,10 @@ impl Detector {
             self.swallowed = Some(key);
             return (Some(Heard::Cancelled), true);
         }
-        let modifiers: Vec<Modifier> = Modifier::ALL.into_iter().filter(|modifier| self.held.contains(modifier)).collect();
+        let modifiers: Vec<Modifier> = Modifier::ALL
+            .into_iter()
+            .filter(|modifier| self.held.contains(modifier))
+            .collect();
         let pressed = Hotkey::Combination { modifiers, key };
         if self.choosing && suitable(&pressed) {
             self.swallowed = Some(key);
@@ -210,9 +240,15 @@ impl Detector {
 
 /// Буква без Ctrl, Alt или Win мешала бы печатать.
 fn suitable(hotkey: &Hotkey) -> bool {
-    let Hotkey::Combination { modifiers, key } = hotkey else { return true };
+    let Hotkey::Combination { modifiers, key } = hotkey else {
+        return true;
+    };
     let function = (0x70..=0x87).contains(key);
-    key_title(*key).is_some() && (function || modifiers.iter().any(|modifier| *modifier != Modifier::Shift))
+    key_title(*key).is_some()
+        && (function
+            || modifiers
+                .iter()
+                .any(|modifier| *modifier != Modifier::Shift))
 }
 
 /// Клавиша быстрого звонка этого компьютера.
@@ -272,8 +308,15 @@ impl QuickCall {
     /// Нажатия, которые получило само окно Polygram: они нужны, если Windows их не сообщила.
     fn hear_window(&mut self, ctx: &egui::Context) {
         let (now, keys) = ctx.input(|input| {
-            let held = [(input.modifiers.ctrl, Modifier::Ctrl), (input.modifiers.alt, Modifier::Alt), (input.modifiers.shift, Modifier::Shift)];
-            let now: Vec<Modifier> = held.into_iter().filter_map(|(held, modifier)| held.then_some(modifier)).collect();
+            let held = [
+                (input.modifiers.ctrl, Modifier::Ctrl),
+                (input.modifiers.alt, Modifier::Alt),
+                (input.modifiers.shift, Modifier::Shift),
+            ];
+            let now: Vec<Modifier> = held
+                .into_iter()
+                .filter_map(|(held, modifier)| held.then_some(modifier))
+                .collect();
             let keys: Vec<(u32, bool)> = input
                 .events
                 .iter()
@@ -285,8 +328,14 @@ impl QuickCall {
             (now, keys)
         });
         let before = std::mem::replace(&mut self.seen, now.clone());
-        let pressed = now.iter().filter(|modifier| !before.contains(modifier)).map(|modifier| (modifier.key(), true));
-        let released = before.iter().filter(|modifier| !now.contains(modifier)).map(|modifier| (modifier.key(), false));
+        let pressed = now
+            .iter()
+            .filter(|modifier| !before.contains(modifier))
+            .map(|modifier| (modifier.key(), true));
+        let released = before
+            .iter()
+            .filter(|modifier| !now.contains(modifier))
+            .map(|modifier| (modifier.key(), false));
         for (key, down) in pressed.chain(keys).chain(released) {
             keyboard::from_window(key, down);
         }
@@ -297,7 +346,11 @@ impl QuickCall {
         if let Some(ctx) = self.window.clone() {
             self.hear_window(&ctx);
         }
-        let heard: Vec<Heard> = self.heard.iter().flat_map(|heard| heard.try_iter()).collect();
+        let heard: Vec<Heard> = self
+            .heard
+            .iter()
+            .flat_map(|heard| heard.try_iter())
+            .collect();
         let mut pressed = false;
         for event in heard {
             match event {
@@ -371,7 +424,12 @@ mod keyboard {
 
     #[link(name = "user32")]
     extern "system" {
-        fn SetWindowsHookExW(kind: i32, call: Hook, module: *mut c_void, thread: u32) -> *mut c_void;
+        fn SetWindowsHookExW(
+            kind: i32,
+            call: Hook,
+            module: *mut c_void,
+            thread: u32,
+        ) -> *mut c_void;
         fn CallNextHookEx(hook: *mut c_void, code: i32, wparam: usize, lparam: isize) -> isize;
         fn RegisterRawInputDevices(devices: *const RawDevice, count: u32, size: u32) -> i32;
         fn GetMessageW(message: *mut Message, window: *mut c_void, first: u32, last: u32) -> i32;
@@ -382,11 +440,28 @@ mod keyboard {
         fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     }
 
-    pub(super) fn listen(hotkey: Hotkey, sender: Sender<Heard>, ctx: egui::Context) -> Result<(), String> {
-        *lock() = Some(Listener { detector: Detector { hotkey: Some(hotkey), ..Default::default() }, heard_at: None, sender, ctx });
+    pub(super) fn listen(
+        hotkey: Hotkey,
+        sender: Sender<Heard>,
+        ctx: egui::Context,
+    ) -> Result<(), String> {
+        *lock() = Some(Listener {
+            detector: Detector {
+                hotkey: Some(hotkey),
+                ..Default::default()
+            },
+            heard_at: None,
+            sender,
+            ctx,
+        });
         // Окно подписано на «сырую» клавиатуру, и Windows, пока оно открыто поверх других, не вызывает
         // обработчик своей же программы. Набору текста подписка не нужна.
-        let raw = RawDevice { page: 1, usage: 6, flags: 1, target: std::ptr::null_mut() };
+        let raw = RawDevice {
+            page: 1,
+            usage: 6,
+            flags: 1,
+            target: std::ptr::null_mut(),
+        };
         // SAFETY: одна запись верного размера; отказ означает, что подписки не было.
         unsafe { RegisterRawInputDevices(&raw, 1, std::mem::size_of::<RawDevice>() as u32) };
         let (started, result) = std::sync::mpsc::channel();
@@ -395,10 +470,12 @@ mod keyboard {
         std::thread::spawn(move || {
             // SAFETY: обработчик статический, поток живёт до закрытия программы и читает сообщения.
             unsafe {
-                let hook = SetWindowsHookExW(WH_KEYBOARD_LL, heard, GetModuleHandleW(std::ptr::null()), 0);
+                let hook =
+                    SetWindowsHookExW(WH_KEYBOARD_LL, heard, GetModuleHandleW(std::ptr::null()), 0);
                 let _ = started.send(!hook.is_null());
                 let mut message = Message::default();
-                while !hook.is_null() && GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {}
+                while !hook.is_null() && GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                }
             }
         });
         match result.recv() {
@@ -408,7 +485,9 @@ mod keyboard {
     }
 
     fn lock() -> std::sync::MutexGuard<'static, Option<Listener>> {
-        KEYBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        KEYBOARD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(super) fn choose(choosing: bool) {
@@ -444,10 +523,15 @@ mod keyboard {
 
     fn feed(key: u32, down: bool, from_windows: bool) -> bool {
         let mut listener = lock();
-        let Some(listener) = listener.as_mut() else { return false };
+        let Some(listener) = listener.as_mut() else {
+            return false;
+        };
         if from_windows {
             listener.heard_at = Some(Instant::now());
-        } else if listener.heard_at.is_some_and(|at| at.elapsed() < SAME_PRESS) {
+        } else if listener
+            .heard_at
+            .is_some_and(|at| at.elapsed() < SAME_PRESS)
+        {
             return false;
         }
         let (event, taken) = listener.detector.feed(key, down, Instant::now());
@@ -489,7 +573,13 @@ mod tests {
 
     impl Keys {
         fn new(hotkey: Hotkey) -> Self {
-            Self { detector: Detector { hotkey: Some(hotkey), ..Default::default() }, now: Instant::now() }
+            Self {
+                detector: Detector {
+                    hotkey: Some(hotkey),
+                    ..Default::default()
+                },
+                now: Instant::now(),
+            }
         }
 
         fn press(&mut self, after: u64, key: u32, down: bool) -> (Option<Heard>, bool) {
@@ -545,8 +635,14 @@ mod tests {
         keys.press(10, C, false);
         keys.press(10, LEFT_CTRL, true);
         keys.press(10, LEFT_ALT, true);
-        let chosen = Hotkey::Combination { modifiers: vec![Modifier::Ctrl, Modifier::Alt], key: C };
-        assert_eq!(keys.press(10, C, true), (Some(Heard::Chosen(chosen.clone())), true));
+        let chosen = Hotkey::Combination {
+            modifiers: vec![Modifier::Ctrl, Modifier::Alt],
+            key: C,
+        };
+        assert_eq!(
+            keys.press(10, C, true),
+            (Some(Heard::Chosen(chosen.clone())), true)
+        );
         assert_eq!(chosen.title(), "Ctrl + Alt + C");
         // Удержание не звонит много раз, буква в другую программу не попадает.
         assert_eq!(keys.press(30, C, true), (None, true));
@@ -561,20 +657,46 @@ mod tests {
 
     #[test]
     fn the_window_knows_the_same_keys() {
-        for (key, code) in [(egui::Key::C, Some(C)), (egui::Key::Num7, Some(0x37)), (egui::Key::F8, Some(0x77)), (egui::Key::Escape, Some(ESCAPE)), (egui::Key::Space, Some(0x20)), (egui::Key::Enter, None)] {
+        for (key, code) in [
+            (egui::Key::C, Some(C)),
+            (egui::Key::Num7, Some(0x37)),
+            (egui::Key::F8, Some(0x77)),
+            (egui::Key::Escape, Some(ESCAPE)),
+            (egui::Key::Space, Some(0x20)),
+            (egui::Key::Enter, None),
+        ] {
             assert_eq!(window_key(key), code, "{key:?}");
         }
-        assert!(Modifier::ALL.into_iter().all(|modifier| Modifier::of(modifier.key()) == Some(modifier)));
-        assert!(serde_json::from_str::<Hotkey>("\"off\"").is_err(), "прежнее «выключена» возвращает двойной Ctrl");
+        assert!(Modifier::ALL
+            .into_iter()
+            .all(|modifier| Modifier::of(modifier.key()) == Some(modifier)));
+        assert!(
+            serde_json::from_str::<Hotkey>("\"off\"").is_err(),
+            "прежнее «выключена» возвращает двойной Ctrl"
+        );
     }
 
     #[test]
     fn the_choice_is_readable_after_restart() {
-        for hotkey in [Hotkey::Off, Hotkey::default(), Hotkey::Combination { modifiers: Vec::new(), key: 0x77 }] {
+        for hotkey in [
+            Hotkey::Off,
+            Hotkey::default(),
+            Hotkey::Combination {
+                modifiers: Vec::new(),
+                key: 0x77,
+            },
+        ] {
             let saved = serde_json::to_string(&hotkey).unwrap();
             assert_eq!(serde_json::from_str::<Hotkey>(&saved).unwrap(), hotkey);
         }
-        assert_eq!(Hotkey::Combination { modifiers: Vec::new(), key: 0x77 }.title(), "F8");
+        assert_eq!(
+            Hotkey::Combination {
+                modifiers: Vec::new(),
+                key: 0x77
+            }
+            .title(),
+            "F8"
+        );
         assert_eq!(Hotkey::default().title(), "Двойной Ctrl");
     }
 }

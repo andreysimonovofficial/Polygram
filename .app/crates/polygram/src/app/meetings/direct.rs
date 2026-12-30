@@ -32,7 +32,9 @@ impl Meeting {
 
 impl PolygramApp {
     pub(crate) fn answers_by_claude(&self, node: &str) -> bool {
-        node != AGENT_ROOT_ID && self.is_agent(node) && self.sidebar.node_config(node).claude.enabled
+        node != AGENT_ROOT_ID
+            && self.is_agent(node)
+            && self.sidebar.node_config(node).claude.enabled
     }
 
     /// Кнопка «Звонок» в чате узла, за который отвечает Claude: набирает его или кладёт трубку.
@@ -46,7 +48,14 @@ impl PolygramApp {
             return;
         }
         let topic = self.person_name(node).unwrap_or_default();
-        let meeting = self.sidebar.meetings.entry(id.clone()).or_insert_with(|| Meeting { id: id.clone(), ..Meeting::default() });
+        let meeting = self
+            .sidebar
+            .meetings
+            .entry(id.clone())
+            .or_insert_with(|| Meeting {
+                id: id.clone(),
+                ..Meeting::default()
+            });
         meeting.topic = format!("Звонок: {topic}");
         if meeting.members.is_empty() {
             meeting.members.push(node.to_owned());
@@ -79,14 +88,24 @@ impl PolygramApp {
         }
         let led = self.executor_of(node);
         let who = led.as_deref().unwrap_or(node);
-        let name = self.person_name(who).filter(|_| who != AGENT_ROOT_ID).ok_or("Такого Отдела или Процесса на карте нет.")?;
+        let name = self
+            .person_name(who)
+            .filter(|_| who != AGENT_ROOT_ID)
+            .ok_or("Такого Отдела или Процесса на карте нет.")?;
         if !self.is_agent(who) {
             return Err(format!("За «{name}» отвечает человек, набрать некого. Предложи нанять туда агента: change_setting executor=claude."));
         }
         if self.calls_off(who) {
-            return Err(format!("«{name}» не принимает звонки. Включить их может человек или ты по его просьбе."));
+            return Err(format!(
+                "«{name}» не принимает звонки. Включить их может человек или ты по его просьбе."
+            ));
         }
-        self.meetings.transfer = Some(Transfer { node: who.to_owned(), question: question.trim().to_owned(), since: Instant::now(), by_voice });
+        self.meetings.transfer = Some(Transfer {
+            node: who.to_owned(),
+            question: question.trim().to_owned(),
+            since: Instant::now(),
+            by_voice,
+        });
         Ok(json!({
             "connecting_to": name,
             "message": format!("Скажи только «Соединяю: {name}» и больше ничего. Твой разговор закончится сам, дальше ответит собеседник.")
@@ -95,7 +114,9 @@ impl PolygramApp {
 
     /// Поли договорила — отвечает собеседник.
     pub(super) fn tick_transfer(&mut self) {
-        let Some(transfer) = &self.meetings.transfer else { return };
+        let Some(transfer) = &self.meetings.transfer else {
+            return;
+        };
         let waited = transfer.since.elapsed();
         if transfer.by_voice {
             if !self.voice.calls_poly() {
@@ -106,8 +127,15 @@ impl PolygramApp {
                 return;
             }
         }
-        let Some(transfer) = self.meetings.transfer.take() else { return };
-        let target = self.canvas.objects.iter().find(|object| object.id == transfer.node).and_then(SidebarTarget::from_object);
+        let Some(transfer) = self.meetings.transfer.take() else {
+            return;
+        };
+        let target = self
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == transfer.node)
+            .and_then(SidebarTarget::from_object);
         let Some(target) = target else { return };
         self.meetings.question = transfer.question;
         self.select_node(&target.id);

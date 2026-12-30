@@ -109,12 +109,8 @@ pub fn icon_grid(
             container_border
         };
         ui.painter().rect_filled(btn_rect, 4.0, fill);
-        ui.painter().rect_stroke(
-            btn_rect,
-            4.0,
-            Stroke::new(1.0, border),
-            StrokeKind::Middle,
-        );
+        ui.painter()
+            .rect_stroke(btn_rect, 4.0, Stroke::new(1.0, border), StrokeKind::Middle);
 
         let icon_rect = Rect::from_center_size(btn_rect.center(), Vec2::splat(icon_size));
         let icon_color = if is_selected {

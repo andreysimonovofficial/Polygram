@@ -5,10 +5,10 @@
 //! - `object_at` — отдел под позицией;
 //! - `header_at` — шапка отдела под позицией.
 
+use crate::Canvas;
 use egui::{Pos2, Rect, Vec2};
 use polygram_core::geometry::ObjectGeom;
 use polygram_core::types::NodeKind;
-use crate::Canvas;
 
 impl Canvas {
     /// Является ли отдел `obj` прикрыт обложкой не наведённого родительского отдела.
@@ -54,7 +54,11 @@ impl Canvas {
     /// Вернуть id любого объекта (процесса или отдела), под которым находится заданная экранная позиция.
     /// Сначала проверяются процессы (с фиксированной геометрией 256×256px), затем отделы
     /// (возвращается самый вложенный — с наименьшей площадью rect).
-    pub fn object_at_any<'a>(&'a self, screen_pos: Pos2, dynamic: &polygram_core::DynamicState) -> Option<&'a str> {
+    pub fn object_at_any<'a>(
+        &'a self,
+        screen_pos: Pos2,
+        dynamic: &polygram_core::DynamicState,
+    ) -> Option<&'a str> {
         let cell_px = self.cell_px();
         let zoom = self.camera.zoom;
 
@@ -66,10 +70,8 @@ impl Canvas {
             let r = &object.rect;
             let card_w = 512.0 * zoom;
             let card_h = crate::paint::object::process_total_height(object, dynamic, zoom, card_w);
-            let rect_px = Rect::from_min_size(
-                self.cell_to_screen(r.x, r.y),
-                Vec2::new(card_w, card_h),
-            );
+            let rect_px =
+                Rect::from_min_size(self.cell_to_screen(r.x, r.y), Vec2::new(card_w, card_h));
             if rect_px.contains(screen_pos) {
                 return Some(&object.id);
             }

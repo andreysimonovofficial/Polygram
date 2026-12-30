@@ -10,7 +10,10 @@ pub(super) fn log_open(app: &mut PolygramApp) {
             LogCategory::Ui,
             "context_menu_open",
             Some(&metric.entry_id),
-            format!("Контекстное меню открыто для показателя {}", metric.entry_id),
+            format!(
+                "Контекстное меню открыто для показателя {}",
+                metric.entry_id
+            ),
             None,
             None,
             true,

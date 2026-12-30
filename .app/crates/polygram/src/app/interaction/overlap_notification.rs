@@ -198,7 +198,11 @@ fn find_overlap_center<'a>(
 }
 
 /// Является ли `dept_id` предком `obj` по цепочке `parent` (включая прямую).
-fn is_ancestor_of(app: &PolygramApp, dept_id: &str, obj: &polygram_core::geometry::ObjectGeom) -> bool {
+fn is_ancestor_of(
+    app: &PolygramApp,
+    dept_id: &str,
+    obj: &polygram_core::geometry::ObjectGeom,
+) -> bool {
     let mut parent = obj.parent.as_deref();
     while let Some(pid) = parent {
         if pid == dept_id {
@@ -306,7 +310,11 @@ mod tests {
     #[test]
     fn cell_with_one_cell_gap_limited_returns_nearest_not_first_spiral() {
         // Цель наложения (10, 10, 32, 18). Перетаскиваемый объект накладывается на неё.
-        let objects = vec![test_object("target", Rect::new(10, 10, 32, 18), NodeKind::Process)];
+        let objects = vec![test_object(
+            "target",
+            Rect::new(10, 10, 32, 18),
+            NodeKind::Process,
+        )];
         // Ищем свободную клетку для объекта (32, 18) от позиции цели (10, 10).
         let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 18);
         assert!(result.is_some(), "должна найтись свободная клетка");
@@ -315,8 +323,7 @@ mod tests {
         // (расстояние 19), а не spiral-первая на расстоянии 33.
         let dist_sq = (x - 10) * (x - 10) + (y - 10) * (y - 10);
         assert_eq!(
-            dist_sq,
-            361,
+            dist_sq, 361,
             "ожидалась ближайшая клетка на расстоянии 19, получен ({x},{y}), dist_sq={dist_sq}"
         );
         // Проверка отступа: объект не соприкасается с целью по контурам.
@@ -340,14 +347,21 @@ mod tests {
         // Должна быть клетка на расстоянии 1 от (100, 100), а не сама (100, 100).
         assert_ne!((x, y), (100, 100));
         let dist_sq = (x - 100) * (x - 100) + (y - 100) * (y - 100);
-        assert_eq!(dist_sq, 1, "ожидалась клетка на расстоянии 1, получен ({x},{y}), dist_sq={dist_sq}");
+        assert_eq!(
+            dist_sq, 1,
+            "ожидалась клетка на расстоянии 1, получен ({x},{y}), dist_sq={dist_sq}"
+        );
     }
 
     /// Если места нет рядом, ищется по всему холсту.
     #[test]
     fn cell_with_one_cell_gap_limited_searches_whole_plane() {
         // Цель на (10, 10, 32, 18). Ищем клетку далеко, но доступную.
-        let objects = vec![test_object("target", Rect::new(10, 10, 32, 18), NodeKind::Process)];
+        let objects = vec![test_object(
+            "target",
+            Rect::new(10, 10, 32, 18),
+            NodeKind::Process,
+        )];
         let result = cell_with_one_cell_gap_limited(&objects, "moving", 10, 10, 32, 18);
         assert!(result.is_some());
         let (x, y) = result.unwrap();

@@ -12,7 +12,11 @@ use egui_lucide::Lucide;
 pub fn lucide_icon(ui: &mut Ui, icon: Lucide, size: f32, color: Color32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let hovered = response.hovered();
-    let draw_color = if hovered { color.linear_multiply(1.25) } else { color };
+    let draw_color = if hovered {
+        color.linear_multiply(1.25)
+    } else {
+        color
+    };
     paint_lucide_image(ui, rect, icon, draw_color);
     response
 }

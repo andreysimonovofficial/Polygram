@@ -1,18 +1,14 @@
 //! Отрисовка и завершение выделения рамкой (selection box).
 
-use egui::{Pos2, PointerButton, Rect, Vec2};
-use polygram_core::types::NodeKind;
-use polygram_core::runtime::Published;
-use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
+use crate::app::PolygramApp;
+use egui::{PointerButton, Pos2, Rect, Vec2};
+use polygram_core::runtime::Published;
+use polygram_core::types::NodeKind;
 
 impl PolygramApp {
     /// Отрисовать selection box во время драга и завершить выделение при отпускании кнопки.
-    pub(crate) fn handle_selection_box(
-        &mut self,
-        ui: &egui::Ui,
-        published: &Published,
-    ) {
+    pub(crate) fn handle_selection_box(&mut self, ui: &egui::Ui, published: &Published) {
         if self.selection_box_start.is_some() {
             if let Some(cur) = ui.input(|i| i.pointer.hover_pos()) {
                 let start = self.selection_box_start.unwrap();

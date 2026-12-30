@@ -10,7 +10,9 @@ use super::Engine;
 impl Engine {
     /// Пересчитывает Запросы, время которых наступило. `true` — статусы изменились.
     pub fn tick_time(&mut self) -> bool {
-        let changed = self.vals.mark_due(&self.hier, crate::types::local_clock(chrono::Utc::now()));
+        let changed = self
+            .vals
+            .mark_due(&self.hier, crate::types::local_clock(chrono::Utc::now()));
         if changed {
             finish(self);
         }

@@ -18,7 +18,9 @@ pub type Selection = Range<usize>;
 
 pub(super) fn touched(text: &str, selection: &Selection) -> Range<usize> {
     let start = text[..selection.start].rfind('\n').map_or(0, |at| at + 1);
-    let end = text[selection.end..].find('\n').map_or(text.len(), |at| selection.end + at);
+    let end = text[selection.end..]
+        .find('\n')
+        .map_or(text.len(), |at| selection.end + at);
     start..end
 }
 
@@ -36,7 +38,10 @@ pub fn paragraph(text: &mut String, selection: Selection, kind: Paragraph) -> Se
     };
     let many = source.contains('\n');
     let used = |line: &&str| !many || !line.trim().is_empty();
-    let off = source.split('\n').filter(used).all(|line| same(&lead(line).0));
+    let off = source
+        .split('\n')
+        .filter(used)
+        .all(|line| same(&lead(line).0));
     let (mut result, mut number, mut delta_first) = (Vec::new(), 0, 0_isize);
     for (index, line) in source.split('\n').enumerate() {
         if !used(&line) {
@@ -44,7 +49,11 @@ pub fn paragraph(text: &mut String, selection: Selection, kind: Paragraph) -> Se
             continue;
         }
         let (block, length) = lead(line);
-        let indent = if matches!(block, Block::Bullet | Block::Task(_) | Block::Number) { &line[..line.len() - line.trim_start().len()] } else { "" };
+        let indent = if matches!(block, Block::Bullet | Block::Task(_) | Block::Number) {
+            &line[..line.len() - line.trim_start().len()]
+        } else {
+            ""
+        };
         let body = &line[length..];
         number += 1;
         let new = if off {
@@ -53,7 +62,10 @@ pub fn paragraph(text: &mut String, selection: Selection, kind: Paragraph) -> Se
             match kind {
                 Paragraph::Bullet => format!("{indent}- {body}"),
                 Paragraph::Number => format!("{indent}{number}. {body}"),
-                Paragraph::Task => format!("{indent}- [{}] {body}", if block == Block::Task(true) { "x" } else { " " }),
+                Paragraph::Task => format!(
+                    "{indent}- [{}] {body}",
+                    if block == Block::Task(true) { "x" } else { " " }
+                ),
                 Paragraph::Heading(level) => format!("{} {body}", "#".repeat(level.into())),
                 Paragraph::Quote => format!("> {body}"),
                 Paragraph::Plain => body.to_owned(),
@@ -67,8 +79,14 @@ pub fn paragraph(text: &mut String, selection: Selection, kind: Paragraph) -> Se
     let result = result.join("\n");
     let delta = result.len() as isize - source.len() as isize;
     text.replace_range(range.clone(), &result);
-    let move_by = |at: usize, by: isize| at.saturating_add_signed(by).clamp(range.start, range.start + result.len());
-    let (start, end) = (move_by(selection.start, delta_first), move_by(selection.end, delta));
+    let move_by = |at: usize, by: isize| {
+        at.saturating_add_signed(by)
+            .clamp(range.start, range.start + result.len())
+    };
+    let (start, end) = (
+        move_by(selection.start, delta_first),
+        move_by(selection.end, delta),
+    );
     whole(text, start)..whole(text, end.max(start))
 }
 
@@ -82,17 +100,30 @@ pub(super) fn whole(text: &str, mut at: usize) -> usize {
 
 pub(super) fn word_at(text: &str, at: usize) -> Range<usize> {
     let part = |sign: char| sign.is_alphanumeric();
-    let start = text[..at].char_indices().rev().take_while(|(_, sign)| part(*sign)).last().map_or(at, |(index, _)| index);
-    let end = text[at..].char_indices().find(|(_, sign)| !part(*sign)).map_or(text.len(), |(index, _)| at + index);
+    let start = text[..at]
+        .char_indices()
+        .rev()
+        .take_while(|(_, sign)| part(*sign))
+        .last()
+        .map_or(at, |(index, _)| index);
+    let end = text[at..]
+        .char_indices()
+        .find(|(_, sign)| !part(*sign))
+        .map_or(text.len(), |(index, _)| at + index);
     start..end
 }
 
 /// Ставит или снимает парные знаки вокруг выделения, без выделения — вокруг слова.
 pub fn toggle(text: &mut String, selection: Selection, marker: &str) -> Selection {
-    let mut range = if selection.is_empty() { word_at(text, selection.start) } else { selection.clone() };
+    let mut range = if selection.is_empty() {
+        word_at(text, selection.start)
+    } else {
+        selection.clone()
+    };
     // Пробелы по краям и несколько строк разметка Markdown не переживает.
     let picked = &text[range.clone()];
-    range = range.start + (picked.len() - picked.trim_start().len())..range.end - (picked.len() - picked.trim_end().len());
+    range = range.start + (picked.len() - picked.trim_start().len())
+        ..range.end - (picked.len() - picked.trim_end().len());
     if range.start > range.end {
         range = selection.start..selection.start;
     }
@@ -103,8 +134,10 @@ pub fn toggle(text: &mut String, selection: Selection, marker: &str) -> Selectio
     let source = text[range.clone()].to_owned();
     let size = marker.len();
     let edge = |sign: Option<char>| marker != "*" || sign != Some('*');
-    let outside = text[..range.start].ends_with(marker) && text[range.end..].starts_with(marker)
-        && edge(text[..range.start - size].chars().last()) && edge(text[range.end + size..].chars().next());
+    let outside = text[..range.start].ends_with(marker)
+        && text[range.end..].starts_with(marker)
+        && edge(text[..range.start - size].chars().last())
+        && edge(text[range.end + size..].chars().next());
     if outside {
         text.replace_range(range.end..range.end + size, "");
         text.replace_range(range.start - size..range.start, "");
@@ -113,9 +146,15 @@ pub fn toggle(text: &mut String, selection: Selection, marker: &str) -> Selectio
     let body = |line: &str| lead(line).1;
     let wrapped = |line: &str| {
         let inner = &line[body(line)..];
-        inner.len() > 2 * size && inner.starts_with(marker) && inner.ends_with(marker) && edge(inner[size..].chars().next())
+        inner.len() > 2 * size
+            && inner.starts_with(marker)
+            && inner.ends_with(marker)
+            && edge(inner[size..].chars().next())
     };
-    let off = source.split('\n').filter(|line| !line.trim().is_empty()).all(wrapped);
+    let off = source
+        .split('\n')
+        .filter(|line| !line.trim().is_empty())
+        .all(wrapped);
     let lines: Vec<String> = source
         .split('\n')
         .map(|line| {
@@ -140,21 +179,35 @@ pub fn toggle(text: &mut String, selection: Selection, marker: &str) -> Selectio
 
 /// Убирает знаки оформления внутри выделения, без выделения — в строке.
 pub fn clear(text: &mut String, selection: Selection) -> Selection {
-    let range = if selection.is_empty() { touched(text, &selection) } else { selection };
+    let range = if selection.is_empty() {
+        touched(text, &selection)
+    } else {
+        selection
+    };
     let marks: Vec<Range<usize>> = parse(text)
         .into_iter()
         .filter(|line| !matches!(line.block, Block::Fence | Block::Rule | Block::Image(_)))
         .flat_map(|line| line.pieces)
         // Знаки ссылок оформлением не считаются.
         .filter(|piece| piece.role == Role::Mark && piece.look != Look::default())
-        .filter(|piece| piece.range.start >= range.start.saturating_sub(2) && piece.range.end <= range.end + 2)
+        .filter(|piece| {
+            piece.range.start >= range.start.saturating_sub(2) && piece.range.end <= range.end + 2
+        })
         .map(|piece| piece.range)
         .collect();
     let (mut start, mut end) = (range.start, range.end);
     for mark in marks.into_iter().rev() {
         let length = mark.len();
-        start -= if mark.end <= start { length } else { start.saturating_sub(mark.start) };
-        end -= if mark.end <= end { length } else { end.saturating_sub(mark.start) };
+        start -= if mark.end <= start {
+            length
+        } else {
+            start.saturating_sub(mark.start)
+        };
+        end -= if mark.end <= end {
+            length
+        } else {
+            end.saturating_sub(mark.start)
+        };
         text.replace_range(mark, "");
     }
     start..end.max(start)
@@ -173,7 +226,9 @@ pub enum Insert {
 
 pub fn insert(text: &mut String, selection: Selection, what: Insert) -> Selection {
     if what == Insert::Footnote {
-        let number = (1..).find(|number| !text.contains(&format!("[^{number}]"))).unwrap_or(1);
+        let number = (1..)
+            .find(|number| !text.contains(&format!("[^{number}]")))
+            .unwrap_or(1);
         let mark = format!("[^{number}]");
         text.insert_str(selection.end, &mark);
         let end = text.trim_end().len().max(selection.end + mark.len());
@@ -182,25 +237,47 @@ pub fn insert(text: &mut String, selection: Selection, what: Insert) -> Selectio
         return text.len()..text.len();
     }
     let picked = text[selection.clone()].to_owned();
-    let quoted = picked.split('\n').map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n");
+    let quoted = picked
+        .split('\n')
+        .map(|line| format!("> {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     // `¦` — где останется курсор.
     let block = match what {
-        Insert::Table => format!("| Столбец 1 | Столбец 2 |\n| --- | --- |\n| {}¦ |  |", picked.replace('\n', " ")),
+        Insert::Table => format!(
+            "| Столбец 1 | Столбец 2 |\n| --- | --- |\n| {}¦ |  |",
+            picked.replace('\n', " ")
+        ),
         Insert::Callout => format!("> [!note] Важно\n{quoted}¦"),
-        Insert::Rule => format!("{picked}{}---\n¦", if picked.is_empty() { "" } else { "\n\n" }),
+        Insert::Rule => format!(
+            "{picked}{}---\n¦",
+            if picked.is_empty() { "" } else { "\n\n" }
+        ),
         Insert::Code => format!("```\n{picked}¦\n```"),
         Insert::Math => format!("$$\n{picked}¦\n$$"),
         Insert::Footnote => unreachable!("сноска вставлена выше"),
     };
     let line = touched(text, &selection);
-    let mut before = if text[line.start..selection.start].trim().is_empty() { "" } else { "\n" };
-    if what == Insert::Rule && before.is_empty() && !text[..line.start].trim().is_empty() && !text[..line.start].ends_with("\n\n") {
+    let mut before = if text[line.start..selection.start].trim().is_empty() {
+        ""
+    } else {
+        "\n"
+    };
+    if what == Insert::Rule
+        && before.is_empty()
+        && !text[..line.start].trim().is_empty()
+        && !text[..line.start].ends_with("\n\n")
+    {
         // Черта сразу под текстом превратила бы его в заголовок.
         before = "\n";
     } else if what == Insert::Rule && !before.is_empty() {
         before = "\n\n";
     }
-    let after = if text[selection.end..line.end].trim().is_empty() { "" } else { "\n" };
+    let after = if text[selection.end..line.end].trim().is_empty() {
+        ""
+    } else {
+        "\n"
+    };
     let block = format!("{before}{block}{after}");
     let cursor = selection.start + block.find('¦').unwrap_or(block.len());
     text.replace_range(selection, &block.replacen('¦', "", 1));
@@ -211,7 +288,10 @@ pub fn insert(text: &mut String, selection: Selection, what: Insert) -> Selectio
 pub fn enter(text: &mut String, selection: &Selection) -> Option<Selection> {
     let lines = parse(text);
     let line = &lines[line_at(&lines, selection.start)];
-    if !matches!(line.block, Block::Bullet | Block::Task(_) | Block::Number | Block::Quote) {
+    if !matches!(
+        line.block,
+        Block::Bullet | Block::Task(_) | Block::Number | Block::Quote
+    ) {
         return None;
     }
     let source = &text[line.range.clone()];
@@ -225,12 +305,19 @@ pub fn enter(text: &mut String, selection: &Selection) -> Option<Selection> {
     }
     let head = &source[..length];
     let next = match line.block {
-        Block::Task(_) => format!("{}- [ ] ", &source[..source.len() - source.trim_start().len()]),
+        Block::Task(_) => format!(
+            "{}- [ ] ",
+            &source[..source.len() - source.trim_start().len()]
+        ),
         Block::Number => {
             let indent = &source[..source.len() - source.trim_start().len()];
             let body = &head[indent.len()..];
             let digits = body.trim_end_matches([' ', '.', ')']);
-            format!("{indent}{}{}", digits.parse::<u64>().unwrap_or(0) + 1, &body[digits.len()..])
+            format!(
+                "{indent}{}{}",
+                digits.parse::<u64>().unwrap_or(0) + 1,
+                &body[digits.len()..]
+            )
         }
         _ => head.to_owned(),
     };
@@ -246,11 +333,18 @@ pub fn backspace(text: &mut String, selection: &Selection) -> Option<Selection> 
     }
     let lines = parse(text);
     let line = &lines[line_at(&lines, selection.start)];
-    let range = atoms(line).into_iter().find(|atom| atom.end == selection.start).or_else(|| {
-        let length = lead(&text[line.range.clone()]).1;
-        let start = line.range.start;
-        (length > 0 && selection.start == start + length && line.block != Block::Code && line.block != Block::Math).then_some(start..start + length)
-    })?;
+    let range = atoms(line)
+        .into_iter()
+        .find(|atom| atom.end == selection.start)
+        .or_else(|| {
+            let length = lead(&text[line.range.clone()]).1;
+            let start = line.range.start;
+            (length > 0
+                && selection.start == start + length
+                && line.block != Block::Code
+                && line.block != Block::Math)
+                .then_some(start..start + length)
+        })?;
     text.replace_range(range.clone(), "");
     Some(range.start..range.start)
 }
@@ -259,7 +353,9 @@ pub fn backspace(text: &mut String, selection: &Selection) -> Option<Selection> 
 pub fn delete(text: &mut String, selection: &Selection) -> Option<Selection> {
     let lines = parse(text);
     let line = &lines[line_at(&lines, selection.start)];
-    let atom = atoms(line).into_iter().find(|atom| selection.is_empty() && atom.start == selection.start)?;
+    let atom = atoms(line)
+        .into_iter()
+        .find(|atom| selection.is_empty() && atom.start == selection.start)?;
     text.replace_range(atom, "");
     Some(selection.clone())
 }
@@ -268,7 +364,10 @@ pub fn delete(text: &mut String, selection: &Selection) -> Option<Selection> {
 pub fn indent(text: &mut String, selection: &Selection, back: bool) -> Option<Selection> {
     let range = touched(text, selection);
     let source = text[range.clone()].to_owned();
-    if !source.split('\n').any(|line| matches!(lead(line).0, Block::Bullet | Block::Task(_) | Block::Number)) {
+    if !source
+        .split('\n')
+        .any(|line| matches!(lead(line).0, Block::Bullet | Block::Task(_) | Block::Number))
+    {
         return None;
     }
     let mut first = 0_isize;
@@ -279,7 +378,12 @@ pub fn indent(text: &mut String, selection: &Selection, back: bool) -> Option<Se
             let new = match (back, line.strip_prefix('\t')) {
                 (false, _) => format!("\t{line}"),
                 (true, Some(rest)) => rest.to_owned(),
-                (true, None) => line[line.bytes().take(4).take_while(|sign| *sign == b' ').count()..].to_owned(),
+                (true, None) => line[line
+                    .bytes()
+                    .take(4)
+                    .take_while(|sign| *sign == b' ')
+                    .count()..]
+                    .to_owned(),
             };
             if index == 0 {
                 first = new.len() as isize - line.len() as isize;
@@ -289,8 +393,14 @@ pub fn indent(text: &mut String, selection: &Selection, back: bool) -> Option<Se
         .collect();
     let result = lines.join("\n");
     text.replace_range(range.clone(), &result);
-    let start = selection.start.saturating_add_signed(first).max(range.start);
-    let end = selection.end.saturating_add_signed(result.len() as isize - source.len() as isize).max(start);
+    let start = selection
+        .start
+        .saturating_add_signed(first)
+        .max(range.start);
+    let end = selection
+        .end
+        .saturating_add_signed(result.len() as isize - source.len() as isize)
+        .max(start);
     Some(start..end)
 }
 
@@ -308,8 +418,12 @@ pub fn typed(text: &mut String, at: usize) -> Option<usize> {
 
 /// Ставит или снимает галочку задачи.
 pub fn check(text: &mut String, line: &Line) {
-    let (Block::Task(done), Some(lead)) = (&line.block, line.lead()) else { return };
-    let Some(open) = text[lead.clone()].find('[') else { return };
+    let (Block::Task(done), Some(lead)) = (&line.block, line.lead()) else {
+        return;
+    };
+    let Some(open) = text[lead.clone()].find('[') else {
+        return;
+    };
     let start = lead.start + open + 1;
     let end = lead.end - "] ".len();
     text.replace_range(start..end, if *done { " " } else { "x" });

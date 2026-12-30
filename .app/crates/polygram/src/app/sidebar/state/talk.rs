@@ -101,7 +101,12 @@ impl SidebarState {
         widgets: Vec<ChatWidget>,
         source: Option<SessionLink>,
     ) {
-        let session_id = self.begin_session(target_id, SessionInitiator::Production, "Старт по Запросу", &[]);
+        let session_id = self.begin_session(
+            target_id,
+            SessionInitiator::Production,
+            "Старт по Запросу",
+            &[],
+        );
         if let Some(source) = source {
             self.link_session(target_id, &session_id, source);
         }
@@ -217,7 +222,11 @@ impl SidebarState {
                 id
             }
             None => {
-                let title = if heard.trim().is_empty() { NEW_TITLE } else { heard };
+                let title = if heard.trim().is_empty() {
+                    NEW_TITLE
+                } else {
+                    heard
+                };
                 self.begin_session(target_id, SessionInitiator::Voice, title, &[])
             }
         };

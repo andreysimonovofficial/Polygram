@@ -55,7 +55,10 @@ fn conversation_continues_until_the_user_starts_a_new_session() {
     );
     answer(&mut state, "205", &first, SessionStatus::Done);
     assert_eq!(ask(&mut state, "205", "Уточнение"), first);
-    assert_eq!(state.session("205", &first).unwrap().status, SessionStatus::Running);
+    assert_eq!(
+        state.session("205", &first).unwrap().status,
+        SessionStatus::Running
+    );
     answer(&mut state, "205", &first, SessionStatus::Done);
     let second = ask_anew(&mut state, "205", &"длинный запрос ".repeat(20));
     assert_ne!(first, second);
@@ -140,11 +143,27 @@ fn notice_and_task_do_not_break_the_conversation() {
     let mut state = SidebarState::default();
     let first = ask(&mut state, "205", "Первый");
     answer(&mut state, "205", &first, SessionStatus::Done);
-    state.append_message_once("205", MessageRole::Agent, "Пауза".to_owned(), "n1".to_owned());
-    state.append_routed_message_once("205", "1", "Отдел", "Задача".to_owned(), "t1".to_owned(), Vec::new(), 1);
+    state.append_message_once(
+        "205",
+        MessageRole::Agent,
+        "Пауза".to_owned(),
+        "n1".to_owned(),
+    );
+    state.append_routed_message_once(
+        "205",
+        "1",
+        "Отдел",
+        "Задача".to_owned(),
+        "t1".to_owned(),
+        Vec::new(),
+        1,
+    );
     let task = state.session_of_event("205", "t1").unwrap();
     answer(&mut state, "205", &task, SessionStatus::Done);
-    assert!(!state.session("205", &first).unwrap().archived, "открытый разговор не уходит в архив");
+    assert!(
+        !state.session("205", &first).unwrap().archived,
+        "открытый разговор не уходит в архив"
+    );
     assert_eq!(ask(&mut state, "205", "Продолжим"), first);
     // Человеку, который отвечает сам, каждый вопрос приходит отдельно.
     make_human(&mut state, "206");

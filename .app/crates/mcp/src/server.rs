@@ -21,7 +21,13 @@ pub struct PolygramMcp;
 
 /// Программой, моделями и чужими записями распоряжается Поли. Агент узла этих инструментов не видит:
 /// увидев, он обещает человеку то, что ему не разрешено, и отвечает не по своей роли.
-const ONLY_POLY: [&str; 5] = ["show_place", "change_setting", "configure_model", "delete_note", "list_devices"];
+const ONLY_POLY: [&str; 5] = [
+    "show_place",
+    "change_setting",
+    "configure_model",
+    "delete_note",
+    "list_devices",
+];
 
 impl PolygramMcp {
     pub fn new() -> Self {
@@ -60,8 +66,14 @@ impl PolygramMcp {
     #[tool(
         description = "Прочитать живую карту. Без параметров — обзор: иерархия, статусы; большая карта показана кратко. С object_id — узел подробно вместе со всем внутри: показатели, значения, связи, работа. С query — поиск по номеру, названию, описанию и показателям. Подробности читай только у нужных узлов. Пустые поля не приводятся, секретов подключений API здесь нет."
     )]
-    fn get_workspace(&self, Parameters(args): Parameters<WorkspaceArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("get_workspace", json!({ "brief": true, "object_id": args.object_id, "query": args.query })))
+    fn get_workspace(
+        &self,
+        Parameters(args): Parameters<WorkspaceArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "get_workspace",
+            json!({ "brief": true, "object_id": args.object_id, "query": args.query }),
+        ))
     }
 
     #[tool(
@@ -72,37 +84,61 @@ impl PolygramMcp {
         Parameters(args): Parameters<SendMessageArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         if std::env::var_os("POLYGRAM_AGENT_NODE").is_none() {
-            return tool_result(Err("Сообщения узлам отправляют агенты внутри Polygram.".to_owned()));
+            return tool_result(Err(
+                "Сообщения узлам отправляют агенты внутри Polygram.".to_owned()
+            ));
         }
-        tool_result(self.call("send_message", serde_json::to_value(args).unwrap_or_default()))
+        tool_result(self.call(
+            "send_message",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(
         description = "Найти заметки по названию и тексту. Без query — недавно изменённые, с object_id — только этого узла. Возвращает note_id, название, папку и отрывок."
     )]
-    fn find_notes(&self, Parameters(args): Parameters<FindNotesArgs>) -> Result<CallToolResult, ErrorData> {
+    fn find_notes(
+        &self,
+        Parameters(args): Parameters<FindNotesArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("find_notes", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(description = "Прочитать заметку целиком и узнать, какие заметки на неё ссылаются.")]
-    fn read_note(&self, Parameters(args): Parameters<ReadNoteArgs>) -> Result<CallToolResult, ErrorData> {
+    fn read_note(
+        &self,
+        Parameters(args): Parameters<ReadNoteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("read_note", serde_json::to_value(args).unwrap_or_default()))
     }
 
     #[tool(
         description = "Создать заметку или изменить её по note_id. Текст в Markdown: сразу суть, без повтора названия, абзацы и разделы (## Раздел) через одну пустую строку, списки через «- » без пустых строк между пунктами. Ссылка на другую заметку — [[Название]]. Дату ставь отметкой: [@29 декабря](polygram:date/2026-12-29), несколько дней — [@28–30 декабря](polygram:date/2026-12-28..2026-12-30). append=true дописывает в конец."
     )]
-    fn write_note(&self, Parameters(args): Parameters<WriteNoteArgs>) -> Result<CallToolResult, ErrorData> {
+    fn write_note(
+        &self,
+        Parameters(args): Parameters<WriteNoteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("write_note", serde_json::to_value(args).unwrap_or_default()))
     }
 
-    #[tool(description = "Дополнить свою память короткими фактами для следующих задач и убрать устаревшие. Человек видит её как заметку «Память».")]
-    fn remember(&self, Parameters(args): Parameters<RememberArgs>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "Дополнить свою память короткими фактами для следующих задач и убрать устаревшие. Человек видит её как заметку «Память»."
+    )]
+    fn remember(
+        &self,
+        Parameters(args): Parameters<RememberArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("remember", serde_json::to_value(args).unwrap_or_default()))
     }
 
-    #[tool(description = "Оформить удачный способ работы навыком общей библиотеки или исправить свой навык с тем же названием.")]
-    fn save_skill(&self, Parameters(args): Parameters<SaveSkillArgs>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "Оформить удачный способ работы навыком общей библиотеки или исправить свой навык с тем же названием."
+    )]
+    fn save_skill(
+        &self,
+        Parameters(args): Parameters<SaveSkillArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call("save_skill", serde_json::to_value(args).unwrap_or_default()))
     }
 
@@ -113,7 +149,10 @@ impl PolygramMcp {
         &self,
         Parameters(args): Parameters<MarkResultArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("mark_result", serde_json::to_value(args).unwrap_or_default()))
+        tool_result(self.call(
+            "mark_result",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(
@@ -185,7 +224,10 @@ impl PolygramMcp {
         &self,
         Parameters(args): Parameters<CreateImageArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("create_image", serde_json::to_value(args).unwrap_or_default()))
+        tool_result(self.call(
+            "create_image",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(
@@ -208,7 +250,10 @@ impl PolygramMcp {
         &self,
         Parameters(args): Parameters<ConfigureNodeArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("configure_node", serde_json::to_value(args).unwrap_or_default()))
+        tool_result(self.call(
+            "configure_node",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(
@@ -241,7 +286,9 @@ impl PolygramMcp {
         tool_result(self.call("list_sources", json!({})))
     }
 
-    #[tool(description = "Получить одно подключение API и актуальное состояние его фонового обновления.")]
+    #[tool(
+        description = "Получить одно подключение API и актуальное состояние его фонового обновления."
+    )]
     fn get_source(
         &self,
         Parameters(args): Parameters<SourceIdArgs>,
@@ -394,8 +441,14 @@ impl PolygramMcp {
     #[tool(
         description = "Удалить одну заметку, только по прямой просьбе человека. Если подходит несколько, сначала уточни. Человек вернёт её из списка удалённых заметок."
     )]
-    fn delete_note(&self, Parameters(args): Parameters<ReadNoteArgs>) -> Result<CallToolResult, ErrorData> {
-        tool_result(self.call("delete_note", serde_json::to_value(args).unwrap_or_default()))
+    fn delete_note(
+        &self,
+        Parameters(args): Parameters<ReadNoteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "delete_note",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
     }
 
     #[tool(description = "Запросить модальное подтверждение удаления объектов и их потомков.")]
@@ -470,7 +523,10 @@ impl PolygramMcp {
         Parameters(args): Parameters<ActionIdArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let params = serde_json::to_value(args).unwrap_or_default();
-        tool_result(self.bridge().and_then(|bridge| bridge.wait_for_action(params)))
+        tool_result(
+            self.bridge()
+                .and_then(|bridge| bridge.wait_for_action(params)),
+        )
     }
 }
 
@@ -525,10 +581,18 @@ mod tests {
 
     #[test]
     fn an_agent_of_a_node_does_not_see_the_tools_of_poly() {
-        let names = |node| -> Vec<String> { PolygramMcp::tools(node).list_all().iter().map(|tool| tool.name.to_string()).collect() };
+        let names = |node| -> Vec<String> {
+            PolygramMcp::tools(node)
+                .list_all()
+                .iter()
+                .map(|tool| tool.name.to_string())
+                .collect()
+        };
         let (person, poly, node) = (names(None), names(Some("agent-poly")), names(Some("978")));
         assert_eq!(person, poly);
         assert_eq!(node.len() + ONLY_POLY.len(), poly.len());
-        assert!(ONLY_POLY.iter().all(|name| !node.iter().any(|own| own == name)));
+        assert!(ONLY_POLY
+            .iter()
+            .all(|name| !node.iter().any(|own| own == name)));
     }
 }

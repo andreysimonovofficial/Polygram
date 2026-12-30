@@ -96,7 +96,10 @@ impl History {
     }
 
     pub(crate) fn snapshot(&self) -> HistorySnapshot {
-        HistorySnapshot { entries: self.entries.clone(), origins: self.origins.clone() }
+        HistorySnapshot {
+            entries: self.entries.clone(),
+            origins: self.origins.clone(),
+        }
     }
 
     pub(crate) fn restore(&mut self, snapshot: HistorySnapshot, commands: usize) {
@@ -113,12 +116,23 @@ impl History {
     }
 
     /// Записи одного дня с другого компьютера. Новые уходят и в файл.
-    pub(crate) fn adopt(&mut self, day: &str, computer: &str, entries: Vec<Entry>, file: &std::path::Path) {
+    pub(crate) fn adopt(
+        &mut self,
+        day: &str,
+        computer: &str,
+        entries: Vec<Entry>,
+        file: &std::path::Path,
+    ) {
         let known: BTreeSet<String> = self.entries.iter().map(|entry| entry.id.clone()).collect();
-        append(file, entries.iter().filter(|entry| !known.contains(&entry.id)));
-        self.entries.retain(|entry| entry.device != computer || entry.day() != day);
+        append(
+            file,
+            entries.iter().filter(|entry| !known.contains(&entry.id)),
+        );
+        self.entries
+            .retain(|entry| entry.device != computer || entry.day() != day);
         self.entries.extend(entries);
-        self.entries.sort_by(|one, other| (one.at, &one.id).cmp(&(other.at, &other.id)));
+        self.entries
+            .sort_by(|one, other| (one.at, &one.id).cmp(&(other.at, &other.id)));
         self.revision += 1;
     }
 
@@ -141,16 +155,25 @@ impl Entry {
     }
 
     pub(crate) fn time(&self) -> String {
-        self.at.with_timezone(&Local).format("%d.%m.%Y %H:%M").to_string()
+        self.at
+            .with_timezone(&Local)
+            .format("%d.%m.%Y %H:%M")
+            .to_string()
     }
 }
 
 fn append<'a>(file: &std::path::Path, entries: impl Iterator<Item = &'a Entry>) {
-    let lines: String = entries.filter_map(|entry| serde_json::to_string(entry).ok()).map(|line| line + "\n").collect();
+    let lines: String = entries
+        .filter_map(|entry| serde_json::to_string(entry).ok())
+        .map(|line| line + "\n")
+        .collect();
     if lines.is_empty() {
         return;
     }
-    let opened = std::fs::OpenOptions::new().create(true).append(true).open(file);
+    let opened = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file);
     if let Err(error) = opened.and_then(|mut file| file.write_all(lines.as_bytes())) {
         eprintln!("История не дописана в файл: {error}");
     }
@@ -159,14 +182,23 @@ fn append<'a>(file: &std::path::Path, entries: impl Iterator<Item = &'a Entry>) 
 impl PolygramApp {
     /// Событие, которое не меняет саму карту: разрешение, автопилот, утверждение.
     pub(crate) fn note(&mut self, who: &str, what: String, object: &str, basis: &str) {
-        let entry = Entry { who: who.to_owned(), what, object: object.to_owned(), basis: basis.to_owned(), ..Entry::default() };
+        let entry = Entry {
+            who: who.to_owned(),
+            what,
+            object: object.to_owned(),
+            basis: basis.to_owned(),
+            ..Entry::default()
+        };
         self.write_down(entry);
     }
 
     fn write_down(&mut self, entry: Entry) {
         let file = self.history_file();
         if let Some(id) = self.history.unsaved.take() {
-            append(&file, self.history.entries.iter().filter(|entry| entry.id == id));
+            append(
+                &file,
+                self.history.entries.iter().filter(|entry| entry.id == id),
+            );
         }
         append(&file, std::iter::once(self.history.push(entry)));
     }
@@ -177,7 +209,8 @@ impl PolygramApp {
     }
 
     pub(crate) fn user_shown(&self) -> String {
-        self.person_name(super::sidebar::model::USER_ROOT_ID).unwrap_or_default()
+        self.person_name(super::sidebar::model::USER_ROOT_ID)
+            .unwrap_or_default()
     }
 
     /// Имя того, кто работал в чате узла.
@@ -185,7 +218,10 @@ impl PolygramApp {
         match node {
             super::sidebar::model::AGENT_ROOT_ID => "Поли".to_owned(),
             super::sidebar::model::USER_ROOT_ID => self.user_shown(),
-            _ => format!("Агент «{}»", self.person_name(node).unwrap_or_else(|| node.to_owned())),
+            _ => format!(
+                "Агент «{}»",
+                self.person_name(node).unwrap_or_else(|| node.to_owned())
+            ),
         }
     }
 
@@ -193,21 +229,47 @@ impl PolygramApp {
     pub(crate) fn note_config(&mut self, id: &str, new: &NodeAgentConfig) {
         let old = self.sidebar.node_config(id);
         if old.entity != new.entity {
-            self.note_user(format!("Исполнитель: {} → {}", old.entity.title(), new.entity.title()), id);
+            self.note_user(
+                format!(
+                    "Исполнитель: {} → {}",
+                    old.entity.title(),
+                    new.entity.title()
+                ),
+                id,
+            );
         }
         let (was, now) = (&old.claude, &new.claude);
         if was.enabled != now.enabled {
-            self.note_user(format!("Claude Code {}", if now.enabled { "включён" } else { "выключен" }), id);
+            self.note_user(
+                format!(
+                    "Claude Code {}",
+                    if now.enabled {
+                        "включён"
+                    } else {
+                        "выключен"
+                    }
+                ),
+                id,
+            );
         }
         if was.access != now.access {
-            self.note_user(format!("Доступ: {} → {}", was.access.title(), now.access.title()), id);
+            self.note_user(
+                format!("Доступ: {} → {}", was.access.title(), now.access.title()),
+                id,
+            );
         }
         if was.daily_limit != now.daily_limit {
-            let limit = now.daily_limit.map_or_else(|| "снят".to_owned(), super::spending::dollars);
+            let limit = now
+                .daily_limit
+                .map_or_else(|| "снят".to_owned(), super::spending::dollars);
             self.note_user(format!("Предел расходов на день: {limit}"), id);
         }
         if was.connections != now.connections {
-            let list = if now.connections.is_empty() { "нет".to_owned() } else { super::claude::plugin_words(&now.connections) };
+            let list = if now.connections.is_empty() {
+                "нет".to_owned()
+            } else {
+                super::claude::plugin_words(&now.connections)
+            };
             self.note_user(format!("Подключения агента: {list}"), id);
         }
     }
@@ -226,7 +288,11 @@ impl PolygramApp {
 
     /// Подписывает новые команды карты тем, кто их дал.
     pub(crate) fn record(&mut self, who: &str, basis: &str) {
-        self.record_since(who, basis, Utc::now() - chrono::Duration::minutes(SAME_MINUTES));
+        self.record_since(
+            who,
+            basis,
+            Utc::now() - chrono::Duration::minutes(SAME_MINUTES),
+        );
     }
 
     /// Сервис присылает одно и то же число весь день: это одна запись, а не тысяча.
@@ -239,28 +305,47 @@ impl PolygramApp {
         let from = std::mem::replace(&mut self.history.seen, total).min(total);
         for index in from..total {
             let command = self.engine.command_journal()[index].clone();
-            let Some((object, what)) = undo::describe(self, &command, index) else { continue };
+            let Some((object, what)) = undo::describe(self, &command, index) else {
+                continue;
+            };
             if let Some(key) = undo::fact_of(&command) {
-                self.history.origins.insert(key, Origin { at: Utc::now(), who: who.to_owned(), basis: basis.to_owned() });
+                self.history.origins.insert(
+                    key,
+                    Origin {
+                        at: Utc::now(),
+                        who: who.to_owned(),
+                        basis: basis.to_owned(),
+                    },
+                );
             }
             let undo = undo::inverse(self.engine.command_journal(), index);
             // Человек правит подряд, а числа разных показателей от сервиса приходят вперемешку.
             let depth = if who == SERVICE { usize::MAX } else { 1 };
             let same = |last: &Entry| {
-                let same = undo.len() == 1 && last.undo.len() == 1 && undo::same_field(&last.undo[0], &undo[0], who == SERVICE);
+                let same = undo.len() == 1
+                    && last.undo.len() == 1
+                    && undo::same_field(&last.undo[0], &undo[0], who == SERVICE);
                 same && !last.returned && last.who == who && last.basis == basis && last.at > since
             };
             let recent = self.history.entries.iter().rev().take(depth).position(same);
             if let Some(index) = recent.map(|back| self.history.entries.len() - 1 - back) {
                 // Возврат ведёт к тому, что было до первой из подряд идущих правок.
-                let what = undo::joined(self, &self.history.entries[index].undo[0], &command).unwrap_or(what);
+                let what = undo::joined(self, &self.history.entries[index].undo[0], &command)
+                    .unwrap_or(what);
                 let last = &mut self.history.entries[index];
                 last.what = what;
                 self.history.unsaved = Some(last.id.clone());
                 self.history.revision += 1;
                 continue;
             }
-            let entry = Entry { who: who.to_owned(), what, object, basis: basis.to_owned(), undo, ..Entry::default() };
+            let entry = Entry {
+                who: who.to_owned(),
+                what,
+                object,
+                basis: basis.to_owned(),
+                undo,
+                ..Entry::default()
+            };
             self.write_down(entry);
         }
     }
@@ -268,7 +353,12 @@ impl PolygramApp {
     /// Возвращает то, что было до этой записи. Более поздние правки других полей остаются.
     pub(crate) fn return_change(&mut self, id: &str) -> Result<(), String> {
         self.record_user();
-        let position = self.history.entries.iter().position(|entry| entry.id == id && !entry.returned).ok_or("Это изменение уже вернули.")?;
+        let position = self
+            .history
+            .entries
+            .iter()
+            .position(|entry| entry.id == id && !entry.returned)
+            .ok_or("Это изменение уже вернули.")?;
         let entry = self.history.entries[position].clone();
         if entry.undo.is_empty() {
             return Err("Это событие вернуть нельзя.".to_owned());
@@ -283,7 +373,10 @@ impl PolygramApp {
         }
         self.sync_canvas_from_engine();
         if done == 0 {
-            return Err(format!("Вернуть не получилось: {}", failed.unwrap_or_default()));
+            return Err(format!(
+                "Вернуть не получилось: {}",
+                failed.unwrap_or_default()
+            ));
         }
         self.history.entries[position].returned = true;
         let who = self.user_shown();
@@ -300,8 +393,15 @@ mod tests {
 
     fn add(id: &str, kind: NodeKind, parent: Option<&str>) -> Command {
         Command::AddObject {
-            id: Some(id.to_owned()), name: id.to_owned(), kind, author: None, at: None, parent: parent.map(str::to_owned),
-            icon: None, description: None, direction: None,
+            id: Some(id.to_owned()),
+            name: id.to_owned(),
+            kind,
+            author: None,
+            at: None,
+            parent: parent.map(str::to_owned),
+            icon: None,
+            description: None,
+            direction: None,
         }
     }
 
@@ -311,10 +411,23 @@ mod tests {
         app.apply_batch(vec![
             add("d", NodeKind::Department, None),
             add("p", NodeKind::Process, Some("d")),
-            Command::AddMetricDef { id: Some("m".to_owned()), name: "Заявки".to_owned(), kind: MetricKind::Number, unit: "шт.".to_owned(), api: None },
+            Command::AddMetricDef {
+                id: Some("m".to_owned()),
+                name: "Заявки".to_owned(),
+                kind: MetricKind::Number,
+                unit: "шт.".to_owned(),
+                api: None,
+            },
             Command::AddMetricEntry {
-                object: "p".to_owned(), dir: Direction::Result, id: Some("e".to_owned()), metric_def: "m".to_owned(), name: "Заявки".to_owned(),
-                value: MetricValue::Number(0.0), required: MetricValue::Null, max: None, fact: MetricValue::Null,
+                object: "p".to_owned(),
+                dir: Direction::Result,
+                id: Some("e".to_owned()),
+                metric_def: "m".to_owned(),
+                name: "Заявки".to_owned(),
+                value: MetricValue::Number(0.0),
+                required: MetricValue::Null,
+                max: None,
+                fact: MetricValue::Null,
             },
         ]);
         app.record_user();
@@ -327,7 +440,11 @@ mod tests {
     }
 
     fn set(app: &mut PolygramApp, to: f64) {
-        app.apply_cmd(Command::SetValue { object: "p".to_owned(), entry: "e".to_owned(), value: MetricValue::Number(to) });
+        app.apply_cmd(Command::SetValue {
+            object: "p".to_owned(),
+            entry: "e".to_owned(),
+            value: MetricValue::Number(to),
+        });
     }
 
     #[test]
@@ -338,12 +455,21 @@ mod tests {
         set(&mut app, 9.0);
         app.record_user();
         let last: Vec<_> = app.history.entries.iter().rev().take(2).cloned().collect();
-        assert_eq!((last[0].what.as_str(), last[1].what.as_str()), ("Заявки: 5 шт. → 9 шт.", "Заявки: 0 шт. → 5 шт."));
-        assert_eq!((last[1].who.as_str(), last[1].basis.as_str()), ("Агент «p»", "отчёт.xlsx"));
+        assert_eq!(
+            (last[0].what.as_str(), last[1].what.as_str()),
+            ("Заявки: 5 шт. → 9 шт.", "Заявки: 0 шт. → 5 шт.")
+        );
+        assert_eq!(
+            (last[1].who.as_str(), last[1].basis.as_str()),
+            ("Агент «p»", "отчёт.xlsx")
+        );
         assert_eq!(app.history.origin("p", "e").unwrap().who, app.user_shown());
         app.return_change(&last[0].id).unwrap();
         assert_eq!(value(&app), MetricValue::Number(5.0));
-        assert!(app.return_change(&last[0].id).is_err(), "второй раз не возвращается");
+        assert!(
+            app.return_change(&last[0].id).is_err(),
+            "второй раз не возвращается"
+        );
         let text = std::fs::read_to_string(app.history_file()).unwrap();
         assert!(text.contains("отчёт.xlsx") && text.contains("Возврат"));
         std::fs::remove_dir_all(directory).unwrap();
@@ -355,12 +481,20 @@ mod tests {
         set(&mut app, 7.0);
         app.record_user();
         let before = app.engine.geometry().objects.len();
-        app.apply_cmd(Command::RemoveObject { object: "d".to_owned() });
+        app.apply_cmd(Command::RemoveObject {
+            object: "d".to_owned(),
+        });
         app.record_user();
         let id = app.history.entries.last().unwrap().id.clone();
-        assert!(app.canvas.objects.iter().all(|object| object.id != "p") || app.engine.geometry().objects.len() < before);
+        assert!(
+            app.canvas.objects.iter().all(|object| object.id != "p")
+                || app.engine.geometry().objects.len() < before
+        );
         app.return_change(&id).unwrap();
-        assert_eq!((app.engine.geometry().objects.len(), value(&app)), (before, MetricValue::Number(7.0)));
+        assert_eq!(
+            (app.engine.geometry().objects.len(), value(&app)),
+            (before, MetricValue::Number(7.0))
+        );
         std::fs::remove_dir_all(directory).unwrap();
     }
 
@@ -368,20 +502,35 @@ mod tests {
     fn a_removed_metric_returns_with_its_service() {
         let (mut app, directory) = shop();
         set(&mut app, 7.0);
-        let binding = crate::app::sources::model::MetricBinding { object: "p".to_owned(), entry: "e".to_owned() };
+        let binding = crate::app::sources::model::MetricBinding {
+            object: "p".to_owned(),
+            entry: "e".to_owned(),
+        };
         let mut source = crate::app::sources::model::SourceConfig::new();
         source.metrics.push(serde_json::from_value(serde_json::json!({ "id": "views", "name": "Просмотры", "path": "views", "icon": "", "kind": "number", "unit": "", "scale": 1.0, "value": { "kind": "Number", "value": 7.0 }, "updated_at": null })).unwrap());
         let id = source.id.clone();
         app.sources.registry_mut().add_source(source);
         app.sources.add_binding(&id, "views", binding.clone());
         app.record_user();
-        app.apply_cmd(Command::RemoveMetricEntry { object: "p".to_owned(), entry: "e".to_owned() });
+        app.apply_cmd(Command::RemoveMetricEntry {
+            object: "p".to_owned(),
+            entry: "e".to_owned(),
+        });
         app.record_user();
         assert!(app.engine.find_entry("p", "e").is_err());
         let removed = app.history.entries.last().unwrap().id.clone();
         app.return_change(&removed).unwrap();
         assert_eq!(value(&app), MetricValue::Number(7.0));
-        let kept = app.sources.registry_mut().sources().iter().find(|source| source.id == id).unwrap().metrics[0].bindings.clone();
+        let kept = app
+            .sources
+            .registry_mut()
+            .sources()
+            .iter()
+            .find(|source| source.id == id)
+            .unwrap()
+            .metrics[0]
+            .bindings
+            .clone();
         assert_eq!(kept, [binding]);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -393,8 +542,16 @@ mod tests {
             set(&mut app, value);
             app.record_service("YouTube");
         }
-        let written: Vec<_> = app.history.entries.iter().filter(|entry| entry.who == SERVICE).collect();
-        assert_eq!((written.len(), written[0].what.as_str()), (1, "Заявки: 0 шт. → 8 шт."));
+        let written: Vec<_> = app
+            .history
+            .entries
+            .iter()
+            .filter(|entry| entry.who == SERVICE)
+            .collect();
+        assert_eq!(
+            (written.len(), written[0].what.as_str()),
+            (1, "Заявки: 0 шт. → 8 шт.")
+        );
         std::fs::remove_dir_all(directory).unwrap();
     }
 
@@ -402,20 +559,32 @@ mod tests {
     fn the_window_shows_the_author_and_the_return_button() {
         use crate::app::test_support::{run_ui, viewport_input};
         let (mut app, directory) = shop();
-        let params = serde_json::json!({ "agent_node": "agent-poly", "object_id": "p", "name": "Продажи" });
+        let params =
+            serde_json::json!({ "agent_node": "agent-poly", "object_id": "p", "name": "Продажи" });
         crate::app::mcp::commands::execute(&mut app, "rename_object", params).unwrap();
         app.open_settings(crate::app::settings_window::Section::History);
         let context = egui::Context::default();
         let mut text = String::new();
         for _ in 0..2 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
-            text = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) => Some(text.galley.text().to_owned() + "\n"),
-                _ => None,
-            }).collect();
+            let output = run_ui(&context, input, |ctx| {
+                crate::app::settings_window::render(&mut app, ctx)
+            });
+            text = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text().to_owned() + "\n"),
+                    _ => None,
+                })
+                .collect();
         }
-        for expected in ["Название: «p» → «Продажи»", "Поли · Продажи", "Вернуть", "Сохранить в таблицу"] {
+        for expected in [
+            "Название: «p» → «Продажи»",
+            "Поли · Продажи",
+            "Вернуть",
+            "Сохранить в таблицу",
+        ] {
             assert!(text.contains(expected), "нет «{expected}»: {text}");
         }
         std::fs::remove_dir_all(directory).unwrap();
@@ -426,7 +595,10 @@ mod tests {
         let (mut app, directory) = shop();
         let count = app.history.entries.len();
         for name in ["П", "Пр", "Продажи"] {
-            app.apply_cmd(Command::RenameObject { object: "p".to_owned(), name: name.to_owned() });
+            app.apply_cmd(Command::RenameObject {
+                object: "p".to_owned(),
+                name: name.to_owned(),
+            });
             app.record_user();
         }
         assert_eq!(app.history.entries.len(), count + 1);

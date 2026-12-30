@@ -4,7 +4,11 @@ use super::*;
 
 pub(in super::super) fn clean_title(title: &str) -> String {
     let title = title.replace(['[', ']', '|', '\n', '\r'], " ");
-    if title.trim().is_empty() { UNTITLED.to_owned() } else { title.trim().to_owned() }
+    if title.trim().is_empty() {
+        UNTITLED.to_owned()
+    } else {
+        title.trim().to_owned()
+    }
 }
 
 /// Содержимое каждой ссылки `[[…]]`.
@@ -12,7 +16,9 @@ pub(super) fn link_ranges(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut from = 0;
     while let Some(start) = text[from..].find("[[").map(|at| from + at + 2) {
-        let Some(length) = text[start..].find("]]") else { break };
+        let Some(length) = text[start..].find("]]") else {
+            break;
+        };
         if !text[start..start + length].contains('\n') {
             ranges.push(start..start + length);
         }
@@ -40,7 +46,10 @@ impl Notes {
     /// Узел или показатель переименовали: в заметках его отметка называется так же.
     pub fn rename_mentions(&mut self, mark: &str, name: &str) {
         for id in self.marked().get(mark).cloned().unwrap_or_default() {
-            if let Some(text) = self.get(&id).and_then(|note| note_orders::rename(&note.text, mark, name)) {
+            if let Some(text) = self
+                .get(&id)
+                .and_then(|note| note_orders::rename(&note.text, mark, name))
+            {
                 self.write(&id, text);
             }
         }
@@ -83,7 +92,9 @@ impl Notes {
         }
         let name = title.replace('#', " ");
         for source in self.linked_from(id) {
-            let Some(note) = self.get(&source) else { continue };
+            let Some(note) = self.get(&source) else {
+                continue;
+            };
             let mut text = note.text.clone();
             for range in link_ranges(&note.text).into_iter().rev() {
                 let link = &note.text[range.clone()];

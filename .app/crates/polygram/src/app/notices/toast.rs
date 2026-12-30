@@ -22,7 +22,10 @@ impl Toaster {
                 ctx.request_repaint();
             });
         }
-        Self { clicks, shown: None }
+        Self {
+            clicks,
+            shown: None,
+        }
     }
 
     pub(super) fn show(&mut self, notice: Notice) {
@@ -101,10 +104,21 @@ mod windows {
     extern "system" {
         fn RegisterClassW(class: *const Class) -> u16;
         fn CreateWindowExW(
-            ex: u32, class: *const u16, name: *const u16, style: u32, x: i32, y: i32, width: i32, height: i32, parent: *mut c_void,
-            menu: *mut c_void, instance: *mut c_void, data: *mut c_void,
+            ex: u32,
+            class: *const u16,
+            name: *const u16,
+            style: u32,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            parent: *mut c_void,
+            menu: *mut c_void,
+            instance: *mut c_void,
+            data: *mut c_void,
         ) -> *mut c_void;
-        fn DefWindowProcW(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize;
+        fn DefWindowProcW(window: *mut c_void, message: u32, wparam: usize, lparam: isize)
+            -> isize;
         fn GetMessageW(message: *mut Message, window: *mut c_void, first: u32, last: u32) -> i32;
         fn DispatchMessageW(message: *const Message) -> isize;
         fn PostMessageW(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> i32;
@@ -132,7 +146,11 @@ mod windows {
     static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
 
     fn shared() -> Option<std::sync::MutexGuard<'static, Shared>> {
-        SHARED.get().map(|shared| shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+        SHARED.get().map(|shared| {
+            shared
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        })
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -178,7 +196,13 @@ mod windows {
     }
 
     pub(super) fn start(clicked: impl Fn() + Send + 'static) {
-        let state = Shared { clicked: Box::new(clicked), window: 0, next: None, icon: 0, visible: false };
+        let state = Shared {
+            clicked: Box::new(clicked),
+            window: 0,
+            next: None,
+            icon: 0,
+            visible: false,
+        };
         if SHARED.set(Mutex::new(state)).is_err() {
             return;
         }
@@ -188,16 +212,39 @@ mod windows {
             // сообщения окна читает этот же поток.
             unsafe {
                 let instance = GetModuleHandleW(null());
-                let program = std::env::current_exe().map(|path| wide(&path.to_string_lossy())).unwrap_or_else(|_| wide(""));
+                let program = std::env::current_exe()
+                    .map(|path| wide(&path.to_string_lossy()))
+                    .unwrap_or_else(|_| wide(""));
                 let icon = ExtractIconW(instance, program.as_ptr(), 0);
                 let data = Class {
-                    style: 0, procedure, class_extra: 0, window_extra: 0, instance, icon: null_mut(), cursor: null_mut(),
-                    background: null_mut(), menu: null(), name: class.as_ptr(),
+                    style: 0,
+                    procedure,
+                    class_extra: 0,
+                    window_extra: 0,
+                    instance,
+                    icon: null_mut(),
+                    cursor: null_mut(),
+                    background: null_mut(),
+                    menu: null(),
+                    name: class.as_ptr(),
                 };
                 RegisterClassW(&data);
                 // Родитель −3: окно только для сообщений, на экране его нет.
                 let parent = -3_isize as *mut c_void;
-                let window = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, parent, null_mut(), instance, null_mut());
+                let window = CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    class.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    parent,
+                    null_mut(),
+                    instance,
+                    null_mut(),
+                );
                 if window.is_null() {
                     eprintln!("Окно уведомлений не создано");
                     return;
@@ -219,18 +266,32 @@ mod windows {
     pub(super) fn show(title: String, text: String) {
         let Some(mut shared) = shared() else { return };
         // Пустой текст Windows не показывает.
-        shared.next = Some((title, if text.is_empty() { " ".to_owned() } else { text }));
+        shared.next = Some((
+            title,
+            if text.is_empty() {
+                " ".to_owned()
+            } else {
+                text
+            },
+        ));
         if shared.window != 0 {
             // SAFETY: окно существует до закрытия программы.
             unsafe { PostMessageW(shared.window as *mut c_void, SHOW, 0, 0) };
         }
     }
 
-    unsafe extern "system" fn procedure(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize {
+    unsafe extern "system" fn procedure(
+        window: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
         match message {
             SHOW => {
                 let Some(mut shared) = shared() else { return 0 };
-                let Some((title, text)) = shared.next.take() else { return 0 };
+                let Some((title, text)) = shared.next.take() else {
+                    return 0;
+                };
                 let data = data(shared.window, shared.icon, &title, &text);
                 let action = if shared.visible { MODIFY } else { ADD };
                 shared.visible = Shell_NotifyIconW(action, &data) != 0;
@@ -275,7 +336,10 @@ mod windows {
         #[ignore]
         fn real_notice_is_accepted_by_windows() {
             start(|| println!("нажато"));
-            show("Новый ответ: проверка".to_owned(), "Так выглядят уведомления Polygram".to_owned());
+            show(
+                "Новый ответ: проверка".to_owned(),
+                "Так выглядят уведомления Polygram".to_owned(),
+            );
             std::thread::sleep(std::time::Duration::from_secs(4));
             let shared = shared().unwrap();
             assert!(shared.visible, "значок не принят");

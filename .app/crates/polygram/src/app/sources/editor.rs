@@ -37,10 +37,16 @@ impl SourceDraft {
     }
 
     pub fn from_source(source: &SourceConfig) -> Self {
-        let channel = ["forHandle=", "&id="].iter().find_map(|key| source.url.split_once(key)).map(|(_, name)| name);
+        let channel = ["forHandle=", "&id="]
+            .iter()
+            .find_map(|key| source.url.split_once(key))
+            .map(|(_, name)| name);
         Self {
             is_new: false,
-            channel: channel.and_then(|name| name.split('&').next()).unwrap_or_default().to_owned(),
+            channel: channel
+                .and_then(|name| name.split('&').next())
+                .unwrap_or_default()
+                .to_owned(),
             ..Self::new(source.clone())
         }
     }

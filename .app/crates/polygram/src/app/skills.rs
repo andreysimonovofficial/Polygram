@@ -23,15 +23,32 @@ fn is_skill(note: &Note) -> bool {
 
 /// Первый абзац навыка говорит, когда он нужен.
 pub(crate) fn about(note: &Note) -> String {
-    let words = note.text.lines().map(str::trim).skip_while(|line| line.is_empty() || line.starts_with('#')).take_while(|line| !line.is_empty());
-    words.collect::<Vec<_>>().join(" ").chars().take(ABOUT).collect()
+    let words = note
+        .text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| line.is_empty() || line.starts_with('#'))
+        .take_while(|line| !line.is_empty());
+    words
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(ABOUT)
+        .collect()
 }
 
 impl PolygramApp {
     /// Вся библиотека по алфавиту: номер, название, описание.
     pub(crate) fn skills(&self) -> Vec<(String, String, String)> {
-        let notes = self.sidebar.notes.items().iter().filter(|(_, note)| is_skill(note));
-        let mut skills: Vec<_> = notes.map(|(id, note)| (id.clone(), note.name(), about(note))).collect();
+        let notes = self
+            .sidebar
+            .notes
+            .items()
+            .iter()
+            .filter(|(_, note)| is_skill(note));
+        let mut skills: Vec<_> = notes
+            .map(|(id, note)| (id.clone(), note.name(), about(note)))
+            .collect();
         skills.sort_by_key(|(_, name, _)| name.to_lowercase());
         skills
     }
@@ -39,13 +56,22 @@ impl PolygramApp {
     /// Навыки, подключённые к узлу. Удалённый из библиотеки пропадает сам.
     pub(crate) fn skills_of(&self, node: &str) -> Vec<String> {
         let notes = &self.sidebar.notes;
-        self.sidebar.node_config(node).skills.into_iter().filter(|id| notes.get(id).is_some_and(is_skill)).collect()
+        self.sidebar
+            .node_config(node)
+            .skills
+            .into_iter()
+            .filter(|id| notes.get(id).is_some_and(is_skill))
+            .collect()
     }
 
     /// Названия и описания для правил агента и Поли.
     pub(crate) fn skill_lines(&self, node: &str) -> String {
         let own = self.skills_of(node);
-        let lines = self.skills().into_iter().filter(|(id, ..)| own.contains(id)).map(|(id, name, about)| format!("- {name} (note_id {id}): {about}"));
+        let lines = self
+            .skills()
+            .into_iter()
+            .filter(|(id, ..)| own.contains(id))
+            .map(|(id, name, about)| format!("- {name} (note_id {id}): {about}"));
         let lines: Vec<_> = lines.collect();
         if lines.is_empty() {
             return String::new();
@@ -54,17 +80,40 @@ impl PolygramApp {
     }
 
     /// Агент или Поли оформляет то, что сработало. Навык сразу подключён к своему узлу.
-    pub(crate) fn save_skill(&mut self, node: &str, params: &JsonValue) -> Result<JsonValue, String> {
-        let text = |name: &str| params.get(name).and_then(JsonValue::as_str).unwrap_or_default().trim().to_owned();
-        let (name, about, steps) = (text("name"), text("description").replace('\n', " "), tidy_note(&text("instructions")));
+    pub(crate) fn save_skill(
+        &mut self,
+        node: &str,
+        params: &JsonValue,
+    ) -> Result<JsonValue, String> {
+        let text = |name: &str| {
+            params
+                .get(name)
+                .and_then(JsonValue::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        let (name, about, steps) = (
+            text("name"),
+            text("description").replace('\n', " "),
+            tidy_note(&text("instructions")),
+        );
         if name.is_empty() || about.is_empty() || steps.is_empty() {
-            return Err("Нужны name, description (когда навык пригодится) и instructions (шаги).".to_owned());
+            return Err(
+                "Нужны name, description (когда навык пригодится) и instructions (шаги)."
+                    .to_owned(),
+            );
         }
         if about.chars().count() > ABOUT || steps.chars().count() > TEXT {
-            return Err(format!("Описание короче {ABOUT} знаков, инструкция короче {TEXT}."));
+            return Err(format!(
+                "Описание короче {ABOUT} знаков, инструкция короче {TEXT}."
+            ));
         }
         let whole = format!("{about}\n\n{steps}");
-        let same = self.skills().into_iter().find(|(_, known, _)| known.to_lowercase() == name.to_lowercase());
+        let same = self
+            .skills()
+            .into_iter()
+            .find(|(_, known, _)| known.to_lowercase() == name.to_lowercase());
         let mut config = self.sidebar.node_config(node);
         let (id, created) = match same {
             Some((id, ..)) if config.skills.contains(&id) => {
@@ -82,7 +131,9 @@ impl PolygramApp {
             }
         };
         persistence::save_now_result(self)?;
-        Ok(json!({ "note_id": id, "created": created, "message": "Навык сохранён и подключён к этому узлу. Скажи человеку о нём одной фразой." }))
+        Ok(
+            json!({ "note_id": id, "created": created, "message": "Навык сохранён и подключён к этому узлу. Скажи человеку о нём одной фразой." }),
+        )
     }
 }
 
@@ -101,31 +152,58 @@ fn parse_file(text: &str) -> Option<(String, String, String)> {
             continue;
         }
         let (key, value) = line.split_once(':').unwrap_or((line, ""));
-        now = ["name", "description"].iter().position(|known| *known == key.trim());
+        now = ["name", "description"]
+            .iter()
+            .position(|known| *known == key.trim());
         if let Some(index) = now {
             let value = value.trim();
-            fields[index] = if [">", "|", ">-", "|-"].contains(&value) { String::new() } else { value.trim_matches(['"', '\'']).to_owned() };
+            fields[index] = if [">", "|", ">-", "|-"].contains(&value) {
+                String::new()
+            } else {
+                value.trim_matches(['"', '\'']).to_owned()
+            };
         }
     }
     let [name, about] = fields;
-    let body = body.split_once('\n').map_or("", |(_, body)| body).trim().to_owned();
+    let body = body
+        .split_once('\n')
+        .map_or("", |(_, body)| body)
+        .trim()
+        .to_owned();
     (!name.is_empty() && !about.is_empty() && !body.is_empty()).then_some((name, about, body))
 }
 
 impl PolygramApp {
     /// Готовый навык из файла SKILL.md.
     pub(crate) fn import_skill(&mut self, path: &std::path::Path) -> Result<String, String> {
-        let text = std::fs::read_to_string(path).map_err(|_| "Файл не прочитан: нужен текст SKILL.md.".to_owned())?;
+        let text = std::fs::read_to_string(path)
+            .map_err(|_| "Файл не прочитан: нужен текст SKILL.md.".to_owned())?;
         let (name, about, body) = parse_file(&text).ok_or("Это не навык: в начале файла нужны строки name и description между «---», а после них инструкция.")?;
-        let folder = path.parent().filter(|_| path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md")));
-        let more = folder.and_then(|folder| std::fs::read_dir(folder).ok()).is_some_and(|files| files.flatten().count() > 1);
+        let folder = path.parent().filter(|_| {
+            path.file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
+        });
+        let more = folder
+            .and_then(|folder| std::fs::read_dir(folder).ok())
+            .is_some_and(|files| files.flatten().count() > 1);
         if more {
             return Err("У этого навыка есть свои файлы и программы. Добавьте его в Claude: claude.ai, «Настройки», «Навыки», и он появится в этом списке.".to_owned());
         }
-        if self.skills().iter().any(|(_, known, _)| known.to_lowercase() == name.to_lowercase()) {
+        if self
+            .skills()
+            .iter()
+            .any(|(_, known, _)| known.to_lowercase() == name.to_lowercase())
+        {
             return Err(format!("Навык «{name}» уже есть."));
         }
-        let id = self.sidebar.notes.add(USER_ROOT_ID, &name, &format!("{}\n\n{body}", about.chars().take(ABOUT).collect::<String>()));
+        let id = self.sidebar.notes.add(
+            USER_ROOT_ID,
+            &name,
+            &format!(
+                "{}\n\n{body}",
+                about.chars().take(ABOUT).collect::<String>()
+            ),
+        );
         self.sidebar.notes.put_in_folder(&id, FOLDER);
         persistence::save_now_result(self)?;
         Ok(id)
@@ -142,7 +220,14 @@ mod tests {
     #[test]
     fn a_ready_skill_is_read_from_its_file() {
         let text = "---\r\nname: brand-voice\r\ndescription: >\r\n  Когда пишешь\r\n  от имени бренда\r\nlicense: MIT\r\n---\r\n\r\n# Голос\r\n1. Коротко\r\n";
-        assert_eq!(parse_file(text), Some(("brand-voice".to_owned(), "Когда пишешь от имени бренда".to_owned(), "# Голос\n1. Коротко".to_owned())));
+        assert_eq!(
+            parse_file(text),
+            Some((
+                "brand-voice".to_owned(),
+                "Когда пишешь от имени бренда".to_owned(),
+                "# Голос\n1. Коротко".to_owned()
+            ))
+        );
         assert!(parse_file("# Просто текст").is_none());
     }
 
@@ -153,22 +238,60 @@ mod tests {
             execute(&mut app, "create_object", json!({ "id": id, "kind": "process", "name": id, "icon": "folder", "description": "Дело" })).unwrap();
         }
         let save = |app: &mut PolygramApp, node: &str, steps: &str| {
-            execute(app, "save_skill", json!({ "agent_node": node, "name": "Пост с фото", "description": "Когда нужен пост с фото", "instructions": steps }))
+            execute(
+                app,
+                "save_skill",
+                json!({ "agent_node": node, "name": "Пост с фото", "description": "Когда нужен пост с фото", "instructions": steps }),
+            )
         };
-        let id = save(&mut app, "a", "1. Найти фото").unwrap()["note_id"].as_str().unwrap().to_owned();
+        let id = save(&mut app, "a", "1. Найти фото").unwrap()["note_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let lines = app.skill_lines("a");
-        assert!(lines.contains("Когда нужен пост с фото") && !lines.contains("Найти фото"), "текст открывают по задаче");
+        assert!(
+            lines.contains("Когда нужен пост с фото") && !lines.contains("Найти фото"),
+            "текст открывают по задаче"
+        );
         assert!(app.skill_lines("b").is_empty() && app.skill_lines(AGENT_ROOT_ID).is_empty());
 
-        let read = |app: &mut PolygramApp, node: &str| execute(app, "read_note", json!({ "agent_node": node, "note_id": id }));
-        assert!(read(&mut app, "a").unwrap()["text"].as_str().unwrap().contains("Найти фото"));
+        let read = |app: &mut PolygramApp, node: &str| {
+            execute(
+                app,
+                "read_note",
+                json!({ "agent_node": node, "note_id": id }),
+            )
+        };
+        assert!(read(&mut app, "a").unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("Найти фото"));
         assert!(read(&mut app, "b").is_err(), "неподключённый навык закрыт");
-        assert!(execute(&mut app, "write_note", json!({ "agent_node": "a", "note_id": id, "text": "x" })).is_err());
+        assert!(execute(
+            &mut app,
+            "write_note",
+            json!({ "agent_node": "a", "note_id": id, "text": "x" })
+        )
+        .is_err());
 
-        assert_eq!(save(&mut app, "a", "1. Снять самим").unwrap()["created"], false);
+        assert_eq!(
+            save(&mut app, "a", "1. Снять самим").unwrap()["created"],
+            false
+        );
         assert_eq!(app.skills().len(), 1);
-        assert!(save(&mut app, "b", "1. Своё").is_err(), "чужой навык не переписать");
-        assert!(execute(&mut app, "save_skill", json!({ "name": "x", "description": "x", "instructions": "x" })).is_err(), "без узла навык некому подключить");
+        assert!(
+            save(&mut app, "b", "1. Своё").is_err(),
+            "чужой навык не переписать"
+        );
+        assert!(
+            execute(
+                &mut app,
+                "save_skill",
+                json!({ "name": "x", "description": "x", "instructions": "x" })
+            )
+            .is_err(),
+            "без узла навык некому подключить"
+        );
         assert!(save(&mut app, AGENT_ROOT_ID, "1. x").is_err());
 
         app.sidebar.notes.remove(&id);

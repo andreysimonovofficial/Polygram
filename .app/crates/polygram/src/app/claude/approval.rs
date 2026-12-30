@@ -60,31 +60,54 @@ impl Approval {
 
 impl Step {
     pub(super) fn from_json(value: &JsonValue) -> Option<Self> {
-        serde_json::from_value::<Self>(value.clone()).ok().filter(|step| !step.id.is_empty())
+        serde_json::from_value::<Self>(value.clone())
+            .ok()
+            .filter(|step| !step.id.is_empty())
     }
 
     fn rule(&self) -> Option<String> {
-        similar::rule(&self.name, self.input["command"].as_str().unwrap_or_default())
+        similar::rule(
+            &self.name,
+            self.input["command"].as_str().unwrap_or_default(),
+        )
     }
 
     /// Что это за шаг и его точное содержание.
     fn explain(&self) -> (String, String) {
-        let field = |name: &str| self.input[name].as_str().unwrap_or_default().trim().to_owned();
+        let field = |name: &str| {
+            self.input[name]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
         let command = field("command");
         if !command.is_empty() {
             let title = match command.to_lowercase() {
-                folded if folded.contains("git") && folded.contains("push") => "Отправить изменения в общий репозиторий.",
+                folded if folded.contains("git") && folded.contains("push") => {
+                    "Отправить изменения в общий репозиторий."
+                }
                 folded if folded.contains("release") => "Выпустить версию.",
-                folded if folded.contains("publish") || folded.contains("deploy") => "Опубликовать в интернете.",
+                folded if folded.contains("publish") || folded.contains("deploy") => {
+                    "Опубликовать в интернете."
+                }
                 _ => "Выполнить команду.",
             };
             (title.to_owned(), command)
         } else {
             let mut parts = self.name.trim_start_matches("mcp__").splitn(2, "__");
-            let service = parts.next().unwrap_or_default().trim_start_matches("claude_ai_").replace('_', " ");
+            let service = parts
+                .next()
+                .unwrap_or_default()
+                .trim_start_matches("claude_ai_")
+                .replace('_', " ");
             let action = parts.next().unwrap_or_default();
             // Подключения аккаунта могут называться длинным номером: человеку он ничего не говорит.
-            let place = if service.len() > 30 { String::new() } else { format!(" в {service}") };
+            let place = if service.len() > 30 {
+                String::new()
+            } else {
+                format!(" в {service}")
+            };
             let title = if self.name.starts_with("mcp__claude-in-chrome__") {
                 "Нажать, ввести или выполнить действие на странице в Chrome.".to_owned()
             } else if action.contains("post") && action.contains("create") {
@@ -96,7 +119,10 @@ impl Step {
             } else {
                 format!("Выполнить действие{place}: {}.", action.replace('_', " "))
             };
-            (title, serde_json::to_string_pretty(&self.input).unwrap_or_default())
+            (
+                title,
+                serde_json::to_string_pretty(&self.input).unwrap_or_default(),
+            )
         }
     }
 
@@ -129,20 +155,39 @@ impl PolygramApp {
             },
         };
         // Работе, начатой снаружи, постоянных разрешений не дают.
-        let outside = self.sidebar.session(target_id, session_id).is_some_and(|session| session.outside);
+        let outside = self
+            .sidebar
+            .session(target_id, session_id)
+            .is_some_and(|session| session.outside);
         let rule = step.rule().filter(|_| !outside).unwrap_or_default();
         let mut actions = vec![button("Разрешить", true, Grant::Once)];
         if !rule.is_empty() {
-            actions.push(button(&format!("Разрешать подобное: {}", similar::title(&rule)), true, Grant::Similar));
+            actions.push(button(
+                &format!("Разрешать подобное: {}", similar::title(&rule)),
+                true,
+                Grant::Similar,
+            ));
         }
         if !outside {
             actions.push(button("Разрешать всё", true, Grant::All));
         }
         actions.push(button("Отклонить", false, Grant::Once));
         let widgets = vec![ChatWidget::Actions { actions }];
-        let approval = Approval { step: step.id.clone(), rule, what: step.explain().0, request: Request { decision: None, again: false, started: false, ..request.clone() } };
-        self.sidebar.set_approval(target_id, session_id, Some(approval));
-        self.sidebar.close_cycle(target_id, session_id, &request.request_id);
+        let approval = Approval {
+            step: step.id.clone(),
+            rule,
+            what: step.explain().0,
+            request: Request {
+                decision: None,
+                again: false,
+                started: false,
+                ..request.clone()
+            },
+        };
+        self.sidebar
+            .set_approval(target_id, session_id, Some(approval));
+        self.sidebar
+            .close_cycle(target_id, session_id, &request.request_id);
         self.sidebar.complete_session(
             target_id,
             session_id,
@@ -155,8 +200,18 @@ impl PolygramApp {
     }
 
     /// Кнопка под вопросом. Старая кнопка второй раз ничего не разрешает.
-    pub(crate) fn answer_step(&mut self, target_id: &str, session_id: &str, step: &str, allow: bool, grant: Grant) -> Result<(), String> {
-        let asked = self.sidebar.session(target_id, session_id).and_then(|session| session.approval.as_deref());
+    pub(crate) fn answer_step(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        step: &str,
+        allow: bool,
+        grant: Grant,
+    ) -> Result<(), String> {
+        let asked = self
+            .sidebar
+            .session(target_id, session_id)
+            .and_then(|session| session.approval.as_deref());
         let Some(asked) = asked.filter(|approval| approval.step == step) else {
             return Err("На этот вопрос уже ответили.".to_owned());
         };
@@ -177,12 +232,26 @@ impl PolygramApp {
             }
             _ => {}
         }
-        let decision = Decision { step: step.to_owned(), allow, words: String::new() };
-        let what = self.sidebar.session(target_id, session_id).and_then(|session| session.approval.as_ref()).map(|asked| asked.what.clone()).unwrap_or_default();
+        let decision = Decision {
+            step: step.to_owned(),
+            allow,
+            words: String::new(),
+        };
+        let what = self
+            .sidebar
+            .session(target_id, session_id)
+            .and_then(|session| session.approval.as_ref())
+            .map(|asked| asked.what.clone())
+            .unwrap_or_default();
         if let Some(request) = self.decide(target_id, session_id, decision) {
-            let answer = if allow { "Разрешён шаг" } else { "Отклонён шаг" };
+            let answer = if allow {
+                "Разрешён шаг"
+            } else {
+                "Отклонён шаг"
+            };
             self.note_user(format!("{answer}: {what}"), target_id);
-            self.sidebar.resume_session(target_id, session_id, &request.request_id);
+            self.sidebar
+                .resume_session(target_id, session_id, &request.request_id);
             self.claude.queue.push_front(request);
         }
         Ok(())
@@ -191,12 +260,25 @@ impl PolygramApp {
     /// Забирает остановленную работу вместе с ответом человека.
     fn decide(&mut self, target_id: &str, session_id: &str, decision: Decision) -> Option<Request> {
         let approval = self.sidebar.set_approval(target_id, session_id, None)?;
-        let answer = if decision.allow { "Разрешено" } else { "Отклонено" };
-        self.sidebar.answer_widgets(target_id, &step_event(&approval.step), answer);
+        let answer = if decision.allow {
+            "Разрешено"
+        } else {
+            "Отклонено"
+        };
+        self.sidebar
+            .answer_widgets(target_id, &step_event(&approval.step), answer);
         let link = self.sidebar.node_config(target_id).claude;
-        let outside = self.sidebar.session(target_id, session_id).is_some_and(|session| session.outside);
+        let outside = self
+            .sidebar
+            .session(target_id, session_id)
+            .is_some_and(|session| session.outside);
         let allowed = if outside { Vec::new() } else { link.allowed };
-        Some(Request { decision: Some(decision), allowed, autopilot: link.autopilot && !outside, ..approval.request })
+        Some(Request {
+            decision: Some(decision),
+            allowed,
+            autopilot: link.autopilot && !outside,
+            ..approval.request
+        })
     }
 
     /// Работу остановили: её вопрос снимается с отказом.
@@ -205,9 +287,24 @@ impl PolygramApp {
     }
 
     /// Человек написал словами вместо кнопки: шаг не выполняется, а агент получает его слова.
-    pub(super) fn answer_with_words(&mut self, target_id: &str, session_id: &str, words: &str) -> Option<Decision> {
-        let step = self.sidebar.session(target_id, session_id)?.approval.as_ref()?.step.clone();
-        let decision = Decision { step, allow: false, words: words.to_owned() };
+    pub(super) fn answer_with_words(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        words: &str,
+    ) -> Option<Decision> {
+        let step = self
+            .sidebar
+            .session(target_id, session_id)?
+            .approval
+            .as_ref()?
+            .step
+            .clone();
+        let decision = Decision {
+            step,
+            allow: false,
+            words: words.to_owned(),
+        };
         self.decide(target_id, session_id, decision)?.decision
     }
 }
@@ -220,9 +317,19 @@ pub(super) fn step_event(step: &str) -> String {
 pub(crate) const ASKED: &str = "approval:";
 
 /// Что разрешено агенту и автопилот. Включить его может только человек в этом окне.
-pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str, link: &mut super::ClaudeLink) {
+pub(super) fn render_access(
+    ui: &mut Ui,
+    app: &mut PolygramApp,
+    target_id: &str,
+    link: &mut super::ClaudeLink,
+) {
     let theme = app.canvas.theme;
-    let super::ClaudeLink { access, autopilot, allowed, .. } = link;
+    let super::ClaudeLink {
+        access,
+        autopilot,
+        allowed,
+        ..
+    } = link;
     design::muted(ui, &theme, "Что разрешено");
     let levels = ui.add_enabled_ui(!*autopilot, |ui| {
         for level in ClaudeAccess::ALL {
@@ -261,7 +368,9 @@ pub(super) fn render_access(ui: &mut Ui, app: &mut PolygramApp, target_id: &str,
 
 pub(crate) fn render_autopilot(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
-    let Some(target_id) = app.claude.ask_autopilot.clone() else { return };
+    let Some(target_id) = app.claude.ask_autopilot.clone() else {
+        return;
+    };
     let poly = target_id == crate::app::sidebar::model::AGENT_ROOT_ID;
     let name = app.person_name(&target_id);
     let Some(name) = name else {
@@ -329,7 +438,17 @@ impl PolygramApp {
         let mut config = self.sidebar.node_config(target_id);
         config.claude.autopilot = on;
         self.sidebar.set_node_config(target_id, config);
-        self.note_user(format!("Автопилот {}", if on { "включён" } else { "выключен" }), target_id);
+        self.note_user(
+            format!(
+                "Автопилот {}",
+                if on {
+                    "включён"
+                } else {
+                    "выключен"
+                }
+            ),
+            target_id,
+        );
         if on {
             self.accept_waiting();
         }

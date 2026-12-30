@@ -81,9 +81,13 @@ pub(super) mod tests {
     pub(crate) fn signed(release: &serde_json::Value) -> (Vec<u8>, Vec<u8>) {
         let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
         let payload = release.to_string();
-        let signature = base64::engine::general_purpose::STANDARD.encode(pair.sign(payload.as_bytes()));
+        let signature =
+            base64::engine::general_purpose::STANDARD.encode(pair.sign(payload.as_bytes()));
         let data = serde_json::json!({"payload": payload, "signature": signature});
-        (data.to_string().into_bytes(), pair.public_key().as_ref().to_vec())
+        (
+            data.to_string().into_bytes(),
+            pair.public_key().as_ref().to_vec(),
+        )
     }
 
     fn release() -> serde_json::Value {
@@ -96,7 +100,16 @@ pub(super) mod tests {
         assert!(is_newer("1.0.0", "0.9.9"));
         assert!(!is_newer("0.1.5", "0.1.5"));
         assert!(!is_newer("0.1.4", "0.1.5"));
-        for bad in ["", "1", "1.2", "1.2.3.4", "0.1.5-alpha", "v0.1.5", "1..2", "../1.2.3"] {
+        for bad in [
+            "",
+            "1",
+            "1.2",
+            "1.2.3.4",
+            "0.1.5-alpha",
+            "v0.1.5",
+            "1..2",
+            "../1.2.3",
+        ] {
             assert!(parse_version(bad).is_none(), "{bad}");
         }
     }
@@ -105,7 +118,9 @@ pub(super) mod tests {
     fn signed_release_is_accepted_and_tampered_is_rejected() {
         let (data, key) = signed(&release());
         assert_eq!(verify(&data, &key).unwrap().version, "0.1.6");
-        let tampered = String::from_utf8(data.clone()).unwrap().replace("0.1.6", "9.9.9");
+        let tampered = String::from_utf8(data.clone())
+            .unwrap()
+            .replace("0.1.6", "9.9.9");
         assert!(verify(tampered.as_bytes(), &key).is_err());
         assert!(verify(&data, &public_key().unwrap()).is_err(), "чужой ключ");
         assert!(verify(b"<html>404</html>", &key).is_err());

@@ -44,7 +44,10 @@ impl Vault {
     }
 
     fn set(&self, name: &str, secret: Option<&str>) -> Result<(), String> {
-        secret.map_or_else(|| key_store::remove(name), |secret| key_store::write(name, secret))
+        secret.map_or_else(
+            || key_store::remove(name),
+            |secret| key_store::write(name, secret),
+        )
     }
 
     fn written(&self, name: &str) -> u64 {
@@ -55,7 +58,12 @@ impl Vault {
 #[cfg(test)]
 impl Vault {
     fn read(&self, name: &str) -> Result<Option<String>, String> {
-        Ok(self.memory.lock().unwrap().get(name).map(|(secret, _)| secret.clone()))
+        Ok(self
+            .memory
+            .lock()
+            .unwrap()
+            .get(name)
+            .map(|(secret, _)| secret.clone()))
     }
 
     fn set(&self, name: &str, secret: Option<&str>) -> Result<(), String> {
@@ -69,7 +77,11 @@ impl Vault {
     }
 
     fn written(&self, name: &str) -> u64 {
-        self.memory.lock().unwrap().get(name).map_or(0, |(_, time)| *time)
+        self.memory
+            .lock()
+            .unwrap()
+            .get(name)
+            .map_or(0, |(_, time)| *time)
     }
 }
 
@@ -118,7 +130,10 @@ impl SharedKeys {
 }
 
 fn print(salt: &str, name: &str, secret: &str) -> String {
-    Sha256::digest(format!("{salt}\n{name}\n{secret}").as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(format!("{salt}\n{name}\n{secret}").as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[derive(Debug, PartialEq)]
@@ -129,7 +144,12 @@ enum Step {
 }
 
 /// Меняет ключ та сторона, где его поменяли. Поменяли на обеих — остаётся записанный позже.
-fn step(mine: Option<&str>, theirs: Option<&str>, common: Option<&str>, mine_is_newer: bool) -> Step {
+fn step(
+    mine: Option<&str>,
+    theirs: Option<&str>,
+    common: Option<&str>,
+    mine_is_newer: bool,
+) -> Step {
     if mine == theirs {
         return Step::Same;
     }
@@ -149,26 +169,53 @@ fn unclear() -> Failure {
 
 /// Сверяет ключи с сервером. Сделанное до обрыва связи сохраняется.
 fn exchange(remote: &Remote, vault: &Vault, names: &[String], common: Common) -> Done {
-    let mut done = Done { common, arrived: BTreeMap::new(), failure: None };
-    done.failure = names.chunks(NAMES).find_map(|names| exchange_part(remote, vault, names, &mut done).err());
+    let mut done = Done {
+        common,
+        arrived: BTreeMap::new(),
+        failure: None,
+    };
+    done.failure = names
+        .chunks(NAMES)
+        .find_map(|names| exchange_part(remote, vault, names, &mut done).err());
     done
 }
 
-fn exchange_part(remote: &Remote, vault: &Vault, names: &[String], done: &mut Done) -> Result<(), Failure> {
+fn exchange_part(
+    remote: &Remote,
+    vault: &Vault,
+    names: &[String],
+    done: &mut Done,
+) -> Result<(), Failure> {
     let salt = vault.own(SALT).map_err(Failure::Refused)?;
     let answer = remote.map(json!({ "op": "map_keys", "salt": salt, "names": names }))?;
     let store = answer["store"].as_str().ok_or_else(unclear)?;
     if done.common.salt != salt || done.common.store != store {
-        done.common = Common { salt: salt.clone(), store: store.to_owned(), prints: BTreeMap::new() };
+        done.common = Common {
+            salt: salt.clone(),
+            store: store.to_owned(),
+            prints: BTreeMap::new(),
+        };
     }
-    let own = |name: &str| vault.read(name).map(|secret| secret.map(|secret| print(&salt, name, &secret))).map_err(Failure::Refused);
+    let own = |name: &str| {
+        vault
+            .read(name)
+            .map(|secret| secret.map(|secret| print(&salt, name, &secret)))
+            .map_err(Failure::Refused)
+    };
     let mut wanted: Vec<(String, Option<String>, Option<String>)> = Vec::new();
     for name in names {
         // О незнакомом ему ключе сервер молчит: это не значит, что ключ удалён.
-        let Some(known) = answer["keys"].get(name) else { continue };
+        let Some(known) = answer["keys"].get(name) else {
+            continue;
+        };
         let (mine, theirs) = (own(name)?, known["print"].as_str().map(str::to_owned));
         let newer = vault.written(name) > known["written"].as_u64().unwrap_or_default();
-        match step(mine.as_deref(), theirs.as_deref(), done.common.prints.get(name).map(String::as_str), newer) {
+        match step(
+            mine.as_deref(),
+            theirs.as_deref(),
+            done.common.prints.get(name).map(String::as_str),
+            newer,
+        ) {
             Step::Same => remember(&mut done.common, name, mine),
             Step::Take => wanted.push((name.clone(), mine, theirs)),
             Step::Give => {
@@ -182,8 +229,16 @@ fn exchange_part(remote: &Remote, vault: &Vault, names: &[String], done: &mut Do
         }
     }
     for part in wanted.chunks(SECRETS) {
-        let asked: Vec<&String> = part.iter().filter(|(_, _, theirs)| theirs.is_some()).map(|(name, ..)| name).collect();
-        let secrets = if asked.is_empty() { Value::Null } else { remote.map(json!({ "op": "map_keys_get", "names": asked }))?["secrets"].clone() };
+        let asked: Vec<&String> = part
+            .iter()
+            .filter(|(_, _, theirs)| theirs.is_some())
+            .map(|(name, ..)| name)
+            .collect();
+        let secrets = if asked.is_empty() {
+            Value::Null
+        } else {
+            remote.map(json!({ "op": "map_keys_get", "names": asked }))?["secrets"].clone()
+        };
         for (name, mine, theirs) in part {
             let secret = secrets.get(name).and_then(Value::as_str);
             let came = secret.map(|secret| print(&salt, name, secret));
@@ -210,9 +265,20 @@ impl PolygramApp {
     /// Ключи, которыми обмениваются компьютеры. Ключи самой связи и доступ агентов у каждого свои.
     fn shared_key_names(&self) -> BTreeSet<String> {
         let registry = self.sources.registry();
-        let used = registry.sources().iter().map(|source| &source.auth_secret_ref);
-        let references = registry.keys().iter().map(|key| &key.id).chain(used).filter(|reference| !reference.is_empty());
-        references.map(|reference| key_store::source_name(reference)).chain([GEMINI, LITELLM, CLAUDE].map(str::to_owned)).collect()
+        let used = registry
+            .sources()
+            .iter()
+            .map(|source| &source.auth_secret_ref);
+        let references = registry
+            .keys()
+            .iter()
+            .map(|key| &key.id)
+            .chain(used)
+            .filter(|reference| !reference.is_empty());
+        references
+            .map(|reference| key_store::source_name(reference))
+            .chain([GEMINI, LITELLM, CLAUDE].map(str::to_owned))
+            .collect()
     }
 
     pub(crate) fn tick_shared_keys(&mut self, ctx: &egui::Context) {
@@ -242,7 +308,9 @@ impl PolygramApp {
         let names: Vec<String> = names.into_iter().collect();
         let keys = &mut self.claude.links.keys;
         keys.next = Some(Instant::now() + if names.len() > MANY { RARE } else { CHECK });
-        keys.work = Some(background(move || exchange(&remote, &vault, &names, common)));
+        keys.work = Some(background(move || {
+            exchange(&remote, &vault, &names, common)
+        }));
     }
 
     fn accept_keys(&mut self, done: Done) {
@@ -278,14 +346,19 @@ impl PolygramApp {
         let shared = self.shared_key_names();
         let salt = command["salt"].as_str().unwrap_or_default();
         let names = || -> Result<Vec<String>, String> {
-            serde_json::from_value(command["names"].clone()).map_err(|_| "Неверный список ключей.".to_owned())
+            serde_json::from_value(command["names"].clone())
+                .map_err(|_| "Неверный список ключей.".to_owned())
         };
         match command["op"].as_str() {
             Some("map_keys") => {
                 let mut keys = serde_json::Map::new();
                 for name in names()? {
                     // Удалённое подключение сервер уже не называет, но ключ ещё может лежать у него.
-                    let secret = if allowed(&name) { vault.read(&name)? } else { None };
+                    let secret = if allowed(&name) {
+                        vault.read(&name)?
+                    } else {
+                        None
+                    };
                     if secret.is_none() && !shared.contains(&name) {
                         continue;
                     }
@@ -297,7 +370,11 @@ impl PolygramApp {
             }
             Some("map_keys_get") => {
                 let mut secrets = serde_json::Map::new();
-                for name in names()?.into_iter().take(SECRETS).filter(|name| allowed(name)) {
+                for name in names()?
+                    .into_iter()
+                    .take(SECRETS)
+                    .filter(|name| allowed(name))
+                {
                     if let Some(secret) = vault.read(&name)? {
                         secrets.insert(name, json!(secret));
                     }
@@ -305,7 +382,10 @@ impl PolygramApp {
                 Ok(json!({ "secrets": secrets }))
             }
             _ => {
-                let name = command["name"].as_str().filter(|name| allowed(name)).ok_or("Такие ключи между компьютерами не передаются.")?;
+                let name = command["name"]
+                    .as_str()
+                    .filter(|name| allowed(name))
+                    .ok_or("Такие ключи между компьютерами не передаются.")?;
                 let now = vault.read(name)?.map(|secret| print(salt, name, &secret));
                 if now.as_deref() != command["expected"].as_str() {
                     return Ok(json!({ "stale": true }));
@@ -321,14 +401,20 @@ impl PolygramApp {
 
 /// Ключи связи устройств и доступ агентов к карте никогда не покидают компьютер.
 fn allowed(name: &str) -> bool {
-    [GEMINI, LITELLM, CLAUDE].contains(&name) || name.strip_prefix(&key_store::source_name("")).is_some_and(|reference| !reference.is_empty())
+    [GEMINI, LITELLM, CLAUDE].contains(&name)
+        || name
+            .strip_prefix(&key_store::source_name(""))
+            .is_some_and(|reference| !reference.is_empty())
 }
 
 fn load() -> Common {
     if cfg!(test) {
         return Common::default();
     }
-    std::fs::read(FILE).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+    std::fs::read(FILE)
+        .ok()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default()
 }
 
 /// Потерянный файл не страшен: одинаковые ключи снова совпадут, из разных останется записанный позже.
@@ -338,7 +424,10 @@ fn save(common: &Common) {
     }
     let temporary = format!("{FILE}.tmp");
     let saved = serde_json::to_vec(common).map_err(std::io::Error::other);
-    if let Err(error) = saved.and_then(|data| std::fs::write(&temporary, data)).and_then(|()| std::fs::rename(&temporary, FILE)) {
+    if let Err(error) = saved
+        .and_then(|data| std::fs::write(&temporary, data))
+        .and_then(|()| std::fs::rename(&temporary, FILE))
+    {
         eprintln!("Отметка о ключах не сохранена: {error}");
     }
 }
@@ -351,13 +440,37 @@ mod tests {
     fn the_changed_side_wins_and_a_lost_key_is_not_a_deleted_one() {
         let step = |mine, theirs, common, newer| super::step(mine, theirs, common, newer);
         assert_eq!(step(Some("a"), Some("a"), None, false), Step::Same);
-        assert_eq!(step(None, Some("a"), None, true), Step::Take, "новый компьютер");
+        assert_eq!(
+            step(None, Some("a"), None, true),
+            Step::Take,
+            "новый компьютер"
+        );
         assert_eq!(step(Some("a"), None, None, false), Step::Give);
-        assert_eq!(step(Some("b"), Some("a"), Some("a"), false), Step::Give, "заменили здесь");
-        assert_eq!(step(Some("a"), Some("b"), Some("a"), true), Step::Take, "заменили там");
-        assert_eq!(step(None, Some("a"), Some("a"), false), Step::Give, "удалили здесь");
-        assert_eq!(step(Some("a"), None, Some("a"), true), Step::Take, "удалили там");
-        assert_eq!(step(None, Some("b"), Some("a"), true), Step::Take, "замена важнее удаления");
+        assert_eq!(
+            step(Some("b"), Some("a"), Some("a"), false),
+            Step::Give,
+            "заменили здесь"
+        );
+        assert_eq!(
+            step(Some("a"), Some("b"), Some("a"), true),
+            Step::Take,
+            "заменили там"
+        );
+        assert_eq!(
+            step(None, Some("a"), Some("a"), false),
+            Step::Give,
+            "удалили здесь"
+        );
+        assert_eq!(
+            step(Some("a"), None, Some("a"), true),
+            Step::Take,
+            "удалили там"
+        );
+        assert_eq!(
+            step(None, Some("b"), Some("a"), true),
+            Step::Take,
+            "замена важнее удаления"
+        );
         assert_eq!(step(Some("b"), None, Some("a"), false), Step::Give);
         assert_eq!(step(Some("b"), Some("c"), Some("a"), true), Step::Give);
         assert_eq!(step(Some("b"), Some("c"), None, false), Step::Take);
@@ -366,7 +479,15 @@ mod tests {
     #[test]
     fn only_keys_of_models_and_services_leave_the_computer() {
         assert!(allowed(GEMINI) && allowed("SOURCE_SECRET:youtube"));
-        for own in ["DEVICE_TO_s", "DEVICE_FROM_a", "AGENT_ACCESS_KEY", "SOURCE_SECRET:", SALT, STORE, ""] {
+        for own in [
+            "DEVICE_TO_s",
+            "DEVICE_FROM_a",
+            "AGENT_ACCESS_KEY",
+            "SOURCE_SECRET:",
+            SALT,
+            STORE,
+            "",
+        ] {
             assert!(!allowed(own), "{own}");
         }
     }

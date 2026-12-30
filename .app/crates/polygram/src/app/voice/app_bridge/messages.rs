@@ -43,7 +43,11 @@ impl PolygramApp {
                 spec.history.clone_from(history);
                 spec.system_instruction.clone_from(system_instruction);
                 spec.node_state.clone_from(node_state);
-                spec.poly_memory = if spec.target_id == AGENT_ROOT_ID { memory.clone() } else { String::new() };
+                spec.poly_memory = if spec.target_id == AGENT_ROOT_ID {
+                    memory.clone()
+                } else {
+                    String::new()
+                };
                 spec.poly_description = if spec.target_id == AGENT_ROOT_ID {
                     self.sidebar.poly_description.clone()
                 } else {
@@ -189,7 +193,9 @@ impl PolygramApp {
         if target.id != target_id {
             return Ok(false);
         }
-        if self.sidebar.node_entity(target_id) == NodeEntityKind::Department && target_id != AGENT_ROOT_ID {
+        if self.sidebar.node_entity(target_id) == NodeEntityKind::Department
+            && target_id != AGENT_ROOT_ID
+        {
             return self.hand_to_department(target_id, hop);
         }
         let Some(incoming) = self
@@ -210,10 +216,21 @@ impl PolygramApp {
         let request_id = unique_id("poly_text");
         let session_id = incoming.session_id.clone().unwrap_or_default();
         self.sidebar.bind_cycle(target_id, &session_id, &request_id);
-        if self.sidebar.node_config(target_id).claude.enabled && !self.answers_fast_in_call(target_id, &session_id) {
-            let from_user = incoming.source_id.is_none() || self.person_wrote_to_process(target_id, &session_id);
+        if self.sidebar.node_config(target_id).claude.enabled
+            && !self.answers_fast_in_call(target_id, &session_id)
+        {
+            let from_user = incoming.source_id.is_none()
+                || self.person_wrote_to_process(target_id, &session_id);
             let event_id = incoming.event_id.clone().unwrap_or_default();
-            let started = self.submit_claude(&target, &request_id, &session_id, &event_id, text, from_user, hop);
+            let started = self.submit_claude(
+                &target,
+                &request_id,
+                &session_id,
+                &event_id,
+                text,
+                from_user,
+                hop,
+            );
             return self.reply_started(target_id, &session_id, &request_id, started);
         }
         let config = if target.kind == SidebarTargetKind::Poly {
@@ -246,7 +263,11 @@ impl PolygramApp {
             },
             trigger_event_id: incoming.event_id.clone(),
             hop,
-            poly_memory: if target.kind == SidebarTargetKind::Poly { self.poly_memory() } else { String::new() },
+            poly_memory: if target.kind == SidebarTargetKind::Poly {
+                self.poly_memory()
+            } else {
+                String::new()
+            },
         };
         let started = self.voice.start_text_request(spec);
         self.reply_started(target_id, &session_id, &request_id, started)
@@ -263,8 +284,7 @@ impl PolygramApp {
         match started {
             Ok(()) => Ok(true),
             Err(error) => {
-                self.sidebar
-                    .close_cycle(target_id, session_id, request_id);
+                self.sidebar.close_cycle(target_id, session_id, request_id);
                 self.sidebar.complete_session(
                     target_id,
                     session_id,
@@ -305,7 +325,11 @@ impl PolygramApp {
     }
 
     /// Разговор до текущего сообщения; само сообщение передаётся отдельно.
-    pub(in super::super) fn node_text_history(&self, target_id: &str, skip_last: bool) -> Vec<TextHistoryMessage> {
+    pub(in super::super) fn node_text_history(
+        &self,
+        target_id: &str,
+        skip_last: bool,
+    ) -> Vec<TextHistoryMessage> {
         let messages = self
             .sidebar
             .chats
@@ -315,18 +339,32 @@ impl PolygramApp {
             .last()
             .and_then(|message| message.session_id.as_deref());
         let length = messages.len().saturating_sub(usize::from(skip_last));
-        history_messages(self.conversation(target_id, session_id, messages[..length].iter().collect()))
+        history_messages(self.conversation(
+            target_id,
+            session_id,
+            messages[..length].iter().collect(),
+        ))
     }
 
     /// Последние файлы, которые человек сам приложил в этом разговоре: о них спрашивают и дальше.
     /// Файл, названный агентом, сюда не попадает.
     pub(in super::super) fn files_of_talk(&self, target_id: &str) -> Vec<String> {
-        let messages = self.sidebar.chats.get(target_id).map_or(&[][..], Vec::as_slice);
-        let session = messages.last().and_then(|message| message.session_id.as_ref());
+        let messages = self
+            .sidebar
+            .chats
+            .get(target_id)
+            .map_or(&[][..], Vec::as_slice);
+        let session = messages
+            .last()
+            .and_then(|message| message.session_id.as_ref());
         let asked = messages
             .iter()
             .rev()
-            .filter(|message| message.session_id.as_ref() == session && message.role == MessageRole::User && message.source_id.is_none())
+            .filter(|message| {
+                message.session_id.as_ref() == session
+                    && message.role == MessageRole::User
+                    && message.source_id.is_none()
+            })
             .take(LAST_ASKED);
         let mut files = Vec::new();
         for widget in asked.flat_map(|message| &message.widgets) {
@@ -345,7 +383,11 @@ impl PolygramApp {
         let Some(paths) = rfd::FileDialog::new().pick_files() else {
             return;
         };
-        self.sidebar.pending_attachments.extend(paths.iter().map(|path| crate::app::chat_actions::attachment(path)));
+        self.sidebar.pending_attachments.extend(
+            paths
+                .iter()
+                .map(|path| crate::app::chat_actions::attachment(path)),
+        );
     }
 }
 

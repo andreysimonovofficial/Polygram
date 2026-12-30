@@ -25,7 +25,10 @@ impl Brief {
             let text = params[name].as_str()?.trim().trim_start_matches('#').trim();
             (!text.is_empty()).then(|| text.to_owned())
         };
-        Some(Self { node: text("object_id"), query: text("query") })
+        Some(Self {
+            node: text("object_id"),
+            query: text("query"),
+        })
     }
 
     pub(super) fn answer(&self, mut map: JsonValue) -> Result<JsonValue, String> {
@@ -34,36 +37,73 @@ impl Brief {
         let chosen: Vec<&JsonValue> = match &self.node {
             Some(node) => {
                 if !objects.iter().any(|object| object["id"] == node.as_str()) {
-                    return Err(format!("Узла #{node} здесь нет. Найди его через get_workspace с query."));
+                    return Err(format!(
+                        "Узла #{node} здесь нет. Найди его через get_workspace с query."
+                    ));
                 }
-                objects.iter().filter(|object| within(&objects, object, node)).collect()
+                objects
+                    .iter()
+                    .filter(|object| within(&objects, object, node))
+                    .collect()
             }
             None => objects.iter().collect(),
         };
-        let chosen: Vec<&JsonValue> = chosen.into_iter().filter(|object| self.query.as_ref().is_none_or(|query| matches(object, query))).collect();
+        let chosen: Vec<&JsonValue> = chosen
+            .into_iter()
+            .filter(|object| {
+                self.query
+                    .as_ref()
+                    .is_none_or(|query| matches(object, query))
+            })
+            .collect();
 
         // Сначала подробно всё выбранное, затем узел с прямыми детьми, затем только он сам.
         let every: BTreeSet<&str> = chosen.iter().map(|object| id(object)).collect();
         let mut levels = vec![every.clone()];
         if let Some(node) = self.node.as_deref().filter(|node| every.contains(node)) {
-            let children = chosen.iter().filter(|object| object["parent_id"] == node).map(|object| id(object));
+            let children = chosen
+                .iter()
+                .filter(|object| object["parent_id"] == node)
+                .map(|object| id(object));
             levels.push(children.chain([node]).collect());
             levels.push(BTreeSet::from([node]));
         }
         let size = |level: &BTreeSet<&str>| -> usize {
             let full = chosen.iter().filter(|object| level.contains(id(object)));
-            full.map(|object| compact((*object).clone()).to_string().chars().count()).sum()
+            full.map(|object| compact((*object).clone()).to_string().chars().count())
+                .sum()
         };
         // Спрошенный узел подробен всегда, даже если он один больше предела.
         let last = if levels.len() > 1 { levels.pop() } else { None };
-        let detailed = levels.into_iter().find(|level| size(level) <= WHOLE).or(last).unwrap_or_default();
+        let detailed = levels
+            .into_iter()
+            .find(|level| size(level) <= WHOLE)
+            .or(last)
+            .unwrap_or_default();
 
-        let shown = chosen.iter().map(|object| if detailed.contains(id(object)) { compact((*object).clone()) } else { line(object, &objects, &map) }).collect();
+        let shown = chosen
+            .iter()
+            .map(|object| {
+                if detailed.contains(id(object)) {
+                    compact((*object).clone())
+                } else {
+                    line(object, &objects, &map)
+                }
+            })
+            .collect();
         let list = |value: &JsonValue| value.as_array().cloned().unwrap_or_default();
         let edges = list(&map["edges"]).into_iter().filter(|edge| {
-            [&edge["from_object"], &edge["to_object"]].iter().any(|end| end.as_str().is_some_and(|end| detailed.contains(end)))
+            [&edge["from_object"], &edge["to_object"]]
+                .iter()
+                .any(|end| end.as_str().is_some_and(|end| detailed.contains(end)))
         });
-        let works = list(&map["execution"]["processes"]).into_iter().filter(|work| work["process_id"].as_str().is_some_and(|id| detailed.contains(id)));
+        let works = list(&map["execution"]["processes"])
+            .into_iter()
+            .filter(|work| {
+                work["process_id"]
+                    .as_str()
+                    .is_some_and(|id| detailed.contains(id))
+            });
         let mut result = json!({
             "rev": map["rev"],
             "objects": JsonValue::Array(shown),
@@ -74,10 +114,13 @@ impl Brief {
             result["note"] = json!("Узлы с «brief» показаны кратко. Подробно: get_workspace с object_id узла или с query.");
         }
         if chosen.is_empty() && !whole {
-            result["note"] = json!("Ничего не найдено. Попробуй другое слово или прочитай обзор без query.");
+            result["note"] =
+                json!("Ничего не найдено. Попробуй другое слово или прочитай обзор без query.");
         }
         if whole {
-            let sources = list(&map["sources"]).into_iter().filter(|source| source["deleted"] != true);
+            let sources = list(&map["sources"])
+                .into_iter()
+                .filter(|source| source["deleted"] != true);
             result["sources"] = sources.map(|source| json!({ "id": source["id"], "name": source["name"], "last_error": source["last_error"] })).collect();
             result["node_models"] = map["node_models"].take();
         }
@@ -95,7 +138,9 @@ fn id(object: &JsonValue) -> &str {
 }
 
 fn entries(object: &JsonValue) -> impl Iterator<Item = &JsonValue> {
-    ["requests", "results"].into_iter().flat_map(|side| object[side].as_array().into_iter().flatten())
+    ["requests", "results"]
+        .into_iter()
+        .flat_map(|side| object[side].as_array().into_iter().flatten())
 }
 
 fn within(objects: &[JsonValue], object: &JsonValue, node: &str) -> bool {
@@ -105,24 +150,43 @@ fn within(objects: &[JsonValue], object: &JsonValue, node: &str) -> bool {
         if id(object) == node {
             return true;
         }
-        at = object["parent_id"].as_str().and_then(|parent| objects.iter().find(|object| id(object) == parent));
+        at = object["parent_id"]
+            .as_str()
+            .and_then(|parent| objects.iter().find(|object| id(object) == parent));
     }
     false
 }
 
 /// Все слова запроса есть в номере, названии, описании узла или в его показателях.
 fn matches(object: &JsonValue, query: &str) -> bool {
-    let fields = [object].into_iter().chain(entries(object)).flat_map(|item| ["id", "name", "description"].map(|name| item[name].as_str().unwrap_or_default()));
+    let fields = [object]
+        .into_iter()
+        .chain(entries(object))
+        .flat_map(|item| {
+            ["id", "name", "description"].map(|name| item[name].as_str().unwrap_or_default())
+        });
     let text = fields.collect::<Vec<_>>().join("\n").to_lowercase();
-    query.to_lowercase().split_whitespace().all(|word| text.contains(word.trim_start_matches('#')))
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| text.contains(word.trim_start_matches('#')))
 }
 
 /// Узел одной строкой обзора.
 fn line(object: &JsonValue, objects: &[JsonValue], map: &JsonValue) -> JsonValue {
     // О деле Отдела говорят показатели Процессов внутри него.
-    let inside = objects.iter().filter(|other| within(objects, other, id(object)));
-    let status: BTreeSet<&str> = inside.flat_map(entries).filter_map(|entry| entry["status_text"].as_str()).collect();
-    let work = map["execution"]["processes"].as_array().into_iter().flatten().find(|work| work["process_id"] == object["id"]);
+    let inside = objects
+        .iter()
+        .filter(|other| within(objects, other, id(object)));
+    let status: BTreeSet<&str> = inside
+        .flat_map(entries)
+        .filter_map(|entry| entry["status_text"].as_str())
+        .collect();
+    let work = map["execution"]["processes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|work| work["process_id"] == object["id"]);
     without_empty(json!({
         "id": object["id"],
         "name": object["name"],
@@ -140,7 +204,10 @@ fn compact(mut object: JsonValue) -> JsonValue {
         if fields.get("accepts_calls") == Some(&json!(true)) {
             fields.remove("accepts_calls");
         }
-        if fields.get("model_override").is_some_and(|model| model == "") {
+        if fields
+            .get("model_override")
+            .is_some_and(|model| model == "")
+        {
             fields.remove("effective_model");
             fields.remove("model_provider");
         }
@@ -157,7 +224,11 @@ fn without_empty(value: JsonValue) -> JsonValue {
         _ => false,
     };
     match value {
-        JsonValue::Object(fields) => fields.into_iter().map(|(name, value)| (name, without_empty(value))).filter(|(name, value)| name == "objects" || !empty(value)).collect(),
+        JsonValue::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, without_empty(value)))
+            .filter(|(name, value)| name == "objects" || !empty(value))
+            .collect(),
         JsonValue::Array(items) => items.into_iter().map(without_empty).collect(),
         other => other,
     }
@@ -189,11 +260,19 @@ mod tests {
     fn ask(map: &JsonValue, params: JsonValue) -> Result<JsonValue, String> {
         let mut params = params;
         params["brief"] = json!(true);
-        Brief::take("get_workspace", &params).unwrap().answer(map.clone())
+        Brief::take("get_workspace", &params)
+            .unwrap()
+            .answer(map.clone())
     }
 
     fn full(answer: &JsonValue) -> Vec<&str> {
-        answer["objects"].as_array().unwrap().iter().filter(|object| object.get("results").is_some()).map(id).collect()
+        answer["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|object| object.get("results").is_some())
+            .map(id)
+            .collect()
     }
 
     #[test]
@@ -208,7 +287,13 @@ mod tests {
 
         let one = ask(&large, json!({ "object_id": "#p1" })).unwrap();
         assert_eq!(full(&one), ["p1"]);
-        assert_eq!((one["edges"].as_array().unwrap().len(), one["execution"][0]["process_id"].as_str()), (1, Some("p1")));
+        assert_eq!(
+            (
+                one["edges"].as_array().unwrap().len(),
+                one["execution"][0]["process_id"].as_str()
+            ),
+            (1, Some("p1"))
+        );
         assert_eq!(one["objects"][0]["requests"][0]["required"], 5);
         assert!(one["objects"][0].get("effective_model").is_none() && one.get("note").is_none());
 
@@ -217,8 +302,16 @@ mod tests {
         assert_eq!(department["objects"].as_array().unwrap().len(), 61);
         assert!(department["objects"][0].get("brief").is_none() && department["note"].is_string());
 
-        assert_eq!(full(&ask(&large, json!({ "query": "сценарий 42" })).unwrap()), ["p42"]);
-        assert!(ask(&large, json!({ "query": "нет такого" })).unwrap()["note"].as_str().unwrap().starts_with("Ничего"));
+        assert_eq!(
+            full(&ask(&large, json!({ "query": "сценарий 42" })).unwrap()),
+            ["p42"]
+        );
+        assert!(
+            ask(&large, json!({ "query": "нет такого" })).unwrap()["note"]
+                .as_str()
+                .unwrap()
+                .starts_with("Ничего")
+        );
         assert!(ask(&large, json!({ "object_id": "нет" })).is_err());
     }
 

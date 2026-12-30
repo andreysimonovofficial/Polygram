@@ -115,12 +115,20 @@ pub fn source_json(app: &PolygramApp, source: &SourceConfig) -> JsonValue {
 /// Дата и срок хранят местные часы; агент получает их с настоящим часовым поясом.
 fn with_zone(value: &MetricValue) -> JsonValue {
     if let MetricValue::Repeat(repeat) = value {
-        let next = repeat.next.naive_utc().and_local_timezone(chrono::Local).earliest();
+        let next = repeat
+            .next
+            .naive_utc()
+            .and_local_timezone(chrono::Local)
+            .earliest();
         return json!({ "type": "Repeat", "value": repeat.to_string(), "next": next.map(|moment| moment.to_rfc3339()) });
     }
     let mut json = json!(value);
     if let MetricValue::Date(clock) | MetricValue::Deadline(clock) = value {
-        if let Some(moment) = clock.naive_utc().and_local_timezone(chrono::Local).earliest() {
+        if let Some(moment) = clock
+            .naive_utc()
+            .and_local_timezone(chrono::Local)
+            .earliest()
+        {
             json["value"] = json!(moment.to_rfc3339());
         }
     }

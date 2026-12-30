@@ -45,19 +45,32 @@ fn this_computer() -> String {
 
 pub(crate) fn hash(value: &Value) -> String {
     let text = value.to_string();
-    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Отпечатки разделов: по ним видно, что изменилось, без самих данных.
 pub(crate) fn manifest(doc: &Doc) -> BTreeMap<String, String> {
-    doc.iter().map(|(name, value)| (name.clone(), hash(value))).collect()
+    doc.iter()
+        .map(|(name, value)| (name.clone(), hash(value)))
+        .collect()
 }
 
 /// Что нужно изменить в `from`, чтобы получить `to`.
 pub(crate) fn difference(from: &Doc, to: &Doc) -> Doc {
-    let removed = from.keys().filter(|name| !to.contains_key(*name)).map(|name| (name.clone(), Value::Null));
-    let changed = to.iter().filter(|(name, value)| from.get(*name) != Some(value));
-    changed.map(|(name, value)| (name.clone(), value.clone())).chain(removed).collect()
+    let removed = from
+        .keys()
+        .filter(|name| !to.contains_key(*name))
+        .map(|name| (name.clone(), Value::Null));
+    let changed = to
+        .iter()
+        .filter(|(name, value)| from.get(*name) != Some(value));
+    changed
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .chain(removed)
+        .collect()
 }
 
 pub(crate) fn update(doc: &mut Doc, changes: Doc) {
@@ -80,11 +93,17 @@ fn rename_steps(value: &mut Value, rename: &impl Fn(&str) -> Option<String>) {
         Value::Array(items) => items.iter_mut().for_each(|item| rename_steps(item, rename)),
         Value::Object(fields) => {
             if fields.contains_key("session") && fields.contains_key("message") {
-                if let Some(name) = fields.get("folder").and_then(Value::as_str).and_then(rename) {
+                if let Some(name) = fields
+                    .get("folder")
+                    .and_then(Value::as_str)
+                    .and_then(rename)
+                {
                     fields.insert("folder".to_owned(), json!(name));
                 }
             }
-            fields.values_mut().for_each(|item| rename_steps(item, rename));
+            fields
+                .values_mut()
+                .for_each(|item| rename_steps(item, rename));
         }
         _ => {}
     }
@@ -100,7 +119,9 @@ fn publish(value: &mut Value, computer: &str) {
 
 fn unpublish(value: &mut Value, computer: &str) {
     let mine = format!("компьютер {computer}:");
-    rename_steps(value, &|folder| folder.strip_prefix(&mine).map(str::to_owned));
+    rename_steps(value, &|folder| {
+        folder.strip_prefix(&mine).map(str::to_owned)
+    });
 }
 
 /// Общая часть открытой карты.
@@ -154,7 +175,10 @@ pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
     for (id, meeting) in &sidebar.meetings {
         let mut section = value(meeting);
         // Очередь слова ведёт один компьютер, остальные видят только его имя.
-        let running = section.as_object_mut().and_then(|fields| fields.remove("round")).is_some();
+        let running = section
+            .as_object_mut()
+            .and_then(|fields| fields.remove("round"))
+            .is_some();
         if running {
             section["device"] = json!(computer);
         }
@@ -163,9 +187,14 @@ pub(super) fn capture_on(app: &PolygramApp, computer: &str) -> Doc {
     doc.insert(ORIGINS.to_owned(), value(app.history.origins()));
     let mut days: BTreeMap<String, Vec<&super::history::Entry>> = BTreeMap::new();
     for entry in app.history.entries() {
-        days.entry(format!("{HISTORY}{}/{}", entry.day(), entry.device)).or_default().push(entry);
+        days.entry(format!("{HISTORY}{}/{}", entry.day(), entry.device))
+            .or_default()
+            .push(entry);
     }
-    doc.extend(days.into_iter().map(|(name, entries)| (name, value(&entries))));
+    doc.extend(
+        days.into_iter()
+            .map(|(name, entries)| (name, value(&entries))),
+    );
     for source in app.sources.registry().sources() {
         let mut section = value(source);
         if let Some(fields) = section.as_object_mut() {
@@ -185,7 +214,8 @@ pub(crate) fn busy(app: &PolygramApp) -> bool {
 }
 
 fn read<T: DeserializeOwned>(name: &str, value: Value) -> Result<T, String> {
-    serde_json::from_value(value).map_err(|error| format!("раздел карты «{name}» не читается: {error}"))
+    serde_json::from_value(value)
+        .map_err(|error| format!("раздел карты «{name}» не читается: {error}"))
 }
 
 /// Все разделы, уже проверенные: карта меняется целиком или не меняется совсем.
@@ -209,11 +239,20 @@ fn apply_on(app: &mut PolygramApp, changes: Doc, computer: &str) -> Result<(), S
     persistence::save_now_result(app)
 }
 
-fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) -> Result<Change, String> {
+fn prepare(
+    app: &PolygramApp,
+    name: &str,
+    mut section: Value,
+    computer: &str,
+) -> Result<Change, String> {
     let gone = section.is_null();
     unpublish(&mut section, computer);
     if name == COMMANDS {
-        let commands: Vec<Command> = if gone { Vec::new() } else { read(name, section)? };
+        let commands: Vec<Command> = if gone {
+            Vec::new()
+        } else {
+            read(name, section)?
+        };
         let (engine, _) = Engine::from_command_journal_migrating(commands)
             .map_err(|(index, error)| format!("команда карты №{}: {error}", index + 1))?;
         return Ok(Box::new(move |app| {
@@ -223,11 +262,19 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
         }));
     }
     if name == ORIGINS {
-        let origins = if gone { BTreeMap::new() } else { read(name, section)? };
+        let origins = if gone {
+            BTreeMap::new()
+        } else {
+            read(name, section)?
+        };
         return Ok(Box::new(move |app| app.history.adopt_origins(origins)));
     }
     if name == METRIC_IDS {
-        let ids = if gone { BTreeMap::new() } else { read(name, section)? };
+        let ids = if gone {
+            BTreeMap::new()
+        } else {
+            read(name, section)?
+        };
         return Ok(Box::new(move |app| app.sidebar.metric_ids = ids));
     }
     if name == PROFILE {
@@ -244,15 +291,26 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
         let mut own = value(&app.runs.snapshot());
         if let (Some(own), Some(fields)) = (own.as_object_mut(), section.as_object()) {
             own.retain(|name, _| OWN_PRODUCTION.contains(&name.as_str()));
-            own.extend(fields.iter().filter(|(name, _)| !OWN_PRODUCTION.contains(&name.as_str())).map(|(name, value)| (name.clone(), value.clone())));
+            own.extend(
+                fields
+                    .iter()
+                    .filter(|(name, _)| !OWN_PRODUCTION.contains(&name.as_str()))
+                    .map(|(name, value)| (name.clone(), value.clone())),
+            );
         }
         let snapshot = read(name, own)?;
         return Ok(Box::new(move |app| app.runs.adopt(snapshot)));
     }
     let of = |prefix: &str| name.strip_prefix(prefix).map(str::to_owned);
     if let Some(id) = of(CHAT) {
-        let messages = if gone { None } else { Some(read(name, section)?) };
-        return Ok(Box::new(move |app| set(&mut app.sidebar.chats, id, messages)));
+        let messages = if gone {
+            None
+        } else {
+            Some(read(name, section)?)
+        };
+        return Ok(Box::new(move |app| {
+            set(&mut app.sidebar.chats, id, messages)
+        }));
     }
     if let Some(id) = of(SESSIONS) {
         for session in section.as_array_mut().into_iter().flatten() {
@@ -260,11 +318,23 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
                 session["device"] = json!("");
             }
         }
-        let sessions = if gone { None } else { Some(read(name, section)?) };
-        return Ok(Box::new(move |app| set(&mut app.sidebar.sessions, id, sessions)));
+        let sessions = if gone {
+            None
+        } else {
+            Some(read(name, section)?)
+        };
+        return Ok(Box::new(move |app| {
+            set(&mut app.sidebar.sessions, id, sessions)
+        }));
     }
     if let Some(id) = of(NODE) {
-        let config = if gone { None } else { Some(read::<super::sidebar::state::NodeAgentConfig>(name, section)?) };
+        let config = if gone {
+            None
+        } else {
+            Some(read::<super::sidebar::state::NodeAgentConfig>(
+                name, section,
+            )?)
+        };
         return Ok(Box::new(move |app| {
             let folder = app.sidebar.node_config(&id).claude.folder;
             let config = config.map(|mut config| {
@@ -275,7 +345,11 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
         }));
     }
     if let Some((day, of_computer)) = of(HISTORY).as_deref().and_then(|name| name.split_once('/')) {
-        let entries = if gone { Vec::new() } else { read(name, section)? };
+        let entries = if gone {
+            Vec::new()
+        } else {
+            read(name, section)?
+        };
         let (day, of_computer) = (day.to_owned(), of_computer.to_owned());
         return Ok(Box::new(move |app| {
             let file = app.history_file();
@@ -283,17 +357,31 @@ fn prepare(app: &PolygramApp, name: &str, mut section: Value, computer: &str) ->
         }));
     }
     if let Some(id) = of(NOTE) {
-        let note = if gone { None } else { Some(read(name, section)?) };
+        let note = if gone {
+            None
+        } else {
+            Some(read(name, section)?)
+        };
         return Ok(Box::new(move |app| app.sidebar.notes.set(id, note)));
     }
     if let Some(id) = of(MEETING) {
-        let mut meeting = if gone { None } else { Some(read::<super::meetings::Meeting>(name, section)?) };
-        if let Some(meeting) = meeting.as_mut().filter(|meeting| meeting.device == computer) {
+        let mut meeting = if gone {
+            None
+        } else {
+            Some(read::<super::meetings::Meeting>(name, section)?)
+        };
+        if let Some(meeting) = meeting
+            .as_mut()
+            .filter(|meeting| meeting.device == computer)
+        {
             meeting.device.clear();
         }
         return Ok(Box::new(move |app| {
             // Обсуждение продолжили на другом компьютере: здесь оно останавливается.
-            if meeting.as_ref().is_none_or(|meeting| !meeting.device.is_empty()) {
+            if meeting
+                .as_ref()
+                .is_none_or(|meeting| !meeting.device.is_empty())
+            {
                 app.stop_round(&id);
             }
             if let (Some(meeting), Some(own)) = (meeting.as_mut(), app.sidebar.meetings.get(&id)) {
@@ -362,33 +450,54 @@ fn merge_value(base: &Value, mine: &Value, theirs: &Value) -> Value {
     }
     match (mine, theirs) {
         // Значение показателя записано как `{вид: число}`: два вида сразу не бывают.
-        (Value::Object(own), Value::Object(their)) if own.len() == 1 && their.len() == 1 && own.keys().ne(their.keys()) => mine.clone(),
+        (Value::Object(own), Value::Object(their))
+            if own.len() == 1 && their.len() == 1 && own.keys().ne(their.keys()) =>
+        {
+            mine.clone()
+        }
         (Value::Object(mine), Value::Object(theirs)) => {
             let empty = Map::new();
             let base = base.as_object().unwrap_or(&empty);
             let names: BTreeSet<&String> = mine.keys().chain(theirs.keys()).collect();
-            let field = |fields: &Map<String, Value>, name: &str| fields.get(name).cloned().unwrap_or_default();
+            let field = |fields: &Map<String, Value>, name: &str| {
+                fields.get(name).cloned().unwrap_or_default()
+            };
             let merged = names.into_iter().filter_map(|name| {
                 // Поле со значением `null` и отсутствующее поле читаются одинаково.
-                let value = merge_value(&field(base, name), &field(mine, name), &field(theirs, name));
+                let value =
+                    merge_value(&field(base, name), &field(mine, name), &field(theirs, name));
                 let known = mine.contains_key(name) && theirs.contains_key(name);
                 (known || !value.is_null()).then(|| (name.clone(), value))
             });
             Value::Object(merged.collect())
         }
-        (Value::Array(mine), Value::Array(theirs)) => {
-            Value::Array(merge_list(base.as_array().map_or(&[][..], Vec::as_slice), mine, theirs))
-        }
+        (Value::Array(mine), Value::Array(theirs)) => Value::Array(merge_list(
+            base.as_array().map_or(&[][..], Vec::as_slice),
+            mine,
+            theirs,
+        )),
         _ => mine.clone(),
     }
 }
 
 fn merge_list(base: &[Value], mine: &[Value], theirs: &[Value]) -> Vec<Value> {
     let id = |item: &Value| item["id"].as_str().map(str::to_owned);
-    if base.iter().chain(mine).chain(theirs).all(|item| id(item).is_some()) {
-        let find = |list: &[Value], key: &Option<String>| list.iter().find(|item| id(item) == *key).cloned().unwrap_or_default();
+    if base
+        .iter()
+        .chain(mine)
+        .chain(theirs)
+        .all(|item| id(item).is_some())
+    {
+        let find = |list: &[Value], key: &Option<String>| {
+            list.iter()
+                .find(|item| id(item) == *key)
+                .cloned()
+                .unwrap_or_default()
+        };
         let known: BTreeSet<Option<String>> = theirs.iter().map(id).collect();
-        let theirs = theirs.iter().map(|item| merge_value(&find(base, &id(item)), &find(mine, &id(item)), item));
+        let theirs = theirs
+            .iter()
+            .map(|item| merge_value(&find(base, &id(item)), &find(mine, &id(item)), item));
         let own = mine.iter().filter(|item| !known.contains(&id(item)));
         let own = own.map(|item| merge_value(&find(base, &id(item)), item, &Value::Null));
         return theirs.chain(own).filter(|item| !item.is_null()).collect();
@@ -397,10 +506,17 @@ fn merge_list(base: &[Value], mine: &[Value], theirs: &[Value]) -> Vec<Value> {
         return mine.to_vec();
     }
     // Переписка только дописывается: новые сообщения обоих компьютеров идут друг за другом.
-    let common = base.iter().zip(mine).zip(theirs).map(|((base, mine), theirs)| merge_value(base, mine, theirs));
+    let common = base
+        .iter()
+        .zip(mine)
+        .zip(theirs)
+        .map(|((base, mine), theirs)| merge_value(base, mine, theirs));
     let new = &theirs[base.len()..];
     let own = mine[base.len()..].iter().filter(|item| !new.contains(item));
-    common.chain(new.iter().cloned()).chain(own.cloned()).collect()
+    common
+        .chain(new.iter().cloned())
+        .chain(own.cloned())
+        .collect()
 }
 
 /// Журнал команд только растёт: к чужому журналу дописываются свои новые команды.
@@ -418,21 +534,38 @@ fn merge_commands(base: &Value, mine: &mut Doc, theirs: &Value, base_doc: &Doc) 
     // Одну из карт вернули из резервной копии: она и остаётся, новое с другой дописывается к ней.
     let (start, tail) = match (own.starts_with(&base), theirs.starts_with(&base)) {
         (true, _) => {
-            let same = own.iter().zip(&theirs).take_while(|(own, their)| own == their).count();
+            let same = own
+                .iter()
+                .zip(&theirs)
+                .take_while(|(own, their)| own == their)
+                .count();
             (theirs, own[same.max(base.len())..].to_vec())
         }
         (false, true) => (own, theirs[base.len()..].to_vec()),
         (false, false) => return,
     };
-    let Ok(commands) = serde_json::from_value::<Vec<Command>>(Value::Array(start)) else { return };
-    let Ok((mut engine, _)) = Engine::from_command_journal_migrating(commands) else { return };
+    let Ok(commands) = serde_json::from_value::<Vec<Command>>(Value::Array(start)) else {
+        return;
+    };
+    let Ok((mut engine, _)) = Engine::from_command_journal_migrating(commands) else {
+        return;
+    };
     let mut renamed: BTreeMap<String, String> = BTreeMap::new();
     for mut command in tail {
         rename_objects(&mut command, &renamed);
         if command["cmd"] == "add_object" {
             // Оба компьютера могли дать новому объекту один и тот же номер.
-            if let Some(id) = command["id"].as_str().filter(|id| engine.find_object(id).is_ok()).map(str::to_owned) {
-                let taken: Vec<String> = engine.geometry().objects.iter().map(|object| object.id.clone()).collect();
+            if let Some(id) = command["id"]
+                .as_str()
+                .filter(|id| engine.find_object(id).is_ok())
+                .map(str::to_owned)
+            {
+                let taken: Vec<String> = engine
+                    .geometry()
+                    .objects
+                    .iter()
+                    .map(|object| object.id.clone())
+                    .collect();
                 let new = allocate_id(&taken);
                 command["id"] = json!(new);
                 renamed.insert(id, new);

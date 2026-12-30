@@ -7,12 +7,12 @@
 //! - `preview_block` — карточка предпросмотра обложки
 //! - `icon_grid`   — сетка иконок с поиском
 
-use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
-use polygram_core::types::NodeKind;
-use polygram_canvas::modal;
+use crate::app::PolygramApp;
 use egui::{Color32, Stroke};
 use egui_lucide::Lucide;
+use polygram_canvas::modal;
+use polygram_core::types::NodeKind;
 
 pub mod icon_grid;
 pub mod icon_list;
@@ -45,7 +45,10 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
             LogCategory::Ui,
             "modal_open",
             Some(&object_id),
-            format!("Открыто модальное окно «Настроить иконку» для объекта {}", object_id),
+            format!(
+                "Открыто модальное окно «Настроить иконку» для объекта {}",
+                object_id
+            ),
             None,
             None,
             true,
@@ -134,7 +137,11 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     ui.add_space(8.0);
 
                     // Строка поиска: занимает всю доступную ширину тела.
-                    crate::app::controls::search(ui, &mut app.dialogs.cover_modal_search, "Поиск иконки");
+                    crate::app::controls::search(
+                        ui,
+                        &mut app.dialogs.cover_modal_search,
+                        "Поиск иконки",
+                    );
 
                     ui.add_space(8.0);
 
@@ -143,7 +150,9 @@ pub fn render_cover_modal(app: &mut PolygramApp, ctx: &egui::Context) {
                     let all_icons = all_lucide_icons();
                     egui::ScrollArea::vertical()
                         .auto_shrink(false)
-                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                        )
                         .show(ui, |ui| {
                             ui.set_width(480.0);
                             if let Some(rect) = icon_grid(

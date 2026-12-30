@@ -38,7 +38,12 @@ pub struct Obstacle {
 /// `REACH`; каждая раздувается на `clear` клеток. Метка определяется по идентификатору карточки.
 pub fn build(cards: &[(u32, Rect)], src: &Terminal, dst: &Terminal, clear: i32) -> Vec<Obstacle> {
     let pair = union_rect(&src.rect, &dst.rect);
-    let frame = Rect::new(pair.x - REACH, pair.y - REACH, pair.w + 2 * REACH, pair.h + 2 * REACH);
+    let frame = Rect::new(
+        pair.x - REACH,
+        pair.y - REACH,
+        pair.w + 2 * REACH,
+        pair.h + 2 * REACH,
+    );
     let mut out = Vec::new();
     for (id, r) in cards {
         if !frame.overlaps(r) {

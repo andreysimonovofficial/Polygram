@@ -45,7 +45,12 @@ ix_type!(EdgeIx);
 #[non_exhaustive]
 pub enum MetricKind {
     #[default]
-    #[serde(alias = "money", alias = "time", alias = "formula", alias = "timestamp")]
+    #[serde(
+        alias = "money",
+        alias = "time",
+        alias = "formula",
+        alias = "timestamp"
+    )]
     Number,
     Date,
     Deadline,
@@ -107,13 +112,23 @@ impl MetricValue {
         match (kind, self) {
             (_, MetricValue::Null) => MetricValue::Null,
             (MetricKind::Number, _) => number().map_or(MetricValue::Null, MetricValue::Number),
-            (MetricKind::Percentage, _) => number().map_or(MetricValue::Null, MetricValue::Percentage),
-            (MetricKind::Duration, _) => number().map_or(MetricValue::Null, |hours| MetricValue::Duration((hours * 3_600_000.0).round() as i64)),
+            (MetricKind::Percentage, _) => {
+                number().map_or(MetricValue::Null, MetricValue::Percentage)
+            }
+            (MetricKind::Duration, _) => number().map_or(MetricValue::Null, |hours| {
+                MetricValue::Duration((hours * 3_600_000.0).round() as i64)
+            }),
             (MetricKind::Text, value) => MetricValue::Text(value.to_string()),
             (MetricKind::Binary, MetricValue::Binary(flag)) => MetricValue::Binary(*flag),
-            (MetricKind::Date, MetricValue::Date(at) | MetricValue::Deadline(at)) => MetricValue::Date(*at),
-            (MetricKind::Deadline, MetricValue::Date(at) | MetricValue::Deadline(at)) => MetricValue::Deadline(*at),
-            (MetricKind::Repeat, MetricValue::Repeat(repeat)) => MetricValue::Repeat(repeat.clone()),
+            (MetricKind::Date, MetricValue::Date(at) | MetricValue::Deadline(at)) => {
+                MetricValue::Date(*at)
+            }
+            (MetricKind::Deadline, MetricValue::Date(at) | MetricValue::Deadline(at)) => {
+                MetricValue::Deadline(*at)
+            }
+            (MetricKind::Repeat, MetricValue::Repeat(repeat)) => {
+                MetricValue::Repeat(repeat.clone())
+            }
             _ => MetricValue::Null,
         }
     }
@@ -151,10 +166,14 @@ pub fn leading_number(text: &str) -> Option<f64> {
         match sign {
             '0'..='9' => plain.push(sign),
             '-' | '−' if plain.is_empty() => plain.push('-'),
-            '.' | ',' if !plain.contains('.') && signs.peek().is_some_and(char::is_ascii_digit) => plain.push('.'),
+            '.' | ',' if !plain.contains('.') && signs.peek().is_some_and(char::is_ascii_digit) => {
+                plain.push('.')
+            }
             sign if sign.is_whitespace() && signs.peek().is_some_and(char::is_ascii_digit) => {}
             // «5-6 шт» и «12.10.2026» — не одно число.
-            '.' | ',' | '-' | '−' | '/' | ':' if signs.peek().is_some_and(char::is_ascii_digit) => return None,
+            '.' | ',' | '-' | '−' | '/' | ':' if signs.peek().is_some_and(char::is_ascii_digit) => {
+                return None
+            }
             _ => break,
         }
     }

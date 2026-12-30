@@ -1,4 +1,4 @@
-use crate::app::{PolygramApp, persistence, sources};
+use crate::app::{persistence, sources, PolygramApp};
 use polygram_core::Engine;
 
 pub(crate) fn test_app(name: &str) -> (PolygramApp, std::path::PathBuf) {
@@ -57,20 +57,31 @@ pub(crate) fn run_ui(
 }
 
 /// Рисует экран в окне заданной ширины и возвращает видимый текст. Текст за правым краем — ошибка.
-pub fn drawn(app: &mut PolygramApp, width: f32, mut draw: impl FnMut(&mut PolygramApp, &mut egui::Ui)) -> String {
+pub fn drawn(
+    app: &mut PolygramApp,
+    width: f32,
+    mut draw: impl FnMut(&mut PolygramApp, &mut egui::Ui),
+) -> String {
     let context = egui::Context::default();
     polygram_canvas::register_inter_fonts(&context);
     let mut shown = String::new();
     for _ in 0..3 {
         let mut input = viewport_input(false, false, [0.0, 0.0], [width, 900.0]);
-        input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, 900.0)));
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::Vec2::new(width, 900.0),
+        ));
         let mut output = context.run_ui(input, |ui| draw(app, ui));
         output.textures_delta.clear();
         shown.clear();
         for clipped in &output.shapes {
             if let egui::Shape::Text(text) = &clipped.shape {
                 let right = text.pos.x + text.galley.rect.right();
-                assert!(right <= width + 1.0, "{} вышел за край окна {width}", text.galley.text());
+                assert!(
+                    right <= width + 1.0,
+                    "{} вышел за край окна {width}",
+                    text.galley.text()
+                );
                 shown += &format!("{}\n", text.galley.text());
             }
         }
@@ -80,8 +91,16 @@ pub fn drawn(app: &mut PolygramApp, width: f32, mut draw: impl FnMut(&mut Polygr
 
 /// Где стоит элемент с такой подписью. У кнопки-иконки она видна только здесь и в подсказке.
 pub(crate) fn labelled(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
-    let update = output.platform_output.accesskit_update.as_ref().expect("включите enable_accesskit до кадра");
-    let node = update.nodes.iter().map(|(_, node)| node).find(|node| node.label().is_some_and(|own| own.starts_with(label)))?;
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .expect("включите enable_accesskit до кадра");
+    let node = update
+        .nodes
+        .iter()
+        .map(|(_, node)| node)
+        .find(|node| node.label().is_some_and(|own| own.starts_with(label)))?;
     let area = node.bounds()?;
     let scale = output.pixels_per_point;
     Some(egui::pos2((area.x0 + area.x1) as f32, (area.y0 + area.y1) as f32) / (2.0 * scale))

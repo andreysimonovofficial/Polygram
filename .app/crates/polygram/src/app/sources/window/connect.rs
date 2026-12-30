@@ -16,7 +16,13 @@ use crate::app::PolygramApp;
 /// Продолжает подключение, когда пришёл ответ сервиса или Google.
 pub(super) fn advance(app: &mut PolygramApp) {
     app.sources.continue_google();
-    let done = app.sources.ui.editor.as_ref().filter(|draft| draft.tested).map(|draft| draft.config.id.clone());
+    let done = app
+        .sources
+        .ui
+        .editor
+        .as_ref()
+        .filter(|draft| draft.tested)
+        .map(|draft| draft.config.id.clone());
     let Some(id) = done else { return };
     match app.sources.save_draft() {
         Ok(()) => app.sources.ui.window = Some(Step::Values(id)),
@@ -31,21 +37,49 @@ pub(super) fn advance(app: &mut PolygramApp) {
 
 pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
     let known_google = app.sources.google_client().is_some();
-    let Some(draft) = &app.sources.ui.editor else { return };
+    let Some(draft) = &app.sources.ui.editor else {
+        return;
+    };
     let service = Service::of(&draft.config);
     let google = draft.config.auth_mode == AuthMode::OAuth2Refresh;
     let busy = draft.test_in_flight || draft.oauth_authorization_in_flight;
-    let properties = app.sources.oauth_status.get(&draft.config.id).map(|status| status.properties.clone()).unwrap_or_default();
+    let properties = app
+        .sources
+        .oauth_status
+        .get(&draft.config.id)
+        .map(|status| status.properties.clone())
+        .unwrap_or_default();
     let (mut go, mut login, mut property) = (false, false, None);
-    let ready: Vec<_> = app.sources.registry().keys().iter().filter(|key| Service::by_code(&key.service).shares_key(service)).cloned().collect();
-    let Some(draft) = &mut app.sources.ui.editor else { return };
+    let ready: Vec<_> = app
+        .sources
+        .registry()
+        .keys()
+        .iter()
+        .filter(|key| Service::by_code(&key.service).shares_key(service))
+        .cloned()
+        .collect();
+    let Some(draft) = &mut app.sources.ui.editor else {
+        return;
+    };
 
     let by_link = service == Service::Other && draft.found.is_none();
     let explanation = match &draft.found {
-        Some(found) => format!("Polygram только читает числа. Запрос{} уйдёт на {}.", if draft.config.auth_mode == AuthMode::None { "" } else { " с ключом" }, finder::host(&found.url).unwrap_or_default()),
+        Some(found) => format!(
+            "Polygram только читает числа. Запрос{} уйдёт на {}.",
+            if draft.config.auth_mode == AuthMode::None {
+                ""
+            } else {
+                " с ключом"
+            },
+            finder::host(&found.url).unwrap_or_default()
+        ),
         None => service.explanation().to_owned(),
     };
-    ui.label(egui::RichText::new(explanation).font(style::regular(14.0)).color(MODAL_TEXT));
+    ui.label(
+        egui::RichText::new(explanation)
+            .font(style::regular(14.0))
+            .color(MODAL_TEXT),
+    );
     ui.add_enabled_ui(!busy, |ui| {
         if service == Service::YouTube {
             kit::heading(ui, "Канал");
@@ -54,7 +88,15 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
         if let Some(found) = &mut draft.found {
             if !found.values.is_empty() {
                 kit::heading(ui, "Что можно взять");
-                kit::note(ui, found.values.iter().map(|value| value.name.as_str()).collect::<Vec<_>>().join(", "));
+                kit::note(
+                    ui,
+                    found
+                        .values
+                        .iter()
+                        .map(|value| value.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
             }
             for ask in &mut found.asks {
                 kit::heading(ui, &ask.label);
@@ -70,7 +112,10 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             // Google пускает только зарегистрированную программу; второй раз её данные не спрашиваем.
             if !known_google && draft.config.auth_secret_ref.is_empty() {
                 kit::heading(ui, "Ключ программы Google (нужен один раз)");
-                ui.add(controls::field(&mut draft.config.oauth_client_id).hint_text("Client ID типа Desktop app"));
+                ui.add(
+                    controls::field(&mut draft.config.oauth_client_id)
+                        .hint_text("Client ID типа Desktop app"),
+                );
                 secret(ui, &mut draft.oauth_client_secret_input, "Client secret");
             }
         } else if draft.config.auth_mode != AuthMode::None {
@@ -80,24 +125,53 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             }
             kit::heading(ui, "Ключ");
             let saved = !draft.config.auth_secret_ref.is_empty();
-            secret(ui, &mut draft.config.auth_token, if saved { "Ключ сохранён. Новый заменит его везде, где он используется" } else { "Ключ" });
+            secret(
+                ui,
+                &mut draft.config.auth_token,
+                if saved {
+                    "Ключ сохранён. Новый заменит его везде, где он используется"
+                } else {
+                    "Ключ"
+                },
+            );
             kit::note(ui, crate::app::voice::key_store::WHERE_KEPT);
         }
-        let found = draft.found.as_ref().filter(|_| draft.config.auth_mode != AuthMode::None);
-        let steps: Vec<&str> = found.map_or_else(|| service.key_steps().to_vec(), |found| found.steps.iter().map(String::as_str).collect());
+        let found = draft
+            .found
+            .as_ref()
+            .filter(|_| draft.config.auth_mode != AuthMode::None);
+        let steps: Vec<&str> = found.map_or_else(
+            || service.key_steps().to_vec(),
+            |found| found.steps.iter().map(String::as_str).collect(),
+        );
         if !steps.is_empty() && draft.config.auth_secret_ref.is_empty() {
             kit::heading(ui, "Как получить ключ");
             for (index, step) in steps.iter().enumerate() {
                 kit::note(ui, format!("{}. {step}", index + 1));
             }
         }
-        if let Some(page) = found.map(|found| found.key_page.as_str()).filter(|page| !page.is_empty()) {
-            if controls::link(ui, format!("Открыть {}", finder::host(page).unwrap_or_default())).clicked() {
+        if let Some(page) = found
+            .map(|found| found.key_page.as_str())
+            .filter(|page| !page.is_empty())
+        {
+            if controls::link(
+                ui,
+                format!("Открыть {}", finder::host(page).unwrap_or_default()),
+            )
+            .clicked()
+            {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(page));
             }
         }
         if let Some(page) = service.key_page().filter(|_| !google || !known_google) {
-            let link = if steps.is_empty() { "Где взять ключ?".to_owned() } else { format!("Открыть страницу {}", if google { "Google" } else { service.name() }) };
+            let link = if steps.is_empty() {
+                "Где взять ключ?".to_owned()
+            } else {
+                format!(
+                    "Открыть страницу {}",
+                    if google { "Google" } else { service.name() }
+                )
+            };
             if controls::link(ui, link).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(page));
             }
@@ -123,7 +197,11 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
     }
     footer(ui, |ui| {
         if busy {
-            let text = if draft.oauth_authorization_in_flight { "Жду вход в браузере…" } else { "Подключаюсь и ищу значения…" };
+            let text = if draft.oauth_authorization_in_flight {
+                "Жду вход в браузере…"
+            } else {
+                "Подключаюсь и ищу значения…"
+            };
             kit::note(ui, text);
             ui.spinner();
         } else if google {
@@ -147,7 +225,9 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
 
 /// Готовый ключ сервиса или новый. Тысячу ключей показывает список с прокруткой.
 fn choose_key(ui: &mut Ui, draft: &mut SourceDraft, ready: &[SourceKey]) {
-    let chosen = ready.iter().find(|key| key.id == draft.config.auth_secret_ref);
+    let chosen = ready
+        .iter()
+        .find(|key| key.id == draft.config.auth_secret_ref);
     let before = draft.config.auth_secret_ref.clone();
     let reference = &mut draft.config.auth_secret_ref;
     crate::app::controls::choice("source_ready_key")
@@ -155,11 +235,16 @@ fn choose_key(ui: &mut Ui, draft: &mut SourceDraft, ready: &[SourceKey]) {
         .selected_text(chosen.map_or("Новый ключ", |key| key.name.as_str()))
         .show_ui(ui, |ui| {
             crate::app::controls::option(ui, reference, String::new(), "Новый ключ");
-            egui::ScrollArea::vertical().max_height(220.0).show_rows(ui, 20.0, ready.len(), |ui, range| {
-                for key in &ready[range] {
-                    crate::app::controls::option(ui, reference, key.id.clone(), &key.name);
-                }
-            });
+            egui::ScrollArea::vertical().max_height(220.0).show_rows(
+                ui,
+                20.0,
+                ready.len(),
+                |ui, range| {
+                    for key in &ready[range] {
+                        crate::app::controls::option(ui, reference, key.id.clone(), &key.name);
+                    }
+                },
+            );
         });
     if *reference != before {
         draft.config.auth_token.clear();
@@ -204,8 +289,12 @@ fn developer(ui: &mut Ui, draft: &mut SourceDraft) {
         }
     });
     match config.auth_mode {
-        AuthMode::Header => drop(ui.add(controls::field(&mut config.auth_header).hint_text("Название заголовка"))),
-        AuthMode::Query => drop(ui.add(controls::field(&mut config.auth_query).hint_text("Название параметра"))),
+        AuthMode::Header => {
+            drop(ui.add(controls::field(&mut config.auth_header).hint_text("Название заголовка")))
+        }
+        AuthMode::Query => {
+            drop(ui.add(controls::field(&mut config.auth_query).hint_text("Название параметра")))
+        }
         AuthMode::OAuth2Refresh => {
             ui.add(controls::field(&mut config.oauth_client_id).hint_text("Client ID"));
             ui.add(controls::field(&mut config.oauth_scope).hint_text("Scope"));

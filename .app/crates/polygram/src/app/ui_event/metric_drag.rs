@@ -1,17 +1,17 @@
 //! Обработка перетаскивания показателя: соединение показателей, реордер строк.
 
-use egui::{Pos2, PointerButton};
-use polygram_core::{
-    Command,
-    drag_domain::compute_metric_drop_object,
-    types::{ContainerDirection, Direction, NodeKind},
-};
-use polygram_core::runtime::Published;
+use crate::app::log::LogCategory;
+use crate::app::{DragVisualCopy, PolygramApp};
+use egui::{PointerButton, Pos2};
 use polygram_canvas::paint::constants::{
     PROCESS_BODY_LEFT_PX, PROCESS_BODY_RIGHT_PX, PROCESS_CARD_W_PX,
 };
-use crate::app::{DragVisualCopy, PolygramApp};
-use crate::app::log::LogCategory;
+use polygram_core::runtime::Published;
+use polygram_core::{
+    drag_domain::compute_metric_drop_object,
+    types::{ContainerDirection, Direction, NodeKind},
+    Command,
+};
 
 impl PolygramApp {
     /// Начать перетаскивание показателя (соединение/переордер записей).
@@ -22,7 +22,12 @@ impl PolygramApp {
         name: String,
         pos: Pos2,
     ) {
-        if self.canvas.objects.iter().any(|o| o.id == obj_id && o.kind == polygram_core::types::NodeKind::Process) {
+        if self
+            .canvas
+            .objects
+            .iter()
+            .any(|o| o.id == obj_id && o.kind == polygram_core::types::NodeKind::Process)
+        {
             // Визуальная копия строки показателя под курсором.
             // Ширина строки совпадает с оригинальной: card_w - 2*process_padding - 2*row_padding_x.
             let zoom = self.canvas.camera.zoom;
@@ -57,11 +62,7 @@ impl PolygramApp {
 
     /// Отрисовать линию перетаскивания показателя и обработать его завершение.
     /// Возвращает `true`, если перетаскивание показателя завершено и состояние можно сбросить.
-    pub(crate) fn handle_metric_drag(
-        &mut self,
-        ui: &egui::Ui,
-        published: &Published,
-    ) -> bool {
+    pub(crate) fn handle_metric_drag(&mut self, ui: &egui::Ui, published: &Published) -> bool {
         if self.drag.metric_source.is_none() {
             return false;
         }
@@ -70,7 +71,10 @@ impl PolygramApp {
             // Ещё тащим — рисуем линию
             if let Some(cur) = ui.input(|i| i.pointer.hover_pos()) {
                 if let Some((src_id, _, src_name)) = &self.drag.metric_source {
-                    if let Some((_, _, _, src_rect)) = self.canvas.drag_metric_hotspots.iter()
+                    if let Some((_, _, _, src_rect)) = self
+                        .canvas
+                        .drag_metric_hotspots
+                        .iter()
                         .find(|(id, _, name, _)| id == src_id && name == src_name)
                     {
                         ui.painter().line_segment(
@@ -97,10 +101,11 @@ impl PolygramApp {
             );
 
             // Реордер строки внутри того же контейнера (ЗАПРОС/РЕЗУЛЬТАТ одного объекта).
-            let hovered_same = self.canvas.drag_metric_hotspots.iter()
-                .find(|(oid, d, name, rect)| {
-                    *oid == src_id && *d == src_dir && rect.contains(cur)
-                })
+            let hovered_same = self
+                .canvas
+                .drag_metric_hotspots
+                .iter()
+                .find(|(oid, d, name, rect)| *oid == src_id && *d == src_dir && rect.contains(cur))
                 .map(|(_, _, name, _)| name.clone());
             if let Some(hovered_name) = hovered_same {
                 if let Some(obj) = self.canvas.objects.iter().find(|o| o.id == src_id) {
@@ -141,12 +146,16 @@ impl PolygramApp {
                     .iter()
                     .filter(|object| {
                         let rect = &object.rect;
-                        object.id != src_id && (rect.x..rect.x + rect.w).contains(&cur_cell.0) && (rect.y..rect.y + rect.h).contains(&cur_cell.1)
+                        object.id != src_id
+                            && (rect.x..rect.x + rect.w).contains(&cur_cell.0)
+                            && (rect.y..rect.y + rect.h).contains(&cur_cell.1)
                     })
                     .min_by_key(|object| object.rect.w * object.rect.h),
             };
             let (target_geom, over_dept) = match hit {
-                Some(object) if object.kind == NodeKind::Department => (None, Some(object.id.clone())),
+                Some(object) if object.kind == NodeKind::Department => {
+                    (None, Some(object.id.clone()))
+                }
                 hit => (hit.cloned(), None),
             };
 
@@ -174,7 +183,10 @@ impl PolygramApp {
                 let mut reordered = false;
                 for cmd in &cmds.commands {
                     match cmd {
-                        Command::AddObject { kind: NodeKind::Process, .. } => created_processes += 1,
+                        Command::AddObject {
+                            kind: NodeKind::Process,
+                            ..
+                        } => created_processes += 1,
                         Command::AddMetricEntry { .. } => added_entries += 1,
                         Command::Connect { .. } => connections += 1,
                         Command::ReorderMetricEntry { .. } => reordered = true,
@@ -183,30 +195,25 @@ impl PolygramApp {
                 }
 
                 if !cmds.commands.is_empty() {
-                    match self.engine.apply_batch(
-                        polygram_core::types::Scope::Root,
-                        cmds.commands,
-                    ) {
+                    match self
+                        .engine
+                        .apply_batch(polygram_core::types::Scope::Root, cmds.commands)
+                    {
                         Ok(_) => applied = true,
                         Err((_, e)) => {
                             // Если показатель-def не существует, создаём его и повторяем.
-                            if matches!(
-                                e,
-                                polygram_core::error::EngineError::MetricDefNotFound(_)
-                            ) {
-                                let def_cmds = vec![
-                                    polygram_core::Command::AddMetricDef {
-                                        id: Some(src_name.clone()),
-                                        name: src_name.clone(),
-                                        kind: polygram_core::types::MetricKind::Number,
-                                        unit: String::new(),
-                                        api: None,
-                                    },
-                                ];
-                                let _ = self.engine.apply_batch(
-                                    polygram_core::types::Scope::Root,
-                                    def_cmds,
-                                );
+                            if matches!(e, polygram_core::error::EngineError::MetricDefNotFound(_))
+                            {
+                                let def_cmds = vec![polygram_core::Command::AddMetricDef {
+                                    id: Some(src_name.clone()),
+                                    name: src_name.clone(),
+                                    kind: polygram_core::types::MetricKind::Number,
+                                    unit: String::new(),
+                                    api: None,
+                                }];
+                                let _ = self
+                                    .engine
+                                    .apply_batch(polygram_core::types::Scope::Root, def_cmds);
                                 let geometry = self.engine.geometry();
                                 let cmds2 = compute_metric_drop_object(
                                     &geometry,

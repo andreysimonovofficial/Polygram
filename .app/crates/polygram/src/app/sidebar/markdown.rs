@@ -1,6 +1,8 @@
 //! Markdown в сообщениях чата: жирный текст, списки, заголовки и код.
 
-use egui::{text::LayoutJob, Align, Color32, CursorIcon, FontId, Label, Sense, Stroke, TextFormat, Ui};
+use egui::{
+    text::LayoutJob, Align, Color32, CursorIcon, FontId, Label, Sense, Stroke, TextFormat, Ui,
+};
 
 use super::style;
 
@@ -39,7 +41,9 @@ pub(super) fn decoded(text: &str) -> String {
     let mut result = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        let code = (bytes[index] == b'%').then(|| text.get(index + 1..index + 3)).flatten();
+        let code = (bytes[index] == b'%')
+            .then(|| text.get(index + 1..index + 3))
+            .flatten();
         if let Some(byte) = code.and_then(|code| u8::from_str_radix(code, 16).ok()) {
             result.push(byte);
             index += 3;
@@ -57,7 +61,11 @@ fn is_url(text: &str) -> bool {
 
 fn is_disk_path(text: &str) -> bool {
     let mut letters = text.chars();
-    letters.next().is_some_and(|letter| letter.is_ascii_alphabetic()) && letters.next() == Some(':') && matches!(letters.next(), Some('\\' | '/'))
+    letters
+        .next()
+        .is_some_and(|letter| letter.is_ascii_alphabetic())
+        && letters.next() == Some(':')
+        && matches!(letters.next(), Some('\\' | '/'))
 }
 
 fn address(text: &str) -> Link {
@@ -79,8 +87,16 @@ pub(super) fn link(rest: &str) -> Option<(String, Link, &str)> {
         if target.trim().is_empty() {
             return None;
         }
-        let link = if embedded { Link::File(target.to_owned()) } else { Link::Note(target.to_owned()) };
-        return Some((super::notes::link_label(target).to_owned(), link, &inner[end + 2..]));
+        let link = if embedded {
+            Link::File(target.to_owned())
+        } else {
+            Link::Note(target.to_owned())
+        };
+        return Some((
+            super::notes::link_label(target).to_owned(),
+            link,
+            &inner[end + 2..],
+        ));
     }
     if let Some(inner) = body.strip_prefix('[') {
         let middle = inner.find("](")?;
@@ -90,17 +106,37 @@ pub(super) fn link(rest: &str) -> Option<(String, Link, &str)> {
         if label.contains(['[', ']']) || target[..end].trim().is_empty() {
             return None;
         }
-        let label = if label.trim().is_empty() { &target[..end] } else { label };
-        return Some((label.to_owned(), address(&target[..end]), &target[end + 1..]));
+        let label = if label.trim().is_empty() {
+            &target[..end]
+        } else {
+            label
+        };
+        return Some((
+            label.to_owned(),
+            address(&target[..end]),
+            &target[end + 1..],
+        ));
     }
     if embedded || !is_url(rest) {
         return None;
     }
-    let end = rest.find(|letter: char| letter.is_whitespace() || "<>\"«»`".contains(letter)).unwrap_or(rest.len());
+    let end = rest
+        .find(|letter: char| letter.is_whitespace() || "<>\"«»`".contains(letter))
+        .unwrap_or(rest.len());
     let url = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', '*']);
     // Скобка в конце чаще закрывает фразу, чем адрес.
-    let url = if url.contains('(') { url } else { url.trim_end_matches(')') };
-    (url.len() > "https://".len()).then(|| (url.to_owned(), Link::Url(url.to_owned()), &rest[url.len()..]))
+    let url = if url.contains('(') {
+        url
+    } else {
+        url.trim_end_matches(')')
+    };
+    (url.len() > "https://".len()).then(|| {
+        (
+            url.to_owned(),
+            Link::Url(url.to_owned()),
+            &rest[url.len()..],
+        )
+    })
 }
 
 /// Знаки разметки без пары остаются обычным текстом: сообщение ничего не теряет.
@@ -109,7 +145,11 @@ fn spans(text: &str, base: Kind) -> Vec<(String, Kind)> {
     let mut plain = String::new();
     let mut rest = text;
     while let Some(symbol) = rest.chars().next() {
-        let found = if matches!(symbol, '!' | '[' | 'h') { link(rest) } else { None };
+        let found = if matches!(symbol, '!' | '[' | 'h') {
+            link(rest)
+        } else {
+            None
+        };
         if let Some((label, link, after)) = found {
             if !plain.is_empty() {
                 result.push((std::mem::take(&mut plain), base.clone()));
@@ -134,7 +174,11 @@ fn spans(text: &str, base: Kind) -> Vec<(String, Kind)> {
             if !plain.is_empty() {
                 result.push((std::mem::take(&mut plain), base.clone()));
             }
-            let kind = if kind == Kind::Code && is_disk_path(content) { Kind::Link(Link::File(content.to_owned())) } else { kind };
+            let kind = if kind == Kind::Code && is_disk_path(content) {
+                Kind::Link(Link::File(content.to_owned()))
+            } else {
+                kind
+            };
             result.push((content.to_owned(), kind));
             rest = after;
         } else {
@@ -158,15 +202,24 @@ fn parse(text: &str) -> Vec<Line> {
             continue;
         }
         if code {
-            lines.push(Line { bullet: None, spans: vec![(source.to_owned(), Kind::Code)] });
+            lines.push(Line {
+                bullet: None,
+                spans: vec![(source.to_owned(), Kind::Code)],
+            });
             continue;
         }
-        if let Some(item) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        if let Some(item) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
             let spaces: usize = source[..source.len() - trimmed.len()]
                 .chars()
                 .map(|space| if space == '\t' { 2 } else { 1 })
                 .sum();
-            lines.push(Line { bullet: Some(spaces / 2), spans: spans(item, Kind::Plain) });
+            lines.push(Line {
+                bullet: Some(spaces / 2),
+                spans: spans(item, Kind::Plain),
+            });
             continue;
         }
         let hashes = trimmed.chars().take_while(|symbol| *symbol == '#').count();
@@ -203,7 +256,13 @@ fn job(text: &str, kind: &Kind, color: Color32, size: f32) -> LayoutJob {
 }
 
 fn format(font_id: FontId, color: Color32, size: f32) -> TextFormat {
-    TextFormat { font_id, color, line_height: Some(size * LINE_HEIGHT), valign: Align::Center, ..Default::default() }
+    TextFormat {
+        font_id,
+        color,
+        line_height: Some(size * LINE_HEIGHT),
+        valign: Align::Center,
+        ..Default::default()
+    }
 }
 
 /// Рисует строку и возвращает нажатую ссылку. Без ссылок строка остаётся одним текстом.
@@ -227,7 +286,9 @@ fn draw(ui: &mut Ui, spans: &[(String, Kind)], color: Color32, size: f32) -> Opt
                 continue;
             };
             let (Link::Url(target) | Link::File(target) | Link::Note(target)) = link;
-            let response = ui.add(label.sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand);
+            let response = ui
+                .add(label.sense(Sense::click()))
+                .on_hover_cursor(CursorIcon::PointingHand);
             // Подпись может скрывать другой адрес, поэтому он всегда виден при наведении.
             if response.on_hover_text(target).clicked() {
                 clicked = Some(link.clone());
@@ -239,7 +300,13 @@ fn draw(ui: &mut Ui, spans: &[(String, Kind)], color: Color32, size: f32) -> Opt
 
 /// Рисует текст сообщения или заметки и возвращает нажатую ссылку. Длинные строки переносятся,
 /// у пунктов списка ровный отступ. `image` рисует картинку по ссылке или отвечает, что её нет.
-pub fn render(ui: &mut Ui, text: &str, color: Color32, size: f32, image: &mut dyn FnMut(&mut Ui, &str) -> bool) -> Option<Link> {
+pub fn render(
+    ui: &mut Ui,
+    text: &str,
+    color: Color32,
+    size: f32,
+    image: &mut dyn FnMut(&mut Ui, &str) -> bool,
+) -> Option<Link> {
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut clicked = None;
     for line in parse(text) {
@@ -285,12 +352,24 @@ mod tests {
         assert_eq!(
             lines,
             [
-                Line { bullet: None, spans: vec![span("Как супервайзер узла", Kind::Bold)] },
-                Line { bullet: None, spans: vec![] },
-                Line { bullet: Some(0), spans: vec![span("Сейчас:", Kind::Plain)] },
+                Line {
+                    bullet: None,
+                    spans: vec![span("Как супервайзер узла", Kind::Bold)]
+                },
+                Line {
+                    bullet: None,
+                    spans: vec![]
+                },
+                Line {
+                    bullet: Some(0),
+                    spans: vec![span("Сейчас:", Kind::Plain)]
+                },
                 Line {
                     bullet: Some(1),
-                    spans: vec![span("В избытке:", Kind::Bold), span(" «Эфиры»", Kind::Plain)],
+                    spans: vec![
+                        span("В избытке:", Kind::Bold),
+                        span(" «Эфиры»", Kind::Plain)
+                    ],
                 },
             ]
         );
@@ -298,8 +377,21 @@ mod tests {
 
     #[test]
     fn unpaired_marks_and_paths_stay_as_written() {
-        for text in ["2 ** 3 ** 4", "**не закрыто", "C:\\Users\\a_b*\\file.png", "-5", "#Процесс", "---"] {
-            assert_eq!(parse(text)[0], Line { bullet: None, spans: vec![span(text, Kind::Plain)] });
+        for text in [
+            "2 ** 3 ** 4",
+            "**не закрыто",
+            "C:\\Users\\a_b*\\file.png",
+            "-5",
+            "#Процесс",
+            "---",
+        ] {
+            assert_eq!(
+                parse(text)[0],
+                Line {
+                    bullet: None,
+                    spans: vec![span(text, Kind::Plain)]
+                }
+            );
         }
     }
 
@@ -309,15 +401,37 @@ mod tests {
         let file = |text: &str| Kind::Link(Link::File(text.to_owned()));
         let note = |text: &str| Kind::Link(Link::Note(text.to_owned()));
         for (text, wanted) in [
-            ("см. https://a.io/x?b=1.", vec![span("см. ", Kind::Plain), span("https://a.io/x?b=1", url("https://a.io/x?b=1")), span(".", Kind::Plain)]),
-            ("[сайт](https://a.io)", vec![span("сайт", url("https://a.io"))]),
-            ("[[Папка/План.md#Цель|план]]", vec![span("план", note("Папка/План.md#Цель|план"))]),
+            (
+                "см. https://a.io/x?b=1.",
+                vec![
+                    span("см. ", Kind::Plain),
+                    span("https://a.io/x?b=1", url("https://a.io/x?b=1")),
+                    span(".", Kind::Plain),
+                ],
+            ),
+            (
+                "[сайт](https://a.io)",
+                vec![span("сайт", url("https://a.io"))],
+            ),
+            (
+                "[[Папка/План.md#Цель|план]]",
+                vec![span("план", note("Папка/План.md#Цель|план"))],
+            ),
             ("[[План.md]]", vec![span("План", note("План.md"))]),
             ("![[a.png]]", vec![span("a.png", file("a.png"))]),
-            ("[код](src/my%20app.rs:12)", vec![span("код", file("src/my app.rs:12"))]),
-            ("`C:\\a\\b.png`", vec![span("C:\\a\\b.png", file("C:\\a\\b.png"))]),
+            (
+                "[код](src/my%20app.rs:12)",
+                vec![span("код", file("src/my app.rs:12"))],
+            ),
+            (
+                "`C:\\a\\b.png`",
+                vec![span("C:\\a\\b.png", file("C:\\a\\b.png"))],
+            ),
             ("- [ ] дело", vec![span("[ ] дело", Kind::Plain)]),
-            ("[1] и [[]] (http)", vec![span("[1] и [[]] (http)", Kind::Plain)]),
+            (
+                "[1] и [[]] (http)",
+                vec![span("[1] и [[]] (http)", Kind::Plain)],
+            ),
         ] {
             assert_eq!(parse(text)[0].spans, wanted, "{text}");
         }
@@ -328,9 +442,18 @@ mod tests {
         assert_eq!(
             parse("Файл `a**b**`\n```rust\n- **x**\n```\n## Итог"),
             [
-                Line { bullet: None, spans: vec![span("Файл ", Kind::Plain), span("a**b**", Kind::Code)] },
-                Line { bullet: None, spans: vec![span("- **x**", Kind::Code)] },
-                Line { bullet: None, spans: vec![span("Итог", Kind::Heading)] },
+                Line {
+                    bullet: None,
+                    spans: vec![span("Файл ", Kind::Plain), span("a**b**", Kind::Code)]
+                },
+                Line {
+                    bullet: None,
+                    spans: vec![span("- **x**", Kind::Code)]
+                },
+                Line {
+                    bullet: None,
+                    spans: vec![span("Итог", Kind::Heading)]
+                },
             ]
         );
     }
@@ -344,7 +467,13 @@ mod tests {
             egui::CentralPanel::default().show(context, |ui| {
                 used = ui
                     .allocate_ui(egui::vec2(220.0, 400.0), |ui| {
-                        render(ui, &format!("  - **Важно:** {}", "слово ".repeat(30)), style::TEXT, TEXT_SIZE, &mut |_, _| false);
+                        render(
+                            ui,
+                            &format!("  - **Важно:** {}", "слово ".repeat(30)),
+                            style::TEXT,
+                            TEXT_SIZE,
+                            &mut |_, _| false,
+                        );
                     })
                     .response
                     .rect;

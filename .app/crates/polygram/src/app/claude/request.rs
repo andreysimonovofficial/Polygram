@@ -25,6 +25,9 @@ pub struct Request {
     #[serde(default)]
     pub(super) event_id: String,
     pub(super) prompt: String,
+    /// Запуск Codex вместо Claude Code.
+    #[serde(default)]
+    pub(super) codex: bool,
     pub(super) system: String,
     pub(super) folder: String,
     /// Сообщение написал человек: только из его слов агент дополняет Описание.

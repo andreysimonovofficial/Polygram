@@ -37,7 +37,9 @@ pub(super) struct Account {
     pub(super) api: Option<Api>,
 }
 
-pub(super) fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
+pub(super) fn background<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Receiver<T> {
     let (sender, receiver) = channel();
     std::thread::spawn(move || {
         let _ = sender.send(work());
@@ -111,7 +113,9 @@ impl Account {
         self.signing_in = Some(cancelled.clone());
         self.browser = Some(started.url.clone());
         let name = std::env::var("COMPUTERNAME").unwrap_or_default();
-        self.waiting = Some(background(move || Answer::SignedIn(started.finish(&name, &cancelled))));
+        self.waiting = Some(background(move || {
+            Answer::SignedIn(started.finish(&name, &cancelled))
+        }));
     }
 
     pub(super) fn cancel_sign_in(&mut self) {
@@ -131,7 +135,10 @@ impl Account {
         self.notice = store::delete(KEY).err().unwrap_or_default();
     }
 
-    pub(super) fn change(&mut self, work: impl FnOnce(Api) -> Result<(), Failure> + Send + 'static) {
+    pub(super) fn change(
+        &mut self,
+        work: impl FnOnce(Api) -> Result<(), Failure> + Send + 'static,
+    ) {
         if let Some(api) = self.api().filter(|_| self.waiting.is_none()) {
             self.notice.clear();
             self.waiting = Some(background(move || Answer::Changed(work(api))));
@@ -143,7 +150,11 @@ impl Account {
     }
 
     pub(super) fn device(&self, id: &str) -> Option<&Device> {
-        self.listing.as_ref()?.devices.iter().find(|device| device.id == id)
+        self.listing
+            .as_ref()?
+            .devices
+            .iter()
+            .find(|device| device.id == id)
     }
 
     /// Возвращает новый список устройств или отказ сервиса: устройство отключили.
@@ -181,7 +192,9 @@ impl Account {
                 self.listing = Some(listing.clone());
                 return Some(Ok(listing));
             }
-            Answer::Listed(Err(Failure::Removed)) | Answer::Changed(Err(Failure::Removed)) => return Some(Err(())),
+            Answer::Listed(Err(Failure::Removed)) | Answer::Changed(Err(Failure::Removed)) => {
+                return Some(Err(()))
+            }
             Answer::Listed(Err(error)) => self.notice = error.text(),
             Answer::Changed(result) => {
                 self.notice = result.err().map(Failure::text).unwrap_or_default();

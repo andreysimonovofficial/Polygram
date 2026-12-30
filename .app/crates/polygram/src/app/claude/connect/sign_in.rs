@@ -62,7 +62,10 @@ impl SignIn {
             String::from_utf8_lossy(&text).into_owned()
         });
         std::thread::spawn(move || {
-            for line in output.into_iter().flat_map(|output| BufReader::new(output).lines()) {
+            for line in output
+                .into_iter()
+                .flat_map(|output| BufReader::new(output).lines())
+            {
                 let Ok(line) = line else { break };
                 if let Some(line) = parse(&line) {
                     let _ = sender.send(line);
@@ -70,7 +73,12 @@ impl SignIn {
             }
             let _ = sender.send(Line::End(errors.join().unwrap_or_default()));
         });
-        Ok(Self { url: None, saved: false, child, lines })
+        Ok(Self {
+            url: None,
+            saved: false,
+            child,
+            lines,
+        })
     }
 
     pub(super) fn poll(&mut self) -> Option<Step> {
@@ -89,7 +97,11 @@ impl SignIn {
                 Err(TryRecvError::Disconnected) => String::new(),
             };
             let succeeded = self.saved || self.child.wait().is_ok_and(|status| status.success());
-            return Some(Step::Finished(if succeeded { Ok(()) } else { Err(explain(&reason)) }));
+            return Some(Step::Finished(if succeeded {
+                Ok(())
+            } else {
+                Err(explain(&reason))
+            }));
         }
     }
 }
@@ -106,7 +118,9 @@ fn parse(line: &str) -> Option<Line> {
     }
     // Ссылка может быть обёрнута служебными знаками терминала.
     let start = line.find("https://")?;
-    let url = line[start..].split(|sign: char| sign.is_whitespace() || sign.is_control()).next()?;
+    let url = line[start..]
+        .split(|sign: char| sign.is_whitespace() || sign.is_control())
+        .next()?;
     Some(Line::Url(url.to_owned()))
 }
 
@@ -115,7 +129,10 @@ fn explain(reason: &str) -> String {
     if reason.is_empty() {
         format!("{FAILED}Claude Code закрылся без объяснения. Нажмите «Войти» ещё раз.")
     } else {
-        format!("{FAILED}Claude Code пишет: {}", reason.chars().take(600).collect::<String>())
+        format!(
+            "{FAILED}Claude Code пишет: {}",
+            reason.chars().take(600).collect::<String>()
+        )
     }
 }
 
@@ -147,13 +164,18 @@ mod tests {
         let (steps, url) =
             steps("'visit: https://claude.com/authorize?code=true'; 'Login successful.'");
         assert_eq!(steps, [Step::Saved, Step::Finished(Ok(()))]);
-        assert_eq!(url.as_deref(), Some("https://claude.com/authorize?code=true"));
+        assert_eq!(
+            url.as_deref(),
+            Some("https://claude.com/authorize?code=true")
+        );
     }
 
     #[test]
     fn failed_sign_in_keeps_the_reason() {
         let (steps, _) = steps("[Console]::Error.WriteLine('not saved'); exit 1");
-        let [Step::Finished(Err(reason))] = &steps[..] else { panic!("{steps:?}") };
+        let [Step::Finished(Err(reason))] = &steps[..] else {
+            panic!("{steps:?}")
+        };
         assert!(reason.contains("not saved"), "{reason}");
     }
 }

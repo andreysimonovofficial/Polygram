@@ -11,10 +11,10 @@
 //! - `metric_drag`    — перетаскивание показателя: соединение, реордер
 //! - `selection_box`  — выделение рамкой
 
-use egui::PointerButton;
-use polygram_core::{Command, runtime::Published};
-use crate::app::{DragVisualCopy, PolygramApp};
 use crate::app::log::LogCategory;
+use crate::app::{DragVisualCopy, PolygramApp};
+use egui::PointerButton;
+use polygram_core::{runtime::Published, Command};
 
 pub(crate) mod click_handling;
 pub(crate) mod metric_drag;
@@ -66,14 +66,19 @@ impl PolygramApp {
             let world_right = camera.offset.x + clip.right() / camera.zoom;
             let world_top = camera.offset.y + clip.top() / camera.zoom;
             let world_bottom = camera.offset.y + clip.bottom() / camera.zoom;
-            let screen_bounds =
-                super::interaction::overlap_notification::ScreenCellBounds {
-                    min_x: (world_left / cell_size).floor() as i32,
-                    max_x: (world_right / cell_size).ceil() as i32,
-                    min_y: (world_top / cell_size).floor() as i32,
-                    max_y: (world_bottom / cell_size).ceil() as i32,
-                };
-            super::interaction::context_menu(self, ui.ctx(), published, self.canvas.theme, &screen_bounds);
+            let screen_bounds = super::interaction::overlap_notification::ScreenCellBounds {
+                min_x: (world_left / cell_size).floor() as i32,
+                max_x: (world_right / cell_size).ceil() as i32,
+                min_y: (world_top / cell_size).floor() as i32,
+                max_y: (world_bottom / cell_size).ceil() as i32,
+            };
+            super::interaction::context_menu(
+                self,
+                ui.ctx(),
+                published,
+                self.canvas.theme,
+                &screen_bounds,
+            );
             super::interaction::rename_dialog(self, ui.ctx());
             return;
         }
@@ -165,7 +170,8 @@ impl PolygramApp {
         // фракцию клетки, чтобы двигаться плавно, а не прыгать по клеткам.
         let cell_px = self.canvas.cell_px();
         let drag_shift = self
-            .drag.visual_offset
+            .drag
+            .visual_offset
             .map(|(ox, oy)| egui::Vec2::new(ox * cell_px, oy * cell_px));
         let drag_ids = &self.drag.visual_ids;
         // Синхронизируем выделение показателя и контейнера с холстом для отрисовки.
@@ -184,15 +190,31 @@ impl PolygramApp {
             DragVisualCopy::MetricRow { .. } | DragVisualCopy::ContainerCopy { .. } => None,
         });
         let drag_visual_metric = self.drag.visual_copy.as_ref().and_then(|c| match c {
-            DragVisualCopy::MetricRow { obj_id, dir, name, row_w, pos } => {
-                Some((obj_id.as_str(), *dir, name.as_str(), *row_w, *pos))
-            }
+            DragVisualCopy::MetricRow {
+                obj_id,
+                dir,
+                name,
+                row_w,
+                pos,
+            } => Some((obj_id.as_str(), *dir, name.as_str(), *row_w, *pos)),
             _ => None,
         });
         let drag_visual_container = self.drag.visual_copy.as_ref().and_then(|c| match c {
-            DragVisualCopy::ContainerCopy { obj_id, dir, entries, width, height, pos } => {
-                Some((obj_id.as_str(), *dir, entries.clone(), *width, *height, *pos))
-            }
+            DragVisualCopy::ContainerCopy {
+                obj_id,
+                dir,
+                entries,
+                width,
+                height,
+                pos,
+            } => Some((
+                obj_id.as_str(),
+                *dir,
+                entries.clone(),
+                *width,
+                *height,
+                *pos,
+            )),
             _ => None,
         });
 
@@ -214,15 +236,22 @@ impl PolygramApp {
     fn apply_overlap_confirms(&mut self) {
         // Применить подтверждения кнопки «Да» из уведомлений о наложении.
         if !self.canvas.overlap_confirms.is_empty() {
-            let confirms: Vec<(String, [i32; 2])> =
-                self.canvas.overlap_confirms.iter().map(|(id, at)| (id.clone(), *at)).collect();
+            let confirms: Vec<(String, [i32; 2])> = self
+                .canvas
+                .overlap_confirms
+                .iter()
+                .map(|(id, at)| (id.clone(), *at))
+                .collect();
             let mut cmds: Vec<Command> = Vec::new();
             for (object_id, at) in &confirms {
                 cmds.push(Command::MoveObject {
                     object: object_id.clone(),
                     at: *at,
                 });
-                let parent_info = self.canvas.objects.iter()
+                let parent_info = self
+                    .canvas
+                    .objects
+                    .iter()
                     .find(|o| o.id == *object_id)
                     .and_then(|o| o.parent.as_ref())
                     .map(|p| format!(" (родитель: {})", p))
@@ -241,8 +270,13 @@ impl PolygramApp {
                 );
             }
             self.apply_batch(cmds);
-            self.overlap_notifications
-                .retain(|n| !self.canvas.overlap_confirms.iter().any(|c| c.0 == n.object_id));
+            self.overlap_notifications.retain(|n| {
+                !self
+                    .canvas
+                    .overlap_confirms
+                    .iter()
+                    .any(|c| c.0 == n.object_id)
+            });
         }
     }
 
@@ -258,7 +292,10 @@ impl PolygramApp {
             let pressed = ui.input(|input| input.pointer.press_origin());
             if let Some(pos) = pressed.or(canvas_response.interact_pointer_pos()) {
                 // Не начинаем драг, если клик на кнопке "+ Добавить показатель":
-                let on_add_metric = self.canvas.add_metric_hotspots.iter()
+                let on_add_metric = self
+                    .canvas
+                    .add_metric_hotspots
+                    .iter()
                     .any(|(_, _, rect)| rect.contains(pos));
                 if on_add_metric {
                     // Пусть клик-обработчик ниже откроет диалог добавления показателя.
@@ -294,7 +331,12 @@ impl PolygramApp {
     }
 
     /// Указатель ведут с нажатой кнопкой.
-    fn continue_canvas_drag(&mut self, ui: &mut egui::Ui, published: &Published, canvas_response: &egui::Response) {
+    fn continue_canvas_drag(
+        &mut self,
+        ui: &mut egui::Ui,
+        published: &Published,
+        canvas_response: &egui::Response,
+    ) {
         // ---- Отрисовка selection box и обновление позиции драга при перетаскивании ----
         if canvas_response.dragged_by(PointerButton::Primary)
             || canvas_response.drag_stopped_by(PointerButton::Primary)
@@ -374,8 +416,16 @@ mod tests {
 
     fn frame(context: &egui::Context, app: &mut PolygramApp, time: &mut f64, events: Vec<Event>) {
         *time += 0.4;
-        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1536.0, 864.0))), time: Some(*time), events, ..Default::default() };
-        context.run_ui(input, |ui| app.draw_for_tests(ui)).textures_delta.clear();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1536.0, 864.0))),
+            time: Some(*time),
+            events,
+            ..Default::default()
+        };
+        context
+            .run_ui(input, |ui| app.draw_for_tests(ui))
+            .textures_delta
+            .clear();
     }
 
     /// В эфире процесс 226 после переноса перескакивал обратно: его держало уже закрытое меню.
@@ -389,8 +439,14 @@ mod tests {
             frame(&context, &mut app, &mut time, vec![]);
         }
         // Середина карты: слева её закрывает боковая панель.
-        let (zero, one) = (app.canvas.cell_to_screen(0, 0), app.canvas.cell_to_screen(1, 1));
-        let at = [((900.0 - zero.x) / (one.x - zero.x)) as i32, ((300.0 - zero.y) / (one.y - zero.y)) as i32];
+        let (zero, one) = (
+            app.canvas.cell_to_screen(0, 0),
+            app.canvas.cell_to_screen(1, 1),
+        );
+        let at = [
+            ((900.0 - zero.x) / (one.x - zero.x)) as i32,
+            ((300.0 - zero.y) / (one.y - zero.y)) as i32,
+        ];
         app.apply_cmd(Command::AddObject {
             id: Some("226".to_owned()),
             name: "Процесс".to_owned(),
@@ -404,35 +460,100 @@ mod tests {
         });
         frame(&context, &mut app, &mut time, vec![]);
         let place = |app: &PolygramApp| {
-            let object = app.canvas.objects.iter().find(|object| object.id == "226").unwrap();
+            let object = app
+                .canvas
+                .objects
+                .iter()
+                .find(|object| object.id == "226")
+                .unwrap();
             (object.rect.x, object.rect.y)
         };
         let start = place(&app);
         let corner = app.canvas.cell_to_screen(start.0, start.1);
-        let header = (0..40).flat_map(|x| (0..20).map(move |y| corner + vec2(x as f32 * 6.0, y as f32 * 3.0)));
-        let header = header.into_iter().find(|pos| app.header_under(*pos).is_some()).expect("шапка процесса на экране");
-        let click = |pos: Pos2, button, pressed| Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+        let header = (0..40)
+            .flat_map(|x| (0..20).map(move |y| corner + vec2(x as f32 * 6.0, y as f32 * 3.0)));
+        let header = header
+            .into_iter()
+            .find(|pos| app.header_under(*pos).is_some())
+            .expect("шапка процесса на экране");
+        let click = |pos: Pos2, button, pressed| Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Default::default(),
+        };
 
-        frame(&context, &mut app, &mut time, vec![Event::PointerMoved(header)]);
-        frame(&context, &mut app, &mut time, vec![click(header, PointerButton::Secondary, true)]);
-        frame(&context, &mut app, &mut time, vec![click(header, PointerButton::Secondary, false)]);
+        frame(
+            &context,
+            &mut app,
+            &mut time,
+            vec![Event::PointerMoved(header)],
+        );
+        frame(
+            &context,
+            &mut app,
+            &mut time,
+            vec![click(header, PointerButton::Secondary, true)],
+        );
+        frame(
+            &context,
+            &mut app,
+            &mut time,
+            vec![click(header, PointerButton::Secondary, false)],
+        );
         assert!(app.menu.position.is_some(), "меню открылось");
         frame(&context, &mut app, &mut time, vec![]);
-        let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let escape = Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
         frame(&context, &mut app, &mut time, vec![escape]);
         assert!(app.menu.position.is_none(), "меню закрылось");
 
-        frame(&context, &mut app, &mut time, vec![click(header, PointerButton::Primary, true)]);
+        frame(
+            &context,
+            &mut app,
+            &mut time,
+            vec![click(header, PointerButton::Primary, true)],
+        );
         for step in 1..=8 {
-            frame(&context, &mut app, &mut time, vec![Event::PointerMoved(pos2(header.x + step as f32 * 15.0, header.y + step as f32 * 10.0))]);
+            frame(
+                &context,
+                &mut app,
+                &mut time,
+                vec![Event::PointerMoved(pos2(
+                    header.x + step as f32 * 15.0,
+                    header.y + step as f32 * 10.0,
+                ))],
+            );
         }
         let dropped = place(&app);
         assert_ne!(dropped, start, "процесс едет за мышью");
-        frame(&context, &mut app, &mut time, vec![click(pos2(header.x + 120.0, header.y + 80.0), PointerButton::Primary, false)]);
+        frame(
+            &context,
+            &mut app,
+            &mut time,
+            vec![click(
+                pos2(header.x + 120.0, header.y + 80.0),
+                PointerButton::Primary,
+                false,
+            )],
+        );
         frame(&context, &mut app, &mut time, vec![]);
-        assert_eq!(place(&app), dropped, "процесс остался там, где его отпустили");
+        assert_eq!(
+            place(&app),
+            dropped,
+            "процесс остался там, где его отпустили"
+        );
         let saved = app.engine.geometry();
-        let saved = saved.objects.iter().find(|object| object.id == "226").unwrap();
+        let saved = saved
+            .objects
+            .iter()
+            .find(|object| object.id == "226")
+            .unwrap();
         assert_eq!((saved.rect.x, saved.rect.y), dropped);
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
@@ -448,9 +569,20 @@ mod tests {
         for _ in 0..3 {
             frame(&context, &mut app, &mut time, vec![]);
         }
-        let (zero, one) = (app.canvas.cell_to_screen(0, 0), app.canvas.cell_to_screen(1, 1));
-        let cell = |x: f32, y: f32| [((x - zero.x) / (one.x - zero.x)) as i32, ((y - zero.y) / (one.y - zero.y)) as i32];
-        for (id, name, at) in [("leads", "Лиды", cell(520.0, 260.0)), ("sales", "Продажи", cell(1080.0, 260.0))] {
+        let (zero, one) = (
+            app.canvas.cell_to_screen(0, 0),
+            app.canvas.cell_to_screen(1, 1),
+        );
+        let cell = |x: f32, y: f32| {
+            [
+                ((x - zero.x) / (one.x - zero.x)) as i32,
+                ((y - zero.y) / (one.y - zero.y)) as i32,
+            ]
+        };
+        for (id, name, at) in [
+            ("leads", "Лиды", cell(520.0, 260.0)),
+            ("sales", "Продажи", cell(1080.0, 260.0)),
+        ] {
             crate::app::mcp::commands::execute(&mut app, "create_object", serde_json::json!({ "id": id, "name": name, "kind": "process", "at": at, "icon": "play", "description": name })).unwrap();
         }
         crate::app::mcp::commands::execute(&mut app, "add_metric", serde_json::json!({ "object_id": "leads", "id": "count", "name": "Заявки", "direction": "result", "unit": "заявок", "description": "Заявки" })).unwrap();
@@ -458,23 +590,69 @@ mod tests {
         for _ in 0..3 {
             frame(&context, &mut app, &mut time, vec![]);
         }
-        let row = app.canvas.drag_metric_hotspots.iter().find(|(id, ..)| id == "leads").expect("строка на экране").3.center();
-        let target = app.canvas.objects.iter().find(|object| object.id == "sales").unwrap().rect;
+        let row = app
+            .canvas
+            .drag_metric_hotspots
+            .iter()
+            .find(|(id, ..)| id == "leads")
+            .expect("строка на экране")
+            .3
+            .center();
+        let target = app
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == "sales")
+            .unwrap()
+            .rect;
         let target = app.canvas.cell_to_screen(target.x, target.y) + vec2(40.0, 40.0);
-        let click = |pos: Pos2, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
-        frame(&context, &mut app, &mut time, vec![Event::PointerMoved(row)]);
+        let click = |pos: Pos2, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(
+            &context,
+            &mut app,
+            &mut time,
+            vec![Event::PointerMoved(row)],
+        );
         frame(&context, &mut app, &mut time, vec![click(row, true)]);
         for step in 1..=8 {
-            frame(&context, &mut app, &mut time, vec![Event::PointerMoved(row + (target - row) * (step as f32 / 8.0))]);
+            frame(
+                &context,
+                &mut app,
+                &mut time,
+                vec![Event::PointerMoved(
+                    row + (target - row) * (step as f32 / 8.0),
+                )],
+            );
         }
         frame(&context, &mut app, &mut time, vec![click(target, false)]);
         frame(&context, &mut app, &mut time, vec![]);
-        let map = crate::app::mcp::commands::execute(&mut app, "get_workspace", serde_json::json!({})).unwrap();
+        let map =
+            crate::app::mcp::commands::execute(&mut app, "get_workspace", serde_json::json!({}))
+                .unwrap();
         assert_eq!(map["edges"].as_array().map(Vec::len), Some(1), "{map}");
-        crate::app::mcp::commands::execute(&mut app, "update_metric", serde_json::json!({ "object_id": "leads", "entry_id": "count", "value": 40 })).unwrap();
-        let sales = app.canvas.objects.iter().find(|object| object.id == "sales").unwrap();
+        crate::app::mcp::commands::execute(
+            &mut app,
+            "update_metric",
+            serde_json::json!({ "object_id": "leads", "entry_id": "count", "value": 40 }),
+        )
+        .unwrap();
+        let sales = app
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == "sales")
+            .unwrap();
         assert_eq!(sales.requests.len(), 1);
-        assert_eq!(sales.requests[0].value, polygram_core::MetricValue::Number(40.0), "число дошло");
+        assert_eq!(
+            sales.requests[0].value,
+            polygram_core::MetricValue::Number(40.0),
+            "число дошло"
+        );
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

@@ -144,7 +144,10 @@ impl EdgeLayer {
     pub fn pair_frame(&self, edge: &EdgeRef) -> Option<Rect> {
         let a = self.entries.get(&edge.from)?;
         let b = self.entries.get(&edge.to)?;
-        Some(union_rect(&self.cards[a.card].rect, &self.cards[b.card].rect))
+        Some(union_rect(
+            &self.cards[a.card].rect,
+            &self.cards[b.card].rect,
+        ))
     }
 
     /// Синхронизация со снимком геометрии. Вызывается перед отрисовкой линий.
@@ -177,13 +180,34 @@ impl EdgeLayer {
                 n_res: o.results.len(),
             });
             for (row, e) in o.requests.iter().enumerate() {
-                self.entries.insert(e.ix, EntryRef { card, dir: Direction::Request, row });
+                self.entries.insert(
+                    e.ix,
+                    EntryRef {
+                        card,
+                        dir: Direction::Request,
+                        row,
+                    },
+                );
             }
             for (row, e) in o.results.iter().enumerate() {
-                self.entries.insert(e.ix, EntryRef { card, dir: Direction::Result, row });
+                self.entries.insert(
+                    e.ix,
+                    EntryRef {
+                        card,
+                        dir: Direction::Result,
+                        row,
+                    },
+                );
             }
         }
-        self.edges = edges.iter().map(|e| EdgeRef { ix: e.ix, from: e.from, to: e.to }).collect();
+        self.edges = edges
+            .iter()
+            .map(|e| EdgeRef {
+                ix: e.ix,
+                from: e.from,
+                to: e.to,
+            })
+            .collect();
         let alive: std::collections::HashSet<u32> = self.edges.iter().map(|e| e.ix).collect();
         self.routes.retain(|k, _| alive.contains(k));
     }
@@ -219,7 +243,12 @@ impl EdgeLayer {
             let (ox, oy) = ports::row_port_px(card.n_req, e.dir, e.row, side);
             Pt::new(card.rect.x * U + sub(ox), card.rect.y * U + sub(oy))
         };
-        Terminal { card: e.card as u32, rect: card.rect, left: port(Side::Left), right: port(Side::Right) }
+        Terminal {
+            card: e.card as u32,
+            rect: card.rect,
+            left: port(Side::Left),
+            right: port(Side::Right),
+        }
     }
 
     /// Отпечаток маршрута: оба терминала и все карточки, строго пересекающие область влияния.
@@ -262,8 +291,12 @@ impl EdgeLayer {
             .filter_map(|edge| Some((*edge, self.base_route(edge)?)))
             .collect();
         queue.sort_by_key(|(edge, route)| (route.length(), edge.ix));
-        let cards: Vec<(u32, Rect)> =
-            self.cards.iter().enumerate().map(|(i, c)| (i as u32, c.rect)).collect();
+        let cards: Vec<(u32, Rect)> = self
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i as u32, c.rect))
+            .collect();
         let mut built: Vec<(EdgeRef, Route)> = Vec::with_capacity(queue.len());
         for (edge, base) in queue {
             let (Some(src), Some(dst)) = (self.entries.get(&edge.from), self.entries.get(&edge.to))
@@ -274,11 +307,19 @@ impl EdgeLayer {
                 .iter()
                 .filter(|(other, _)| other.from != edge.from && other.to != edge.to)
                 .map(|(_, route)| route.points.as_slice());
-            let route =
-                lanes::route(&cards, &self.terminal(src), &self.terminal(dst), base, others);
+            let route = lanes::route(
+                &cards,
+                &self.terminal(src),
+                &self.terminal(dst),
+                base,
+                others,
+            );
             built.push((edge, route));
         }
-        self.spread_routes = built.into_iter().map(|(edge, route)| (edge.ix, route)).collect();
+        self.spread_routes = built
+            .into_iter()
+            .map(|(edge, route)| (edge.ix, route))
+            .collect();
         self.spread_generation = Some(self.generation);
     }
 
@@ -303,12 +344,23 @@ impl EdgeLayer {
                 return Some(c.route.clone());
             }
         }
-        let cards: Vec<(u32, Rect)> =
-            self.cards.iter().enumerate().map(|(i, c)| (i as u32, c.rect)).collect();
+        let cards: Vec<(u32, Rect)> = self
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i as u32, c.rect))
+            .collect();
         self.route_calls += 1;
         let route = router::route(&cards, &src, &dst);
         let key = self.route_key(&src, &dst, &route.region);
-        self.routes.insert(edge.ix, Cached { route: route.clone(), key, checked: self.generation });
+        self.routes.insert(
+            edge.ix,
+            Cached {
+                route: route.clone(),
+                key,
+                checked: self.generation,
+            },
+        );
         Some(route)
     }
 }

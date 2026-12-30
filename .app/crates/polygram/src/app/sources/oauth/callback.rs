@@ -7,7 +7,10 @@ pub(super) enum CallbackResult {
     Denied,
 }
 
-pub(super) fn read_callback(stream: &mut TcpStream, expected_state: &str) -> Result<CallbackResult, String> {
+pub(super) fn read_callback(
+    stream: &mut TcpStream,
+    expected_state: &str,
+) -> Result<CallbackResult, String> {
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .map_err(|error| format!("Не удалось прочитать OAuth callback: {error}"))?;
@@ -55,7 +58,10 @@ pub(super) fn read_callback(stream: &mut TcpStream, expected_state: &str) -> Res
     Ok(result)
 }
 
-pub(super) fn parse_callback_target(target: &str, expected_state: &str) -> Result<CallbackResult, String> {
+pub(super) fn parse_callback_target(
+    target: &str,
+    expected_state: &str,
+) -> Result<CallbackResult, String> {
     let (path, query) = target
         .split_once('?')
         .ok_or_else(|| "В OAuth callback отсутствуют параметры.".to_owned())?;
@@ -86,7 +92,9 @@ pub(super) fn parse_callback_target(target: &str, expected_state: &str) -> Resul
     Ok(CallbackResult::Code(code))
 }
 
-pub(super) fn parse_query(query: &str) -> Result<std::collections::HashMap<String, String>, String> {
+pub(super) fn parse_query(
+    query: &str,
+) -> Result<std::collections::HashMap<String, String>, String> {
     let mut parameters = std::collections::HashMap::new();
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));

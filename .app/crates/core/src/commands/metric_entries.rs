@@ -96,7 +96,11 @@ pub fn handle_add_metric_entry(
     // `value` — единый Факт. Старое поле `fact` читается только как legacy-
     // источник начального значения Результата. Факт и План Запроса вычисляются.
     let initial_fact = if dir == Direction::Result {
-        if !value.is_null() { value } else { fact }
+        if !value.is_null() {
+            value
+        } else {
+            fact
+        }
     } else {
         MetricValue::Null
     };
@@ -204,17 +208,30 @@ pub fn handle_set_entry_description(
 }
 
 /// Формула считает значение Результата или то, сколько у Запроса уже есть. Связь на карте важнее формулы Запроса.
-pub fn handle_set_formula(engine: &mut Engine, object: &str, entry: &str, formula: String, direction: Direction) -> Result<Applied> {
+pub fn handle_set_formula(
+    engine: &mut Engine,
+    object: &str,
+    entry: &str,
+    formula: String,
+    direction: Direction,
+) -> Result<Applied> {
     let (_, e) = engine.find_entry_in_direction(object, entry, direction)?;
     if engine.formula_loops(e, &formula) {
-        return Err(crate::error::EngineError::InvalidConnection("формула ссылается сама на себя".to_owned()));
+        return Err(crate::error::EngineError::InvalidConnection(
+            "формула ссылается сама на себя".to_owned(),
+        ));
     }
-    let before = std::mem::replace(&mut engine.hier.object_metrics[e.idx()].formula, formula.trim().to_owned());
+    let before = std::mem::replace(
+        &mut engine.hier.object_metrics[e.idx()].formula,
+        formula.trim().to_owned(),
+    );
     if direction == Direction::Request && formula.trim().is_empty() && !before.is_empty() {
         // Посчитанное уходит вместе с формулой: иначе Запрос показывал бы старое число как настоящее.
         engine.vals.given[e.idx()] = MetricValue::Null;
     }
-    engine.pending.push(crate::event::EventKind::MetricChanged { metric: e.0 });
+    engine
+        .pending
+        .push(crate::event::EventKind::MetricChanged { metric: e.0 });
     Ok(Applied::default())
 }
 

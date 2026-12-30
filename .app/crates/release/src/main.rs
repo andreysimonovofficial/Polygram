@@ -28,20 +28,32 @@ fn keygen(private: &Path, public: &Path) -> Result<(), Box<dyn Error>> {
     if private.exists() || public.exists() {
         return Err("ключ выпуска уже существует, заменять его нельзя".into());
     }
-    let document = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| "ключ не создан")?;
+    let document =
+        Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| "ключ не создан")?;
     let pair = Ed25519KeyPair::from_pkcs8(document.as_ref()).map_err(|_| "ключ не читается")?;
     std::fs::write(private, document.as_ref())?;
     std::fs::write(public, STANDARD.encode(pair.public_key()) + "\n")?;
     Ok(())
 }
 
-fn sign(private: &str, public: &str, installer: &str, version: &str, url: &str, output: &str) -> Result<(), Box<dyn Error>> {
-    let pair = Ed25519KeyPair::from_pkcs8(&std::fs::read(private)?).map_err(|_| "ключ выпуска не читается")?;
+fn sign(
+    private: &str,
+    public: &str,
+    installer: &str,
+    version: &str,
+    url: &str,
+    output: &str,
+) -> Result<(), Box<dyn Error>> {
+    let pair = Ed25519KeyPair::from_pkcs8(&std::fs::read(private)?)
+        .map_err(|_| "ключ выпуска не читается")?;
     if STANDARD.encode(pair.public_key()) != std::fs::read_to_string(public)?.trim() {
         return Err("закрытый ключ не подходит к ключу, вшитому в приложение".into());
     }
     let data = std::fs::read(installer)?;
-    let sha256: String = Sha256::digest(&data).iter().map(|byte| format!("{byte:02x}")).collect();
+    let sha256: String = Sha256::digest(&data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let payload = serde_json::json!({
         "version": version, "url": url, "size": data.len(), "sha256": sha256,
     })

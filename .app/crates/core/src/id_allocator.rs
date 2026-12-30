@@ -37,7 +37,14 @@ fn range_min(width: u32) -> u32 {
 /// ID возвращается в виде строки с ведущими нулями длиной `width` (например `"007"`, `"1000"`).
 pub fn allocate_id(existing: &[String]) -> String {
     let mut used: HashSet<String> = existing.iter().cloned().collect();
-    used.extend(RESERVED.read().unwrap_or_else(|error| error.into_inner()).iter().flatten().cloned());
+    used.extend(
+        RESERVED
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .flatten()
+            .cloned(),
+    );
     let mut width: u32 = START_WIDTH;
     loop {
         let min = range_min(width);
@@ -113,7 +120,11 @@ mod tests {
             n >= 1000,
             "при полном диапазоне 0..=999 должен быть выдан ID >= 1000, получен {id}"
         );
-        assert_eq!(id.len(), 4, "ID после расширения должен иметь 4 цифры, получен {id}");
+        assert_eq!(
+            id.len(),
+            4,
+            "ID после расширения должен иметь 4 цифры, получен {id}"
+        );
     }
 
     #[test]

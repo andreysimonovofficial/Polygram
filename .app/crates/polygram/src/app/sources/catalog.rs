@@ -7,8 +7,12 @@ use serde_json::{json, Value as JsonValue};
 use super::model::{AuthMode, FetchedMetric, HttpMethod, RefreshMode, SourceConfig};
 use super::service::flatten_json;
 
-pub const EVERY: [(&str, Option<u64>); 4] =
-    [("каждые 5 минут", Some(300)), ("каждый час", Some(3_600)), ("раз в день", Some(86_400)), ("вручную", None)];
+pub const EVERY: [(&str, Option<u64>); 4] = [
+    ("каждые 5 минут", Some(300)),
+    ("каждый час", Some(3_600)),
+    ("раз в день", Some(86_400)),
+    ("вручную", None),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Service {
@@ -21,11 +25,21 @@ pub enum Service {
 }
 
 impl Service {
-    pub const ALL: [Self; 6] = [Self::YouTube, Self::LinkedIn, Self::Analytics, Self::Buffer, Self::Monobank, Self::Other];
+    pub const ALL: [Self; 6] = [
+        Self::YouTube,
+        Self::LinkedIn,
+        Self::Analytics,
+        Self::Buffer,
+        Self::Monobank,
+        Self::Other,
+    ];
 
     /// Сервис узнаётся по иконке: прежние подключения без неё читаются как раньше.
     pub fn of(source: &SourceConfig) -> Self {
-        Self::ALL.into_iter().find(|service| service.code() == source.icon).unwrap_or(Self::Other)
+        Self::ALL
+            .into_iter()
+            .find(|service| service.code() == source.icon)
+            .unwrap_or(Self::Other)
     }
 
     /// Подключение, созданное агентом по ссылке.
@@ -56,12 +70,21 @@ impl Service {
     }
 
     pub fn by_code(code: &str) -> Self {
-        Self::ALL.into_iter().find(|service| service.code() == code).unwrap_or(Self::Other)
+        Self::ALL
+            .into_iter()
+            .find(|service| service.code() == code)
+            .unwrap_or(Self::Other)
     }
 
     /// Подходит ли ключ одного сервиса другому: LinkedIn читается ключом Buffer.
     pub fn shares_key(self, other: Self) -> bool {
-        let family = |service| if service == Self::LinkedIn { Self::Buffer } else { service };
+        let family = |service| {
+            if service == Self::LinkedIn {
+                Self::Buffer
+            } else {
+                service
+            }
+        };
         family(self) == family(other)
     }
 
@@ -128,7 +151,9 @@ impl Service {
 
     pub fn key_page(self) -> Option<&'static str> {
         match self {
-            Self::YouTube => Some("https://console.cloud.google.com/apis/library/youtube.googleapis.com"),
+            Self::YouTube => {
+                Some("https://console.cloud.google.com/apis/library/youtube.googleapis.com")
+            }
             Self::LinkedIn | Self::Buffer => Some("https://publish.buffer.com/settings/api"),
             Self::Monobank => Some("https://api.monobank.ua/"),
             Self::Analytics => Some("https://console.cloud.google.com/apis/credentials"),
@@ -176,17 +201,32 @@ impl Service {
                 if !numbers.is_object() {
                     return Err("Канал не найден. Проверьте его адрес.".to_owned());
                 }
-                for (key, name) in [("viewCount", "Просмотры"), ("subscriberCount", "Подписчики"), ("videoCount", "Видео")] {
+                for (key, name) in [
+                    ("viewCount", "Просмотры"),
+                    ("subscriberCount", "Подписчики"),
+                    ("videoCount", "Видео"),
+                ] {
                     // YouTube присылает числа строками.
                     if let Some(number) = number(&numbers[key]) {
-                        found.push(metric(format!("$.items[0].statistics.{key}"), name, "", number));
+                        found.push(metric(
+                            format!("$.items[0].statistics.{key}"),
+                            name,
+                            "",
+                            number,
+                        ));
                     }
                 }
             }
             Self::Monobank => {
                 for account in json["accounts"].as_array().into_iter().flatten() {
-                    let (Some(id), Some(balance)) = (account["id"].as_str(), account["balance"].as_f64()) else { continue };
-                    let card = account["maskedPan"][0].as_str().and_then(|pan| pan.get(pan.len().saturating_sub(4)..));
+                    let (Some(id), Some(balance)) =
+                        (account["id"].as_str(), account["balance"].as_f64())
+                    else {
+                        continue;
+                    };
+                    let card = account["maskedPan"][0]
+                        .as_str()
+                        .and_then(|pan| pan.get(pan.len().saturating_sub(4)..));
                     let name = match (card, account["type"].as_str()) {
                         (Some(digits), _) => format!("Остаток на карте {digits}"),
                         (None, Some("fop")) => "Остаток на счёте ФОП".to_owned(),
@@ -198,7 +238,12 @@ impl Service {
                         Some(978) => "€",
                         _ => "",
                     };
-                    found.push(metric(format!("$.accounts.{id}.balance"), name, unit, balance / 100.0));
+                    found.push(metric(
+                        format!("$.accounts.{id}.balance"),
+                        name,
+                        unit,
+                        balance / 100.0,
+                    ));
                 }
             }
             Self::Analytics => {
@@ -212,7 +257,10 @@ impl Service {
                     };
                     item.name = name.to_owned();
                 }
-                found.retain(|item| !matches!(item.path.as_str(), "$.kind" | "$.rowCount") && !item.path.starts_with("$.metadata"));
+                found.retain(|item| {
+                    !matches!(item.path.as_str(), "$.kind" | "$.rowCount")
+                        && !item.path.starts_with("$.metadata")
+                });
             }
             Self::LinkedIn | Self::Buffer | Self::Other => flatten_json(json, "$", &mut found),
         }
@@ -221,7 +269,12 @@ impl Service {
 }
 
 pub fn metric(path: String, name: impl Into<String>, unit: &str, value: f64) -> FetchedMetric {
-    FetchedMetric { path, name: name.into(), unit: unit.to_owned(), value: json!(value) }
+    FetchedMetric {
+        path,
+        name: name.into(),
+        unit: unit.to_owned(),
+        value: json!(value),
+    }
 }
 
 fn number(value: &JsonValue) -> Option<f64> {
@@ -231,7 +284,9 @@ fn number(value: &JsonValue) -> Option<f64> {
 /// Адрес запроса по тому, что вставил человек: `@имя`, ссылка на канал или его ID.
 pub fn youtube_url(channel: &str) -> Option<String> {
     let text = channel.trim().trim_end_matches('/');
-    let text = text.split_once("youtube.com/").map_or(text, |(_, rest)| rest);
+    let text = text
+        .split_once("youtube.com/")
+        .map_or(text, |(_, rest)| rest);
     let text = text.split(['?', '#']).next()?;
     let (filter, name) = match text.strip_prefix("channel/") {
         Some(id) => ("id", id),
@@ -245,12 +300,16 @@ pub fn youtube_url(channel: &str) -> Option<String> {
     let name: String = name
         .bytes()
         .map(|byte| match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => char::from(byte).to_string(),
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                char::from(byte).to_string()
+            }
             _ => format!("%{byte:02X}"),
         })
         .collect();
     let handle = if filter == "id" { "" } else { "@" };
-    Some(format!("https://www.googleapis.com/youtube/v3/channels?part=statistics&{filter}={handle}{name}"))
+    Some(format!(
+        "https://www.googleapis.com/youtube/v3/channels?part=statistics&{filter}={handle}{name}"
+    ))
 }
 
 /// Тело запроса Google Analytics для выбранного ресурса.
@@ -271,7 +330,8 @@ pub fn explain(error: &str) -> String {
         "Вход в Google закончился. Войдите снова.".to_owned()
     } else if has("HTTP 429") {
         "Сервис просит подождать. Polygram попробует позже сам.".to_owned()
-    } else if has("ошибка соединения") || has("ошибка OAuth-соединения") {
+    } else if has("ошибка соединения") || has("ошибка OAuth-соединения")
+    {
         "Нет связи с сервисом. Проверьте интернет и ссылку.".to_owned()
     } else if has("не является JSON") {
         "По этой ссылке открывается страница, а не данные. Нужна ссылка на API сервиса.".to_owned()
@@ -282,7 +342,14 @@ pub fn explain(error: &str) -> String {
 
 /// Нужен новый ключ или вход: без человека подключение не заработает.
 pub fn needs_key(error: &str) -> bool {
-    ["HTTP 401", "API key not valid", "invalid_grant", crate::app::voice::key_store::NO_SOURCE_KEY].iter().any(|part| error.contains(part))
+    [
+        "HTTP 401",
+        "API key not valid",
+        "invalid_grant",
+        crate::app::voice::key_store::NO_SOURCE_KEY,
+    ]
+    .iter()
+    .any(|part| error.contains(part))
 }
 
 #[cfg(test)]
@@ -291,11 +358,21 @@ mod tests {
 
     #[test]
     fn channel_is_understood_in_any_form() {
-        for text in ["@polygram", "polygram", "https://www.youtube.com/@polygram/videos", "youtube.com/@polygram?x=1"] {
-            assert!(youtube_url(text).unwrap().ends_with("&forHandle=@polygram"), "{text}");
+        for text in [
+            "@polygram",
+            "polygram",
+            "https://www.youtube.com/@polygram/videos",
+            "youtube.com/@polygram?x=1",
+        ] {
+            assert!(
+                youtube_url(text).unwrap().ends_with("&forHandle=@polygram"),
+                "{text}"
+            );
         }
         let id = "UC_x5XG1OV2P6uZZ5FSM9Ttw";
-        assert!(youtube_url(&format!("https://youtube.com/channel/{id}")).unwrap().ends_with(&format!("&id={id}")));
+        assert!(youtube_url(&format!("https://youtube.com/channel/{id}"))
+            .unwrap()
+            .ends_with(&format!("&id={id}")));
         assert!(youtube_url(id).unwrap().ends_with(&format!("&id={id}")));
         assert_eq!(youtube_url("  "), None);
         assert_eq!(youtube_url("мой канал"), None);
@@ -306,16 +383,26 @@ mod tests {
         let found = Service::YouTube
             .read(&json!({"items": [{"statistics": {"viewCount": "980", "subscriberCount": "1118", "hiddenSubscriberCount": false}}]}))
             .unwrap();
-        assert_eq!(found.iter().map(|item| (item.name.as_str(), item.value.as_f64())).collect::<Vec<_>>(), [
-            ("Просмотры", Some(980.0)),
-            ("Подписчики", Some(1118.0))
-        ]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|item| (item.name.as_str(), item.value.as_f64()))
+                .collect::<Vec<_>>(),
+            [("Просмотры", Some(980.0)), ("Подписчики", Some(1118.0))]
+        );
         assert!(Service::YouTube.read(&json!({"pageInfo": {}})).is_err());
 
         let found = Service::Monobank
             .read(&json!({"name": "x", "accounts": [{"id": "a", "balance": 4_820_050, "currencyCode": 980, "maskedPan": ["537541******1234"]}]}))
             .unwrap();
-        assert_eq!((found[0].name.as_str(), found[0].unit.as_str(), found[0].value.as_f64()), ("Остаток на карте 1234", "₴", Some(48_200.5)));
+        assert_eq!(
+            (
+                found[0].name.as_str(),
+                found[0].unit.as_str(),
+                found[0].value.as_f64()
+            ),
+            ("Остаток на карте 1234", "₴", Some(48_200.5))
+        );
         assert_eq!(found.len(), 1);
     }
 
@@ -324,6 +411,9 @@ mod tests {
         for service in Service::ALL {
             assert_eq!(Service::of(&service.config()), service);
         }
-        assert_eq!(Service::by_url("https://example.test/?u=api.buffer.com"), Service::Other);
+        assert_eq!(
+            Service::by_url("https://example.test/?u=api.buffer.com"),
+            Service::Other
+        );
     }
 }

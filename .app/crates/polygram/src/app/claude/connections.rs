@@ -53,8 +53,15 @@ pub(crate) const CHROME: &str = "claude-in-chrome";
 const PART: &str = "__";
 /// Навыки приложений Claude: в Polygram они ничего не дают.
 const USELESS: [&str; 9] = [
-    "android-widget-builder", "iphone-widget-builder", "built-in-browser", "chrome-browser", "computer-use", "docs",
-    "setup-claude", "consolidate-memory", "explain-usage",
+    "android-widget-builder",
+    "iphone-widget-builder",
+    "built-in-browser",
+    "chrome-browser",
+    "computer-use",
+    "docs",
+    "setup-claude",
+    "consolidate-memory",
+    "explain-usage",
 ];
 /// Список спрашивается заново, если он старше.
 const FRESH: Duration = Duration::from_secs(5 * 60);
@@ -82,14 +89,20 @@ pub(super) struct Connections {
 impl Connections {
     /// Забирает готовый ответ. `true` — список изменился, его нужно сохранить.
     fn take(&mut self) -> bool {
-        let Some(waiting) = &self.waiting else { return false };
+        let Some(waiting) = &self.waiting else {
+            return false;
+        };
         let answer = match waiting.try_recv() {
             Ok(answer) => answer,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("Claude Code не ответил.".to_owned()),
         };
         self.waiting = None;
-        let place = self.asked.as_ref().map(|(place, _)| place.clone()).unwrap_or_default();
+        let place = self
+            .asked
+            .as_ref()
+            .map(|(place, _)| place.clone())
+            .unwrap_or_default();
         match answer {
             Ok(mut fresh) => {
                 self.error = None;
@@ -129,7 +142,11 @@ impl Connections {
         }
         // Следующий вопрос получит свежий список.
         self.asked = None;
-        Some(self.error.take().map_or_else(|| Ok(self.known.get("").cloned().unwrap_or_default()), Err))
+        Some(
+            self.error
+                .take()
+                .map_or_else(|| Ok(self.known.get("").cloned().unwrap_or_default()), Err),
+        )
     }
 
     #[cfg(test)]
@@ -141,7 +158,11 @@ impl Connections {
 
 /// Сервис, который сейчас молчит, не теряет ни строки, ни инструментов: список не прыгает.
 fn keep_known(old: &Inventory, fresh: &mut Inventory) {
-    for service in fresh.list.iter_mut().filter(|service| service.tools.is_empty()) {
+    for service in fresh
+        .list
+        .iter_mut()
+        .filter(|service| service.tools.is_empty())
+    {
         if let Some(before) = old.list.iter().find(|before| before.name == service.name) {
             service.tools.clone_from(&before.tools);
         }
@@ -152,21 +173,39 @@ fn keep_known(old: &Inventory, fresh: &mut Inventory) {
 pub(super) fn ask_here() -> Listed {
     let mut command = paths::hidden_command(&program()?.to_string_lossy());
     command
-        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none"])
+        .args([
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-prompts",
+            "none",
+        ])
         .current_dir(super::default_folder()?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     own_account(&mut command, voice::key_store::load_claude_key().as_deref());
-    let mut child = command.spawn().map_err(|error| format!("Claude Code не ответил: {error}"))?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Claude Code не ответил: {error}"))?;
     let (input, output) = (child.stdin.take(), child.stdout.take());
-    let answer = input.zip(output).ok_or_else(|| "Claude Code не ответил.".to_owned()).and_then(|(input, output)| talk(input, output, SETTLE));
+    let answer = input
+        .zip(output)
+        .ok_or_else(|| "Claude Code не ответил.".to_owned())
+        .and_then(|(input, output)| talk(input, output, SETTLE));
     let _ = child.kill();
     let _ = child.wait();
     answer
 }
 
-fn talk(mut input: impl Write, output: impl std::io::Read + Send + 'static, settle: Duration) -> Listed {
+fn talk(
+    mut input: impl Write,
+    output: impl std::io::Read + Send + 'static,
+    settle: Duration,
+) -> Listed {
     const SILENT: &str = "Claude Code не назвал плагины. Проверьте вход: настройки, «Аккаунты».";
     let (sender, lines) = channel();
     std::thread::spawn(move || {
@@ -177,8 +216,11 @@ fn talk(mut input: impl Write, output: impl std::io::Read + Send + 'static, sett
         }
     });
     let mut ask = |id: &str, what: &str| {
-        let question = json!({ "type": "control_request", "request_id": id, "request": { "subtype": what } });
-        writeln!(input, "{question}").and_then(|()| input.flush()).map_err(|_| SILENT.to_owned())
+        let question =
+            json!({ "type": "control_request", "request_id": id, "request": { "subtype": what } });
+        writeln!(input, "{question}")
+            .and_then(|()| input.flush())
+            .map_err(|_| SILENT.to_owned())
     };
     ask("skills", "initialize")?;
     ask("plugins", "mcp_status")?;
@@ -189,16 +231,22 @@ fn talk(mut input: impl Write, output: impl std::io::Read + Send + 'static, sett
     while list.is_none() || skills.is_none() {
         let left = LIMIT.checked_sub(started.elapsed()).ok_or(SILENT)?;
         let line = lines.recv_timeout(left).map_err(|_| SILENT.to_owned())?;
-        let Ok(message) = serde_json::from_str::<JsonValue>(&line) else { continue };
+        let Ok(message) = serde_json::from_str::<JsonValue>(&line) else {
+            continue;
+        };
         let answer = &message["response"];
         match answer["request_id"].as_str() {
             _ if message["type"] != "control_response" => {}
-            Some(_) if answer["subtype"] == "error" => return Err("Claude Code устарел и не называет плагины. Обновите его командой claude update.".to_owned()),
+            Some(_) if answer["subtype"] == "error" => return Err(
+                "Claude Code устарел и не называет плагины. Обновите его командой claude update."
+                    .to_owned(),
+            ),
             Some("skills") => skills = Some(parse_skills(&answer["response"])),
             Some("plugins") => {
                 let (services, waiting) = parse_services(&answer["response"]);
                 // Плагины аккаунта Claude Code узнаёт не сразу: первый ответ бывает пустым.
-                let settled = !waiting && started.elapsed() >= settle && known.as_ref() == Some(&services);
+                let settled =
+                    !waiting && started.elapsed() >= settle && known.as_ref() == Some(&services);
                 if !settled && started.elapsed() < PATIENCE {
                     known = Some(services);
                     std::thread::sleep(Duration::from_millis(700));
@@ -210,16 +258,29 @@ fn talk(mut input: impl Write, output: impl std::io::Read + Send + 'static, sett
             _ => {}
         }
     }
-    Ok(Inventory { list: list.unwrap_or_default(), skills: skills.unwrap_or_default() })
+    Ok(Inventory {
+        list: list.unwrap_or_default(),
+        skills: skills.unwrap_or_default(),
+    })
 }
 
 /// Плагины из ответа `mcp_status` и признак, что кто-то из них ещё подключается.
 fn parse_services(answer: &JsonValue) -> (Vec<Connection>, bool) {
-    let services = answer["mcpServers"].as_array().map_or(&[][..], Vec::as_slice);
-    let waiting = services.iter().any(|service| service["status"] == "pending");
+    let services = answer["mcpServers"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let waiting = services
+        .iter()
+        .any(|service| service["status"] == "pending");
     let list = services.iter().filter_map(|service| {
-        let name = service["name"].as_str().filter(|name| !leads_to_a_map(name) && *name != CHROME)?;
-        let tools = service["tools"].as_array().into_iter().flatten().filter_map(|tool| tool["name"].as_str());
+        let name = service["name"]
+            .as_str()
+            .filter(|name| !leads_to_a_map(name) && *name != CHROME)?;
+        let tools = service["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|tool| tool["name"].as_str());
         let status = service["status"].as_str().unwrap_or_default();
         (status != "disabled").then(|| Connection {
             name: name.to_owned(),
@@ -233,12 +294,26 @@ fn parse_services(answer: &JsonValue) -> (Vec<Connection>, bool) {
 
 /// Навыки из ответа `initialize`: встроенные команды Claude Code навыками не считаются.
 fn parse_skills(answer: &JsonValue) -> Vec<Skill> {
-    let commands = answer["commands"].as_array().into_iter().flatten().filter(|command| command["builtin"] != true);
+    let commands = answer["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|command| command["builtin"] != true);
     let mut skills: Vec<Skill> = commands
         .filter_map(|command| {
-            let name = command["name"].as_str().filter(|name| !USELESS.contains(name))?;
-            let about: String = command["description"].as_str().unwrap_or_default().chars().take(400).collect();
-            Some(Skill { name: name.to_owned(), about })
+            let name = command["name"]
+                .as_str()
+                .filter(|name| !USELESS.contains(name))?;
+            let about: String = command["description"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(400)
+                .collect();
+            Some(Skill {
+                name: name.to_owned(),
+                about,
+            })
         })
         .collect();
     skills.sort_by(|one, other| one.name.cmp(&other.name));
@@ -253,7 +328,11 @@ fn leads_to_a_map(text: &str) -> bool {
 
 /// Подключения, которые агент действительно получит.
 pub(super) fn given(chosen: &[String]) -> Vec<String> {
-    chosen.iter().filter(|name| !leads_to_a_map(name)).map(|name| key(name)).collect()
+    chosen
+        .iter()
+        .filter(|name| !leads_to_a_map(name))
+        .map(|name| key(name))
+        .collect()
 }
 
 /// Агенту дали браузер.
@@ -268,7 +347,15 @@ pub(super) fn with_services(chosen: &[String]) -> bool {
 
 /// Так Claude Code пишет имя подключения внутри имени инструмента.
 pub(super) fn key(name: &str) -> String {
-    name.chars().map(|sign| if sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_') { sign } else { '_' }).collect()
+    name.chars()
+        .map(|sign| {
+            if sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_') {
+                sign
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn title(name: &str) -> &str {
@@ -300,9 +387,17 @@ pub(crate) fn given_of(chosen: &[String], plugin: &str) -> Given {
     if chosen.iter().any(|name| name == plugin) {
         return Given::All;
     }
-    let part = |name: &String| name.strip_prefix(plugin)?.strip_prefix(PART).map(str::to_owned);
+    let part = |name: &String| {
+        name.strip_prefix(plugin)?
+            .strip_prefix(PART)
+            .map(str::to_owned)
+    };
     let tools: BTreeSet<String> = chosen.iter().filter_map(part).collect();
-    if tools.is_empty() { Given::Nothing } else { Given::Some(tools) }
+    if tools.is_empty() {
+        Given::Nothing
+    } else {
+        Given::Some(tools)
+    }
 }
 
 /// Меняет набор одного плагина, остальные не трогает.
@@ -323,12 +418,23 @@ pub(crate) fn words(chosen: &[String]) -> String {
         Given::Some(tools) => format!("{} ({})", title(&name), tools.len()),
         _ => title(&name).to_owned(),
     };
-    plugins_of(chosen).into_iter().map(plugin).collect::<Vec<_>>().join(", ")
+    plugins_of(chosen)
+        .into_iter()
+        .map(plugin)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Плагины, из которых узлу что-то выдано.
 pub(crate) fn plugins_of(chosen: &[String]) -> BTreeSet<String> {
-    chosen.iter().map(|name| name.split_once(PART).map_or(name.as_str(), |(plugin, _)| plugin).to_owned()).collect()
+    chosen
+        .iter()
+        .map(|name| {
+            name.split_once(PART)
+                .map_or(name.as_str(), |(plugin, _)| plugin)
+                .to_owned()
+        })
+        .collect()
 }
 
 fn ask_server(remote: &Remote) -> Listed {
@@ -345,24 +451,40 @@ impl PolygramApp {
     /// Список того места, где работают агенты. Известный виден сразу, свежий приходит в фоне.
     pub(crate) fn inventory(&mut self, now: bool) -> Option<&Inventory> {
         let file = persistence::beside(self, FILE);
-        let place = self.claude.links.work_server().map(|server| server.id).unwrap_or_default();
+        let place = self
+            .claude
+            .links
+            .work_server()
+            .map(|server| server.id)
+            .unwrap_or_default();
         let remote = self.claude.links.remote();
         let connections = &mut self.claude.connections;
         if !std::mem::replace(&mut connections.loaded, true) {
-            connections.known = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+            connections.known = std::fs::read(&file)
+                .ok()
+                .and_then(|text| serde_json::from_slice(&text).ok())
+                .unwrap_or_default();
         }
         if connections.take() {
             if let Ok(text) = serde_json::to_vec(&connections.known) {
                 let _ = std::fs::write(&file, text);
             }
         }
-        let fresh = connections.asked.as_ref().is_some_and(|(asked, at)| *asked == place && at.elapsed() < FRESH);
+        let fresh = connections
+            .asked
+            .as_ref()
+            .is_some_and(|(asked, at)| *asked == place && at.elapsed() < FRESH);
         if now || !fresh {
             match (place.is_empty(), remote) {
                 (true, _) if cfg!(test) => {}
                 (true, _) => connections.refresh("", ask_here),
                 (false, Some(remote)) => connections.refresh(&place, move || ask_server(&remote)),
-                (false, None) => connections.error = Some("Сервер не в сети. Список прежний, обновится, когда сервер появится.".to_owned()),
+                (false, None) => {
+                    connections.error = Some(
+                        "Сервер не в сети. Список прежний, обновится, когда сервер появится."
+                            .to_owned(),
+                    )
+                }
             }
         }
         connections.known.get(&place)
@@ -370,7 +492,10 @@ impl PolygramApp {
 
     /// Список спрашивается прямо сейчас, и что пошло не так в прошлый раз.
     pub(crate) fn inventory_state(&self) -> (bool, Option<&str>) {
-        (self.claude.connections.waiting.is_some(), self.claude.connections.error.as_deref())
+        (
+            self.claude.connections.waiting.is_some(),
+            self.claude.connections.error.as_deref(),
+        )
     }
 
     #[cfg(test)]
@@ -395,15 +520,55 @@ mod tests {
             { "name": "clear", "builtin": true }, { "name": "docx", "description": "Word" }, { "name": "computer-use" },
         ] });
         let (list, waiting) = parse_services(&status);
-        let short: Vec<_> = list.iter().map(|service| (service.name.as_str(), service.ready, service.asleep, service.tools.len())).collect();
-        assert_eq!(short, [("claude.ai Buffer", true, false, 2), ("claude.ai Figma", false, false, 0), ("claude.ai Gmail", true, true, 0)]);
-        assert!(waiting, "чужую карту выбрать нельзя, а медленный сервис ещё ждут");
-        assert_eq!(parse_skills(&commands), [Skill { name: "docx".to_owned(), about: "Word".to_owned() }]);
+        let short: Vec<_> = list
+            .iter()
+            .map(|service| {
+                (
+                    service.name.as_str(),
+                    service.ready,
+                    service.asleep,
+                    service.tools.len(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            short,
+            [
+                ("claude.ai Buffer", true, false, 2),
+                ("claude.ai Figma", false, false, 0),
+                ("claude.ai Gmail", true, true, 0)
+            ]
+        );
+        assert!(
+            waiting,
+            "чужую карту выбрать нельзя, а медленный сервис ещё ждут"
+        );
+        assert_eq!(
+            parse_skills(&commands),
+            [Skill {
+                name: "docx".to_owned(),
+                about: "Word".to_owned()
+            }]
+        );
 
-        let old = Inventory { list: vec![Connection { name: "claude.ai Gmail".to_owned(), tools: vec!["read".to_owned()], ..Connection::default() }], skills: Vec::new() };
-        let mut fresh = Inventory { list, skills: Vec::new() };
+        let old = Inventory {
+            list: vec![Connection {
+                name: "claude.ai Gmail".to_owned(),
+                tools: vec!["read".to_owned()],
+                ..Connection::default()
+            }],
+            skills: Vec::new(),
+        };
+        let mut fresh = Inventory {
+            list,
+            skills: Vec::new(),
+        };
         keep_known(&old, &mut fresh);
-        assert_eq!(fresh.list[2].tools, ["read"], "молчащий сервис помнит свои инструменты");
+        assert_eq!(
+            fresh.list[2].tools,
+            ["read"],
+            "молчащий сервис помнит свои инструменты"
+        );
     }
 
     #[test]
@@ -416,9 +581,21 @@ mod tests {
             r#"{"type":"control_response","response":{"subtype":"success","request_id":"plugins","response":{"mcpServers":[{"name":"a","status":"connected","tools":[{"name":"get"}]}]}}}"#,
         ];
         let mut asked = Vec::new();
-        let list = talk(&mut asked, std::io::Cursor::new(answers.join("\n")), Duration::ZERO).unwrap().list;
+        let list = talk(
+            &mut asked,
+            std::io::Cursor::new(answers.join("\n")),
+            Duration::ZERO,
+        )
+        .unwrap()
+        .list;
         assert_eq!((list[0].asleep, list[0].tools.len()), (false, 1));
-        assert_eq!(String::from_utf8(asked).unwrap().matches("mcp_status").count(), 3);
+        assert_eq!(
+            String::from_utf8(asked)
+                .unwrap()
+                .matches("mcp_status")
+                .count(),
+            3
+        );
         assert!(talk(Vec::new(), std::io::empty(), Duration::ZERO).is_err());
     }
 
@@ -428,15 +605,28 @@ mod tests {
         let parts = Given::Some(BTreeSet::from(["list_posts".to_owned()]));
         give(&mut chosen, "claude.ai Buffer", parts.clone());
         assert_eq!(given_of(&chosen, "claude.ai Buffer"), parts);
-        assert_eq!(given(&chosen), ["claude_ai_Buffer__list_posts", "claude_ai_Gmail"]);
+        assert_eq!(
+            given(&chosen),
+            ["claude_ai_Buffer__list_posts", "claude_ai_Gmail"]
+        );
         assert_eq!(plugins_of(&chosen).len(), 2);
         give(&mut chosen, "claude.ai Buffer", Given::All);
         assert_eq!(given_of(&chosen, "claude.ai Buffer"), Given::All);
         give(&mut chosen, "claude.ai Buffer", Given::Nothing);
         assert_eq!(chosen, ["claude.ai Gmail"]);
-        assert_eq!(given(&["claude.ai Polygram MCP".to_owned()]), Vec::<String>::new());
+        assert_eq!(
+            given(&["claude.ai Polygram MCP".to_owned()]),
+            Vec::<String>::new()
+        );
         let chrome = [CHROME.to_owned()];
-        assert!(with_chrome(&chrome) && !with_services(&chrome) && with_services(&["claude.ai Buffer__get".to_owned()]));
-        assert_eq!((key("claude.ai Buffer"), title("claude.ai Buffer")), ("claude_ai_Buffer".to_owned(), "Buffer"));
+        assert!(
+            with_chrome(&chrome)
+                && !with_services(&chrome)
+                && with_services(&["claude.ai Buffer__get".to_owned()])
+        );
+        assert_eq!(
+            (key("claude.ai Buffer"), title("claude.ai Buffer")),
+            ("claude_ai_Buffer".to_owned(), "Buffer")
+        );
     }
 }

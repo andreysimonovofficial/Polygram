@@ -36,10 +36,26 @@ impl SourceRegistry {
         if self.keys.iter().any(|key| key.id == id) {
             return;
         }
-        let same = self.keys.iter().filter(|key| key.service == service.code()).count();
-        let name = |number: usize| if number == 0 { format!("Ключ {}", service.name()) } else { format!("Ключ {} {}", service.name(), number + 1) };
-        let number = (same..).find(|number| self.keys.iter().all(|key| key.name != name(*number))).unwrap_or(same);
-        self.keys.push(SourceKey { id: id.to_owned(), name: name(number), service: service.code().to_owned() });
+        let same = self
+            .keys
+            .iter()
+            .filter(|key| key.service == service.code())
+            .count();
+        let name = |number: usize| {
+            if number == 0 {
+                format!("Ключ {}", service.name())
+            } else {
+                format!("Ключ {} {}", service.name(), number + 1)
+            }
+        };
+        let number = (same..)
+            .find(|number| self.keys.iter().all(|key| key.name != name(*number)))
+            .unwrap_or(same);
+        self.keys.push(SourceKey {
+            id: id.to_owned(),
+            name: name(number),
+            service: service.code().to_owned(),
+        });
         self.bump();
     }
 
@@ -49,8 +65,15 @@ impl SourceRegistry {
     }
 
     pub(super) fn references(&self) -> impl Iterator<Item = &String> {
-        let used = self.sources.iter().filter(|source| !matches!(source.auth_mode, AuthMode::None | AuthMode::OAuth2Refresh));
-        self.keys.iter().map(|key| &key.id).chain(used.map(|source| &source.auth_secret_ref)).filter(|reference| !reference.is_empty())
+        let used = self
+            .sources
+            .iter()
+            .filter(|source| !matches!(source.auth_mode, AuthMode::None | AuthMode::OAuth2Refresh));
+        self.keys
+            .iter()
+            .map(|key| &key.id)
+            .chain(used.map(|source| &source.auth_secret_ref))
+            .filter(|reference| !reference.is_empty())
     }
 
     pub(crate) fn key_references(&self) -> std::collections::BTreeSet<String> {

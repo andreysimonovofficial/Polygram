@@ -330,11 +330,14 @@ mod tests {
     }
 
     fn tree() -> Vec<SidebarNode> {
-        build_tree(&[
-            object("1", "Альфа", NodeKind::Department, None),
-            object("2", "Операции", NodeKind::Department, Some("1")),
-            object("205", "Рубка леса", NodeKind::Process, Some("2")),
-        ], "")
+        build_tree(
+            &[
+                object("1", "Альфа", NodeKind::Department, None),
+                object("2", "Операции", NodeKind::Department, Some("1")),
+                object("205", "Рубка леса", NodeKind::Process, Some("2")),
+            ],
+            "",
+        )
     }
 
     #[test]

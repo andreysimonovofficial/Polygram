@@ -104,14 +104,36 @@ pub(super) fn render_widget_content(
         } => {
             render_file(ui, title, path, open_label, actions);
         }
-        ChatWidget::Note { id, title, text, quote } => {
+        ChatWidget::Note {
+            id,
+            title,
+            text,
+            quote,
+        } => {
             ui.add_space(8.0);
-            let label = if *quote { format!("Цитата из заметки «{title}»") } else { format!("Заметка «{title}»") };
+            let label = if *quote {
+                format!("Цитата из заметки «{title}»")
+            } else {
+                format!("Заметка «{title}»")
+            };
             if chat_action_button(ui, &label).clicked() {
-                actions.push(ChatAction { id: format!("note:{id}"), label, kind: ChatActionKind::OpenNote { note_id: id.clone() } });
+                actions.push(ChatAction {
+                    id: format!("note:{id}"),
+                    label,
+                    kind: ChatActionKind::OpenNote {
+                        note_id: id.clone(),
+                    },
+                });
             }
             if *quote {
-                ui.add(egui::Label::new(RichText::new(text).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(text)
+                            .font(style::regular(12.0))
+                            .color(style::TEXT_MUTED),
+                    )
+                    .wrap(),
+                );
             }
         }
         ChatWidget::Secret {
@@ -153,7 +175,12 @@ pub(super) fn render_widget_content(
                 });
             }
         }
-        ChatWidget::Change(change) => guide::chips::render_change(ui, change, state.stale_changes.contains(&change.id), actions),
+        ChatWidget::Change(change) => guide::chips::render_change(
+            ui,
+            change,
+            state.stale_changes.contains(&change.id),
+            actions,
+        ),
         ChatWidget::Actions {
             actions: widget_actions,
         } => {
@@ -218,7 +245,14 @@ pub(super) fn render_file(
     });
     let preview = text_preview(ui, path);
     if !preview.is_empty() {
-        ui.add(Label::new(RichText::new(preview).font(style::regular(12.0)).color(style::TEXT_MUTED)).wrap());
+        ui.add(
+            Label::new(
+                RichText::new(preview)
+                    .font(style::regular(12.0))
+                    .color(style::TEXT_MUTED),
+            )
+            .wrap(),
+        );
     }
     ui.painter().line_segment(
         [row.response.rect.left_top(), row.response.rect.right_top()],
@@ -230,8 +264,18 @@ pub(super) fn render_file(
 pub(super) fn text_preview(ui: &Ui, path: &str) -> String {
     const SHOWN: usize = 160;
     let file = std::path::Path::new(path);
-    let text = file.extension().is_some_and(|kind| ["txt", "md", "csv"].iter().any(|text| kind.eq_ignore_ascii_case(text)));
-    let changed = text.then(|| std::fs::metadata(file).and_then(|data| data.modified()).ok()).flatten();
+    let text = file.extension().is_some_and(|kind| {
+        ["txt", "md", "csv"]
+            .iter()
+            .any(|text| kind.eq_ignore_ascii_case(text))
+    });
+    let changed = text
+        .then(|| {
+            std::fs::metadata(file)
+                .and_then(|data| data.modified())
+                .ok()
+        })
+        .flatten();
     let Some(changed) = changed else {
         return String::new();
     };
@@ -243,8 +287,15 @@ pub(super) fn text_preview(ui: &Ui, path: &str) -> String {
     if let Ok(file) = std::fs::File::open(file) {
         let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, 2048), &mut start);
     }
-    let words = String::from_utf8_lossy(&start).split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut preview: String = words.trim_start_matches('\u{feff}').chars().take(SHOWN).collect();
+    let words = String::from_utf8_lossy(&start)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut preview: String = words
+        .trim_start_matches('\u{feff}')
+        .chars()
+        .take(SHOWN)
+        .collect();
     if words.chars().count() > SHOWN {
         preview.push('…');
     }

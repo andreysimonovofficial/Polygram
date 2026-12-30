@@ -28,7 +28,6 @@ pub struct ObjectData {
 }
 
 /// Команды объектов: AddObject, RemoveObject, RenameObject, SetObjectParent.
-
 use crate::{
     command::Applied,
     error::Result,
@@ -66,12 +65,10 @@ pub fn handle_add_object(
             .find_object(p)
             .ok_or_else(|| crate::error::EngineError::ObjectNotFound(p.clone()))?;
         if !engine.hier.object(p_ix).kind.can_have_children() {
-            return Err(crate::error::EngineError::ObjectNotFound(
-                format!(
-                    "объект «{}» не может иметь дочерние объекты",
-                    engine.hier.object(p_ix).name
-                ),
-            ));
+            return Err(crate::error::EngineError::ObjectNotFound(format!(
+                "объект «{}» не может иметь дочерние объекты",
+                engine.hier.object(p_ix).name
+            )));
         }
     }
 
@@ -103,16 +100,28 @@ pub fn handle_add_object(
         Some([x, y]) => {
             // Наложение разрешено по умолчанию: объект размещается в указанных
             // координатах независимо от наличия других объектов nearby.
-            let ix = engine
-                .hier
-                .add_object(id, name, kind, parent_ix, direction, icon.clone(), description.clone())?;
+            let ix = engine.hier.add_object(
+                id,
+                name,
+                kind,
+                parent_ix,
+                direction,
+                icon.clone(),
+                description.clone(),
+            )?;
             engine.sync_sizes();
             (ix, x, y)
         }
         None => {
-            let ix = engine
-                .hier
-                .add_object(id, name, kind, parent_ix, direction, icon.clone(), description.clone())?;
+            let ix = engine.hier.add_object(
+                id,
+                name,
+                kind,
+                parent_ix,
+                direction,
+                icon.clone(),
+                description.clone(),
+            )?;
             engine.sync_sizes();
             let (x, y) = if let Some(p) = parent_ix {
                 engine
@@ -166,9 +175,9 @@ pub fn handle_remove_object(engine: &mut Engine, object: &str) -> Result<Applied
         }
         engine.layout.unplace(object_ix);
         engine.hier.remove_object_slot(object_ix);
-        engine
-            .pending
-            .push(crate::event::EventKind::ObjectRemoved { object: object_ix.0 });
+        engine.pending.push(crate::event::EventKind::ObjectRemoved {
+            object: object_ix.0,
+        });
     }
     if let Some(parent) = parent_ix {
         engine.shrink_department_to_fit(parent);
@@ -282,13 +291,11 @@ pub fn handle_set_object_parent(
         engine.shrink_department_to_fit(old_p);
     }
 
-    engine
-        .pending
-        .push(crate::event::EventKind::ObjectMoved {
-            object: object_ix.0,
-            gx: engine.layout.rect_of(object_ix).x,
-            gy: engine.layout.rect_of(object_ix).y,
-        });
+    engine.pending.push(crate::event::EventKind::ObjectMoved {
+        object: object_ix.0,
+        gx: engine.layout.rect_of(object_ix).x,
+        gy: engine.layout.rect_of(object_ix).y,
+    });
     Ok(Applied::default())
 }
 

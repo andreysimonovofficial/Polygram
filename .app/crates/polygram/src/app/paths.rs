@@ -54,7 +54,13 @@ pub fn separate_data() -> bool {
 fn data_dir() -> Option<PathBuf> {
     std::env::var_os(DATA_DIR_ENV)
         .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join("Polygram").join("Данные")))
+        .or_else(|| {
+            Some(
+                PathBuf::from(std::env::var_os("USERPROFILE")?)
+                    .join("Polygram")
+                    .join("Данные"),
+            )
+        })
 }
 
 /// Python, которым запускаются голос, тексты и производство.
@@ -126,7 +132,10 @@ mod tests {
         assert!(!is_installed(&directory));
         std::fs::write(directory.join(INSTALL_MARKER), "").unwrap();
         assert!(is_installed(&directory));
-        assert_eq!(python_in(Some(&directory)), directory.join("voice/python/python.exe"));
+        assert_eq!(
+            python_in(Some(&directory)),
+            directory.join("voice/python/python.exe")
+        );
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

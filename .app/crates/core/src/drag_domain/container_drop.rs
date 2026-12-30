@@ -1,9 +1,9 @@
 //! Расчёт команд при дропе контейнера (Запрос/Результат).
 
 use crate::command::Command;
+use crate::drag_domain::free_cell::opposite_dir;
 use crate::geometry::{Geometry, ObjectGeom};
 use crate::types::{ContainerDirection, NodeKind};
-use crate::drag_domain::free_cell::opposite_dir;
 use crate::MetricValue;
 
 /// Результат расчёта команд при дропе контейнера.
@@ -30,7 +30,11 @@ pub fn compute_container_drop(
     let process_id = crate::id_allocator::allocate_id(&existing_ids);
 
     // Данные dragged-контейнера.
-    let dragged_obj = geometry.objects.iter().find(|o| o.id == dragged_id).unwrap();
+    let dragged_obj = geometry
+        .objects
+        .iter()
+        .find(|o| o.id == dragged_id)
+        .unwrap();
     let source_entries = match dragged_dir {
         ContainerDirection::Request => &dragged_obj.requests,
         ContainerDirection::Result => &dragged_obj.results,
@@ -64,7 +68,12 @@ pub fn compute_container_drop(
                 kind: NodeKind::Process,
                 at: Some([final_cell.0, final_cell.1]),
                 parent: over_dept
-                    .filter(|id| geometry.objects.iter().any(|o| o.id == *id && o.kind == NodeKind::Department))
+                    .filter(|id| {
+                        geometry
+                            .objects
+                            .iter()
+                            .any(|o| o.id == *id && o.kind == NodeKind::Department)
+                    })
                     .map(str::to_owned),
                 direction: None,
                 icon: None,
@@ -98,12 +107,13 @@ pub fn compute_container_drop(
         }
     }
 
-    let existing_target_entries = target
-        .filter(|t| t.id == target_object_id)
-        .map(|t| match target_dir {
-            ContainerDirection::Request => &t.requests,
-            ContainerDirection::Result => &t.results,
-        });
+    let existing_target_entries =
+        target
+            .filter(|t| t.id == target_object_id)
+            .map(|t| match target_dir {
+                ContainerDirection::Request => &t.requests,
+                ContainerDirection::Result => &t.results,
+            });
     let mut target_entry_names: Vec<String> = existing_target_entries
         .into_iter()
         .flatten()
@@ -112,14 +122,14 @@ pub fn compute_container_drop(
 
     // Копируем показатели контейнера в контейнер целевого объекта с противоположным направлением.
     for entry in source_entries {
-        let target_entry = target
-            .filter(|t| t.id == target_object_id)
-            .and_then(|t| match target_dir {
+        let target_entry = target.filter(|t| t.id == target_object_id).and_then(|t| {
+            match target_dir {
                 ContainerDirection::Request => &t.requests,
                 ContainerDirection::Result => &t.results,
             }
             .iter()
-            .find(|target_entry| target_entry.name == entry.name));
+            .find(|target_entry| target_entry.name == entry.name)
+        });
 
         if !target_entry_names.iter().any(|name| name == &entry.name) {
             commands.push(Command::AddMetricEntry {
@@ -142,12 +152,8 @@ pub fn compute_container_drop(
         };
         let connection_exists = target_entry.map_or(false, |target_entry| {
             geometry.edges.iter().any(|edge| match dragged_dir {
-                ContainerDirection::Request => {
-                    edge.from == target_entry.ix && edge.to == entry.ix
-                }
-                ContainerDirection::Result => {
-                    edge.from == entry.ix && edge.to == target_entry.ix
-                }
+                ContainerDirection::Request => edge.from == target_entry.ix && edge.to == entry.ix,
+                ContainerDirection::Result => edge.from == entry.ix && edge.to == target_entry.ix,
             })
         });
         if !connection_exists {

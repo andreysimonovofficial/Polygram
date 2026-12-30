@@ -48,7 +48,16 @@ fn current(app: &mut PolygramApp) -> Option<Step> {
 fn back(app: &PolygramApp, step: &Step) -> Option<Step> {
     match step {
         Step::List => None,
-        Step::Connect if app.sources.ui.editor.as_ref().is_some_and(|draft| draft.is_new) => Some(Step::New),
+        Step::Connect
+            if app
+                .sources
+                .ui
+                .editor
+                .as_ref()
+                .is_some_and(|draft| draft.is_new) =>
+        {
+            Some(Step::New)
+        }
         Step::New | Step::Connect | Step::Values(_) | Step::Remove(_) => Some(Step::List),
     }
 }
@@ -90,7 +99,14 @@ pub(crate) fn section(app: &mut PolygramApp, ui: &mut Ui) {
             if controls::icon(ui, Lucide::ArrowLeft, "Назад").clicked() {
                 next = back;
             }
-            ui.add(egui::Label::new(egui::RichText::new(title(app, &step)).font(style::semibold(16.0)).color(MODAL_TEXT)).truncate());
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(title(app, &step))
+                        .font(style::semibold(16.0))
+                        .color(MODAL_TEXT),
+                )
+                .truncate(),
+            );
         });
     }
     body(ui, app, &step, &mut next);
@@ -123,7 +139,14 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
                 if back.is_some() && controls::icon(ui, Lucide::ArrowLeft, "Назад").clicked() {
                     next = back;
                 }
-                ui.add(egui::Label::new(egui::RichText::new(title(app, &step)).font(style::semibold(16.0)).color(MODAL_TEXT)).truncate());
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(title(app, &step))
+                            .font(style::semibold(16.0))
+                            .color(MODAL_TEXT),
+                    )
+                    .truncate(),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if controls::icon(ui, Lucide::X, "Закрыть").clicked() {
                         next = None;
@@ -131,10 +154,13 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
                 });
             });
             let room = (screen.height() - 190.0).max(160.0);
-            egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
-                ui.set_width(width - 40.0);
-                body(ui, app, &step, &mut next);
-            });
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .min_scrolled_height(room)
+                .show(ui, |ui| {
+                    ui.set_width(width - 40.0);
+                    body(ui, app, &step, &mut next);
+                });
         });
     if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         next = None;
@@ -149,38 +175,73 @@ fn title(app: &PolygramApp, step: &Step) -> String {
             None => "Подключения".to_owned(),
         },
         Step::New => "Что подключить?".to_owned(),
-        Step::Connect => app.sources.ui.editor.as_ref().map(|draft| service_title(&draft.config)).unwrap_or_default(),
-        Step::Values(id) | Step::Remove(id) => app.sources.registry().get(id).map(source_name).unwrap_or_default(),
+        Step::Connect => app
+            .sources
+            .ui
+            .editor
+            .as_ref()
+            .map(|draft| service_title(&draft.config))
+            .unwrap_or_default(),
+        Step::Values(id) | Step::Remove(id) => app
+            .sources
+            .registry()
+            .get(id)
+            .map(source_name)
+            .unwrap_or_default(),
     }
 }
 
 /// Показатель, для которого человек выбирает источник.
 fn pending_title(app: &PolygramApp) -> Option<String> {
     let binding = app.sources.ui.pending_binding.as_ref()?;
-    let (_, entry) = app.engine.find_entry(&binding.object, &binding.entry).ok()?;
+    let (_, entry) = app
+        .engine
+        .find_entry(&binding.object, &binding.entry)
+        .ok()?;
     let hierarchy = app.engine.hierarchy();
-    Some(hierarchy.metric_def(hierarchy.object_metric(entry).metric_def).name.clone())
+    Some(
+        hierarchy
+            .metric_def(hierarchy.object_metric(entry).metric_def)
+            .name
+            .clone(),
+    )
 }
 
 fn service_title(source: &SourceConfig) -> String {
-    if source.name.trim().is_empty() { super::catalog::Service::of(source).name().to_owned() } else { source.name.clone() }
+    if source.name.trim().is_empty() {
+        super::catalog::Service::of(source).name().to_owned()
+    } else {
+        source.name.clone()
+    }
 }
 
 pub(crate) fn source_name(source: &SourceConfig) -> String {
-    if source.name.trim().is_empty() { "Без названия".to_owned() } else { source.name.clone() }
+    if source.name.trim().is_empty() {
+        "Без названия".to_owned()
+    } else {
+        source.name.clone()
+    }
 }
 
 fn problem(ui: &mut Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(style::regular(14.0)).color(style::LIVE_RED));
+    ui.label(
+        egui::RichText::new(text)
+            .font(style::regular(14.0))
+            .color(style::LIVE_RED),
+    );
 }
 
 fn footer(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
     ui.add_space(4.0);
     // Высота задана: иначе ряд занял бы всё свободное место окна.
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        contents(ui);
-    });
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 32.0),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            contents(ui);
+        },
+    );
 }
 
 #[cfg(test)]

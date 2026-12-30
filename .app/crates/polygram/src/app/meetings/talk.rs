@@ -67,14 +67,31 @@ pub(super) fn prompt(turn: &Turn) -> String {
     let people: Vec<String> = turn
         .people
         .iter()
-        .map(|person| format!("«{}»{}", person.name, if person.human { " (человек, ответит сам)" } else { "" }))
+        .map(|person| {
+            format!(
+                "«{}»{}",
+                person.name,
+                if person.human {
+                    " (человек, ответит сам)"
+                } else {
+                    ""
+                }
+            )
+        })
         .collect();
-    let mut text = format!("СОВЕЩАНИЕ «{}». Участники: {}.", turn.topic, people.join(", "));
+    let mut text = format!(
+        "СОВЕЩАНИЕ «{}». Участники: {}.",
+        turn.topic,
+        people.join(", ")
+    );
     if !turn.chair.is_empty() {
         text.push_str(&format!(" Порядок ведёт «{}».", turn.chair));
     }
     if !turn.description.is_empty() {
-        text.push_str(&format!(" О чём: {}.", turn.description.trim_end_matches('.')));
+        text.push_str(&format!(
+            " О чём: {}.",
+            turn.description.trim_end_matches('.')
+        ));
     }
     text.push_str(&format!(
         " Ты здесь «{}». Полный разговор Совещания видят все участники, твой личный чат им не виден: \
@@ -110,9 +127,28 @@ pub(super) fn prompt(turn: &Turn) -> String {
             );
         }
         Part::Lead => {
-            let choice: Vec<String> = turn.choice.iter().map(|person| format!("- «{}» #{}{}", person.name, person.id, if person.human { " (человек)" } else { "" })).collect();
+            let choice: Vec<String> = turn
+                .choice
+                .iter()
+                .map(|person| {
+                    format!(
+                        "- «{}» #{}{}",
+                        person.name,
+                        person.id,
+                        if person.human {
+                            " (человек)"
+                        } else {
+                            ""
+                        }
+                    )
+                })
+                .collect();
             if !turn.waiting.is_empty() {
-                let names: Vec<String> = turn.waiting.iter().map(|person| format!("«{}»", person.name)).collect();
+                let names: Vec<String> = turn
+                    .waiting
+                    .iter()
+                    .map(|person| format!("«{}»", person.name))
+                    .collect();
                 text.push_str(&format!(
                     "Ещё не ответили люди: {}. Если вопрос ждёт именно их слова, напомни об этом одной фразой и дай слово человеку: \
                      обсуждение подождёт его ответа.\n",
@@ -130,7 +166,10 @@ pub(super) fn prompt(turn: &Turn) -> String {
                 choice.join("\n")
             ));
         }
-        Part::Sum => text.push_str(&format!("Обсуждение закончено, подведи итог. {}", summary_rules())),
+        Part::Sum => text.push_str(&format!(
+            "Обсуждение закончено, подведи итог. {}",
+            summary_rules()
+        )),
     }
     if turn.call {
         text.push_str(
@@ -165,11 +204,18 @@ fn transcript(lines: &[&Line], turn: &Turn) -> String {
             LineKind::Waiting => format!("{}: (ждём ответа человека)", line.name),
             LineKind::Failed => continue,
             LineKind::Summary => {
-                let state = if line.approved.is_empty() { "предложение, ещё не утверждено".to_owned() } else { format!("утвердил {}", line.approved) };
+                let state = if line.approved.is_empty() {
+                    "предложение, ещё не утверждено".to_owned()
+                } else {
+                    format!("утвердил {}", line.approved)
+                };
                 format!("{}, итог ({state}): {}", line.name, line.text)
             }
             LineKind::Speech => match person(&line.to) {
-                Some(to) => format!("{} (вопрос только к «{}»): {}", line.name, to.name, line.text),
+                Some(to) => format!(
+                    "{} (вопрос только к «{}»): {}",
+                    line.name, to.name, line.text
+                ),
                 None if person(&line.author).is_some_and(|person| person.human) => {
                     format!("{} (сотрудник, комментарий): {}", line.name, line.text)
                 }
@@ -191,11 +237,20 @@ fn transcript(lines: &[&Line], turn: &Turn) -> String {
 /// Уже написанная часть слов ведущего без служебных строк.
 pub(super) fn visible(text: &str) -> String {
     let service = |line: &str| {
-        let line = line.trim().trim_matches(['*', '#', '`', '«', '»', ':', ' ']).to_uppercase();
+        let line = line
+            .trim()
+            .trim_matches(['*', '#', '`', '«', '»', ':', ' '])
+            .to_uppercase();
         // Последнее слово ещё пишется: «СЛО» — это начало команды.
-        !line.is_empty() && (WORD.starts_with(&line) || SUMMARY.starts_with(&line) || line.starts_with(WORD))
+        !line.is_empty()
+            && (WORD.starts_with(&line) || SUMMARY.starts_with(&line) || line.starts_with(WORD))
     };
-    let shown: Vec<&str> = text.trim().lines().filter(|line| !service(line)).map(|line| line.split(WORD).next().unwrap_or("")).collect();
+    let shown: Vec<&str> = text
+        .trim()
+        .lines()
+        .filter(|line| !service(line))
+        .map(|line| line.split(WORD).next().unwrap_or(""))
+        .collect();
     shown.join("\n").trim().to_owned()
 }
 
@@ -211,22 +266,38 @@ pub(super) enum Lead {
 
 pub(super) fn lead(text: &str, choice: &[&Person]) -> Lead {
     let text = text.trim();
-    let bare = |line: &str| line.trim_matches(|sign: char| sign.is_whitespace() || "*#_:.«»`".contains(sign)).to_owned();
-    let summary = text.lines().next().is_some_and(|line| bare(line).to_uppercase() == SUMMARY);
-    let command = text.lines().enumerate().filter(|_| !summary).filter_map(|(index, line)| {
-        let line = line.trim_matches(|sign: char| sign.is_whitespace() || "*`«»".contains(sign));
-        let (before, id) = line.split_once(WORD)?;
-        let id = bare(id);
-        let person = choice.iter().find(|person| id == person.id || id.to_lowercase() == person.name.to_lowercase())?;
-        Some((index, before.trim().to_owned(), person.id.clone()))
-    });
+    let bare = |line: &str| {
+        line.trim_matches(|sign: char| sign.is_whitespace() || "*#_:.«»`".contains(sign))
+            .to_owned()
+    };
+    let summary = text
+        .lines()
+        .next()
+        .is_some_and(|line| bare(line).to_uppercase() == SUMMARY);
+    let command = text
+        .lines()
+        .enumerate()
+        .filter(|_| !summary)
+        .filter_map(|(index, line)| {
+            let line =
+                line.trim_matches(|sign: char| sign.is_whitespace() || "*`«»".contains(sign));
+            let (before, id) = line.split_once(WORD)?;
+            let id = bare(id);
+            let person = choice.iter().find(|person| {
+                id == person.id || id.to_lowercase() == person.name.to_lowercase()
+            })?;
+            Some((index, before.trim().to_owned(), person.id.clone()))
+        });
     if let Some((index, before, id)) = command.last() {
         let mut said: Vec<&str> = text.lines().take(index).collect();
         said.push(&before);
         return Lead::Word(said.join("\n").trim().to_owned(), id);
     }
     let head = text.trim_start_matches(['*', '#', ' ']);
-    let marked = [SUMMARY, "Итог"].iter().find_map(|mark| head.strip_prefix(mark)).filter(|rest| rest.starts_with([':', '.', '*']));
+    let marked = [SUMMARY, "Итог"]
+        .iter()
+        .find_map(|mark| head.strip_prefix(mark))
+        .filter(|rest| rest.starts_with([':', '.', '*']));
     let rest = match marked {
         _ if summary => text.split_once('\n').map_or("", |(_, rest)| rest),
         Some(rest) => rest.trim_start_matches([':', '.', '*', ' ']),
@@ -235,12 +306,21 @@ pub(super) fn lead(text: &str, choice: &[&Person]) -> Lead {
     // Команда к тому, кого в Совещании нет, человеку не видна.
     let shown: Vec<&str> = rest.lines().filter(|line| !line.contains(WORD)).collect();
     let shown = shown.join("\n").trim().to_owned();
-    if summary || marked.is_some() { Lead::Summary(shown) } else { Lead::Unclear(shown) }
+    if summary || marked.is_some() {
+        Lead::Summary(shown)
+    } else {
+        Lead::Unclear(shown)
+    }
 }
 
 /// Модель иногда подписывает реплику своим именем, а оно уже стоит над ней.
 pub(super) fn without_name(text: &str, name: &str) -> String {
     let text = text.trim();
-    let rest = text.trim_start_matches("**").strip_prefix(name).map(|rest| rest.trim_start_matches("**"));
-    rest.and_then(|rest| rest.strip_prefix(':')).map_or(text, |rest| rest.trim_start_matches("**").trim()).to_owned()
+    let rest = text
+        .trim_start_matches("**")
+        .strip_prefix(name)
+        .map(|rest| rest.trim_start_matches("**"));
+    rest.and_then(|rest| rest.strip_prefix(':'))
+        .map_or(text, |rest| rest.trim_start_matches("**").trim())
+        .to_owned()
 }

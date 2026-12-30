@@ -49,7 +49,9 @@ pub(super) struct Api(Transport);
 
 impl Api {
     pub(super) fn new(key: String) -> Self {
-        Self(Arc::new(move |path, body| post(&format!("/device/{path}"), Some(&key), body)))
+        Self(Arc::new(move |path, body| {
+            post(&format!("/device/{path}"), Some(&key), body)
+        }))
     }
 
     #[cfg(test)]
@@ -58,8 +60,9 @@ impl Api {
     }
 
     pub(super) fn list(&self) -> Result<Listing, Failure> {
-        serde_json::from_value((self.0)("list", &json!({}))?)
-            .map_err(|_| Failure::Other("Сервис аккаунта ответил непонятно. Обновите Polygram.".to_owned()))
+        serde_json::from_value((self.0)("list", &json!({}))?).map_err(|_| {
+            Failure::Other("Сервис аккаунта ответил непонятно. Обновите Polygram.".to_owned())
+        })
     }
 
     pub(super) fn mark_server(&self, server: bool) -> Result<(), Failure> {
@@ -80,11 +83,14 @@ impl Api {
 
     /// Сообщение Polygram на другом устройстве и его ответ. Ошибка — сообщение не дошло.
     pub(super) fn send(&self, to: &str, message: &JsonValue) -> Result<JsonValue, String> {
-        let answer = (self.0)("send", &json!({ "to": to, "body": message.to_string() })).map_err(Failure::text)?;
+        let answer = (self.0)("send", &json!({ "to": to, "body": message.to_string() }))
+            .map_err(Failure::text)?;
         answer["body"]
             .as_str()
             .and_then(|body| serde_json::from_str(body).ok())
-            .ok_or_else(|| "Другое устройство ответило непонятно. Обновите на нём Polygram.".to_owned())
+            .ok_or_else(|| {
+                "Другое устройство ответило непонятно. Обновите на нём Polygram.".to_owned()
+            })
     }
 }
 
@@ -102,9 +108,17 @@ pub(super) fn post(path: &str, key: Option<&str>, body: &JsonValue) -> Result<Js
             .into_json()
             .map_err(|_| Failure::Other("Сервис аккаунта ответил непонятно.".to_owned())),
         Err(ureq::Error::Status(401, _)) => Err(Failure::Removed),
-        Err(ureq::Error::Status(503, _)) => Err(Failure::Other("Это устройство не в сети. Откройте на нём Polygram.".to_owned())),
-        Err(ureq::Error::Status(409, _)) => Err(Failure::Other("В аккаунте уже 20 устройств. Отключите ненужное.".to_owned())),
-        Err(ureq::Error::Status(status, _)) => Err(Failure::Other(format!("Сервис аккаунта не принял запрос, код {status}."))),
-        Err(ureq::Error::Transport(_)) => Err(Failure::Other("Соединение прервано. Проверьте интернет.".to_owned())),
+        Err(ureq::Error::Status(503, _)) => Err(Failure::Other(
+            "Это устройство не в сети. Откройте на нём Polygram.".to_owned(),
+        )),
+        Err(ureq::Error::Status(409, _)) => Err(Failure::Other(
+            "В аккаунте уже 20 устройств. Отключите ненужное.".to_owned(),
+        )),
+        Err(ureq::Error::Status(status, _)) => Err(Failure::Other(format!(
+            "Сервис аккаунта не принял запрос, код {status}."
+        ))),
+        Err(ureq::Error::Transport(_)) => Err(Failure::Other(
+            "Соединение прервано. Проверьте интернет.".to_owned(),
+        )),
     }
 }

@@ -104,7 +104,9 @@ impl Canvas {
 
     /// Цвет фона карты под сеткой точек; `None` возвращает цвет темы.
     pub fn set_background(&mut self, color: Option<[u8; 3]>) {
-        self.theme.bg = color.map_or(Theme::dark().bg, |[r, g, b]| egui::Color32::from_rgb(r, g, b));
+        self.theme.bg = color.map_or(Theme::dark().bg, |[r, g, b]| {
+            egui::Color32::from_rgb(r, g, b)
+        });
     }
 
     /// Выбранный цвет фона, если он отличается от цвета темы.

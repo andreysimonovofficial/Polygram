@@ -4,11 +4,11 @@ use egui::Ui;
 use polygram_canvas::Theme;
 
 use super::{
-    hotkey::Hotkey, key_store, models::GeminiModel, ModelCapability, ModelProvider, VoiceMode, VoiceState,
-    DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
+    hotkey::Hotkey, key_store, models::GeminiModel, ModelCapability, ModelProvider, VoiceMode,
+    VoiceState, DEFAULT_IMAGE_MODEL, DEFAULT_LIVE_MODEL, DEFAULT_TEXT_MODEL,
 };
-use crate::app::{controls, guide};
 use crate::app::design;
+use crate::app::{controls, guide};
 
 fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
     let quick = &mut state.quick;
@@ -17,18 +17,29 @@ fn render_hotkey(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) {
     } else {
         "Начинает разговор с Поли из любой программы. Повторное нажатие завершает звонок."
     };
-    let row = controls::setting(ui, "Клавиша быстрого звонка", about, |ui| {
-        if quick.hotkey != Hotkey::Off && controls::plain(ui, "Выключить").clicked() {
-            quick.turn_off();
-        }
-        if quick.hotkey != Hotkey::default() && controls::plain(ui, "Вернуть двойной Ctrl").clicked() {
-            quick.reset();
-        }
-        let title = if quick.choosing { "Нажмите клавиши…".to_owned() } else { quick.hotkey.title() };
-        if controls::button(ui, Some(egui_lucide::Lucide::Keyboard), &title).clicked() {
-            quick.choose(!quick.choosing);
-        }
-    });
+    let row = controls::setting(
+        ui,
+        "Клавиша быстрого звонка",
+        about,
+        |ui| {
+            if quick.hotkey != Hotkey::Off && controls::plain(ui, "Выключить").clicked() {
+                quick.turn_off();
+            }
+            if quick.hotkey != Hotkey::default()
+                && controls::plain(ui, "Вернуть двойной Ctrl").clicked()
+            {
+                quick.reset();
+            }
+            let title = if quick.choosing {
+                "Нажмите клавиши…".to_owned()
+            } else {
+                quick.hotkey.title()
+            };
+            if controls::button(ui, Some(egui_lucide::Lucide::Keyboard), &title).clicked() {
+                quick.choose(!quick.choosing);
+            }
+        },
+    );
     guide::mark_response(ui, "setting:call_key", &row.response);
     if !quick.notice.is_empty() {
         design::muted(ui, theme, &quick.notice);
@@ -41,7 +52,9 @@ impl VoiceState {
     pub(crate) fn poly_mind(&self) -> Option<&'static str> {
         match self.provider(ModelCapability::Text) {
             ModelProvider::Gemini => self.poly_key().map(|_| "Gemini"),
-            ModelProvider::LiteLlm => (!self.litellm_base_url.trim().is_empty()).then_some("LiteLLM"),
+            ModelProvider::LiteLlm => {
+                (!self.litellm_base_url.trim().is_empty()).then_some("LiteLLM")
+            }
         }
     }
 
@@ -56,7 +69,12 @@ impl VoiceState {
 
     /// Введённый, но не сохранённый ключ не остаётся в закрытом окне.
     pub(crate) fn forget_typed_keys(&mut self) {
-        for text in [&mut self.key_input, &mut self.key_notice, &mut self.litellm_key_input, &mut self.litellm_key_notice] {
+        for text in [
+            &mut self.key_input,
+            &mut self.key_notice,
+            &mut self.litellm_key_input,
+            &mut self.litellm_key_notice,
+        ] {
             text.clear();
         }
     }
@@ -77,7 +95,8 @@ pub(crate) fn check_gemini(ui: &mut Ui, state: &mut VoiceState) -> Option<String
     let key = state.gemini_key.clone();
     state.models.ensure(&key);
     if state.models.is_loading() {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(200));
         return None;
     }
     let error = state.models.error();
@@ -87,8 +106,19 @@ pub(crate) fn check_gemini(ui: &mut Ui, state: &mut VoiceState) -> Option<String
     if *error == crate::app::paths::voice_missing() {
         return Some(error.to_owned());
     }
-    let refused = ["API_KEY_INVALID", "API key not valid", "PERMISSION_DENIED", "UNAUTHENTICATED"].iter().any(|part| error.contains(part));
-    Some(if refused { "Google не принял ключ. Нажмите «Изменить» и вставьте новый.".to_owned() } else { "Проверить ключ не получилось. Проверьте интернет.".to_owned() })
+    let refused = [
+        "API_KEY_INVALID",
+        "API key not valid",
+        "PERMISSION_DENIED",
+        "UNAUTHENTICATED",
+    ]
+    .iter()
+    .any(|part| error.contains(part));
+    Some(if refused {
+        "Google не принял ключ. Нажмите «Изменить» и вставьте новый.".to_owned()
+    } else {
+        "Проверить ключ не получилось. Проверьте интернет.".to_owned()
+    })
 }
 
 /// Поле ключа Gemini. Возвращает `true`, когда ключ сохранён или удалён.
@@ -96,16 +126,44 @@ pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &The
     let (mut save, mut delete) = (false, false);
     let known = state.poly_key().is_some();
     if state.active() {
-        design::muted(ui, theme, "Идёт разговор. Ключ можно сменить, когда он закончится.");
+        design::muted(
+            ui,
+            theme,
+            "Идёт разговор. Ключ можно сменить, когда он закончится.",
+        );
     }
     ui.add_enabled_ui(!state.active(), |ui| {
         let top = ui.next_widget_position();
-        key_field(ui, &mut state.key_input, if known { "••••••••••••" } else { "Вставьте ключ" });
+        key_field(
+            ui,
+            &mut state.key_input,
+            if known {
+                "••••••••••••"
+            } else {
+                "Вставьте ключ"
+            },
+        );
         ui.horizontal(|ui| {
-            save = crate::app::controls::main(ui, if known { "Заменить" } else { "Подключить" }).clicked();
-            delete = state.key_origin == key_store::GeminiKeyOrigin::CredentialManager && crate::app::controls::plain(ui, "Удалить").clicked();
+            save = crate::app::controls::main(
+                ui,
+                if known {
+                    "Заменить"
+                } else {
+                    "Подключить"
+                },
+            )
+            .clicked();
+            delete = state.key_origin == key_store::GeminiKeyOrigin::CredentialManager
+                && crate::app::controls::plain(ui, "Удалить").clicked();
         });
-        guide::mark(ui, "key:field", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
+        guide::mark(
+            ui,
+            "key:field",
+            egui::Rect::from_min_max(
+                top,
+                egui::pos2(ui.max_rect().right(), ui.next_widget_position().y),
+            ),
+        );
     });
     ui.add_space(8.0);
     design::muted(ui, theme, key_store::WHERE_KEPT);
@@ -115,7 +173,11 @@ pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &The
         "Бесплатный ключ: Google использует запросы для улучшения своих продуктов, их могут читать люди. \
          Для данных клиентов нужен платный ключ или Claude Code.",
     );
-    let done = if save { state.save_gemini_key() } else { delete && state.delete_gemini_key() };
+    let done = if save {
+        state.save_gemini_key()
+    } else {
+        delete && state.delete_gemini_key()
+    };
     if !state.key_notice.is_empty() {
         design::label(ui, theme, &state.key_notice);
     }
@@ -125,21 +187,40 @@ pub(crate) fn render_gemini_key(ui: &mut Ui, state: &mut VoiceState, theme: &The
 /// Адрес и ключ LiteLLM. Возвращает `true`, когда сервер можно использовать.
 pub(crate) fn render_litellm(ui: &mut Ui, state: &mut VoiceState, theme: &Theme) -> bool {
     design::muted(ui, theme, "Адрес");
-    ui.add(crate::app::controls::field(&mut state.litellm_base_url).hint_text("http://127.0.0.1:4000"));
+    ui.add(
+        crate::app::controls::field(&mut state.litellm_base_url).hint_text("http://127.0.0.1:4000"),
+    );
     ui.add_space(8.0);
     design::muted(ui, theme, "Ключ");
     let known = state.litellm_key_saved();
-    key_field(ui, &mut state.litellm_key_input, if known { "••••••••••••" } else { "Если его требует сервер" });
+    key_field(
+        ui,
+        &mut state.litellm_key_input,
+        if known {
+            "••••••••••••"
+        } else {
+            "Если его требует сервер"
+        },
+    );
     let (mut save, mut delete) = (false, false);
     ui.horizontal(|ui| {
         save = crate::app::controls::main(ui, "Подключить").clicked();
         delete = known && crate::app::controls::plain(ui, "Удалить ключ").clicked();
     });
-    design::muted(ui, theme, format!("{} После подключения выберите модель в разделе «Поли».", key_store::WHERE_KEPT));
+    design::muted(
+        ui,
+        theme,
+        format!(
+            "{} После подключения выберите модель в разделе «Поли».",
+            key_store::WHERE_KEPT
+        ),
+    );
     if delete {
         state.delete_litellm_key();
     }
-    let ready = save && !state.litellm_base_url.trim().is_empty() && (state.litellm_key_input.trim().is_empty() || state.save_litellm_key());
+    let ready = save
+        && !state.litellm_base_url.trim().is_empty()
+        && (state.litellm_key_input.trim().is_empty() || state.save_litellm_key());
     if !state.litellm_key_notice.is_empty() {
         design::label(ui, theme, &state.litellm_key_notice);
     }
@@ -147,7 +228,11 @@ pub(crate) fn render_litellm(ui: &mut Ui, state: &mut VoiceState, theme: &Theme)
 }
 
 fn key_field(ui: &mut Ui, text: &mut String, hint: &str) {
-    ui.add(crate::app::controls::field(text).password(true).hint_text(hint));
+    ui.add(
+        crate::app::controls::field(text)
+            .password(true)
+            .hint_text(hint),
+    );
     ui.add_space(8.0);
 }
 
@@ -163,16 +248,32 @@ pub(crate) fn render_settings(
 
     render_hotkey(ui, state, theme);
     let free = !state.active();
-    let about = if free { "Чем Поли слышит и говорит." } else { "Сменить можно, когда разговор закончится." };
-    let mode = controls::setting(ui, "Режим разговора", about, |ui| ui.add_enabled_ui(free, |ui| {
-        controls::choice("voice_mode_selector")
-            .width(200.0)
-            .selected_text(selected_mode.title())
-            .show_ui(ui, |ui| {
-                crate::app::controls::option(ui, &mut selected_mode, VoiceMode::Local, VoiceMode::Local.title());
-                crate::app::controls::option(ui, &mut selected_mode, VoiceMode::GeminiLive, VoiceMode::GeminiLive.title());
-            });
-    }));
+    let about = if free {
+        "Чем Поли слышит и говорит."
+    } else {
+        "Сменить можно, когда разговор закончится."
+    };
+    let mode = controls::setting(ui, "Режим разговора", about, |ui| {
+        ui.add_enabled_ui(free, |ui| {
+            controls::choice("voice_mode_selector")
+                .width(200.0)
+                .selected_text(selected_mode.title())
+                .show_ui(ui, |ui| {
+                    crate::app::controls::option(
+                        ui,
+                        &mut selected_mode,
+                        VoiceMode::Local,
+                        VoiceMode::Local.title(),
+                    );
+                    crate::app::controls::option(
+                        ui,
+                        &mut selected_mode,
+                        VoiceMode::GeminiLive,
+                        VoiceMode::GeminiLive.title(),
+                    );
+                });
+        })
+    });
     guide::mark_response(ui, "setting:voice_mode", &mode.response);
     controls::divide(ui);
     let top = ui.next_widget_position();
@@ -197,7 +298,8 @@ pub(crate) fn render_settings(
         }
         if !state.models.error().is_empty() {
             design::muted(ui, theme, state.models.error());
-            if crate::app::controls::plain(ui, "Повторить получение моделей").clicked() {
+            if crate::app::controls::plain(ui, "Повторить получение моделей").clicked()
+            {
                 refresh_models = true;
             }
         }
@@ -218,7 +320,14 @@ pub(crate) fn render_settings(
         render_capability(ui, state, theme, capability, label, enabled);
         ui.add_space(4.0);
     }
-    guide::mark(ui, "setting:model", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.next_widget_position().y)));
+    guide::mark(
+        ui,
+        "setting:model",
+        egui::Rect::from_min_max(
+            top,
+            egui::pos2(ui.max_rect().right(), ui.next_widget_position().y),
+        ),
+    );
     ui.add_space(8.0);
 
     crate::app::controls::section("Модели узлов и контекст")
@@ -267,83 +376,96 @@ fn render_capability(
     enabled: bool,
 ) {
     // Одна строка на способность: название, поставщик, модель.
-    ui.add_enabled_ui(enabled, |ui| ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(104.0, controls::HEIGHT), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_width(104.0);
-            design::label(ui, theme, label);
-        });
-        let mut provider = state.provider(capability);
-        crate::app::controls::choice(format!("provider_{label}"))
-            .width(140.0)
-            .selected_text(provider.title())
-            .show_ui(ui, |ui| {
-                crate::app::controls::option(ui, &mut provider, ModelProvider::Gemini, ModelProvider::Gemini.title());
-                crate::app::controls::option(ui, &mut provider, ModelProvider::LiteLlm, ModelProvider::LiteLlm.title());
-            });
-        state.set_provider(capability, provider);
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(104.0, controls::HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(104.0);
+                    design::label(ui, theme, label);
+                },
+            );
+            let mut provider = state.provider(capability);
+            crate::app::controls::choice(format!("provider_{label}"))
+                .width(140.0)
+                .selected_text(provider.title())
+                .show_ui(ui, |ui| {
+                    crate::app::controls::option(
+                        ui,
+                        &mut provider,
+                        ModelProvider::Gemini,
+                        ModelProvider::Gemini.title(),
+                    );
+                    crate::app::controls::option(
+                        ui,
+                        &mut provider,
+                        ModelProvider::LiteLlm,
+                        ModelProvider::LiteLlm.title(),
+                    );
+                });
+            state.set_provider(capability, provider);
 
-        let previous = state.selected_model(capability).to_owned();
-        let mut current = previous.clone();
-        let hint = match capability {
-            ModelCapability::Text => DEFAULT_TEXT_MODEL,
-            ModelCapability::Image => DEFAULT_IMAGE_MODEL,
-            ModelCapability::Video => "Введите видео-модель",
-            ModelCapability::Voice => DEFAULT_LIVE_MODEL,
-        };
-        match provider {
-            ModelProvider::Gemini => {
-                let options: Vec<GeminiModel> = match capability {
-                    ModelCapability::Text => state.models.text_models().to_vec(),
-                    ModelCapability::Voice => state.models.live_models().to_vec(),
-                    ModelCapability::Image => state
-                        .models
-                        .text_models()
-                        .iter()
-                        .filter(|model| model.id.to_lowercase().contains("image"))
-                        .cloned()
-                        .collect(),
-                    ModelCapability::Video => state
-                        .models
-                        .text_models()
-                        .iter()
-                        .filter(|model| {
-                            let id = model.id.to_lowercase();
-                            id.contains("veo") || id.contains("video")
-                        })
-                        .cloned()
-                        .collect(),
-                };
-                let mut manual = match capability {
-                    ModelCapability::Text => state.text_model_manual,
-                    ModelCapability::Voice => state.live_model_manual,
-                    _ => !options.iter().any(|model| model.id == current),
-                };
-                render_model_selector(
-                    ui,
-                    &format!("model_{label}"),
-                    &options,
-                    &mut current,
-                    &mut manual,
-                    hint,
-                    true,
-                );
-                match capability {
-                    ModelCapability::Text => state.text_model_manual = manual,
-                    ModelCapability::Voice => state.live_model_manual = manual,
-                    _ => {}
+            let previous = state.selected_model(capability).to_owned();
+            let mut current = previous.clone();
+            let hint = match capability {
+                ModelCapability::Text => DEFAULT_TEXT_MODEL,
+                ModelCapability::Image => DEFAULT_IMAGE_MODEL,
+                ModelCapability::Video => "Введите видео-модель",
+                ModelCapability::Voice => DEFAULT_LIVE_MODEL,
+            };
+            match provider {
+                ModelProvider::Gemini => {
+                    let options: Vec<GeminiModel> = match capability {
+                        ModelCapability::Text => state.models.text_models().to_vec(),
+                        ModelCapability::Voice => state.models.live_models().to_vec(),
+                        ModelCapability::Image => state
+                            .models
+                            .text_models()
+                            .iter()
+                            .filter(|model| model.id.to_lowercase().contains("image"))
+                            .cloned()
+                            .collect(),
+                        ModelCapability::Video => state
+                            .models
+                            .text_models()
+                            .iter()
+                            .filter(|model| {
+                                let id = model.id.to_lowercase();
+                                id.contains("veo") || id.contains("video")
+                            })
+                            .cloned()
+                            .collect(),
+                    };
+                    let mut manual = match capability {
+                        ModelCapability::Text => state.text_model_manual,
+                        ModelCapability::Voice => state.live_model_manual,
+                        _ => !options.iter().any(|model| model.id == current),
+                    };
+                    render_model_selector(
+                        ui,
+                        &format!("model_{label}"),
+                        &options,
+                        &mut current,
+                        &mut manual,
+                        hint,
+                        true,
+                    );
+                    match capability {
+                        ModelCapability::Text => state.text_model_manual = manual,
+                        ModelCapability::Voice => state.live_model_manual = manual,
+                        _ => {}
+                    }
+                }
+                ModelProvider::LiteLlm => {
+                    ui.add(crate::app::controls::field(&mut current).hint_text(hint));
                 }
             }
-            ModelProvider::LiteLlm => {
-                ui.add(
-                    crate::app::controls::field(&mut current)
-                        .hint_text(hint),
-                );
+            if current != previous {
+                state.select_model(capability, current);
             }
-        }
-        if current != previous {
-            state.select_model(capability, current);
-        }
-    }));
+        })
+    });
 }
 
 fn render_model_selector(
@@ -374,10 +496,7 @@ fn render_model_selector(
                 }
             });
         if *manual {
-            ui.add(
-                crate::app::controls::field(current)
-                    .hint_text(default_model),
-            );
+            ui.add(crate::app::controls::field(current).hint_text(default_model));
         } else {
             *current = selected_model;
         }

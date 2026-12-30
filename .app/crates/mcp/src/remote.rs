@@ -3,15 +3,15 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::Router;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
-use rmcp::transport::StreamableHttpServerConfig;
+use axum::Router;
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, tower::StreamableHttpService,
 };
+use rmcp::transport::StreamableHttpServerConfig;
 use subtle::ConstantTimeEq;
 
 use crate::server::PolygramMcp;

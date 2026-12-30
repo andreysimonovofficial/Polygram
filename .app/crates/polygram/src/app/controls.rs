@@ -5,8 +5,8 @@
 
 use egui::{
     containers::menu::{menu_style, MenuButton, MenuConfig},
-    Button, Color32, CornerRadius, CursorIcon, Frame, Label, Margin, PopupCloseBehavior, Rect, Response, RichText, Sense, Stroke, StrokeKind,
-    TextBuffer, TextEdit, Ui, Vec2, WidgetText,
+    Button, Color32, CornerRadius, CursorIcon, Frame, Label, Margin, PopupCloseBehavior, Rect,
+    Response, RichText, Sense, Stroke, StrokeKind, TextBuffer, TextEdit, Ui, Vec2, WidgetText,
 };
 use egui_lucide::Lucide;
 use polygram_canvas::Theme;
@@ -29,7 +29,11 @@ const PICKED: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x2C);
 const BOX: f32 = 16.0;
 
 /// Рисует часть интерфейса с изменённым стилем. Раскладка строки при этом не меняется.
-fn styled<R>(ui: &mut Ui, change: impl FnOnce(&mut egui::Style), add: impl FnOnce(&mut Ui) -> R) -> R {
+fn styled<R>(
+    ui: &mut Ui,
+    change: impl FnOnce(&mut egui::Style),
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let saved = ui.style().clone();
     change(ui.style_mut());
     let result = add(ui);
@@ -42,7 +46,10 @@ fn face<'a>(icon: Option<Lucide>, text: RichText) -> Button<'a> {
         Some(icon) => Button::image_and_text(icon.color(Color32::WHITE).size(ICON).image(), text),
         None => Button::new(text),
     };
-    button.gap(GAP).image_tint_follows_text_color(true).corner_radius(4.0)
+    button
+        .gap(GAP)
+        .image_tint_follows_text_color(true)
+        .corner_radius(4.0)
 }
 
 fn hand(response: Response) -> Response {
@@ -54,14 +61,19 @@ pub fn main_with(ui: &mut Ui, icon: Option<Lucide>, label: &str, enabled: bool) 
     let theme = Theme::dark();
     let paint = |style: &mut egui::Style| {
         let widgets = &mut style.visuals.widgets;
-        for (state, fill) in [(&mut widgets.inactive, theme.accent), (&mut widgets.hovered, theme.accent_hover), (&mut widgets.active, theme.accent_hover)] {
+        for (state, fill) in [
+            (&mut widgets.inactive, theme.accent),
+            (&mut widgets.hovered, theme.accent_hover),
+            (&mut widgets.active, theme.accent_hover),
+        ] {
             state.weak_bg_fill = fill;
             // Обводка поверх полупрозрачной отключённой кнопки видна как лишняя рамка.
             state.bg_stroke = Stroke::NONE;
             state.fg_stroke.color = theme.on_accent;
         }
     };
-    let button = face(icon, RichText::new(label).font(style::semibold(14.0))).min_size(Vec2::new(0.0, HEIGHT));
+    let button = face(icon, RichText::new(label).font(style::semibold(14.0)))
+        .min_size(Vec2::new(0.0, HEIGHT));
     hand(styled(ui, paint, |ui| ui.add_enabled(enabled, button)))
 }
 
@@ -79,8 +91,21 @@ pub fn main_icon(ui: &mut Ui, icon: Lucide, hint: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(HEIGHT), Sense::click());
     let theme = Theme::dark();
     let lit = response.hovered() || response.has_focus();
-    ui.painter().rect_filled(rect, CornerRadius::same(4), if lit { theme.accent_hover } else { theme.accent });
-    paint_lucide_image(ui, Rect::from_center_size(rect.center(), Vec2::splat(ICON)), icon, theme.on_accent);
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(4),
+        if lit {
+            theme.accent_hover
+        } else {
+            theme.accent
+        },
+    );
+    paint_lucide_image(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(ICON)),
+        icon,
+        theme.on_accent,
+    );
     let label = hint.to_owned();
     response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
     hand(response).on_hover_text(hint)
@@ -95,7 +120,9 @@ pub fn place(ui: &mut Ui, rect: Rect, label: &str) -> Response {
 
 /// Обычное действие. Иконка показывает его смысл без чтения.
 pub fn button(ui: &mut Ui, icon: Option<Lucide>, label: &str) -> Response {
-    hand(ui.add(face(icon, RichText::new(label).font(style::medium(14.0))).min_size(Vec2::new(0.0, HEIGHT))))
+    hand(ui.add(
+        face(icon, RichText::new(label).font(style::medium(14.0))).min_size(Vec2::new(0.0, HEIGHT)),
+    ))
 }
 
 pub fn plain(ui: &mut Ui, label: impl Into<String>) -> Response {
@@ -108,16 +135,28 @@ pub fn plain_button(ui: &mut Ui, label: &str) -> bool {
 
 /// Тихое действие без рамки.
 pub fn quiet(ui: &mut Ui, icon: Option<Lucide>, label: &str) -> Response {
-    let muted = |style: &mut egui::Style| style.visuals.widgets.inactive.fg_stroke.color = style::TEXT_MUTED;
-    let button = face(icon, RichText::new(label).font(style::medium(14.0))).frame_when_inactive(false).min_size(Vec2::new(0.0, HEIGHT));
+    let muted = |style: &mut egui::Style| {
+        style.visuals.widgets.inactive.fg_stroke.color = style::TEXT_MUTED
+    };
+    let button = face(icon, RichText::new(label).font(style::medium(14.0)))
+        .frame_when_inactive(false)
+        .min_size(Vec2::new(0.0, HEIGHT));
     hand(styled(ui, muted, |ui| ui.add(button)))
 }
 
 /// Ссылка внутри текста: подчёркнута, чтобы не путать её с подписью.
 pub fn link(ui: &mut Ui, label: impl Into<String>) -> Response {
     let label = label.into();
-    let text = RichText::new(&label).font(style::regular(14.0)).color(style::TEXT_SECONDARY).underline();
-    let response = ui.add(Label::new(text).wrap().selectable(false).sense(Sense::click()));
+    let text = RichText::new(&label)
+        .font(style::regular(14.0))
+        .color(style::TEXT_SECONDARY)
+        .underline();
+    let response = ui.add(
+        Label::new(text)
+            .wrap()
+            .selectable(false)
+            .sense(Sense::click()),
+    );
     response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Link, true, &label));
     hand(response)
 }
@@ -132,7 +171,8 @@ pub fn link_to(ui: &mut Ui, label: impl Into<String>, url: &str) {
 /// Кнопка внутри строки: ниже и уже обычной.
 pub fn low_button(ui: &mut Ui, label: &str) -> bool {
     let low = |style: &mut egui::Style| style.spacing.button_padding = Vec2::new(10.0, 3.0);
-    let button = face(None, RichText::new(label).font(style::medium(12.0))).min_size(Vec2::new(0.0, LOW));
+    let button =
+        face(None, RichText::new(label).font(style::medium(12.0))).min_size(Vec2::new(0.0, LOW));
     hand(styled(ui, low, |ui| ui.add(button))).clicked()
 }
 
@@ -146,9 +186,13 @@ pub fn low(ui: &mut Ui, icon: Lucide, text: RichText) -> Response {
 /// Приложенное к сообщению: крестик справа убирает его.
 pub fn chip(ui: &mut Ui, label: &str) -> Response {
     let text = RichText::new(label).font(style::regular(12.0));
-    let button = Button::new((text, Lucide::X.color(Color32::WHITE).size(12.0).image())).gap(GAP).image_tint_follows_text_color(true);
+    let button = Button::new((text, Lucide::X.color(Color32::WHITE).size(12.0).image()))
+        .gap(GAP)
+        .image_tint_follows_text_color(true);
     let low = |style: &mut egui::Style| style.spacing.button_padding = Vec2::new(10.0, 3.0);
-    hand(styled(ui, low, |ui| ui.add(button.corner_radius(4.0).min_size(Vec2::new(0.0, LOW)))))
+    hand(styled(ui, low, |ui| {
+        ui.add(button.corner_radius(4.0).min_size(Vec2::new(0.0, LOW)))
+    }))
 }
 
 /// Квадратная кнопка из одной иконки. Назначение читает подсказка.
@@ -156,9 +200,15 @@ pub fn square(ui: &mut Ui, icon: Lucide, hint: &str, side: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let lit = ui.is_enabled() && (response.hovered() || response.has_focus());
     if lit {
-        ui.painter().rect_filled(rect, CornerRadius::same(4), Theme::dark().hover_bg);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), Theme::dark().hover_bg);
     }
-    paint_lucide_image(ui, Rect::from_center_size(rect.center(), Vec2::splat(ICON)), icon, if lit { style::TEXT } else { style::TEXT_MUTED });
+    paint_lucide_image(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(ICON)),
+        icon,
+        if lit { style::TEXT } else { style::TEXT_MUTED },
+    );
     let label = hint.to_owned();
     response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
     hand(response).on_hover_text(hint)
@@ -168,8 +218,19 @@ pub fn square(ui: &mut Ui, icon: Lucide, hint: &str, side: f32) -> Response {
 pub fn toggle(ui: &mut Ui, icon: Lucide, hint: &str, on: bool) -> Response {
     let response = self::icon(ui, icon, hint);
     if on {
-        ui.painter().rect(response.rect, CornerRadius::same(4), PICKED, Stroke::new(1.0, style::BORDER_FOCUS), StrokeKind::Inside);
-        paint_lucide_image(ui, Rect::from_center_size(response.rect.center(), Vec2::splat(ICON)), icon, style::TEXT);
+        ui.painter().rect(
+            response.rect,
+            CornerRadius::same(4),
+            PICKED,
+            Stroke::new(1.0, style::BORDER_FOCUS),
+            StrokeKind::Inside,
+        );
+        paint_lucide_image(
+            ui,
+            Rect::from_center_size(response.rect.center(), Vec2::splat(ICON)),
+            icon,
+            style::TEXT,
+        );
     }
     response
 }
@@ -181,15 +242,21 @@ pub fn icon(ui: &mut Ui, icon: Lucide, hint: &str) -> Response {
 
 /// Действие поля сообщения: иконка, а пока действие идёт — ещё и слова о нём.
 pub fn live(ui: &mut Ui, icon: Lucide, hint: &str, status: Option<&str>) -> Response {
-    let Some(status) = status else { return self::icon(ui, icon, hint) };
+    let Some(status) = status else {
+        return self::icon(ui, icon, hint);
+    };
     let lit = |style: &mut egui::Style| {
-        for state in [&mut style.visuals.widgets.inactive, &mut style.visuals.widgets.noninteractive] {
+        for state in [
+            &mut style.visuals.widgets.inactive,
+            &mut style.visuals.widgets.noninteractive,
+        ] {
             state.weak_bg_fill = PICKED;
             state.bg_stroke.color = style::BORDER_FOCUS;
             state.fg_stroke.color = style::TEXT;
         }
     };
-    let button = face(Some(icon), RichText::new(status).font(style::medium(14.0))).min_size(Vec2::new(0.0, HEIGHT));
+    let button = face(Some(icon), RichText::new(status).font(style::medium(14.0)))
+        .min_size(Vec2::new(0.0, HEIGHT));
     hand(styled(ui, lit, |ui| ui.add(button))).on_hover_text(hint)
 }
 
@@ -205,7 +272,13 @@ fn menu_config() -> MenuConfig {
 }
 
 /// Кнопка с выбором: стрелка показывает, что откроется список.
-pub fn menu(ui: &mut Ui, icon: Option<Lucide>, label: RichText, low: bool, contents: impl FnOnce(&mut Ui)) -> Response {
+pub fn menu(
+    ui: &mut Ui,
+    icon: Option<Lucide>,
+    label: RichText,
+    low: bool,
+    contents: impl FnOnce(&mut Ui),
+) -> Response {
     let picture = |icon: Lucide, side: f32| icon.color(Color32::WHITE).size(side).image();
     let mut atoms = egui::Atoms::default();
     if let Some(icon) = icon {
@@ -213,31 +286,64 @@ pub fn menu(ui: &mut Ui, icon: Option<Lucide>, label: RichText, low: bool, conte
     }
     atoms.push_right(label);
     atoms.push_right(picture(Lucide::ChevronDown, 12.0));
-    let button = Button::new(atoms).gap(GAP).image_tint_follows_text_color(true).corner_radius(4.0);
+    let button = Button::new(atoms)
+        .gap(GAP)
+        .image_tint_follows_text_color(true)
+        .corner_radius(4.0);
     let button = button.min_size(Vec2::new(0.0, if low { LOW } else { HEIGHT }));
     let config = menu_config().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-    let padding = if low { Vec2::new(10.0, 3.0) } else { ui.spacing().button_padding };
-    let open = |ui: &mut Ui| MenuButton::from_button(button).config(config).ui(ui, contents).0;
-    hand(styled(ui, |style| style.spacing.button_padding = padding, open))
+    let padding = if low {
+        Vec2::new(10.0, 3.0)
+    } else {
+        ui.spacing().button_padding
+    };
+    let open = |ui: &mut Ui| {
+        MenuButton::from_button(button)
+            .config(config)
+            .ui(ui, contents)
+            .0
+    };
+    hand(styled(
+        ui,
+        |style| style.spacing.button_padding = padding,
+        open,
+    ))
 }
 
 /// Стрелка раскрывающегося списка.
 fn chevron(ui: &Ui, rect: Rect, icon: Lucide, color: Color32) {
-    paint_lucide_image(ui, Rect::from_center_size(rect.center(), Vec2::splat(12.0)), icon, color);
+    paint_lucide_image(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(12.0)),
+        icon,
+        color,
+    );
 }
 
 /// Выбор одного значения из списка.
 pub fn choice(id: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox<'static> {
     egui::ComboBox::from_id_salt(id)
-        .icon(|ui, rect, visuals, _| chevron(ui, rect, Lucide::ChevronDown, visuals.fg_stroke.color))
+        .icon(|ui, rect, visuals, _| {
+            chevron(ui, rect, Lucide::ChevronDown, visuals.fg_stroke.color)
+        })
         .popup_style(menu_config().style)
 }
 
 /// Значение в раскрытом списке `choice`.
-pub fn option<T: PartialEq>(ui: &mut Ui, value: &mut T, own: T, label: impl Into<String>) -> Response {
+pub fn option<T: PartialEq>(
+    ui: &mut Ui,
+    value: &mut T,
+    own: T,
+    label: impl Into<String>,
+) -> Response {
     let picked = *value == own;
-    let button = face(None, RichText::new(label).font(style::regular(14.0))).selected(picked).frame_when_inactive(picked);
-    let button = button.right_text(egui::Atoms::default()).stroke(Stroke::NONE).wrap_mode(egui::TextWrapMode::Extend);
+    let button = face(None, RichText::new(label).font(style::regular(14.0)))
+        .selected(picked)
+        .frame_when_inactive(picked);
+    let button = button
+        .right_text(egui::Atoms::default())
+        .stroke(Stroke::NONE)
+        .wrap_mode(egui::TextWrapMode::Extend);
     let mut response = hand(ui.add(button.min_size(Vec2::new(ui.available_width(), HEIGHT))));
     if response.clicked() && !picked {
         *value = own;
@@ -253,20 +359,37 @@ pub fn section(title: impl Into<String>) -> egui::CollapsingHeader {
 
 /// Стрелка сворачиваемого раздела.
 fn fold(ui: &mut Ui, openness: f32, response: &Response) {
-    let icon = if openness > 0.5 { Lucide::ChevronDown } else { Lucide::ChevronRight };
-    chevron(ui, response.rect, icon, ui.style().interact(response).fg_stroke.color);
+    let icon = if openness > 0.5 {
+        Lucide::ChevronDown
+    } else {
+        Lucide::ChevronRight
+    };
+    chevron(
+        ui,
+        response.rect,
+        icon,
+        ui.style().interact(response).fg_stroke.color,
+    );
 }
 
 /// Скрепка поля сообщения: открывает меню вложений.
 pub fn attach_menu(ui: &mut Ui, hint: &str, contents: impl FnOnce(&mut Ui)) {
     let button = icon(ui, Lucide::Paperclip, hint);
-    egui::Popup::menu(&button).style(menu_config().style).show(contents);
+    egui::Popup::menu(&button)
+        .style(menu_config().style)
+        .show(contents);
 }
 
 /// Строка списка во всю ширину: фон виден у выбранной и под указателем.
 pub fn list_item(ui: &mut Ui, icon: Option<Lucide>, label: &str, picked: bool) -> Response {
-    let button = face(icon, RichText::new(label).font(style::regular(14.0))).selected(picked).frame_when_inactive(picked);
-    let button = button.right_text(egui::Atoms::default()).truncate().stroke(Stroke::NONE).min_size(Vec2::new(ui.available_width(), HEIGHT));
+    let button = face(icon, RichText::new(label).font(style::regular(14.0)))
+        .selected(picked)
+        .frame_when_inactive(picked);
+    let button = button
+        .right_text(egui::Atoms::default())
+        .truncate()
+        .stroke(Stroke::NONE)
+        .min_size(Vec2::new(ui.available_width(), HEIGHT));
     hand(ui.add(button))
 }
 
@@ -283,32 +406,67 @@ fn mark(ui: &mut Ui, on: bool, text: WidgetText, round: bool) -> Response {
     const GAP: f32 = 8.0;
     let room = (ui.available_width() - BOX - GAP).max(0.0);
     let text = (!text.is_empty()).then(|| text.into_galley(ui, None, room, egui::TextStyle::Body));
-    let words = text.as_ref().map_or(Vec2::ZERO, |text| text.size() + Vec2::new(GAP, 0.0));
+    let words = text
+        .as_ref()
+        .map_or(Vec2::ZERO, |text| text.size() + Vec2::new(GAP, 0.0));
     // Без подписи галочка стоит в строке текста и строку не раздвигает.
     let height = if text.is_some() { HEIGHT } else { 20.0 };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(BOX + words.x, words.y.max(height)), Sense::click());
-    let place = Rect::from_center_size(egui::pos2(rect.left() + BOX / 2.0, rect.center().y), Vec2::splat(BOX));
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(BOX + words.x, words.y.max(height)),
+        Sense::click(),
+    );
+    let place = Rect::from_center_size(
+        egui::pos2(rect.left() + BOX / 2.0, rect.center().y),
+        Vec2::splat(BOX),
+    );
     let lit = ui.is_enabled() && (response.hovered() || response.has_focus());
     let corner = if round { BOX / 2.0 } else { 4.0 };
-    let border = if lit { style::TEXT_MUTED } else { style::TEXT_DIM };
+    let border = if lit {
+        style::TEXT_MUTED
+    } else {
+        style::TEXT_DIM
+    };
     match (on, round) {
         (true, false) => {
             ui.painter().rect_filled(place, corner, Color32::WHITE);
-            paint_lucide_image(ui, place.shrink(2.0), Lucide::Check, Theme::dark().on_accent);
+            paint_lucide_image(
+                ui,
+                place.shrink(2.0),
+                Lucide::Check,
+                Theme::dark().on_accent,
+            );
         }
         (true, true) => {
             ui.painter().rect_filled(place, corner, Color32::WHITE);
-            ui.painter().circle_filled(place.center(), 3.0, Theme::dark().on_accent);
+            ui.painter()
+                .circle_filled(place.center(), 3.0, Theme::dark().on_accent);
         }
         (false, _) => {
-            ui.painter().rect(place, corner, style::INPUT_BG, Stroke::new(1.0, border), StrokeKind::Inside);
+            ui.painter().rect(
+                place,
+                corner,
+                style::INPUT_BG,
+                Stroke::new(1.0, border),
+                StrokeKind::Inside,
+            );
         }
     }
-    let name = text.as_ref().map(|text| text.text().to_owned()).unwrap_or_default();
+    let name = text
+        .as_ref()
+        .map(|text| text.text().to_owned())
+        .unwrap_or_default();
     if let Some(text) = text {
-        ui.painter().galley(egui::pos2(place.right() + GAP, rect.center().y - text.size().y / 2.0), text, style::TEXT);
+        ui.painter().galley(
+            egui::pos2(place.right() + GAP, rect.center().y - text.size().y / 2.0),
+            text,
+            style::TEXT,
+        );
     }
-    let role = if round { egui::WidgetType::RadioButton } else { egui::WidgetType::CheckBox };
+    let role = if round {
+        egui::WidgetType::RadioButton
+    } else {
+        egui::WidgetType::CheckBox
+    };
     response.widget_info(move || egui::WidgetInfo::selected(role, true, on, &name));
     hand(response)
 }
@@ -331,19 +489,44 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         response.mark_changed();
     }
     let lit = response.hovered() || response.has_focus();
-    let (fill, knob) = if *on { (Color32::WHITE, Theme::dark().on_accent) } else { (style::INPUT_BG, style::TEXT_MUTED) };
-    let border = if *on { Color32::WHITE } else if lit { style::TEXT_MUTED } else { style::TEXT_DIM };
-    ui.painter().rect(rect, 11.0, fill, Stroke::new(1.0, border), StrokeKind::Inside);
-    let x = if *on { rect.right() - 11.0 } else { rect.left() + 11.0 };
-    ui.painter().circle_filled(egui::pos2(x, rect.center().y), 7.0, knob);
+    let (fill, knob) = if *on {
+        (Color32::WHITE, Theme::dark().on_accent)
+    } else {
+        (style::INPUT_BG, style::TEXT_MUTED)
+    };
+    let border = if *on {
+        Color32::WHITE
+    } else if lit {
+        style::TEXT_MUTED
+    } else {
+        style::TEXT_DIM
+    };
+    ui.painter().rect(
+        rect,
+        11.0,
+        fill,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    let x = if *on {
+        rect.right() - 11.0
+    } else {
+        rect.left() + 11.0
+    };
+    ui.painter()
+        .circle_filled(egui::pos2(x, rect.center().y), 7.0, knob);
     let (on, label) = (*on, label.to_owned());
-    response.widget_info(move || egui::WidgetInfo::selected(egui::WidgetType::CheckBox, true, on, &label));
+    response.widget_info(move || {
+        egui::WidgetInfo::selected(egui::WidgetType::CheckBox, true, on, &label)
+    });
     hand(response)
 }
 
 /// Переключатель списка: выбранный отмечен фоном и рамкой.
 pub fn tab(ui: &mut Ui, label: &str, picked: bool) -> bool {
-    let button = face(None, RichText::new(label).font(style::medium(14.0))).selected(picked).frame_when_inactive(picked);
+    let button = face(None, RichText::new(label).font(style::medium(14.0)))
+        .selected(picked)
+        .frame_when_inactive(picked);
     hand(ui.add(button.min_size(Vec2::new(0.0, HEIGHT)))).clicked()
 }
 
@@ -365,24 +548,44 @@ pub fn field(text: &mut dyn TextBuffer) -> TextEdit<'_> {
 
 /// Поле для длинного текста.
 pub fn area(text: &mut dyn TextBuffer) -> TextEdit<'_> {
-    TextEdit::multiline(text).font(style::regular(14.0)).text_color(style::TEXT).margin(FIELD).desired_width(f32::INFINITY)
+    TextEdit::multiline(text)
+        .font(style::regular(14.0))
+        .text_color(style::TEXT)
+        .margin(FIELD)
+        .desired_width(f32::INFINITY)
 }
 
 /// Текст, который правят на месте: рамки у него нет.
 pub fn bare(text: &mut dyn TextBuffer) -> TextEdit<'_> {
-    TextEdit::singleline(text).font(style::regular(14.0)).text_color(style::TEXT).frame(Frame::NONE).margin(Margin::ZERO).desired_width(f32::INFINITY)
+    TextEdit::singleline(text)
+        .font(style::regular(14.0))
+        .text_color(style::TEXT)
+        .frame(Frame::NONE)
+        .margin(Margin::ZERO)
+        .desired_width(f32::INFINITY)
 }
 
 pub fn bare_area(text: &mut dyn TextBuffer) -> TextEdit<'_> {
-    TextEdit::multiline(text).font(style::regular(14.0)).text_color(style::TEXT).frame(Frame::NONE).margin(Margin::ZERO).desired_width(f32::INFINITY)
+    TextEdit::multiline(text)
+        .font(style::regular(14.0))
+        .text_color(style::TEXT)
+        .frame(Frame::NONE)
+        .margin(Margin::ZERO)
+        .desired_width(f32::INFINITY)
 }
 
 /// Поиск: лупа внутри поля слева.
 pub fn search(ui: &mut Ui, text: &mut dyn TextBuffer, hint: &str) -> Response {
     let width = ui.available_width();
     let margin = Margin { left: 34, ..FIELD };
-    let response = ui.add_sized(Vec2::new(width, HEIGHT), field(text).margin(margin).hint_text(hint));
-    let place = Rect::from_center_size(egui::pos2(response.rect.left() + 18.0, response.rect.center().y), Vec2::splat(ICON));
+    let response = ui.add_sized(
+        Vec2::new(width, HEIGHT),
+        field(text).margin(margin).hint_text(hint),
+    );
+    let place = Rect::from_center_size(
+        egui::pos2(response.rect.left() + 18.0, response.rect.center().y),
+        Vec2::splat(ICON),
+    );
     paint_lucide_image(ui, place, Lucide::Search, style::TEXT_DIM);
     response
 }
@@ -390,24 +593,44 @@ pub fn search(ui: &mut Ui, text: &mut dyn TextBuffer, hint: &str) -> Response {
 /// Ползунок процента.
 pub fn slider(ui: &mut Ui, value: &mut f64, range: std::ops::RangeInclusive<f64>) -> Response {
     ui.spacing_mut().slider_width = ui.available_width();
-    ui.add(egui::Slider::new(value, range).show_value(false).step_by(1.0))
+    ui.add(
+        egui::Slider::new(value, range)
+            .show_value(false)
+            .step_by(1.0),
+    )
 }
 
 /// Плитка выбора: иконка и название.
 pub fn tile(ui: &mut Ui, icon: Lucide, label: &str, picked: bool, size: Vec2) -> Response {
-    let button = face(Some(icon), RichText::new(label).font(style::regular(14.0))).selected(picked).right_text(egui::Atoms::default());
+    let button = face(Some(icon), RichText::new(label).font(style::regular(14.0)))
+        .selected(picked)
+        .right_text(egui::Atoms::default());
     let tight = |style: &mut egui::Style| style.spacing.button_padding.x = 10.0;
-    hand(styled(ui, tight, |ui| ui.add_sized(size, button.truncate())))
+    hand(styled(ui, tight, |ui| {
+        ui.add_sized(size, button.truncate())
+    }))
 }
 
 /// День календаря: рамка появляется только под указателем.
 pub fn day(ui: &mut Ui, text: &str, picked: bool, size: Vec2) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let theme = Theme::dark();
-    let fill = if picked { theme.accent } else if response.hovered() || response.has_focus() { theme.hover_bg } else { Color32::TRANSPARENT };
+    let fill = if picked {
+        theme.accent
+    } else if response.hovered() || response.has_focus() {
+        theme.hover_bg
+    } else {
+        Color32::TRANSPARENT
+    };
     ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
     let ink = if picked { theme.on_accent } else { style::TEXT };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, style::regular(14.0), ink);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        style::regular(14.0),
+        ink,
+    );
     hand(response)
 }
 
@@ -417,10 +640,34 @@ mod tests {
 
     /// Элементы egui, у которых есть замена в этом наборе.
     const RAW: [&str; 28] = [
-        "Button::new(", "Button::selectable(", "Button::image", "ImageButton", "MenuButton::", ".button(", ".small_button(", ".menu_button(",
-        "SubMenuButton", ".selectable_label(", ".selectable_value(", ".toggle_value(", "Checkbox::", ".checkbox(", "RadioButton::", ".radio(",
-        ".radio_value(", "ComboBox::", "TextEdit::singleline(", "TextEdit::multiline(", "text_edit_singleline(", "text_edit_multiline(", "Slider::", "DragValue::", "CollapsingHeader::",
-        ".collapsing(", "ui.link(", "hyperlink",
+        "Button::new(",
+        "Button::selectable(",
+        "Button::image",
+        "ImageButton",
+        "MenuButton::",
+        ".button(",
+        ".small_button(",
+        ".menu_button(",
+        "SubMenuButton",
+        ".selectable_label(",
+        ".selectable_value(",
+        ".toggle_value(",
+        "Checkbox::",
+        ".checkbox(",
+        "RadioButton::",
+        ".radio(",
+        ".radio_value(",
+        "ComboBox::",
+        "TextEdit::singleline(",
+        "TextEdit::multiline(",
+        "text_edit_singleline(",
+        "text_edit_multiline(",
+        "Slider::",
+        "DragValue::",
+        "CollapsingHeader::",
+        ".collapsing(",
+        "ui.link(",
+        "hyperlink",
     ];
 
     fn check(folder: &Path, found: &mut Vec<String>) {
@@ -429,8 +676,15 @@ mod tests {
             if path.is_dir() {
                 check(&path, found);
             } else if path.extension().is_some_and(|kind| kind == "rs") {
-                let own = folder.ends_with("app") && ["controls.rs", "design.rs"].iter().any(|name| path.ends_with(name));
-                let text = if own { String::new() } else { std::fs::read_to_string(&path).unwrap() };
+                let own = folder.ends_with("app")
+                    && ["controls.rs", "design.rs"]
+                        .iter()
+                        .any(|name| path.ends_with(name));
+                let text = if own {
+                    String::new()
+                } else {
+                    std::fs::read_to_string(&path).unwrap()
+                };
                 for (index, line) in text.lines().enumerate() {
                     let code = line.split("//").next().unwrap_or_default();
                     if let Some(raw) = RAW.iter().find(|raw| code.contains(**raw)) {
@@ -444,8 +698,18 @@ mod tests {
     #[test]
     fn every_control_comes_from_this_set() {
         let mut found = Vec::new();
-        check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
-        check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../canvas/src/paint"), &mut found);
-        assert!(found.is_empty(), "Возьмите элемент из controls.rs:\n{}", found.join("\n"));
+        check(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        check(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../canvas/src/paint"),
+            &mut found,
+        );
+        assert!(
+            found.is_empty(),
+            "Возьмите элемент из controls.rs:\n{}",
+            found.join("\n")
+        );
     }
 }

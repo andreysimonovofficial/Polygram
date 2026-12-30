@@ -8,8 +8,8 @@ use super::claude::ClaudeAccess;
 use super::id::unique_id;
 use super::persistence;
 use super::sidebar::model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID};
-use super::sidebar::sessions::{Answer, SessionInitiator, SessionLink, SessionStatus, ANSWER};
 use super::sidebar::result_report::with_unit;
+use super::sidebar::sessions::{Answer, SessionInitiator, SessionLink, SessionStatus, ANSWER};
 use super::sidebar::state::{ChatWidget, MessageRole, NodeEntityKind};
 use super::PolygramApp;
 
@@ -110,7 +110,6 @@ impl PolygramApp {
             .filter_map(SidebarTarget::from_object)
             .collect()
     }
-
 }
 
 fn push_lines(prompt: &mut String, lines: &[String]) {
@@ -318,7 +317,15 @@ mod tests {
             .route_node_message("205", None, "207", "Нельзя".to_owned(), Vec::new(), 0, None)
             .is_err());
         assert!(app
-            .route_node_message("205", None, "206", "Принято".to_owned(), Vec::new(), 0, None)
+            .route_node_message(
+                "205",
+                None,
+                "206",
+                "Принято".to_owned(),
+                Vec::new(),
+                0,
+                None
+            )
             .is_ok());
         assert!(app
             .route_node_message("205", None, "206", "Цикл".to_owned(), Vec::new(), 5, None)
@@ -326,7 +333,9 @@ mod tests {
 
         let objects = app.engine.geometry().objects;
         let target = SidebarTarget::resolve(&objects, Some("205"));
-        let prompt = app.node_system_instruction(&target, None).expect("node prompt");
+        let prompt = app
+            .node_system_instruction(&target, None)
+            .expect("node prompt");
         for expected in [
             "Добывает кристаллы",
             "Кристаллы",

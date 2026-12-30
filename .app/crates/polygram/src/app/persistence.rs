@@ -67,10 +67,15 @@ impl Drop for PersistenceState {
 impl PersistenceState {
     /// Дожидается записи в фоне: после этого файл карты можно читать и заменять.
     fn settle(&self) {
-        let mut writer = self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *writer = match std::mem::take(&mut *writer) {
             // Поток мог упасть: следующее сохранение запишет карту целиком.
-            Writer::Busy(thread) => thread.join().map_or(Writer::Idle, |written| Writer::Done(Box::new(written))),
+            Writer::Busy(thread) => thread
+                .join()
+                .map_or(Writer::Idle, |written| Writer::Done(Box::new(written))),
             other => other,
         };
     }
@@ -82,11 +87,20 @@ impl PersistenceState {
     /// Принимает итог записи в фоне. `false` — карта не записана.
     fn finish(&mut self) -> bool {
         self.settle();
-        let writer = std::mem::take(self.writer.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()));
-        let Writer::Done(written) = writer else { return true };
+        let writer = std::mem::take(
+            self.writer
+                .get_mut()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        let Writer::Done(written) = writer else {
+            return true;
+        };
         self.backups = written.backups;
         (self.last_camera, self.last_view) = (written.camera, written.view);
-        written.result.inspect_err(|error| eprintln!("Не удалось сохранить рабочее пространство: {error}")).is_ok()
+        written
+            .result
+            .inspect_err(|error| eprintln!("Не удалось сохранить рабочее пространство: {error}"))
+            .is_ok()
     }
 
     pub(crate) fn saves(&self) -> u64 {
@@ -134,7 +148,11 @@ pub fn load() -> Result<Option<WorkspaceSnapshot>, String> {
     }
     if !path.exists() {
         // Сбой между двумя переименованиями при сохранении оставляет только предыдущую копию.
-        return if backup_path(&path).exists() { Err("файла карты нет на месте".to_owned()) } else { Ok(None) };
+        return if backup_path(&path).exists() {
+            Err("файла карты нет на месте".to_owned())
+        } else {
+            Ok(None)
+        };
     }
     let snapshot = read_snapshot(&path)?;
     backup_before_migration(&path, &mut backups, &snapshot);
@@ -247,12 +265,19 @@ fn save_behind(app: &mut PolygramApp, mut snapshot: WorkspaceSnapshot) {
     let thread = std::thread::spawn(move || {
         backups.before_save(&path, None);
         let notes = std::mem::replace(&mut snapshot.view.sidebar.notes, in_map);
-        let result = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string()).and_then(|data| {
-            backups.before_save(&path, Some(data.len()));
-            write_bytes(&path, &data)
-        });
+        let result = serde_json::to_vec_pretty(&snapshot)
+            .map_err(|error| error.to_string())
+            .and_then(|data| {
+                backups.before_save(&path, Some(data.len()));
+                write_bytes(&path, &data)
+            });
         snapshot.view.sidebar.notes = notes;
-        Written { camera: snapshot.camera, view: snapshot.view, backups, result }
+        Written {
+            camera: snapshot.camera,
+            view: snapshot.view,
+            backups,
+            result,
+        }
     });
     app.persistence.writer = Mutex::new(Writer::Busy(thread));
 }
@@ -271,7 +296,8 @@ pub fn save_now(app: &mut PolygramApp) {
 pub fn save_now_result(app: &mut PolygramApp) -> Result<(), String> {
     if app.persistence.frozen {
         return Err(
-            "Сохранение приостановлено: восстановленная копия ждёт перезапуска Polygram.".to_owned(),
+            "Сохранение приостановлено: восстановленная копия ждёт перезапуска Polygram."
+                .to_owned(),
         );
     }
     app.persistence.finish();
@@ -336,10 +362,14 @@ fn backup_path(path: &Path) -> PathBuf {
 /// Сохраняет текущее состояние и делает версионную копию заданного вида.
 /// Карта целиком для копии в интернете. Ключей и паролей в ней нет: они в хранилище Windows.
 pub(crate) fn copy_for_internet(app: &PolygramApp) -> Result<Vec<u8>, String> {
-    serde_json::to_vec(&without_waiting(WorkspaceSnapshot::capture(app))).map_err(|error| error.to_string())
+    serde_json::to_vec(&without_waiting(WorkspaceSnapshot::capture(app)))
+        .map_err(|error| error.to_string())
 }
 
-pub(crate) fn backup_now(app: &mut PolygramApp, kind: BackupKind) -> Result<Option<PathBuf>, String> {
+pub(crate) fn backup_now(
+    app: &mut PolygramApp,
+    kind: BackupKind,
+) -> Result<Option<PathBuf>, String> {
     save_now_result(app)?;
     let path = app.persistence.path.clone();
     app.persistence.backups.capture(&path, kind)
@@ -495,7 +525,11 @@ mod tests {
             .expect("serialize workspace");
         assert_eq!(file["view"]["show_metrics_screen"], false);
         assert!(file["view"]["metrics_target_object"].is_null());
-        for key in ["metrics_tab_chat", "request_section_open", "result_section_open"] {
+        for key in [
+            "metrics_tab_chat",
+            "request_section_open",
+            "result_section_open",
+        ] {
             assert_eq!(file["view"][key], false);
         }
         file["view"]["show_metrics_screen"] = true.into();
@@ -725,19 +759,35 @@ mod tests {
             autosave(app);
             app.persistence.saves()
         };
-        app.apply_cmd(Command::AddMetricDef { id: Some("m".to_owned()), name: "Заявки".to_owned(), kind: polygram_core::types::MetricKind::Number, unit: String::new(), api: None });
+        app.apply_cmd(Command::AddMetricDef {
+            id: Some("m".to_owned()),
+            name: "Заявки".to_owned(),
+            kind: polygram_core::types::MetricKind::Number,
+            unit: String::new(),
+            api: None,
+        });
         let first = save(&mut app);
         let saved = read_snapshot(&map_file(&app)).unwrap();
-        assert!(saved.commands.len() == app.engine.command_journal().len() && !saved.commands.is_empty());
+        assert!(
+            saved.commands.len() == app.engine.command_journal().len()
+                && !saved.commands.is_empty()
+        );
         app.canvas.camera.offset.x += 10.0;
         assert_eq!(save(&mut app), first, "камера общую карту не меняет");
-        assert_eq!(read_snapshot(&map_file(&app)).unwrap().camera.offset[0], app.canvas.camera.offset.x, "но сохраняется");
+        assert_eq!(
+            read_snapshot(&map_file(&app)).unwrap().camera.offset[0],
+            app.canvas.camera.offset.x,
+            "но сохраняется"
+        );
         // Обычное сохранение после фонового не теряет последнее.
         app.canvas.camera.offset.x += 10.0;
         save(&mut app);
         app.canvas.camera.offset.x += 10.0;
         save_now_result(&mut app).unwrap();
-        assert_eq!(read_snapshot(&map_file(&app)).unwrap().camera.offset[0], app.canvas.camera.offset.x);
+        assert_eq!(
+            read_snapshot(&map_file(&app)).unwrap().camera.offset[0],
+            app.canvas.camera.offset.x
+        );
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

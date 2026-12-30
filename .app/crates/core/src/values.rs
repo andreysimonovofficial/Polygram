@@ -65,10 +65,19 @@ impl Values {
     /// Переводит всё записанное в новый тип показателя.
     pub(crate) fn convert(&mut self, e: EntryIx, kind: MetricKind) {
         let i = e.idx();
-        for value in [&mut self.value[i], &mut self.required[i], &mut self.fact[i], &mut self.given[i], &mut self.supplied[i]] {
+        for value in [
+            &mut self.value[i],
+            &mut self.required[i],
+            &mut self.fact[i],
+            &mut self.given[i],
+            &mut self.supplied[i],
+        ] {
             *value = value.converted(kind);
         }
-        self.max[i] = self.max[i].take().map(|max| max.converted(kind)).filter(|max| !max.is_null());
+        self.max[i] = self.max[i]
+            .take()
+            .map(|max| max.converted(kind))
+            .filter(|max| !max.is_null());
     }
 
     pub fn mark_out(&mut self, e: EntryIx) {
@@ -176,7 +185,11 @@ impl Values {
             return;
         }
 
-        let unfinished = if meta.in_process { StatusCode::InProgress } else { StatusCode::Expected };
+        let unfinished = if meta.in_process {
+            StatusCode::InProgress
+        } else {
+            StatusCode::Expected
+        };
         if is_numeric(kind) {
             let fact = self.value[i].as_f64().unwrap_or(0.0);
             let plan: f64 = h
@@ -198,23 +211,33 @@ impl Values {
         }
 
         // Норма у связанных Запросов одна — она и есть норма Результата. Разные нормы одним текстом не сложить.
-        let mut plans = h.out_entries(e).map(|edge| &self.required[h.edge(edge).to.idx()]).filter(|plan| !plan.is_null());
+        let mut plans = h
+            .out_entries(e)
+            .map(|edge| &self.required[h.edge(edge).to.idx()])
+            .filter(|plan| !plan.is_null());
         let plan = plans.next().cloned().unwrap_or(MetricValue::Null);
-        let plan = if plans.all(|other| same_val(other, &plan)) { plan } else { MetricValue::Null };
+        let plan = if plans.all(|other| same_val(other, &plan)) {
+            plan
+        } else {
+            MetricValue::Null
+        };
         self.required[i] = plan;
-        let satisfied = !self.value[i].is_null() && h.out_entries(e).all(|edge| {
-            let target = h.edge(edge).to;
-            let target_plan = &self.required[target.idx()];
-            if target_plan.is_null() {
-                return true;
-            }
-            same_val(&self.value[i], target_plan)
-        });
+        let satisfied = !self.value[i].is_null()
+            && h.out_entries(e).all(|edge| {
+                let target = h.edge(edge).to;
+                let target_plan = &self.required[target.idx()];
+                if target_plan.is_null() {
+                    return true;
+                }
+                same_val(&self.value[i], target_plan)
+            });
         let new_status = if satisfied {
             StatusCode::Ok
         } else if kind == MetricKind::Deadline {
             match self.value[i] {
-                MetricValue::Deadline(date) | MetricValue::Date(date) if date < local_clock(Utc::now()) => {
+                MetricValue::Deadline(date) | MetricValue::Date(date)
+                    if date < local_clock(Utc::now()) =>
+                {
                     StatusCode::Expected
                 }
                 _ => unfinished,
@@ -237,12 +260,16 @@ impl Values {
         let kind = self.metric_kind(h, e);
 
         // Время наступает само, источник ему не нужен.
-        if let Some(status) = time_status(&self.required[i], local_clock(Utc::now())).filter(|_| h.in_entries(e).next().is_none()) {
+        if let Some(status) = time_status(&self.required[i], local_clock(Utc::now()))
+            .filter(|_| h.in_entries(e).next().is_none())
+        {
             self.set_status(e, status, changes);
             return;
         }
 
-        let given = Some(&self.given[i]).filter(|value| !value.is_null() && h.in_entries(e).next().is_none()).cloned();
+        let given = Some(&self.given[i])
+            .filter(|value| !value.is_null() && h.in_entries(e).next().is_none())
+            .cloned();
         if is_numeric(kind) {
             // Процент передачи намеренно не применяется: связь всегда полная.
             let fact: f64 = h
@@ -322,8 +349,14 @@ impl Values {
     pub fn mark_due(&mut self, h: &Hierarchy, now: DateTime<Utc>) -> bool {
         let due: Vec<EntryIx> = h
             .live_object_metrics()
-            .filter(|e| h.object_metric(*e).direction == Direction::Request && h.in_entries(*e).next().is_none())
-            .filter(|e| time_status(&self.required[e.idx()], now).is_some_and(|status| status != self.status[e.idx()]))
+            .filter(|e| {
+                h.object_metric(*e).direction == Direction::Request
+                    && h.in_entries(*e).next().is_none()
+            })
+            .filter(|e| {
+                time_status(&self.required[e.idx()], now)
+                    .is_some_and(|status| status != self.status[e.idx()])
+            })
             .collect();
         due.iter().for_each(|e| self.mark_in(*e));
         !due.is_empty()
@@ -350,15 +383,17 @@ fn time_status(required: &MetricValue, now: DateTime<Utc>) -> Option<StatusCode>
         MetricValue::Deadline(moment) => *moment >= now,
         _ => return None,
     };
-    Some(if satisfied { StatusCode::Ok } else { StatusCode::Expected })
+    Some(if satisfied {
+        StatusCode::Ok
+    } else {
+        StatusCode::Expected
+    })
 }
 
 fn is_numeric(kind: MetricKind) -> bool {
     matches!(
         kind,
-        MetricKind::Number
-            | MetricKind::Percentage
-            | MetricKind::Duration
+        MetricKind::Number | MetricKind::Percentage | MetricKind::Duration
     )
 }
 
@@ -378,7 +413,8 @@ fn same_val(left: &MetricValue, right: &MetricValue) -> bool {
         // «5», «5 » и «5,0» человек читает одинаково.
         (MetricValue::Text(a), MetricValue::Text(b)) => {
             let number = |text: &str| text.trim().replace(',', ".").parse::<f64>().ok();
-            a.trim() == b.trim() || matches!((number(a), number(b)), (Some(a), Some(b)) if (a - b).abs() <= EPS)
+            a.trim() == b.trim()
+                || matches!((number(a), number(b)), (Some(a), Some(b)) if (a - b).abs() <= EPS)
         }
         _ => left == right,
     }

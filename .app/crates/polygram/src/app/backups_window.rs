@@ -79,9 +79,17 @@ impl PolygramApp {
 /// Рисует раздел и модальное подтверждение восстановления.
 pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     let theme = app.canvas.theme;
-    design::label(ui, &theme, "Копии карты создаются сами. Любую можно вернуть.");
+    design::label(
+        ui,
+        &theme,
+        "Копии карты создаются сами. Любую можно вернуть.",
+    );
     if persistence::is_frozen(app) {
-        design::label(ui, &theme, "Сохранение приостановлено: восстановленная копия ждёт перезапуска.");
+        design::label(
+            ui,
+            &theme,
+            "Сохранение приостановлено: восстановленная копия ждёт перезапуска.",
+        );
     }
     if let Some(error) = app.persistence.backups.last_error() {
         design::label(ui, &theme, format!("Последняя ошибка копирования: {error}"));
@@ -110,8 +118,16 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     for entry in &app.backups_ui.entries {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                design::label(ui, &theme, entry.created.format("%d.%m.%Y %H:%M").to_string());
-                design::muted(ui, &theme, format!("{} · {} КБ", entry.kind.label(), entry.size.div_ceil(1024)));
+                design::label(
+                    ui,
+                    &theme,
+                    entry.created.format("%d.%m.%Y %H:%M").to_string(),
+                );
+                design::muted(
+                    ui,
+                    &theme,
+                    format!("{} · {} КБ", entry.kind.label(), entry.size.div_ceil(1024)),
+                );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::app::controls::plain(ui, "Восстановить").clicked() {
@@ -123,7 +139,11 @@ pub(crate) fn render(app: &mut PolygramApp, ui: &mut egui::Ui) {
     }
     // Рамка охватывает все копии; за краем окна её обрезает сама прокрутка.
     let bottom = ui.next_widget_position().y;
-    guide::mark(ui, "backups", egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)));
+    guide::mark(
+        ui,
+        "backups",
+        egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), bottom)),
+    );
     if open_folder {
         let dir = app.persistence.backups.dir().to_path_buf();
         let _ = std::fs::create_dir_all(&dir);
@@ -315,7 +335,9 @@ mod tests {
         let mut text = String::new();
         for _ in 0..2 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
+            let output = run_ui(&context, input, |ctx| {
+                crate::app::settings_window::render(&mut app, ctx)
+            });
             text = rendered_text(&output);
         }
         for expected in [
@@ -329,7 +351,9 @@ mod tests {
         app.backups_ui.confirm_restore = app.backups_ui.entries.first().cloned();
         for _ in 0..2 {
             let input = viewport_input(false, false, [0.0, 0.0], [1200.0, 800.0]);
-            let output = run_ui(&context, input, |ctx| crate::app::settings_window::render(&mut app, ctx));
+            let output = run_ui(&context, input, |ctx| {
+                crate::app::settings_window::render(&mut app, ctx)
+            });
             text = rendered_text(&output);
         }
         assert!(text.contains("Восстановить карту из копии"), "{text}");

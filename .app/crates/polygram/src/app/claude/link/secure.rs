@@ -70,19 +70,29 @@ impl Secret {
     }
 
     fn key(&self, side: Side) -> Bytes {
-        derive(&self.0, match side {
-            Side::Asking => b"asking",
-            Side::Server => b"server",
-        })
+        derive(
+            &self.0,
+            match side {
+                Side::Asking => b"asking",
+                Side::Server => b"server",
+            },
+        )
     }
 
     pub(super) fn seal(&self, side: Side, id: &str, value: &JsonValue) -> Result<Envelope, String> {
         let nonce: [u8; NONCE_LEN] = random()?;
         let mut data = serde_json::to_vec(value).map_err(|error| error.to_string())?;
         cipher(&self.key(side))
-            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(id), &mut data)
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(id),
+                &mut data,
+            )
             .map_err(|_| "Сообщение не зашифровано".to_owned())?;
-        Ok(Envelope { id: id.to_owned(), data: STANDARD.encode([&nonce[..], &data].concat()) })
+        Ok(Envelope {
+            id: id.to_owned(),
+            data: STANDARD.encode([&nonce[..], &data].concat()),
+        })
     }
 
     /// `None` — чужой ключ, изменённое или подставленное сообщение.
@@ -125,26 +135,37 @@ struct Half {
 impl Half {
     fn new() -> Result<Self, String> {
         let failed = |_| "Windows не создала ключ связи".to_owned();
-        let private = EphemeralPrivateKey::generate(&X25519, &SystemRandom::new()).map_err(failed)?;
+        let private =
+            EphemeralPrivateKey::generate(&X25519, &SystemRandom::new()).map_err(failed)?;
         let public = private.compute_public_key().map_err(failed)?;
-        let public = public.as_ref().try_into().map_err(|_| "Ключ связи неверной длины".to_owned())?;
+        let public = public
+            .as_ref()
+            .try_into()
+            .map_err(|_| "Ключ связи неверной длины".to_owned())?;
         Ok(Self { private, public })
     }
 
     fn finish(self, asking: &Bytes, server: &Bytes, other: &Bytes) -> Result<Secret, String> {
-        agree_ephemeral(self.private, &UnparsedPublicKey::new(&X25519, other), |shared| {
-            Secret(derive(shared, &[&asking[..], &server[..]].concat()))
-        })
+        agree_ephemeral(
+            self.private,
+            &UnparsedPublicKey::new(&X25519, other),
+            |shared| Secret(derive(shared, &[&asking[..], &server[..]].concat())),
+        )
         .map_err(|_| "Другой компьютер прислал неверный ключ".to_owned())
     }
 }
 
 fn public_key(message: &JsonValue) -> Result<Bytes, String> {
-    message["key"].as_str().and_then(unhex).ok_or_else(|| "Обновите Polygram на обоих компьютерах.".to_owned())
+    message["key"]
+        .as_str()
+        .and_then(unhex)
+        .ok_or_else(|| "Обновите Polygram на обоих компьютерах.".to_owned())
 }
 
 /// Просит у сервера общий ключ. `send` доставляет сообщение и возвращает ответ.
-pub(super) fn ask_key(send: impl FnOnce(&JsonValue) -> Result<JsonValue, String>) -> Result<Secret, String> {
+pub(super) fn ask_key(
+    send: impl FnOnce(&JsonValue) -> Result<JsonValue, String>,
+) -> Result<Secret, String> {
     let half = Half::new()?;
     let mine = half.public;
     let server = public_key(&send(&json!({ "step": "hello", "key": hex(&mine) }))?)?;
@@ -156,7 +177,10 @@ pub(super) fn give_key(message: &JsonValue) -> Result<(Secret, JsonValue), Strin
     let asking = public_key(message)?;
     let half = Half::new()?;
     let mine = half.public;
-    Ok((half.finish(&asking, &mine, &asking)?, json!({ "key": hex(&mine) })))
+    Ok((
+        half.finish(&asking, &mine, &asking)?,
+        json!({ "key": hex(&mine) }),
+    ))
 }
 
 #[cfg(test)]
@@ -184,11 +208,35 @@ mod tests {
     #[test]
     fn a_changed_or_foreign_message_is_dropped() {
         let secret = Secret([7; 32]);
-        let sent = secret.seal(Side::Asking, "1", &json!({ "op": "info" })).unwrap();
-        assert_eq!(secret.open(Side::Asking, &sent), Some(json!({ "op": "info" })));
-        assert!(secret.open(Side::Server, &sent).is_none(), "свой же ответ не принимается");
+        let sent = secret
+            .seal(Side::Asking, "1", &json!({ "op": "info" }))
+            .unwrap();
+        assert_eq!(
+            secret.open(Side::Asking, &sent),
+            Some(json!({ "op": "info" }))
+        );
+        assert!(
+            secret.open(Side::Server, &sent).is_none(),
+            "свой же ответ не принимается"
+        );
         assert!(Secret([8; 32]).open(Side::Asking, &sent).is_none());
-        assert!(secret.open(Side::Asking, &Envelope { id: "2".to_owned(), ..sent.clone() }).is_none());
-        assert!(secret.open(Side::Asking, &Envelope { data: "AAAA".to_owned(), ..sent }).is_none());
+        assert!(secret
+            .open(
+                Side::Asking,
+                &Envelope {
+                    id: "2".to_owned(),
+                    ..sent.clone()
+                }
+            )
+            .is_none());
+        assert!(secret
+            .open(
+                Side::Asking,
+                &Envelope {
+                    data: "AAAA".to_owned(),
+                    ..sent
+                }
+            )
+            .is_none());
     }
 }

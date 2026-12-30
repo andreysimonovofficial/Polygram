@@ -1,11 +1,11 @@
 //! Единый путь создания Процесса из корневого и объектного контекстных меню.
 
-use polygram_core::{Command, NodeKind, Scope};
 use polygram_core::runtime::Published;
+use polygram_core::{Command, NodeKind, Scope};
 
-use polygram_core::id_allocator::allocate_id;
 use crate::app::log::LogCategory;
 use crate::app::{persistence, PolygramApp};
+use polygram_core::id_allocator::allocate_id;
 
 use super::{cell_with_one_cell_gap, overlap_notification};
 
@@ -29,13 +29,7 @@ pub fn create_process_at(
     let id = allocate_id(&existing_ids);
     let name = format!("Процесс {id}");
     let (width, height) = polygram_core::layout::footprint_for(NodeKind::Process, 0, 0);
-    let (cx, cy) = cell_with_one_cell_gap(
-        &app.canvas.objects,
-        cx,
-        cy,
-        width as i32,
-        height as i32,
-    );
+    let (cx, cy) = cell_with_one_cell_gap(&app.canvas.objects, cx, cy, width as i32, height as i32);
     let command = Command::AddObject {
         id: Some(id.clone()),
         name: name.clone(),

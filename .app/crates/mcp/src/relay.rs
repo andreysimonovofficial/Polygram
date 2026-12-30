@@ -6,16 +6,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::{Body, to_bytes};
+use axum::body::{to_bytes, Body};
 use axum::http::Request;
 use futures_util::{SinkExt, StreamExt};
-use rmcp::transport::StreamableHttpServerConfig;
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, tower::StreamableHttpService,
 };
+use rmcp::transport::StreamableHttpServerConfig;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, protocol::CloseFrame};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, protocol::CloseFrame, Message};
 
 use crate::{bridge::BridgeClient, server::PolygramMcp};
 
@@ -78,7 +78,12 @@ pub async fn run(mode: Mode) -> anyhow::Result<()> {
     let key = std::env::var("POLYGRAM_RELAY_KEY")
         .map_err(|_| anyhow::anyhow!("POLYGRAM_RELAY_KEY is required"))?;
     let url = std::env::var("POLYGRAM_RELAY_URL").unwrap_or_else(|_| {
-        if mode == Mode::Account { ACCOUNT_URL } else { DEFAULT_URL }.to_owned()
+        if mode == Mode::Account {
+            ACCOUNT_URL
+        } else {
+            DEFAULT_URL
+        }
+        .to_owned()
     });
     let local = url.starts_with("ws://127.0.0.1:");
     if !local && !url.starts_with("wss://") {
@@ -215,10 +220,15 @@ async fn answer(handler: &Handler, incoming: Incoming) -> Outgoing {
 }
 
 /// Мост отдаёт сообщение приложению и возвращает ответ, не заглядывая внутрь.
-async fn pass_to_app(id: String, method: &'static str, params: serde_json::Value) -> anyhow::Result<Outgoing> {
-    let result = tokio::task::spawn_blocking(move || BridgeClient::discover()?.call(method, params))
-        .await?
-        .map_err(anyhow::Error::msg)?;
+async fn pass_to_app(
+    id: String,
+    method: &'static str,
+    params: serde_json::Value,
+) -> anyhow::Result<Outgoing> {
+    let result =
+        tokio::task::spawn_blocking(move || BridgeClient::discover()?.call(method, params))
+            .await?
+            .map_err(anyhow::Error::msg)?;
     Ok(Outgoing {
         id,
         status: 200,
@@ -276,13 +286,21 @@ mod tests {
     async fn relayed_request_reaches_the_same_tools() {
         let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#;
         let answer = answer(&Handler::Map(Box::new(service())), incoming(call)).await;
-        assert_eq!((answer.id.as_str(), answer.status), ("7", 200), "{}", answer.body);
+        assert_eq!(
+            (answer.id.as_str(), answer.status),
+            ("7", 200),
+            "{}",
+            answer.body
+        );
         assert!(answer.body.contains("update_metric"));
     }
 
     #[test]
     fn only_a_second_polygram_with_the_same_key_stops_reconnecting() {
-        let frame = |code: u16| CloseFrame { code: code.into(), reason: "".into() };
+        let frame = |code: u16| CloseFrame {
+            code: code.into(),
+            reason: "".into(),
+        };
         assert!(matches!(ended(Some(&frame(4001))), Ended::Replaced));
         assert!(matches!(ended(Some(&frame(1001))), Ended::Lost));
         assert!(matches!(ended(None), Ended::Lost));

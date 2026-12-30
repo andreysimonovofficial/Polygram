@@ -38,7 +38,11 @@ pub fn best(obs: &[Obstacle], src: &Terminal, dst: &Terminal, min_stub: i32) -> 
         for t in Side::BOTH {
             let (ps, pt) = (src.port(s), dst.port(t));
             let dy = (pt.y - ps.y).abs();
-            let nonnat = if s == Side::Right && t == Side::Left { 0 } else { NONNATURAL };
+            let nonnat = if s == Side::Right && t == Side::Left {
+                0
+            } else {
+                NONNATURAL
+            };
             if dy <= SAME_Y {
                 let facing = (s == Side::Right && t == Side::Left && pt.x > ps.x)
                     || (s == Side::Left && t == Side::Right && pt.x < ps.x);
@@ -50,10 +54,25 @@ pub fn best(obs: &[Obstacle], src: &Terminal, dst: &Terminal, min_stub: i32) -> 
                     continue;
                 }
                 let cost = len as u64 * LEN_W + nonnat;
-                consider(&mut best, Candidate { src_side: s, dst_side: t, points: vec![ps, pt], cost, len: len as i64 });
+                consider(
+                    &mut best,
+                    Candidate {
+                        src_side: s,
+                        dst_side: t,
+                        points: vec![ps, pt],
+                        cost,
+                        len: len as i64,
+                    },
+                );
             } else {
-                let Some(cs) = columns(obs, Own::Src, src.edge_x(s), s, ps.y, min_stub, None) else { continue };
-                let Some(ct) = columns(obs, Own::Dst, dst.edge_x(t), t, pt.y, min_stub, None) else { continue };
+                let Some(cs) = columns(obs, Own::Src, src.edge_x(s), s, ps.y, min_stub, None)
+                else {
+                    continue;
+                };
+                let Some(ct) = columns(obs, Own::Dst, dst.edge_x(t), t, pt.y, min_stub, None)
+                else {
+                    continue;
+                };
                 let (lo, hi) = (cs.0.max(ct.0), cs.1.min(ct.1));
                 for v in lo..=hi {
                     if !v_free(obs, v, ps.y, pt.y) {

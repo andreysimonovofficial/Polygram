@@ -31,7 +31,14 @@ pub(super) fn format(look: Look, role: &Role, block: &Block, size: f32) -> TextF
     if look.comment || matches!(role, Role::Mark) {
         color = style::TEXT_DIM;
     }
-    let mut format = TextFormat { line_height: Some((font_id.size * LINE_HEIGHT).round()), font_id, color, valign: Align::Center, italics: look.italic, ..TextFormat::default() };
+    let mut format = TextFormat {
+        line_height: Some((font_id.size * LINE_HEIGHT).round()),
+        font_id,
+        color,
+        valign: Align::Center,
+        italics: look.italic,
+        ..TextFormat::default()
+    };
     if look.strike {
         format.strikethrough = Stroke::new(1.0, color);
     }
@@ -57,7 +64,14 @@ pub(super) fn format(look: Look, role: &Role, block: &Block, size: f32) -> TextF
 }
 
 /// Раскладка всего текста. Знаки разметки видны только в строках `active`.
-pub(super) fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, size: f32, width: f32, picture: &dyn Fn(&str) -> Picture) -> LayoutJob {
+pub(super) fn layout(
+    text: &str,
+    lines: &[Line],
+    active: Option<&Range<usize>>,
+    size: f32,
+    width: f32,
+    picture: &dyn Fn(&str) -> Picture,
+) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     job.break_on_newline = true;
@@ -79,7 +93,12 @@ pub(super) fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, 
                         format.line_height = Some(fit(picture, width).y + 12.0);
                     } else {
                         // Картинки нет: видно, как она записана.
-                        format = self::format(piece.look, &Role::Link(Link::File(name.clone())), &line.block, size);
+                        format = self::format(
+                            piece.look,
+                            &Role::Link(Link::File(name.clone())),
+                            &line.block,
+                            size,
+                        );
                     }
                 }
             }
@@ -89,7 +108,14 @@ pub(super) fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, 
             let mut shown = piece.range.clone();
             if date_mark(&piece.role) {
                 // На месте «@» нарисован календарь.
-                job.append(&text[shown.start..shown.start + 1], 0.0, TextFormat { color: Color32::TRANSPARENT, ..format.clone() });
+                job.append(
+                    &text[shown.start..shown.start + 1],
+                    0.0,
+                    TextFormat {
+                        color: Color32::TRANSPARENT,
+                        ..format.clone()
+                    },
+                );
                 shown.start += 1;
             }
             job.append(&text[shown], 0.0, format);
@@ -99,7 +125,11 @@ pub(super) fn layout(text: &str, lines: &[Line], active: Option<&Range<usize>>, 
         }
     }
     if job.sections.is_empty() {
-        job.append("", 0.0, format(Look::default(), &Role::Text, &Block::Text, size));
+        job.append(
+            "",
+            0.0,
+            format(Look::default(), &Role::Text, &Block::Text, size),
+        );
     }
     job
 }
@@ -109,11 +139,17 @@ pub(super) fn date_mark(role: &Role) -> bool {
 }
 
 pub(super) fn fit(size: Vec2, width: f32) -> Vec2 {
-    size * (width / size.x.max(1.0)).min(PICTURE / size.y.max(1.0)).min(1.0)
+    size * (width / size.x.max(1.0))
+        .min(PICTURE / size.y.max(1.0))
+        .min(1.0)
 }
 
 /// Картинка из файла заметки для показа в тексте.
-pub(in super::super) fn load(ctx: &egui::Context, cache: &mut super::super::state::SidebarState, path: Option<PathBuf>) -> Picture {
+pub(in super::super) fn load(
+    ctx: &egui::Context,
+    cache: &mut super::super::state::SidebarState,
+    path: Option<PathBuf>,
+) -> Picture {
     let path = path?;
     let path = path.to_str()?;
     let (texture, size) = cache.image_cache.load(ctx, path, path).ok()?;

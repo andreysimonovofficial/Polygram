@@ -80,7 +80,10 @@ pub(super) struct SharedMap {
 
 impl SharedMap {
     pub(super) fn load(&mut self) {
-        self.saved = std::fs::read(FILE).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
+        self.saved = std::fs::read(FILE)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
     }
 
     /// Пусто — общей карты с сервером ещё нет.
@@ -105,10 +108,14 @@ impl SharedMap {
         if cfg!(test) {
             return;
         }
-        let saved = serde_json::to_vec(&self.saved).map_err(|error| error.to_string()).and_then(|data| {
-            let temporary = format!("{FILE}.tmp");
-            std::fs::write(&temporary, data).and_then(|()| std::fs::rename(&temporary, FILE)).map_err(|error| error.to_string())
-        });
+        let saved = serde_json::to_vec(&self.saved)
+            .map_err(|error| error.to_string())
+            .and_then(|data| {
+                let temporary = format!("{FILE}.tmp");
+                std::fs::write(&temporary, data)
+                    .and_then(|()| std::fs::rename(&temporary, FILE))
+                    .map_err(|error| error.to_string())
+            });
         if let Err(error) = saved {
             self.notice = format!("Общая карта не сохранена: {error}");
         }
@@ -130,7 +137,9 @@ pub(super) fn encode(data: &[u8]) -> String {
 
 pub(super) fn decode(value: &Value) -> Option<Vec<u8>> {
     use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.decode(value.as_str()?).ok()
+    base64::engine::general_purpose::STANDARD
+        .decode(value.as_str()?)
+        .ok()
 }
 
 fn unclear() -> Failure {
@@ -140,25 +149,42 @@ fn unclear() -> Failure {
 fn pull(remote: &Remote, common: &Common) -> Result<Pulled, Failure> {
     let state = remote.map(json!({ "op": "map" }))?;
     if state["version"] != VERSION {
-        return Err(Failure::Refused("на сервере другая версия Polygram, она скоро обновится сама.".to_owned()));
+        return Err(Failure::Refused(
+            "на сервере другая версия Polygram, она скоро обновится сама.".to_owned(),
+        ));
     }
     let map = state["map"].as_str().unwrap_or_default().to_owned();
-    let theirs: BTreeMap<String, String> = serde_json::from_value(state["sections"].clone()).map_err(|_| unclear())?;
+    let theirs: BTreeMap<String, String> =
+        serde_json::from_value(state["sections"].clone()).map_err(|_| unclear())?;
     let empty = Doc::new();
     // С другой общей картой сравнивать нечего: она забирается целиком.
-    let known = if common.map == map { &common.doc } else { &empty };
+    let known = if common.map == map {
+        &common.doc
+    } else {
+        &empty
+    };
     let mine = manifest(known);
-    let changed: Vec<&String> = theirs.iter().filter(|(name, hash)| mine.get(*name) != Some(hash)).map(|(name, _)| name).collect();
-    let mut changes: Doc = mine.keys().filter(|name| !theirs.contains_key(*name)).map(|name| (name.clone(), Value::Null)).collect();
+    let changed: Vec<&String> = theirs
+        .iter()
+        .filter(|(name, hash)| mine.get(*name) != Some(hash))
+        .map(|(name, _)| name)
+        .collect();
+    let mut changes: Doc = mine
+        .keys()
+        .filter(|name| !theirs.contains_key(*name))
+        .map(|name| (name.clone(), Value::Null))
+        .collect();
     if changed.is_empty() {
         return Ok(Pulled { map, changes });
     }
     // Журнал команд только растёт, поэтому забирается лишь его новая часть.
     let journal = known.get(COMMANDS).and_then(Value::as_array);
-    let have = json!({ "count": journal.map_or(0, Vec::len), "hash": known.get(COMMANDS).map(hash) });
+    let have =
+        json!({ "count": journal.map_or(0, Vec::len), "hash": known.get(COMMANDS).map(hash) });
     let (mut data, mut part) = (Vec::new(), 0);
     loop {
-        let answer = remote.map(json!({ "op": "map_get", "sections": changed, "journal": have, "part": part }))?;
+        let answer = remote
+            .map(json!({ "op": "map_get", "sections": changed, "journal": have, "part": part }))?;
         data.extend(decode(&answer["data"]).ok_or_else(unclear)?);
         if answer["last"] == true {
             break;
@@ -186,17 +212,24 @@ fn joined(start: Option<&Value>, tail: &Value) -> Value {
 
 fn send(remote: &Remote, common: &Common, changes: &Doc) -> Result<Option<String>, Failure> {
     let mut sections = changes.clone();
-    if let (Some(Value::Array(old)), Some(Value::Array(new))) = (common.doc.get(COMMANDS), changes.get(COMMANDS)) {
+    if let (Some(Value::Array(old)), Some(Value::Array(new))) =
+        (common.doc.get(COMMANDS), changes.get(COMMANDS))
+    {
         if new.starts_with(old) {
             sections.insert(TAIL.to_owned(), json!(new[old.len()..]));
             sections.remove(COMMANDS);
         }
     }
-    let expected: BTreeMap<&String, Option<String>> =
-        changes.keys().map(|name| (name, common.doc.get(name).map(hash))).collect();
-    let data = serde_json::to_vec(&sections).map_err(|error| Failure::Refused(error.to_string()))?;
+    let expected: BTreeMap<&String, Option<String>> = changes
+        .keys()
+        .map(|name| (name, common.doc.get(name).map(hash)))
+        .collect();
+    let data =
+        serde_json::to_vec(&sections).map_err(|error| Failure::Refused(error.to_string()))?;
     send_parts(remote, &data)?;
-    let answer = remote.map(json!({ "op": "map_put", "version": VERSION, "map": common.map, "expected": expected }))?;
+    let answer = remote.map(
+        json!({ "op": "map_put", "version": VERSION, "map": common.map, "expected": expected }),
+    )?;
     Ok(answer["map"].as_str().map(str::to_owned))
 }
 
@@ -232,19 +265,25 @@ impl PolygramApp {
             }
         }
         let map = &mut self.claude.links.map;
-        if let Some(wait) = map.next.and_then(|next| next.checked_duration_since(Instant::now())) {
+        if let Some(wait) = map
+            .next
+            .and_then(|next| next.checked_duration_since(Instant::now()))
+        {
             return ctx.request_repaint_after(wait);
         }
         map.next = Some(Instant::now() + CHECK);
         let common = map.saved.common.clone().unwrap_or_default();
         if let Some(remote) = self.claude.links.remote() {
-            self.claude.links.map.waiting = Some(background(move || Answer::Pulled(pull(&remote, &common))));
+            self.claude.links.map.waiting =
+                Some(background(move || Answer::Pulled(pull(&remote, &common))));
         }
     }
 
     fn map_differs(&self) -> bool {
         let common = &self.claude.links.map.saved.common;
-        common.as_ref().is_none_or(|common| common.doc != shared_map::capture(self))
+        common
+            .as_ref()
+            .is_none_or(|common| common.doc != shared_map::capture(self))
     }
 
     fn accept_map(&mut self, answer: Answer) {
@@ -281,8 +320,19 @@ impl PolygramApp {
             return Ok(());
         }
         let mine = shared_map::capture(self);
-        let common = self.claude.links.map.saved.common.clone().unwrap_or_default();
-        let empty = |doc: &Doc| doc.get(COMMANDS).and_then(Value::as_array).is_none_or(Vec::is_empty);
+        let common = self
+            .claude
+            .links
+            .map
+            .saved
+            .common
+            .clone()
+            .unwrap_or_default();
+        let empty = |doc: &Doc| {
+            doc.get(COMMANDS)
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+        };
         if pulled.map.is_empty() {
             // Общей карты ещё нет. За основу берётся карта этого компьютера, а если она пустая — карта сервера.
             if empty(&mine) && !empty(&pulled.changes) {
@@ -292,7 +342,14 @@ impl PolygramApp {
             return self.send_map(Common::default(), first);
         }
         let known = common.map == pulled.map;
-        let mut next = Common { map: pulled.map, doc: if known { common.doc.clone() } else { Doc::new() } };
+        let mut next = Common {
+            map: pulled.map,
+            doc: if known {
+                common.doc.clone()
+            } else {
+                Doc::new()
+            },
+        };
         update(&mut next.doc, pulled.changes.clone());
         // Файл карты на этом компьютере пропал: пустая карта не должна стереть общую.
         let lost = known && empty(&mine) && !empty(&common.doc);
@@ -358,13 +415,25 @@ impl PolygramApp {
                 let hosted = &self.claude.links.map.saved.hosted;
                 let known = !hosted.is_empty()
                     && command["map"] == hosted.as_str()
-                    && self.canvas.objects.iter().any(|object| command["node"] == object.id.as_str());
-                known.then(|| json!({})).ok_or_else(|| "Этого узла на карте сервера нет.".to_owned())
+                    && self
+                        .canvas
+                        .objects
+                        .iter()
+                        .any(|object| command["node"] == object.id.as_str());
+                known
+                    .then(|| json!({}))
+                    .ok_or_else(|| "Этого узла на карте сервера нет.".to_owned())
             }
             Some("map_get") => self.give_map(device, command),
             Some("map_part") => {
                 let part = decode(&command["data"]).ok_or("Часть карты повреждена.")?;
-                let upload = self.claude.links.map.uploads.entry(device.to_owned()).or_default();
+                let upload = self
+                    .claude
+                    .links
+                    .map
+                    .uploads
+                    .entry(device.to_owned())
+                    .or_default();
                 if command["first"] == true {
                     upload.clear();
                 }
@@ -385,18 +454,27 @@ impl PolygramApp {
     fn give_map(&mut self, device: &str, command: &Value) -> Result<Value, String> {
         let part = command["part"].as_u64().unwrap_or_default() as usize;
         if part == 0 {
-            let names: Vec<String> = serde_json::from_value(command["sections"].clone()).unwrap_or_default();
+            let names: Vec<String> =
+                serde_json::from_value(command["sections"].clone()).unwrap_or_default();
             let mut doc = shared_map::capture(self);
             doc.retain(|name, _| names.contains(name));
             let count = command["journal"]["count"].as_u64().unwrap_or_default() as usize;
-            let start = doc.get(COMMANDS).and_then(Value::as_array).and_then(|all| all.get(..count)).map(|start| json!(start));
+            let start = doc
+                .get(COMMANDS)
+                .and_then(Value::as_array)
+                .and_then(|all| all.get(..count))
+                .map(|start| json!(start));
             if count > 0 && start.is_some_and(|start| command["journal"]["hash"] == hash(&start)) {
                 if let Some(Value::Array(all)) = doc.remove(COMMANDS) {
                     doc.insert(TAIL.to_owned(), json!(all[count..]));
                 }
             }
             let data = serde_json::to_vec(&doc).map_err(|error| error.to_string())?;
-            self.claude.links.map.downloads.insert(device.to_owned(), data);
+            self.claude
+                .links
+                .map
+                .downloads
+                .insert(device.to_owned(), data);
         }
         let downloads = &mut self.claude.links.map.downloads;
         let data = downloads.get(device).ok_or("Передача карты прервалась.")?;
@@ -410,7 +488,13 @@ impl PolygramApp {
     }
 
     fn take_map(&mut self, device: &str, command: &Value) -> Result<Value, String> {
-        let data = self.claude.links.map.uploads.remove(device).ok_or("Передача карты прервалась.")?;
+        let data = self
+            .claude
+            .links
+            .map
+            .uploads
+            .remove(device)
+            .ok_or("Передача карты прервалась.")?;
         if command["version"] != VERSION {
             return Err("на сервере другая версия Polygram, она скоро обновится сама.".to_owned());
         }
@@ -422,7 +506,8 @@ impl PolygramApp {
             return Ok(json!({ "stale": true }));
         }
         let mine = shared_map::capture(self);
-        let mut changes: Doc = serde_json::from_slice(&data).map_err(|_| "Карта пришла повреждённой.".to_owned())?;
+        let mut changes: Doc =
+            serde_json::from_slice(&data).map_err(|_| "Карта пришла повреждённой.".to_owned())?;
         if let Some(tail) = changes.remove(TAIL) {
             changes.insert(COMMANDS.to_owned(), joined(mine.get(COMMANDS), &tail));
         }
@@ -434,8 +519,13 @@ impl PolygramApp {
             self.claude.links.map.save();
         } else {
             let expected: BTreeMap<String, Option<String>> =
-                serde_json::from_value(command["expected"].clone()).map_err(|_| "Неверная команда карты.".to_owned())?;
-            let same = |name: &String| expected.get(name).is_some_and(|hash| *hash == mine.get(name).map(shared_map::hash));
+                serde_json::from_value(command["expected"].clone())
+                    .map_err(|_| "Неверная команда карты.".to_owned())?;
+            let same = |name: &String| {
+                expected
+                    .get(name)
+                    .is_some_and(|hash| *hash == mine.get(name).map(shared_map::hash))
+            };
             if !changes.keys().all(same) {
                 return Ok(json!({ "stale": true }));
             }
@@ -452,7 +542,11 @@ impl PolygramApp {
         if !links.host.settings.server || links.map.saved.hosted.is_empty() || same {
             return;
         }
-        if links.map.checked.is_some_and(|checked| checked.elapsed() < PAUSE) {
+        if links
+            .map
+            .checked
+            .is_some_and(|checked| checked.elapsed() < PAUSE)
+        {
             return;
         }
         let now = manifest(&shared_map::capture(self));
@@ -464,8 +558,14 @@ impl PolygramApp {
             return;
         }
         links.map.told = Some(now);
-        let Some(api) = links.account.api() else { return };
-        let devices = links.account.listing.iter().flat_map(|listing| &listing.devices);
+        let Some(api) = links.account.api() else {
+            return;
+        };
+        let devices = links
+            .account
+            .listing
+            .iter()
+            .flat_map(|listing| &listing.devices);
         let online: Vec<String> = devices
             .filter(|device| device.online && links.host.settings.devices.contains(&device.id))
             .map(|device| device.id.clone())

@@ -5,22 +5,27 @@
 //! - object_drag_preview — отделы под курсором и призрачная копия;
 //! - end_drag_container_or_metric — завершение драга контейнера/показателя через доменную логику.
 
-use egui::{Pos2};
+use crate::app::log::LogCategory;
+use crate::app::{DragVisualCopy, PolygramApp};
+use egui::Pos2;
 use polygram_canvas::paint::constants::{
     PROCESS_BODY_LEFT_PX, PROCESS_BODY_RIGHT_PX, PROCESS_CARD_W_PX,
 };
 use polygram_core::{
-    Command,
     drag_domain::{compute_object_drop_commands_with_target, ObjectDropContext},
     geometry::Geometry,
     types::{ContainerDirection, Direction, NodeKind},
+    Command,
 };
-use crate::app::{DragVisualCopy, PolygramApp};
-use crate::app::log::LogCategory;
 
 impl PolygramApp {
     /// Начать перетаскивание контейнера как объекта (единичная операция).
-    pub(crate) fn start_drag_container(&mut self, id: String, dir: ContainerDirection, screen_pos: Pos2) {
+    pub(crate) fn start_drag_container(
+        &mut self,
+        id: String,
+        dir: ContainerDirection,
+        screen_pos: Pos2,
+    ) {
         self.start_drag_objects(vec![id.clone()], screen_pos);
         self.drag.object_dir = Some(dir);
         self.drag.over = None;
@@ -66,7 +71,12 @@ impl PolygramApp {
     }
 
     /// Начать перетаскивание показателя как объекта (единичная операция).
-    pub(crate) fn start_drag_metric_object(&mut self, id: String, dir: ContainerDirection, screen_pos: Pos2) {
+    pub(crate) fn start_drag_metric_object(
+        &mut self,
+        id: String,
+        dir: ContainerDirection,
+        screen_pos: Pos2,
+    ) {
         self.start_drag_objects(vec![id.clone()], screen_pos);
         self.drag.object_dir = Some(dir);
         self.drag.over = None;
@@ -125,23 +135,28 @@ impl PolygramApp {
 
         let mut over = match under_dept.as_ref() {
             Some(dept_id) => Some(dept_id.clone()),
-            None => match target_process.as_deref().and_then(|id| {
-                self.canvas.objects.iter().find(|o| o.id == id)
-            }) {
+            None => match target_process
+                .as_deref()
+                .and_then(|id| self.canvas.objects.iter().find(|o| o.id == id))
+            {
                 Some(under_obj) if under_obj.kind == NodeKind::Process => under_obj
                     .parent
                     .as_ref()
                     .filter(|dept_id| {
-                        self.canvas.objects.iter().any(|o| {
-                            o.id == **dept_id && o.kind == NodeKind::Department
-                        })
+                        self.canvas
+                            .objects
+                            .iter()
+                            .any(|o| o.id == **dept_id && o.kind == NodeKind::Department)
                     })
                     .cloned(),
                 _ => None,
             },
         };
         if let Some(process) = target_process.as_deref().filter(|id| {
-            self.canvas.objects.iter().any(|o| o.id == *id && o.kind == NodeKind::Process)
+            self.canvas
+                .objects
+                .iter()
+                .any(|o| o.id == *id && o.kind == NodeKind::Process)
         }) {
             if over.is_none() {
                 over = Some(process.to_owned());
@@ -161,7 +176,13 @@ impl PolygramApp {
             return;
         };
         let start_cell = self.drag.start_cells.get(0).copied().unwrap_or((0, 0));
-        let Some(obj) = self.canvas.objects.iter().find(|o| o.id == drag_id).cloned() else {
+        let Some(obj) = self
+            .canvas
+            .objects
+            .iter()
+            .find(|o| o.id == drag_id)
+            .cloned()
+        else {
             self.clear_drag_state();
             return;
         };
@@ -198,10 +219,8 @@ impl PolygramApp {
             dragged_size: (obj.rect.w, obj.rect.h),
             dragged_dir: self.drag.object_dir,
         };
-        let mut result = compute_object_drop_commands_with_target(
-            &ctx,
-            self.drag.drop_target.as_deref(),
-        );
+        let mut result =
+            compute_object_drop_commands_with_target(&ctx, self.drag.drop_target.as_deref());
 
         if let (Some(source), Some(dir)) = (self.drag.objects.first(), self.drag.object_dir) {
             self.keep_metric_identity(&mut result.commands, source, dir.into_direction());
@@ -213,7 +232,10 @@ impl PolygramApp {
             let mut connections = 0;
             for cmd in &result.commands {
                 match cmd {
-                    Command::AddObject { kind: NodeKind::Process, .. } => created_processes += 1,
+                    Command::AddObject {
+                        kind: NodeKind::Process,
+                        ..
+                    } => created_processes += 1,
                     Command::AddMetricEntry { .. } => added_entries += 1,
                     Command::Connect { .. } => connections += 1,
                     _ => {}

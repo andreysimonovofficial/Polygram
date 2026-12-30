@@ -34,8 +34,13 @@ impl Failure {
     pub(super) fn text(self) -> String {
         match self {
             Self::Offline(text) | Self::Refused(text) => text,
-            Self::Unknown => "Связь с сервером обновляется. Отправьте сообщение ещё раз.".to_owned(),
-            Self::Waiting => "Подтвердите этот компьютер на другом своём устройстве: «Настройки → Устройства».".to_owned(),
+            Self::Unknown => {
+                "Связь с сервером обновляется. Отправьте сообщение ещё раз.".to_owned()
+            }
+            Self::Waiting => {
+                "Подтвердите этот компьютер на другом своём устройстве: «Настройки → Устройства»."
+                    .to_owned()
+            }
         }
     }
 }
@@ -66,21 +71,31 @@ pub(in crate::app::claude) struct Remote {
 
 impl Remote {
     pub(super) fn new(secret: Secret, transport: Transport, shared_map: String) -> Self {
-        Self { secret, transport, shared_map }
+        Self {
+            secret,
+            transport,
+            shared_map,
+        }
     }
 
     pub(super) fn info(&self) -> Result<ServerInfo, Failure> {
         let info = self.call(&json!({ "op": "info" }))?;
-        serde_json::from_value(info).map_err(|_| Failure::Refused("Сервер ответил непонятно. Обновите на нём Polygram.".to_owned()))
+        serde_json::from_value(info).map_err(|_| {
+            Failure::Refused("Сервер ответил непонятно. Обновите на нём Polygram.".to_owned())
+        })
     }
 
     /// Плагины и навыки Claude на сервере; `None` — сервер ещё спрашивает.
     pub(in crate::app::claude) fn connections(&self) -> Result<Option<Inventory>, String> {
-        let reply = self.call(&json!({ "op": "connections" })).map_err(Failure::text)?;
+        let reply = self
+            .call(&json!({ "op": "connections" }))
+            .map_err(Failure::text)?;
         if let Some(error) = reply["failed"].as_str() {
             return Err(error.to_owned());
         }
-        Ok(reply["list"].is_array().then(|| serde_json::from_value(reply).unwrap_or_default()))
+        Ok(reply["list"]
+            .is_array()
+            .then(|| serde_json::from_value(reply).unwrap_or_default()))
     }
 
     /// Владелец узнал свой новый компьютер.
@@ -97,8 +112,12 @@ impl Remote {
 
     fn call(&self, command: &JsonValue) -> Result<JsonValue, Failure> {
         let id = random_id().map_err(Failure::Refused)?;
-        let sealed = self.secret.seal(Side::Asking, &id, command).map_err(Failure::Refused)?;
-        let reply = (self.transport)(&json!({ "step": "work", "sealed": sealed })).map_err(Failure::Offline)?;
+        let sealed = self
+            .secret
+            .seal(Side::Asking, &id, command)
+            .map_err(Failure::Refused)?;
+        let reply = (self.transport)(&json!({ "step": "work", "sealed": sealed }))
+            .map_err(Failure::Offline)?;
         if reply["unknown"] == true {
             return Err(Failure::Unknown);
         }
@@ -120,7 +139,12 @@ impl Remote {
     }
 
     /// Повторяет при обрыве связи. `None` — работу остановили здесь.
-    pub(super) fn insist(&self, stopped: &AtomicBool, command: &JsonValue, events: Option<&Sender<Event>>) -> Result<Option<JsonValue>, String> {
+    pub(super) fn insist(
+        &self,
+        stopped: &AtomicBool,
+        command: &JsonValue,
+        events: Option<&Sender<Event>>,
+    ) -> Result<Option<JsonValue>, String> {
         let started = Instant::now();
         loop {
             if stopped.load(Ordering::Relaxed) {
@@ -131,7 +155,9 @@ impl Remote {
                 Ok(reply) => return Ok(Some(reply)),
                 Err(Failure::Offline(_)) if events.is_some() || started.elapsed() < PATIENCE => {
                     if let Some(events) = events {
-                        let _ = events.send(Event::Activity("ждёт связи с сервером, работа там продолжается".to_owned()));
+                        let _ = events.send(Event::Activity(
+                            "ждёт связи с сервером, работа там продолжается".to_owned(),
+                        ));
                     }
                 }
                 Err(error) => return Err(error.text()),
@@ -141,7 +167,13 @@ impl Remote {
     }
 
     /// Ведёт одну работу до ответа. Сообщения те же, что у Claude Code на этом компьютере.
-    pub(in crate::app::claude) fn work(&self, request: &Request, start: Option<&Start>, stopped: &AtomicBool, events: &Sender<Event>) {
+    pub(in crate::app::claude) fn work(
+        &self,
+        request: &Request,
+        start: Option<&Start>,
+        stopped: &AtomicBool,
+        events: &Sender<Event>,
+    ) {
         let run = request.request_id.clone();
         let result = self.follow(request, start, stopped, events, &run);
         if stopped.load(Ordering::Relaxed) {
@@ -149,7 +181,11 @@ impl Remote {
             return;
         }
         if let Err(error) = result {
-            let _ = events.send(Event::Finished { result: Err(format!("Сервер: {error}")), session: String::new(), asked: None });
+            let _ = events.send(Event::Finished {
+                result: Err(format!("Сервер: {error}")),
+                session: String::new(),
+                asked: None,
+            });
         }
     }
 
@@ -163,12 +199,18 @@ impl Remote {
     ) -> Result<(), String> {
         let _ = events.send(Event::Activity("подключается к серверу".to_owned()));
         if let Some(start) = start {
-            let Some(info) = self.insist(stopped, &json!({ "op": "info" }), None)? else { return Ok(()) };
-            let Some(prompt) = self.bring(request, &info["boot"], stopped, events)? else { return Ok(()) };
+            let Some(info) = self.insist(stopped, &json!({ "op": "info" }), None)? else {
+                return Ok(());
+            };
+            let Some(prompt) = self.bring(request, &info["boot"], stopped, events)? else {
+                return Ok(());
+            };
             let start = match start {
                 Start::New => json!({ "kind": "new" }),
                 Start::Continue(session) => json!({ "kind": "continue", "session": session }),
-                Start::Branch(step) => json!({ "kind": "branch", "session": step.session, "message": step.message }),
+                Start::Branch(step) => {
+                    json!({ "kind": "branch", "session": step.session, "message": step.message })
+                }
             };
             let command = json!({
                 "op": "start", "boot": info["boot"], "run": run, "prompt": prompt, "system": request.system,
@@ -186,8 +228,13 @@ impl Remote {
         loop {
             std::thread::sleep(POLL);
             let command = json!({ "op": "poll", "run": run });
-            let Some(state) = self.insist(stopped, &command, Some(events))? else { return Ok(()) };
-            if let Some(known) = state["session"].as_str().filter(|known| !known.is_empty() && *known != session) {
+            let Some(state) = self.insist(stopped, &command, Some(events))? else {
+                return Ok(());
+            };
+            if let Some(known) = state["session"]
+                .as_str()
+                .filter(|known| !known.is_empty() && *known != session)
+            {
                 session = known.to_owned();
                 let _ = events.send(Event::Session(session.clone()));
             }
@@ -196,7 +243,10 @@ impl Remote {
             }
             // Прежние версии сервера части ответа не присылают.
             if let Some(text) = state["partial"].as_str() {
-                let _ = events.send(Event::Text { fresh: true, text: text.to_owned() });
+                let _ = events.send(Event::Text {
+                    fresh: true,
+                    text: text.to_owned(),
+                });
             }
             let finished = &state["finished"];
             if finished.is_null() {
@@ -209,18 +259,31 @@ impl Remote {
             } else {
                 Err(format!("Сервер: {}", text("text")))
             };
-            let files: Vec<String> = serde_json::from_value(finished["names"].clone()).unwrap_or_default();
+            let files: Vec<String> =
+                serde_json::from_value(finished["names"].clone()).unwrap_or_default();
             self.collect(request, &files, stopped, events)?;
             let asked = Step::from_json(&finished["asked"]);
             // Прежние версии сервера называют только цену.
-            let usage = |name: &str| serde_json::from_value::<Usage>(finished[name].clone()).unwrap_or_default();
-            let total = Usage { cost: finished["spent"].as_u64().unwrap_or_default(), ..usage("usage") };
+            let usage = |name: &str| {
+                serde_json::from_value::<Usage>(finished[name].clone()).unwrap_or_default()
+            };
+            let total = Usage {
+                cost: finished["spent"].as_u64().unwrap_or_default(),
+                ..usage("usage")
+            };
             if finished["compacted"] == true {
                 let _ = events.send(Event::Compacted);
             }
             let _ = events.send(Event::Plan(finished["plan"] == true));
-            let _ = events.send(Event::Spent { total, own: usage("own") });
-            let _ = events.send(Event::Finished { result, session: text("session"), asked });
+            let _ = events.send(Event::Spent {
+                total,
+                own: usage("own"),
+            });
+            let _ = events.send(Event::Finished {
+                result,
+                session: text("session"),
+                asked,
+            });
             return Ok(());
         }
     }

@@ -21,7 +21,13 @@ impl Install {
         let mut command = paths::hidden_command("powershell");
         // Без остановки на ошибке PowerShell закончил бы неудачу как успех.
         let script = format!("$ErrorActionPreference = 'Stop'; {COMMAND}");
-        command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+        command.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &script,
+        ]);
         Self::spawn(command)
     }
 
@@ -54,8 +60,21 @@ impl Install {
         if self.child.wait().is_ok_and(|status| status.success()) {
             return Some(Ok(()));
         }
-        let reason: String = reason.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
-        Some(Err(format!("{FAILED}{}", if reason.is_empty() { "Проверьте интернет и попробуйте ещё раз." } else { &reason })))
+        let reason: String = reason
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(300)
+            .collect();
+        Some(Err(format!(
+            "{FAILED}{}",
+            if reason.is_empty() {
+                "Проверьте интернет и попробуйте ещё раз."
+            } else {
+                &reason
+            }
+        )))
     }
 }
 

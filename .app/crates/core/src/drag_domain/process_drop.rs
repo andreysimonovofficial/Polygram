@@ -1,9 +1,9 @@
 //! Расчёт команд при дропе процесса.
 
 use crate::command::Command;
+use crate::drag_domain::free_cell::find_free_cell_in_dept_domain;
 use crate::geometry::{Geometry, ObjectGeom};
 use crate::types::NodeKind;
-use crate::drag_domain::free_cell::find_free_cell_in_dept_domain;
 
 /// Результат расчёта команд при дропе процесса.
 pub struct ProcessDropResult {
@@ -40,7 +40,11 @@ pub fn compute_process_drop(
 ) -> ProcessDropResult {
     // Над отделом — репарентинг (модал обрабатывается на UI-слое).
     if let Some(dept_id) = over_dept {
-        if geometry.objects.iter().any(|o| o.id == dept_id && o.kind == NodeKind::Department) {
+        if geometry
+            .objects
+            .iter()
+            .any(|o| o.id == dept_id && o.kind == NodeKind::Department)
+        {
             let dragged = geometry.objects.iter().find(|o| o.id == dragged_id);
 
             // Если dragged уже находится внутри целевого отдела (на любом уровне
@@ -67,15 +71,27 @@ pub fn compute_process_drop(
             }
 
             let final_cell = if target.map_or(false, |t| t.kind == NodeKind::Department) {
-                find_free_cell_in_dept_domain(geometry, dept_id, dragged_size.0, dragged_size.1, dragged_id)
-                    .unwrap_or(drop_cell)
+                find_free_cell_in_dept_domain(
+                    geometry,
+                    dept_id,
+                    dragged_size.0,
+                    dragged_size.1,
+                    dragged_id,
+                )
+                .unwrap_or(drop_cell)
             } else {
                 drop_cell
             };
             return ProcessDropResult {
                 commands: vec![
-                    Command::SetObjectParent { object: dragged_id.to_owned(), parent: Some(dept_id.to_owned()) },
-                    Command::MoveObject { object: dragged_id.to_owned(), at: [final_cell.0, final_cell.1] },
+                    Command::SetObjectParent {
+                        object: dragged_id.to_owned(),
+                        parent: Some(dept_id.to_owned()),
+                    },
+                    Command::MoveObject {
+                        object: dragged_id.to_owned(),
+                        at: [final_cell.0, final_cell.1],
+                    },
                 ],
                 final_cell,
                 reparent_dept: Some(dept_id.to_owned()),
@@ -85,7 +101,10 @@ pub fn compute_process_drop(
     // Свободная клетка — просто перемещение.
     if drop_cell != start_cell {
         return ProcessDropResult {
-            commands: vec![Command::MoveObject { object: dragged_id.to_owned(), at: [drop_cell.0, drop_cell.1] }],
+            commands: vec![Command::MoveObject {
+                object: dragged_id.to_owned(),
+                at: [drop_cell.0, drop_cell.1],
+            }],
             final_cell: drop_cell,
             reparent_dept: None,
         };

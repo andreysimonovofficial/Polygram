@@ -1,12 +1,10 @@
 //! Компактная обложка процесса и общее укорачивание текста.
 
-use egui::{
-    Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2,
-};
+use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use polygram_core::{DynamicState, ObjectGeom};
 
-use crate::paint::constants::OBJECT_ACCENT_WIDTH_PX;
 use crate::icons::{default_icon_for, paint_lucide};
+use crate::paint::constants::OBJECT_ACCENT_WIDTH_PX;
 use crate::paint::status::StatusFlags;
 use crate::paint::style::{self, ID_TEXT, TEXT};
 
@@ -195,7 +193,10 @@ fn paint_centered_cover(
     let title_top = icon_box.max.y + gap;
     for (index, line) in title_lines.iter().enumerate() {
         painter.text(
-            Pos2::new(rect.center().x, title_top + title_font_height * (index as f32 + 0.5)),
+            Pos2::new(
+                rect.center().x,
+                title_top + title_font_height * (index as f32 + 0.5),
+            ),
             Align2::CENTER_CENTER,
             line,
             title_font.clone(),

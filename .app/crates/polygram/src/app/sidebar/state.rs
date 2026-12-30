@@ -16,8 +16,8 @@ use super::{
     catalog::Catalog,
     evidence::Evidence,
     model::{SidebarTarget, SidebarTargetKind, AGENT_ROOT_ID, USER_ROOT_ID},
-    sessions::{now_label, ChatSession, SessionInitiator, SessionLink, SessionStatus, NEW_TITLE},
     notes::{NoteMap, Notes},
+    sessions::{now_label, ChatSession, SessionInitiator, SessionLink, SessionStatus, NEW_TITLE},
 };
 
 mod nodes;
@@ -237,7 +237,11 @@ impl SidebarState {
             return;
         };
         let tree_present = self.tree_preview;
-        let tree_right = if tree_present && !self.tree_hidden { self.tree_width } else { 0.0 };
+        let tree_right = if tree_present && !self.tree_hidden {
+            self.tree_width
+        } else {
+            0.0
+        };
         if !self.tree_preview && (0.0..=12.0).contains(&pointer.x) {
             self.tree_preview = true;
             self.process_preview = true;
@@ -269,7 +273,12 @@ impl SidebarState {
 
     /// Экран «Заметки» или развёрнутый чат занимает место карты.
     pub fn covers_map(&self) -> bool {
-        self.full || self.meeting_draft.is_none() && self.selected_tree.as_deref().is_some_and(super::model::is_screen_id)
+        self.full
+            || self.meeting_draft.is_none()
+                && self
+                    .selected_tree
+                    .as_deref()
+                    .is_some_and(super::model::is_screen_id)
     }
 
     pub fn shows(&self, screen: &str) -> bool {
@@ -280,7 +289,6 @@ impl SidebarState {
     pub fn editing_in_window(&self) -> bool {
         self.result_report.is_some() || self.branch_draft.is_some() || self.meeting_draft.is_some()
     }
-
 }
 
 #[cfg(test)]
@@ -322,8 +330,16 @@ mod tests {
             {"id":"open-todo","label":"To-Do","kind":{"open_todo":{"target_id":"user-me"}}},
             {"id":"open-note","label":"Открыть","kind":{"open_note":{"note_id":"n1"}}}]}]}]}}"#;
         let snapshot: SidebarSnapshot = serde_json::from_str(old).unwrap();
-        let ChatWidget::Actions { actions } = &snapshot.chats["agent-poly"][0].widgets[0] else { panic!("кнопки") };
-        assert_eq!(actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>(), ["open-note"]);
+        let ChatWidget::Actions { actions } = &snapshot.chats["agent-poly"][0].widgets[0] else {
+            panic!("кнопки")
+        };
+        assert_eq!(
+            actions
+                .iter()
+                .map(|action| action.id.as_str())
+                .collect::<Vec<_>>(),
+            ["open-note"]
+        );
         assert!(!serde_json::to_string(&snapshot).unwrap().contains("Старое"));
     }
 

@@ -8,9 +8,17 @@ use crate::app::shared_map;
 /// по отпечатку не назвать, какой.
 pub(super) fn news(state: &str, seen: &str) -> (Option<String>, String) {
     let parts = sections(state);
-    let marks: Vec<String> = parts.iter().map(|part| shared_map::hash(&part.as_str().into())[..16].to_owned()).collect();
+    let marks: Vec<String> = parts
+        .iter()
+        .map(|part| shared_map::hash(&part.as_str().into())[..16].to_owned())
+        .collect();
     let known: Vec<&str> = seen.split(' ').filter(|mark| !mark.is_empty()).collect();
-    let fresh: Vec<&str> = parts.iter().zip(&marks).filter(|(_, mark)| !known.contains(&mark.as_str())).map(|(part, _)| part.as_str()).collect();
+    let fresh: Vec<&str> = parts
+        .iter()
+        .zip(&marks)
+        .filter(|(_, mark)| !known.contains(&mark.as_str()))
+        .map(|(part, _)| part.as_str())
+        .collect();
     let news = if fresh.is_empty() && known.len() == marks.len() {
         None
     } else if fresh.len() == parts.len() || known.len() > marks.len() || fresh.is_empty() {
@@ -44,14 +52,19 @@ mod tests {
 
     #[test]
     fn only_changed_sections_are_repeated() {
-        let state = |fact: u32, work: &str| format!("СОСТОЯНИЕ УЗЛА СЕЙЧАС (его сообщает Polygram).\n\nПОКАЗАТЕЛИ ЗАПРОСА:\n- Ролики: есть {fact}\n\nОТКРЫТЫЕ ЗАДАЧИ To-Do:\n- Снять\n\nс пустой строкой\n{work}");
+        let state = |fact: u32, work: &str| {
+            format!("СОСТОЯНИЕ УЗЛА СЕЙЧАС (его сообщает Polygram).\n\nПОКАЗАТЕЛИ ЗАПРОСА:\n- Ролики: есть {fact}\n\nОТКРЫТЫЕ ЗАДАЧИ To-Do:\n- Снять\n\nс пустой строкой\n{work}")
+        };
         let (first, seen) = news(&state(1, ""), "");
         assert_eq!(first.as_deref(), Some(state(1, "").as_str()));
         assert_eq!(news(&state(1, ""), &seen), (None, seen.clone()));
 
         let (changed, next) = news(&state(2, ""), &seen);
         let changed = changed.unwrap();
-        assert!(changed.contains("есть 2") && !changed.contains("Снять"), "{changed}");
+        assert!(
+            changed.contains("есть 2") && !changed.contains("Снять"),
+            "{changed}"
+        );
 
         let works = "\nПОСЛЕДНИЕ РАБОТЫ ЭТОГО УЗЛА, НОВЫЕ СВЕРХУ:\n- Ролик готов";
         let (added, last) = news(&state(2, works), &next);

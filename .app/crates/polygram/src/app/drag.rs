@@ -12,17 +12,17 @@
 
 use std::collections::HashSet;
 
+use crate::app::interaction::place_object::PlaceObjectConfirmData;
+use crate::app::log::LogCategory;
+use crate::app::PolygramApp;
 use egui::{Pos2, Rect, Vec2};
 use polygram_core::{
-    Command,
-    geometry::{ObjectGeom},
+    geometry::ObjectGeom,
     layout::Rect as CoreRect,
     runtime::Published,
     types::{Direction, NodeKind},
+    Command,
 };
-use crate::app::PolygramApp;
-use crate::app::interaction::place_object::PlaceObjectConfirmData;
-use crate::app::log::LogCategory;
 
 mod objects;
 
@@ -57,7 +57,9 @@ pub(crate) fn find_free_cell_in_dept_local(
     h: i32,
     exclude_id: &str,
 ) -> Option<(i32, i32)> {
-    let dept = objects.iter().find(|o| o.id == dept_id && o.kind == NodeKind::Department)?;
+    let dept = objects
+        .iter()
+        .find(|o| o.id == dept_id && o.kind == NodeKind::Department)?;
     // Внутренняя область отдела: отступ 1 клетка по бокам, шапка занимает верхнюю строку.
     let inner_x0 = dept.rect.x + 1;
     let inner_y0 = dept.rect.y + 2;
@@ -70,9 +72,9 @@ pub(crate) fn find_free_cell_in_dept_local(
     for y in inner_y0..=inner_y1.saturating_sub(h) {
         for x in inner_x0..=inner_x1.saturating_sub(w) {
             let r = CoreRect::new(x, y, w, h);
-            let free = objects.iter().all(|o| {
-                o.id == exclude_id || o.id == dept_id || !o.rect.overlaps(&r)
-            });
+            let free = objects
+                .iter()
+                .all(|o| o.id == exclude_id || o.id == dept_id || !o.rect.overlaps(&r));
             if free {
                 return Some((x, y));
             }
@@ -90,15 +92,22 @@ impl PolygramApp {
         match obj.kind {
             NodeKind::Process => {
                 let card_w = 512.0 * zoom;
-                let card_h =
-                    polygram_canvas::paint::object::process_total_height(obj, &published.dynamic, zoom, card_w);
+                let card_h = polygram_canvas::paint::object::process_total_height(
+                    obj,
+                    &published.dynamic,
+                    zoom,
+                    card_w,
+                );
                 egui::Rect::from_min_size(screen_pos, egui::Vec2::new(card_w, card_h))
             }
             _ => {
                 let r = &obj.rect;
                 egui::Rect::from_min_size(
                     screen_pos,
-                    egui::Vec2::new(r.w as f32 * self.canvas.cell_px(), r.h as f32 * self.canvas.cell_px()),
+                    egui::Vec2::new(
+                        r.w as f32 * self.canvas.cell_px(),
+                        r.h as f32 * self.canvas.cell_px(),
+                    ),
                 )
             }
         }
@@ -127,13 +136,42 @@ impl PolygramApp {
 
     /// Является ли `dept_id` предком `obj` по цепочке `parent` (включая прямую).
     /// Копия показателя, созданная перетаскиванием, сохраняет его название, тип и единицу.
-    pub(crate) fn keep_metric_identity(&self, commands: &mut [Command], source: &str, side: Direction) {
+    pub(crate) fn keep_metric_identity(
+        &self,
+        commands: &mut [Command],
+        source: &str,
+        side: Direction,
+    ) {
         for command in commands {
-            let Command::AddMetricEntry { id: Some(id), metric_def, name, .. } = command else { continue };
-            let Ok((_, entry)) = self.engine.find_entry_in_direction(source, id, side) else { continue };
+            let Command::AddMetricEntry {
+                id: Some(id),
+                metric_def,
+                name,
+                ..
+            } = command
+            else {
+                continue;
+            };
+            let Ok((_, entry)) = self.engine.find_entry_in_direction(source, id, side) else {
+                continue;
+            };
             let hierarchy = self.engine.hierarchy();
-            *metric_def = hierarchy.metric_def(hierarchy.object_metric(entry).metric_def).ext_id.clone();
-            let own = self.canvas.objects.iter().filter(|object| object.id == source).flat_map(|object| if side == Direction::Request { &object.requests } else { &object.results });
+            *metric_def = hierarchy
+                .metric_def(hierarchy.object_metric(entry).metric_def)
+                .ext_id
+                .clone();
+            let own = self
+                .canvas
+                .objects
+                .iter()
+                .filter(|object| object.id == source)
+                .flat_map(|object| {
+                    if side == Direction::Request {
+                        &object.requests
+                    } else {
+                        &object.results
+                    }
+                });
             if let Some(metric) = own.into_iter().find(|metric| metric.name == *id) {
                 *name = metric.title.clone();
             }
@@ -189,7 +227,12 @@ mod tests {
         };
         app.apply_cmd(add("7", NodeKind::Process, None));
         let place = |app: &crate::app::PolygramApp| {
-            let object = app.canvas.objects.iter().find(|object| object.id == "7").unwrap();
+            let object = app
+                .canvas
+                .objects
+                .iter()
+                .find(|object| object.id == "7")
+                .unwrap();
             (object.rect.x, object.rect.y)
         };
         let start = place(&app);
@@ -203,11 +246,19 @@ mod tests {
         assert_eq!(moved, (start.0 + 9, start.1 + 4));
 
         app.apply_cmd(add("8", NodeKind::Process, None));
-        assert_eq!(place(&app), moved, "процесс прыгнул назад посреди перетаскивания");
+        assert_eq!(
+            place(&app),
+            moved,
+            "процесс прыгнул назад посреди перетаскивания"
+        );
         app.end_drag_objects();
         assert_eq!(place(&app), moved);
         let saved = app.engine.geometry();
-        let saved = saved.objects.iter().find(|object| object.id == "7").unwrap();
+        let saved = saved
+            .objects
+            .iter()
+            .find(|object| object.id == "7")
+            .unwrap();
         assert_eq!((saved.rect.x, saved.rect.y), moved, "новое место сохранено");
 
         // Отменённое перетаскивание возвращает процесс туда, откуда его взяли.

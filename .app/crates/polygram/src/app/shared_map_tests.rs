@@ -5,25 +5,51 @@ use polygram_core::{Direction, MetricValue, NodeKind};
 
 fn object(id: &str, name: &str) -> Command {
     let id = Some(id.to_owned());
-    Command::AddObject { id, name: name.to_owned(), kind: NodeKind::Process, author: None, at: None, parent: None, icon: None, description: None, direction: None }
+    Command::AddObject {
+        id,
+        name: name.to_owned(),
+        kind: NodeKind::Process,
+        author: None,
+        at: None,
+        parent: None,
+        icon: None,
+        description: None,
+        direction: None,
+    }
 }
 
 fn rename(id: &str, name: &str) -> Command {
-    Command::RenameObject { object: id.to_owned(), name: name.to_owned() }
+    Command::RenameObject {
+        object: id.to_owned(),
+        name: name.to_owned(),
+    }
 }
 
 fn say(app: &mut PolygramApp, id: &str, text: &str) {
-    app.sidebar.append_message_once(id, MessageRole::User, text.to_owned(), format!("event-{text}"));
+    app.sidebar.append_message_once(
+        id,
+        MessageRole::User,
+        text.to_owned(),
+        format!("event-{text}"),
+    );
 }
 
 fn names(app: &PolygramApp) -> Vec<String> {
-    let mut names: Vec<String> = app.canvas.objects.iter().map(|object| object.name.clone()).collect();
+    let mut names: Vec<String> = app
+        .canvas
+        .objects
+        .iter()
+        .map(|object| object.name.clone())
+        .collect();
     names.sort();
     names
 }
 
 fn texts(app: &PolygramApp, id: &str) -> Vec<String> {
-    app.sidebar.chats[id].iter().map(|message| message.text.clone()).collect()
+    app.sidebar.chats[id]
+        .iter()
+        .map(|message| message.text.clone())
+        .collect()
 }
 
 /// Две карты, у которых есть общая версия.
@@ -40,18 +66,37 @@ fn pair(name: &str) -> (PolygramApp, PolygramApp, Doc, [std::path::PathBuf; 2]) 
 
 fn finish(apps: (PolygramApp, PolygramApp), directories: [std::path::PathBuf; 2]) {
     drop(apps);
-    directories.iter().for_each(|directory| std::fs::remove_dir_all(directory).unwrap());
+    directories
+        .iter()
+        .for_each(|directory| std::fs::remove_dir_all(directory).unwrap());
 }
 
 #[test]
 fn the_other_computer_shows_exactly_the_same_map() {
     let (mut one, mut two, base, directories) = pair("shared_same");
     // Дробные числа не теряют последний знак: иначе карты бесконечно «отличались» бы.
-    one.apply_cmd(Command::AddMetricDef { id: Some("d".to_owned()), name: "Доля".to_owned(), kind: Default::default(), unit: String::new(), api: None });
+    one.apply_cmd(Command::AddMetricDef {
+        id: Some("d".to_owned()),
+        name: "Доля".to_owned(),
+        kind: Default::default(),
+        unit: String::new(),
+        api: None,
+    });
     let value = MetricValue::Number(0.1 + 0.2);
-    one.apply_cmd(Command::AddMetricEntry { object: "001".to_owned(), dir: Direction::Result, id: Some("e".to_owned()), metric_def: "d".to_owned(), name: "Доля".to_owned(), value, required: MetricValue::Null, max: None, fact: MetricValue::Null });
+    one.apply_cmd(Command::AddMetricEntry {
+        object: "001".to_owned(),
+        dir: Direction::Result,
+        id: Some("e".to_owned()),
+        metric_def: "d".to_owned(),
+        name: "Доля".to_owned(),
+        value,
+        required: MetricValue::Null,
+        max: None,
+        fact: MetricValue::Null,
+    });
     let next = capture_on(&one, "НОУТБУК");
-    let sent: Doc = serde_json::from_str(&serde_json::to_string(&difference(&base, &next)).unwrap()).unwrap();
+    let sent: Doc =
+        serde_json::from_str(&serde_json::to_string(&difference(&base, &next)).unwrap()).unwrap();
     apply_on(&mut two, sent, "СЕРВЕР").unwrap();
     assert_eq!(capture_on(&two, "СЕРВЕР"), next);
     assert_eq!(names(&two), names(&one));
@@ -74,11 +119,23 @@ fn edits_made_apart_are_joined() {
     apply_on(&mut one, difference(&mine, &merged), "НОУТБУК").unwrap();
     assert_eq!(names(&one), ["Рубка леса", "С ноутбука", "С сервера"]);
     assert_eq!(texts(&one, "001"), ["Привет", "С сервера", "С ноутбука"]);
-    let moved = one.canvas.objects.iter().find(|object| object.name == "С ноутбука").unwrap().id.clone();
+    let moved = one
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.name == "С ноутбука")
+        .unwrap()
+        .id
+        .clone();
     assert_ne!(moved, "777");
     assert_eq!(texts(&one, &moved), ["Чат ноутбука"]);
 
-    apply_on(&mut two, difference(&theirs, &capture_on(&one, "НОУТБУК")), "СЕРВЕР").unwrap();
+    apply_on(
+        &mut two,
+        difference(&theirs, &capture_on(&one, "НОУТБУК")),
+        "СЕРВЕР",
+    )
+    .unwrap();
     assert_eq!(capture_on(&two, "СЕРВЕР"), capture_on(&one, "НОУТБУК"));
     finish((one, two), directories);
 }
@@ -92,7 +149,12 @@ fn an_edit_that_already_arrived_is_not_repeated() {
     // Сервер принял правку, но его ответ потерялся.
     assert_eq!(merge(&base, mine.clone(), &difference(&base, &mine)), mine);
     let mut later = mine.clone();
-    later.get_mut(COMMANDS).unwrap().as_array_mut().unwrap().push(value(&rename("002", "Переименован")));
+    later
+        .get_mut(COMMANDS)
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(value(&rename("002", "Переименован")));
     let merged = merge(&base, mine.clone(), &difference(&base, &later));
     assert_eq!(merged, later);
     finish((one, two), directories);
@@ -103,9 +165,15 @@ fn a_deleted_object_does_not_break_the_edits_of_the_other_computer() {
     let (mut one, mut two, base, directories) = pair("shared_delete");
     one.apply_cmd(rename("001", "Поздно"));
     one.apply_cmd(object("003", "Остаётся"));
-    two.apply_cmd(Command::RemoveObject { object: "001".to_owned() });
+    two.apply_cmd(Command::RemoveObject {
+        object: "001".to_owned(),
+    });
     let mine = capture_on(&one, "НОУТБУК");
-    let merged = merge(&base, mine.clone(), &difference(&base, &capture_on(&two, "СЕРВЕР")));
+    let merged = merge(
+        &base,
+        mine.clone(),
+        &difference(&base, &capture_on(&two, "СЕРВЕР")),
+    );
     apply_on(&mut one, difference(&mine, &merged), "НОУТБУК").unwrap();
     assert_eq!(names(&one), ["Остаётся"]);
     finish((one, two), directories);
@@ -119,7 +187,12 @@ fn folders_runs_and_sessions_stay_with_their_computer() {
     config.claude.folder = "C:\\Ноутбук".to_owned();
     one.sidebar.set_node_config("001", config.clone());
     let id = one.sidebar.sessions["001"][0].id.clone();
-    let here = crate::app::claude::ClaudeStep { session: "s".to_owned(), folder: "C:\\Ноутбук".to_owned(), message: "m".to_owned(), total: Default::default() };
+    let here = crate::app::claude::ClaudeStep {
+        session: "s".to_owned(),
+        folder: "C:\\Ноутбук".to_owned(),
+        message: "m".to_owned(),
+        total: Default::default(),
+    };
     one.sidebar.set_claude_step("001", &id, here);
     let step = |app: &PolygramApp| app.sidebar.sessions["001"][0].claude.clone().unwrap();
     let doc = capture_on(&one, "НОУТБУК");
@@ -145,7 +218,10 @@ fn folders_runs_and_sessions_stay_with_their_computer() {
 fn a_damaged_section_changes_nothing() {
     let (one, mut two, _, directories) = pair("shared_damaged");
     let before = capture_on(&two, "СЕРВЕР");
-    let changes = Doc::from([(PROFILE.to_owned(), json!({ "user_name": "Другое" })), ("chat/001".to_owned(), json!("мусор"))]);
+    let changes = Doc::from([
+        (PROFILE.to_owned(), json!({ "user_name": "Другое" })),
+        ("chat/001".to_owned(), json!("мусор")),
+    ]);
     assert!(apply_on(&mut two, changes, "СЕРВЕР").is_err());
     assert_eq!(capture_on(&two, "СЕРВЕР"), before);
     finish((one, two), directories);
@@ -157,7 +233,10 @@ fn fields_changed_on_both_sides_are_joined_and_the_sender_wins() {
     let mine = json!({ "a": 2, "b": 1, "list": [{ "id": "1", "x": 2 }], "value": { "Number": 2 } });
     let theirs = json!({ "a": 3, "b": 3, "list": [{ "id": "1", "x": 1 }, { "id": "2", "x": 1 }, { "id": "3" }], "value": { "Text": "x" } });
     let merged = merge_value(&base, &mine, &theirs);
-    assert_eq!(merged, json!({ "a": 2, "b": 3, "list": [{ "id": "1", "x": 2 }, { "id": "3" }], "value": { "Number": 2 } }));
+    assert_eq!(
+        merged,
+        json!({ "a": 2, "b": 3, "list": [{ "id": "1", "x": 2 }, { "id": "3" }], "value": { "Number": 2 } })
+    );
 }
 
 #[test]
@@ -170,9 +249,16 @@ fn both_computers_see_who_changed_what() {
     let before = two.history.entries().len();
     apply_on(&mut two, changes, "СЕРВЕР").unwrap();
     two.record_user();
-    assert_eq!(two.history.entries().len(), before + 1, "чужая правка не записана второй раз от имени человека");
+    assert_eq!(
+        two.history.entries().len(),
+        before + 1,
+        "чужая правка не записана второй раз от имени человека"
+    );
     let last = two.history.entries().last().unwrap().clone();
-    assert_eq!((last.who.as_str(), last.what.as_str()), ("Агент «Рубка»", "Название: «Рубка» → «Рубка леса»"));
+    assert_eq!(
+        (last.who.as_str(), last.what.as_str()),
+        ("Агент «Рубка»", "Название: «Рубка» → «Рубка леса»")
+    );
     two.return_change(&last.id).unwrap();
     assert_eq!(names(&two), ["Рубка"]);
     finish((one, two), directories);
@@ -182,11 +268,17 @@ fn both_computers_see_who_changed_what() {
 #[test]
 fn tasks_of_an_older_version_leave_the_shared_map() {
     let (one, mut two, base, directories) = pair("shared_tasks");
-    let todo = ("todo/001".to_owned(), json!([{ "id": "todo_1", "title": "Старое", "done": false }]));
+    let todo = (
+        "todo/001".to_owned(),
+        json!([{ "id": "todo_1", "title": "Старое", "done": false }]),
+    );
     apply_on(&mut two, Doc::from([todo.clone()]), "СЕРВЕР").unwrap();
     assert!(!capture_on(&two, "СЕРВЕР").contains_key("todo/001"));
     let mut old = base;
     old.extend([todo]);
-    assert_eq!(difference(&old, &capture_on(&one, "НОУТБУК"))["todo/001"], Value::Null);
+    assert_eq!(
+        difference(&old, &capture_on(&one, "НОУТБУК"))["todo/001"],
+        Value::Null
+    );
     finish((one, two), directories);
 }

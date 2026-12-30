@@ -92,7 +92,11 @@ impl AgentAccess {
 /// Внешние агенты в разделе настроек «Агенты».
 pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
     design::section_title(ui, theme, "Доступ к карте для других агентов");
-    design::muted(ui, theme, "Любой агент с поддержкой MCP сможет читать и менять эту карту.");
+    design::muted(
+        ui,
+        theme,
+        "Любой агент с поддержкой MCP сможет читать и менять эту карту.",
+    );
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if crate::app::controls::plain(ui, "Подключить Claude").clicked() {
@@ -112,7 +116,13 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
     }
     ui.add_space(8.0);
     let mut enabled = access.enabled;
-    if crate::app::controls::checkbox(ui, &mut enabled, "Доступ через интернет, например с телефона").changed() {
+    if crate::app::controls::checkbox(
+        ui,
+        &mut enabled,
+        "Доступ через интернет, например с телефона",
+    )
+    .changed()
+    {
         if enabled {
             access.turn_on(&ui.ctx().clone());
         } else {
@@ -129,7 +139,9 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
             }
             if crate::app::controls::plain(ui, "Скопировать ключ").clicked() {
                 ui.ctx().copy_text(format!("Bearer {}", access.key));
-                access.notice = "Ключ скопирован для заголовка Authorization. Не показывайте его никому.".to_owned();
+                access.notice =
+                    "Ключ скопирован для заголовка Authorization. Не показывайте его никому."
+                        .to_owned();
             }
             if crate::app::controls::plain(ui, "Сменить ключ").clicked() {
                 match new_key() {
@@ -141,7 +153,11 @@ pub fn render(ui: &mut Ui, access: &mut AgentAccess, theme: &Theme) {
                 }
             }
         });
-        design::muted(ui, theme, "Кто знает ключ, может менять карту. Удаление всегда ждёт подтверждения в Polygram.");
+        design::muted(
+            ui,
+            theme,
+            "Кто знает ключ, может менять карту. Удаление всегда ждёт подтверждения в Polygram.",
+        );
     }
     ui.add_space(12.0);
 }
@@ -152,7 +168,9 @@ fn new_key() -> Result<String, String> {
     ring::rand::SystemRandom::new()
         .fill(&mut bytes)
         .map_err(|_| "Windows не выдала случайное число для ключа".to_owned())?;
-    Ok(bytes.iter().fold("pg_".to_owned(), |key, byte| format!("{key}{byte:02x}")))
+    Ok(bytes
+        .iter()
+        .fold("pg_".to_owned(), |key, byte| format!("{key}{byte:02x}")))
 }
 
 /// Мост лежит рядом с программой и в установке, и в сборке.
@@ -196,15 +214,28 @@ fn settings_text(bridge: &Path) -> String {
 /// Папки настроек Claude Desktop: обычная установка и версии из Microsoft Store.
 fn claude_directories() -> Vec<PathBuf> {
     let variable = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut found: Vec<PathBuf> = variable("APPDATA").map(|root| root.join("Claude")).into_iter().collect();
+    let mut found: Vec<PathBuf> = variable("APPDATA")
+        .map(|root| root.join("Claude"))
+        .into_iter()
+        .collect();
     if let Some(local) = variable("LOCALAPPDATA") {
         let children = |path: PathBuf, prefix: &'static str| {
-            std::fs::read_dir(path).into_iter().flatten().flatten().map(|entry| entry.path()).filter(move |path| {
-                path.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase().starts_with(prefix))
-            })
+            std::fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(move |path| {
+                    path.file_name().is_some_and(|name| {
+                        name.to_string_lossy().to_lowercase().starts_with(prefix)
+                    })
+                })
         };
         found.extend(children(local.join("Claude-Data"), "claude_"));
-        found.extend(children(local.join("Packages"), "claude_").map(|path| path.join("LocalCache/Roaming/Claude")));
+        found.extend(
+            children(local.join("Packages"), "claude_")
+                .map(|path| path.join("LocalCache/Roaming/Claude")),
+        );
     }
     found.retain(|path| path.is_dir());
     found
@@ -227,17 +258,31 @@ fn connect_claude(directories: &[PathBuf], bridge: &Path) -> Result<(), String> 
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(format!("Настройки Claude не прочитаны: {error}")),
         };
-        let text = old.as_deref().unwrap_or("").trim_start_matches('\u{feff}').trim();
+        let text = old
+            .as_deref()
+            .unwrap_or("")
+            .trim_start_matches('\u{feff}')
+            .trim();
         let mut settings: JsonValue = if text.is_empty() {
             json!({})
         } else {
-            serde_json::from_str(text).map_err(|_| format!("Настройки Claude повреждены, файл не изменён: {}", path.display()))?
+            serde_json::from_str(text).map_err(|_| {
+                format!(
+                    "Настройки Claude повреждены, файл не изменён: {}",
+                    path.display()
+                )
+            })?
         };
         let servers = settings
             .as_object_mut()
             .map(|settings| settings.entry("mcpServers").or_insert_with(|| json!({})))
             .and_then(JsonValue::as_object_mut)
-            .ok_or_else(|| format!("Непонятный вид настроек Claude, файл не изменён: {}", path.display()))?;
+            .ok_or_else(|| {
+                format!(
+                    "Непонятный вид настроек Claude, файл не изменён: {}",
+                    path.display()
+                )
+            })?;
         let entry = server_entry(bridge);
         if servers.get("polygram") == Some(&entry) {
             continue;
@@ -279,7 +324,8 @@ mod tests {
         std::fs::write(&config, old).unwrap();
         let bridge = root.join("bridge.exe");
         connect_claude(&[root.clone()], &bridge).unwrap();
-        let new: JsonValue = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        let new: JsonValue =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(new["preferences"]["a"], 1);
         assert_eq!(new["mcpServers"]["other"]["command"], "x");
         assert_eq!(new["mcpServers"]["polygram"], server_entry(&bridge));
@@ -307,7 +353,10 @@ mod tests {
     fn copied_settings_are_valid_and_contain_no_key() {
         let text = settings_text(Path::new(r"C:\Polygram\polygram-mcp.exe"));
         let value: JsonValue = serde_json::from_str(&text).unwrap();
-        assert_eq!(value["mcpServers"]["polygram"]["command"], r"C:\Polygram\polygram-mcp.exe");
+        assert_eq!(
+            value["mcpServers"]["polygram"]["command"],
+            r"C:\Polygram\polygram-mcp.exe"
+        );
         assert!(!text.contains("pg_"));
     }
 

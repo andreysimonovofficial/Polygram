@@ -16,7 +16,14 @@ use crate::app::PolygramApp;
 
 pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
     let sources = app.sources.registry().sources().to_vec();
-    kit::note(ui, if sources.is_empty() { "Подключите сервис, и показатели будут получать значения сами: деньги, просмотры, подписчики." } else { "Отсюда показатели получают значения сами" });
+    kit::note(
+        ui,
+        if sources.is_empty() {
+            "Подключите сервис, и показатели будут получать значения сами: деньги, просмотры, подписчики."
+        } else {
+            "Отсюда показатели получают значения сами"
+        },
+    );
     for source in &sources {
         let (text, trouble) = state(app, source);
         egui::Frame::new()
@@ -26,8 +33,14 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
             .inner_margin(Margin::symmetric(12, 12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
-                    design::paint_icon(ui, rect, design::source_icon(&source.icon), MODAL_TEXT_MUTED);
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+                    design::paint_icon(
+                        ui,
+                        rect,
+                        design::source_icon(&source.icon),
+                        MODAL_TEXT_MUTED,
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         if source.deleted {
@@ -39,7 +52,11 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
                                 *next = Some(Step::Remove(source.id.clone()));
                             }
                         } else if entrance(source) {
-                            let label = if source.auth_mode == AuthMode::OAuth2Refresh { "Войти" } else { "Новый ключ" };
+                            let label = if source.auth_mode == AuthMode::OAuth2Refresh {
+                                "Войти"
+                            } else {
+                                "Новый ключ"
+                            };
                             if controls::main(ui, label).clicked() {
                                 app.sources.edit_source(&source.id);
                                 *next = Some(Step::Connect);
@@ -49,10 +66,23 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>
                         }
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            let name = egui::RichText::new(source_name(source)).font(style::semibold(14.0)).color(MODAL_TEXT);
+                            let name = egui::RichText::new(source_name(source))
+                                .font(style::semibold(14.0))
+                                .color(MODAL_TEXT);
                             ui.add(egui::Label::new(name).truncate());
-                            let color = if trouble { style::LIVE_RED } else { MODAL_TEXT_MUTED };
-                            ui.add(egui::Label::new(egui::RichText::new(text).font(style::regular(12.0)).color(color)).truncate());
+                            let color = if trouble {
+                                style::LIVE_RED
+                            } else {
+                                MODAL_TEXT_MUTED
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(text)
+                                        .font(style::regular(12.0))
+                                        .color(color),
+                                )
+                                .truncate(),
+                            );
                         });
                     });
                 });
@@ -74,7 +104,10 @@ fn entrance(source: &SourceConfig) -> bool {
 /// Строка под названием и признак сбоя.
 fn state(app: &PolygramApp, source: &SourceConfig) -> (String, bool) {
     if source.deleted {
-        return ("Отключено. Последние значения остались на карте".to_owned(), false);
+        return (
+            "Отключено. Последние значения остались на карте".to_owned(),
+            false,
+        );
     }
     if app.sources.is_in_flight(&source.id) {
         return ("Обновляю…".to_owned(), false);
@@ -85,7 +118,10 @@ fn state(app: &PolygramApp, source: &SourceConfig) -> (String, bool) {
     if entrance(source) {
         return ("Нужно войти".to_owned(), true);
     }
-    let mut text = source.last_sync.map_or_else(|| "Ещё не обновлялось".to_owned(), |time| format!("Обновлено {}", ago(time, Utc::now())));
+    let mut text = source.last_sync.map_or_else(
+        || "Ещё не обновлялось".to_owned(),
+        |time| format!("Обновлено {}", ago(time, Utc::now())),
+    );
     let shown: Vec<_> = source
         .metrics
         .iter()
@@ -104,7 +140,10 @@ pub(super) fn ago(time: DateTime<Utc>, now: DateTime<Utc>) -> String {
         ..1 => "только что".to_owned(),
         minutes @ 1..60 => format!("{minutes} мин назад"),
         minutes @ 60..1440 => format!("{} ч назад", minutes / 60),
-        _ => time.with_timezone(&chrono::Local).format("%d.%m.%Y в %H:%M").to_string(),
+        _ => time
+            .with_timezone(&chrono::Local)
+            .format("%d.%m.%Y в %H:%M")
+            .to_string(),
     }
 }
 
@@ -114,22 +153,36 @@ fn render_search(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<Step>) {
         let mut stop = false;
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(egui::RichText::new(format!("Поли ищет, как подключить {}", finder.name)).font(style::regular(14.0)).color(MODAL_TEXT));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| stop = controls::plain(ui, "Отмена").clicked());
+            ui.label(
+                egui::RichText::new(format!("Поли ищет, как подключить {}", finder.name))
+                    .font(style::regular(14.0))
+                    .color(MODAL_TEXT),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                stop = controls::plain(ui, "Отмена").clicked()
+            });
         });
-        kit::note(ui, "Обычно это занимает около минуты. Окно можно закрыть: найденное дождётся Вас здесь.");
+        kit::note(
+            ui,
+            "Обычно это занимает около минуты. Окно можно закрыть: найденное дождётся Вас здесь.",
+        );
         if stop {
             app.sources.ui.finder = None;
         }
         return;
     }
     let mut go = false;
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), controls::HEIGHT), Layout::right_to_left(Align::Center), |ui| {
-        go = controls::main(ui, "Найти").clicked();
-        let field = controls::field(&mut app.sources.ui.wanted).hint_text("Название сервиса, например Vimeo");
-        let field = ui.add_sized(ui.available_size(), field);
-        go |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    });
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), controls::HEIGHT),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            go = controls::main(ui, "Найти").clicked();
+            let field = controls::field(&mut app.sources.ui.wanted)
+                .hint_text("Название сервиса, например Vimeo");
+            let field = ui.add_sized(ui.available_size(), field);
+            go |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        },
+    );
     if go && !app.sources.ui.wanted.trim().is_empty() {
         let name = std::mem::take(&mut app.sources.ui.wanted);
         app.find_service(&name);
@@ -149,7 +202,11 @@ pub(super) fn render_new(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<S
     for pair in Service::ALL.chunks(2) {
         ui.horizontal(|ui| {
             for service in pair {
-                let name = if *service == Service::Other { "По ссылке" } else { service.name() };
+                let name = if *service == Service::Other {
+                    "По ссылке"
+                } else {
+                    service.name()
+                };
                 if controls::tile(ui, service.icon(), name, false, size).clicked() {
                     app.sources.ui.editor = Some(SourceDraft::new(service.config()));
                     *next = Some(Step::Connect);
@@ -161,13 +218,19 @@ pub(super) fn render_new(ui: &mut Ui, app: &mut PolygramApp, next: &mut Option<S
 }
 
 pub(super) fn render_remove(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Option<Step>) {
-    let Some(deleted) = app.sources.registry().get(id).map(|source| source.deleted) else { return };
+    let Some(deleted) = app.sources.registry().get(id).map(|source| source.deleted) else {
+        return;
+    };
     let (question, action) = if deleted {
         ("Удалить подключение и его историю? Вернуть их будет нельзя. Значения на карте останутся.", "Удалить")
     } else {
         ("Отключить? Новые значения приходить не будут, последние останутся на карте. Подключение можно вернуть.", "Отключить")
     };
-    ui.label(egui::RichText::new(question).font(style::regular(14.0)).color(MODAL_TEXT));
+    ui.label(
+        egui::RichText::new(question)
+            .font(style::regular(14.0))
+            .color(MODAL_TEXT),
+    );
     footer(ui, |ui| {
         if controls::main(ui, action).clicked() {
             if deleted {

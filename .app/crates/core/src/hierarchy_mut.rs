@@ -3,7 +3,7 @@
 use crate::edges::EdgeData;
 use crate::entries::ObjectMetricData;
 use crate::objects::ObjectData;
-use crate::{Hierarchy, MetricDefData, error::Result, types::*};
+use crate::{error::Result, types::*, Hierarchy, MetricDefData};
 
 impl Hierarchy {
     pub fn add_object(
@@ -270,13 +270,19 @@ impl Hierarchy {
         }
         // Названия могут разойтись: «Расходы» одного Процесса — «Бюджет» другого. Тип и единица обязаны совпасть,
         // иначе доллары сложатся с гривнами.
-        let (from_def, to_def) = (self.metric_def(fm.metric_def), self.metric_def(tm.metric_def));
+        let (from_def, to_def) = (
+            self.metric_def(fm.metric_def),
+            self.metric_def(tm.metric_def),
+        );
         if from_def.kind != to_def.kind {
             return Err(crate::error::EngineError::InvalidConnection(
                 "у показателей разный тип, сначала сделайте его одинаковым".to_owned(),
             ));
         }
-        let (from_unit, to_unit) = (from_def.unit.trim().trim_end_matches('.'), to_def.unit.trim().trim_end_matches('.'));
+        let (from_unit, to_unit) = (
+            from_def.unit.trim().trim_end_matches('.'),
+            to_def.unit.trim().trim_end_matches('.'),
+        );
         if !from_unit.is_empty() && !to_unit.is_empty() && from_unit != to_unit {
             return Err(crate::error::EngineError::InvalidConnection(format!(
                 "у показателей разные единицы: «{from_unit}» и «{to_unit}». Пересчитать поможет формула в Запросе"

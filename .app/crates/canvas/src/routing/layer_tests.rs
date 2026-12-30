@@ -63,7 +63,14 @@ fn department(ix: u32, rect: Rect) -> ObjectGeom {
 fn scene(dst_x: i32, dst_y: i32) -> (Vec<ObjectGeom>, Vec<EdgeGeom>) {
     let a = process(0, 0, 0, 2, 2, 0);
     let b = process(1, dst_x, dst_y, 2, 2, 10);
-    (vec![a, b], vec![EdgeGeom { ix: 0, from: 2, to: 10 }])
+    (
+        vec![a, b],
+        vec![EdgeGeom {
+            ix: 0,
+            from: 2,
+            to: 10,
+        }],
+    )
 }
 
 fn first_edge(l: &EdgeLayer) -> EdgeRef {
@@ -172,10 +179,26 @@ fn invalid_edges_have_no_route() {
     let (objs, _) = scene(40, 6);
     let mut l = EdgeLayer::new();
     // Источник — запрос (ключ 0), цель — результат (ключ 2): направление неверное.
-    l.sync(&objs, &[EdgeGeom { ix: 0, from: 0, to: 2 }], 16.0);
+    l.sync(
+        &objs,
+        &[EdgeGeom {
+            ix: 0,
+            from: 0,
+            to: 2,
+        }],
+        16.0,
+    );
     assert!(l.route(&first_edge(&l)).is_none());
     // Несуществующие ключи.
-    l.sync(&objs, &[EdgeGeom { ix: 1, from: 77, to: 78 }], 16.0);
+    l.sync(
+        &objs,
+        &[EdgeGeom {
+            ix: 1,
+            from: 77,
+            to: 78,
+        }],
+        16.0,
+    );
     assert!(l.route(&first_edge(&l)).is_none());
 }
 
@@ -194,15 +217,28 @@ fn cell_size_change_clears_cache() {
 #[test]
 fn obstacle_card_between_forces_detour_without_crossing() {
     // Между источником (0..32) и целью (80..) стоит карточка (40..72) на той же высоте.
-    let mut objs = vec![process(0, 0, 0, 2, 2, 0), process(1, 80, 0, 2, 2, 10), process(2, 40, 0, 1, 1, 20)];
+    let mut objs = vec![
+        process(0, 0, 0, 2, 2, 0),
+        process(1, 80, 0, 2, 2, 10),
+        process(2, 40, 0, 1, 1, 20),
+    ];
     objs[2].rect = Rect::new(40, 0, 32, 17);
-    let edges = vec![EdgeGeom { ix: 0, from: 2, to: 10 }];
+    let edges = vec![EdgeGeom {
+        ix: 0,
+        from: 2,
+        to: 10,
+    }];
     let mut l = EdgeLayer::new();
     l.sync(&objs, &edges, 16.0);
     let r = l.route(&first_edge(&l)).unwrap();
     assert_eq!(r.quality, Quality::Clean);
     let wall = l.card(2).rect;
-    for w in r.points.windows(2).skip(1).take(r.points.len().saturating_sub(3)) {
+    for w in r
+        .points
+        .windows(2)
+        .skip(1)
+        .take(r.points.len().saturating_sub(3))
+    {
         let (a, b) = (w[0], w[1]);
         if a.y == b.y {
             let inside_y = wall.y * U < a.y && a.y < (wall.y + wall.h) * U;
@@ -238,7 +274,10 @@ fn screen_route_is_orthogonal_at_any_zoom() {
             assert_eq!(pts[0], sp);
             assert_eq!(*pts.last().unwrap(), dp);
             for w in pts.windows(2) {
-                assert!((w[0].x - w[1].x).abs() < 1e-3 || (w[0].y - w[1].y).abs() < 1e-3, "диагональ при zoom {zoom}");
+                assert!(
+                    (w[0].x - w[1].x).abs() < 1e-3 || (w[0].y - w[1].y).abs() < 1e-3,
+                    "диагональ при zoom {zoom}"
+                );
             }
             let n = pts.len();
             assert!((pts[0].y - pts[1].y).abs() < 1e-3);
@@ -251,16 +290,35 @@ fn screen_route_is_orthogonal_at_any_zoom() {
 fn edge_color_follows_statuses() {
     let t = Theme::dark();
     assert_eq!(edge_color(&t, StatusCode::Ok, StatusCode::Ok), t.status_ok);
-    assert_eq!(edge_color(&t, StatusCode::Surplus, StatusCode::Ok), t.status_ok);
-    assert_eq!(edge_color(&t, StatusCode::InProgress, StatusCode::Ok), t.status_deficit);
-    assert_eq!(edge_color(&t, StatusCode::Expected, StatusCode::Ok), t.status_deficit);
-    assert_eq!(edge_color(&t, StatusCode::Ok, StatusCode::Expected), t.status_deficit);
-    assert_eq!(edge_color(&t, StatusCode::Ok, StatusCode::Surplus), t.status_ok);
+    assert_eq!(
+        edge_color(&t, StatusCode::Surplus, StatusCode::Ok),
+        t.status_ok
+    );
+    assert_eq!(
+        edge_color(&t, StatusCode::InProgress, StatusCode::Ok),
+        t.status_deficit
+    );
+    assert_eq!(
+        edge_color(&t, StatusCode::Expected, StatusCode::Ok),
+        t.status_deficit
+    );
+    assert_eq!(
+        edge_color(&t, StatusCode::Ok, StatusCode::Expected),
+        t.status_deficit
+    );
+    assert_eq!(
+        edge_color(&t, StatusCode::Ok, StatusCode::Surplus),
+        t.status_ok
+    );
 }
 
 #[test]
 fn rounded_corner_is_tangent_arc() {
-    let pts = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0), Pos2::new(100.0, 80.0)];
+    let pts = [
+        Pos2::new(0.0, 0.0),
+        Pos2::new(100.0, 0.0),
+        Pos2::new(100.0, 80.0),
+    ];
     assert_eq!(rounded_points(&pts, 0.0), pts.to_vec());
     let r = 10.0;
     let out = rounded_points(&pts, r);
@@ -281,7 +339,11 @@ fn rounded_corner_is_tangent_arc() {
 fn rounded_corner_adapts_to_short_step() {
     // Короткая вертикальная ступенька (20 px) и длинная горизонтальная (100 px).
     // step = 20 → радиус колена = min(6, 20/2) = 6, дуга заходит на 6 от угла.
-    let pts = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0), Pos2::new(100.0, 20.0)];
+    let pts = [
+        Pos2::new(0.0, 0.0),
+        Pos2::new(100.0, 0.0),
+        Pos2::new(100.0, 20.0),
+    ];
     let out = rounded_points(&pts, 6.0);
     assert!((out[1] - Pos2::new(94.0, 0.0)).length() < 1e-3);
     assert!((out[out.len() - 2] - Pos2::new(100.0, 6.0)).length() < 1e-3);
@@ -290,13 +352,21 @@ fn rounded_corner_adapts_to_short_step() {
     }
 
     // Очень короткая ступенька (4 px) → радиус урезается до step/2 = 2.
-    let tiny = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0), Pos2::new(100.0, 4.0)];
+    let tiny = [
+        Pos2::new(0.0, 0.0),
+        Pos2::new(100.0, 0.0),
+        Pos2::new(100.0, 4.0),
+    ];
     let t = rounded_points(&tiny, 6.0);
     assert!((t[1] - Pos2::new(98.0, 0.0)).length() < 1e-3);
     assert!((t[t.len() - 2] - Pos2::new(100.0, 2.0)).length() < 1e-3);
 
     // Длинные ступеньки → радиус не превышает заданные 6 px.
-    let long = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0), Pos2::new(100.0, 100.0)];
+    let long = [
+        Pos2::new(0.0, 0.0),
+        Pos2::new(100.0, 0.0),
+        Pos2::new(100.0, 100.0),
+    ];
     let l = rounded_points(&long, 6.0);
     assert!((l[1] - Pos2::new(94.0, 0.0)).length() < 1e-3);
 }
@@ -304,7 +374,11 @@ fn rounded_corner_adapts_to_short_step() {
 /// Отрезки двух ломаных, которые лежат друг на друге.
 fn overlap(a: &super::model::Route, b: &super::model::Route) -> bool {
     let segments = |route: &super::model::Route| {
-        route.points.windows(2).map(|pair| (pair[0], pair[1])).collect::<Vec<_>>()
+        route
+            .points
+            .windows(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect::<Vec<_>>()
     };
     segments(a).iter().any(|(p, q)| {
         segments(b).iter().any(|(r, s)| {
@@ -327,16 +401,35 @@ fn spread_lines_do_not_lie_on_each_other_and_the_old_way_stays() {
         process(3, 80, 40, 2, 1, 30),
     ];
     let edges = vec![
-        EdgeGeom { ix: 0, from: 1, to: 30 },
-        EdgeGeom { ix: 1, from: 11, to: 20 },
-        EdgeGeom { ix: 2, from: 2, to: 31 },
-        EdgeGeom { ix: 3, from: 12, to: 21 },
+        EdgeGeom {
+            ix: 0,
+            from: 1,
+            to: 30,
+        },
+        EdgeGeom {
+            ix: 1,
+            from: 11,
+            to: 20,
+        },
+        EdgeGeom {
+            ix: 2,
+            from: 2,
+            to: 31,
+        },
+        EdgeGeom {
+            ix: 3,
+            from: 12,
+            to: 21,
+        },
     ];
     let mut layer = EdgeLayer::new();
     layer.sync(&objects, &edges, 16.0);
     let refs = layer.edges().to_vec();
     let overlaps = |layer: &mut EdgeLayer| {
-        let routes: Vec<_> = refs.iter().map(|edge| layer.route(edge).expect("маршрут")).collect();
+        let routes: Vec<_> = refs
+            .iter()
+            .map(|edge| layer.route(edge).expect("маршрут"))
+            .collect();
         let mut found = 0;
         for i in 0..routes.len() {
             for j in 0..i {
@@ -349,10 +442,19 @@ fn spread_lines_do_not_lie_on_each_other_and_the_old_way_stays() {
     assert_eq!(after, 0);
     layer.set_old_paths(true);
     let (before, old) = overlaps(&mut layer);
-    assert!(before > 0, "сцена должна наслаивать линии старым построением");
+    assert!(
+        before > 0,
+        "сцена должна наслаивать линии старым построением"
+    );
     for (route, base) in new.iter().zip(&old) {
-        assert_eq!(route.points.first().map(|p| p.y), base.points.first().map(|p| p.y));
-        assert!(route.points.windows(2).all(|w| w[0].x == w[1].x || w[0].y == w[1].y));
+        assert_eq!(
+            route.points.first().map(|p| p.y),
+            base.points.first().map(|p| p.y)
+        );
+        assert!(route
+            .points
+            .windows(2)
+            .all(|w| w[0].x == w[1].x || w[0].y == w[1].y));
     }
     layer.set_old_paths(false);
     assert_eq!(overlaps(&mut layer).1, new);
@@ -361,16 +463,35 @@ fn spread_lines_do_not_lie_on_each_other_and_the_old_way_stays() {
 #[test]
 fn spread_routing_of_a_large_map_is_fast_and_repeatable() {
     let columns = 8;
-    let objects: Vec<_> =
-        (0..64).map(|i| process(i, (i as i32 % columns) * 60, (i as i32 / columns) * 40, 2, 2, i * 10)).collect();
+    let objects: Vec<_> = (0..64)
+        .map(|i| {
+            process(
+                i,
+                (i as i32 % columns) * 60,
+                (i as i32 / columns) * 40,
+                2,
+                2,
+                i * 10,
+            )
+        })
+        .collect();
     let edges: Vec<_> = (0..100u32)
-        .map(|i| EdgeGeom { ix: i, from: (i * 7 % 64) * 10 + 2 + i % 2, to: (i * 13 % 64 + 1) % 64 * 10 + i / 2 % 2 })
+        .map(|i| EdgeGeom {
+            ix: i,
+            from: (i * 7 % 64) * 10 + 2 + i % 2,
+            to: (i * 13 % 64 + 1) % 64 * 10 + i / 2 % 2,
+        })
         .collect();
     let build = || {
         let mut layer = EdgeLayer::new();
         layer.sync(&objects, &edges, 16.0);
         let started = std::time::Instant::now();
-        let routes: Vec<_> = layer.edges().to_vec().iter().map(|edge| layer.route(edge)).collect();
+        let routes: Vec<_> = layer
+            .edges()
+            .to_vec()
+            .iter()
+            .map(|edge| layer.route(edge))
+            .collect();
         (routes, started.elapsed())
     };
     let (first, elapsed) = build();

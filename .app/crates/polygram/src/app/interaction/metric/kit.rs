@@ -11,11 +11,17 @@ pub fn heading(ui: &mut Ui, text: &str) {
 }
 
 pub fn title(text: &str) -> egui::RichText {
-    egui::RichText::new(text).font(style::semibold(14.0)).color(MODAL_TEXT_MUTED)
+    egui::RichText::new(text)
+        .font(style::semibold(14.0))
+        .color(MODAL_TEXT_MUTED)
 }
 
 pub fn note(ui: &mut Ui, text: impl Into<String>) {
-    ui.label(egui::RichText::new(text).font(style::regular(12.0)).color(MODAL_TEXT_MUTED));
+    ui.label(
+        egui::RichText::new(text)
+            .font(style::regular(12.0))
+            .color(MODAL_TEXT_MUTED),
+    );
 }
 
 /// Ряд, который переносится на новую строку.

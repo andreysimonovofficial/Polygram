@@ -144,14 +144,22 @@ impl ExternalMetric {
     fn from_fetched(fetched: &FetchedMetric, observed_at: DateTime<Utc>) -> Option<Self> {
         // Процент в Polygram — отдельный тип, а не единица числа.
         let percent = fetched.unit == "%";
-        let kind = if percent { MetricKind::Percentage } else { infer_kind(&fetched.value)? };
+        let kind = if percent {
+            MetricKind::Percentage
+        } else {
+            infer_kind(&fetched.value)?
+        };
         let mut metric = Self {
             id: unique_id("metric"),
             name: fetched.name.clone(),
             icon: "number".to_owned(),
             path: fetched.path.clone(),
             kind,
-            unit: if percent { String::new() } else { fetched.unit.clone() },
+            unit: if percent {
+                String::new()
+            } else {
+                fetched.unit.clone()
+            },
             scale: 1.0,
             value: MetricValue::Null,
             updated_at: None,
@@ -286,7 +294,10 @@ impl SourceConfig {
         // Один пропуск бывает из-за перезапуска, поэтому ждём два срока и не меньше десяти минут.
         let limit = (self.refresh_interval_secs.saturating_mul(2)).max(600);
         self.refresh_mode == RefreshMode::Interval
-            && self.last_sync.is_some_and(|time| now.signed_duration_since(time).num_seconds() > i64::try_from(limit).unwrap_or(i64::MAX))
+            && self.last_sync.is_some_and(|time| {
+                now.signed_duration_since(time).num_seconds()
+                    > i64::try_from(limit).unwrap_or(i64::MAX)
+            })
     }
 
     pub(crate) fn apply_fetch(

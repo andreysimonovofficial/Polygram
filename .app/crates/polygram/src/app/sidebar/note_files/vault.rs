@@ -45,16 +45,29 @@ impl Vault {
 
     pub(super) fn folder(&self, id: &str) -> PathBuf {
         // Номер заметки приходит и с другого компьютера: путём он быть не может.
-        let plain = !id.is_empty() && id.len() <= 100 && id.bytes().all(|sign| sign.is_ascii_alphanumeric() || b"_-".contains(&sign));
-        if plain { self.0.join(id) } else { self.0.join(crate::app::shared_map::hash(&serde_json::json!(id))) }
+        let plain = !id.is_empty()
+            && id.len() <= 100
+            && id
+                .bytes()
+                .all(|sign| sign.is_ascii_alphanumeric() || b"_-".contains(&sign));
+        if plain {
+            self.0.join(id)
+        } else {
+            self.0
+                .join(crate::app::shared_map::hash(&serde_json::json!(id)))
+        }
     }
 
     pub fn versions(&self, id: &str) -> Vec<Version> {
-        let files = std::fs::read_dir(self.folder(id)).into_iter().flatten().filter_map(Result::ok);
+        let files = std::fs::read_dir(self.folder(id))
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok);
         let mut versions: Vec<Version> = files
             .filter_map(|file| {
                 let path = file.path();
-                let time = NaiveDateTime::parse_from_str(path.file_stem()?.to_str()?, STAMP).ok()?;
+                let time =
+                    NaiveDateTime::parse_from_str(path.file_stem()?.to_str()?, STAMP).ok()?;
                 Some(Version { time, path })
             })
             .collect();
@@ -76,9 +89,12 @@ impl Vault {
             }
             let lost = before.chars().count().saturating_sub(text.chars().count()) >= LOST;
             let versions = self.versions(id);
-            let due = versions.first().is_none_or(|last| now - last.time >= VERSION_EVERY);
+            let due = versions
+                .first()
+                .is_none_or(|last| now - last.time >= VERSION_EVERY);
             if !before.trim().is_empty() && (whole || lost || due) {
-                let saved = stamp(&current).map_or(now, |(time, _)| DateTime::<Local>::from(time).naive_local());
+                let saved = stamp(&current)
+                    .map_or(now, |(time, _)| DateTime::<Local>::from(time).naive_local());
                 let mut time = saved;
                 while folder.join(format!("{}.md", time.format(STAMP))).exists() {
                     time += chrono::Duration::milliseconds(1);
@@ -92,26 +108,45 @@ impl Vault {
 
     /// Текст, который иначе потерялся бы: например, его меняли в Блокноте одновременно с Polygram.
     pub(super) fn rescue(&self, id: &str, text: &str) -> std::io::Result<()> {
-        if text.trim().is_empty() || self.versions(id).first().is_some_and(|last| last.text() == text) {
+        if text.trim().is_empty()
+            || self
+                .versions(id)
+                .first()
+                .is_some_and(|last| last.text() == text)
+        {
             return Ok(());
         }
         let mut time = Local::now().naive_local();
-        while self.folder(id).join(format!("{}.md", time.format(STAMP))).exists() {
+        while self
+            .folder(id)
+            .join(format!("{}.md", time.format(STAMP)))
+            .exists()
+        {
             time += chrono::Duration::milliseconds(1);
         }
-        write_whole(&self.folder(id).join(format!("{}.md", time.format(STAMP))), text)
+        write_whole(
+            &self.folder(id).join(format!("{}.md", time.format(STAMP))),
+            text,
+        )
     }
 
     pub(super) fn bury(&self, id: &str, note: &Note) -> std::io::Result<()> {
-        let record = serde_json::json!({ "id": id, "deleted": Local::now().naive_local(), "note": note });
+        let record =
+            serde_json::json!({ "id": id, "deleted": Local::now().naive_local(), "note": note });
         write_whole(&self.folder(id).join(DELETED), &record.to_string())
     }
 
     /// Удалённые заметки, последние сначала.
     pub fn deleted(&self) -> Vec<Deleted> {
-        let folders = std::fs::read_dir(&self.0).into_iter().flatten().filter_map(Result::ok);
-        let mut deleted: Vec<Deleted> =
-            folders.filter_map(|folder| serde_json::from_slice(&std::fs::read(folder.path().join(DELETED)).ok()?).ok()).collect();
+        let folders = std::fs::read_dir(&self.0)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok);
+        let mut deleted: Vec<Deleted> = folders
+            .filter_map(|folder| {
+                serde_json::from_slice(&std::fs::read(folder.path().join(DELETED)).ok()?).ok()
+            })
+            .collect();
         deleted.sort_by(|one, other| other.deleted.cmp(&one.deleted));
         deleted
     }

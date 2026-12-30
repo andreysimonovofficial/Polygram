@@ -38,7 +38,11 @@ pub(super) struct Copy {
 impl Copy {
     fn time(&self) -> String {
         chrono::DateTime::from_timestamp_millis(self.created)
-            .map(|time| time.with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M").to_string())
+            .map(|time| {
+                time.with_timezone(&chrono::Local)
+                    .format("%d.%m.%Y %H:%M")
+                    .to_string()
+            })
             .unwrap_or_default()
     }
 }
@@ -74,7 +78,9 @@ fn send(api: &Api, copy: &[u8]) -> Result<Vec<Copy>, Failure> {
     use base64::Engine as _;
     let failed = |error: String| Failure::Other(format!("Копия не подготовлена: {error}"));
     let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    packed.write_all(copy).map_err(|error| failed(error.to_string()))?;
+    packed
+        .write_all(copy)
+        .map_err(|error| failed(error.to_string()))?;
     let packed = packed.finish().map_err(|error| failed(error.to_string()))?;
     let parts = packed.len().div_ceil(PART);
     if parts > MAX_PARTS {
@@ -83,7 +89,10 @@ fn send(api: &Api, copy: &[u8]) -> Result<Vec<Copy>, Failure> {
     let id = random_id().map_err(failed)?;
     for (part, data) in packed.chunks(PART).enumerate() {
         let data = base64::engine::general_purpose::STANDARD.encode(data);
-        api.backup("put", &json!({ "id": id, "part": part, "data": data, "last": part + 1 == parts }))?;
+        api.backup(
+            "put",
+            &json!({ "id": id, "part": part, "data": data, "last": part + 1 == parts }),
+        )?;
     }
     list(api)
 }
@@ -92,16 +101,23 @@ fn fetch(api: &Api, id: &str) -> Result<PathBuf, String> {
     use base64::Engine as _;
     let mut packed = Vec::new();
     for part in 0..MAX_PARTS {
-        let answer = api.backup("get", &json!({ "id": id, "part": part })).map_err(Failure::text)?;
+        let answer = api
+            .backup("get", &json!({ "id": id, "part": part }))
+            .map_err(Failure::text)?;
         let data = answer["data"].as_str().unwrap_or_default();
-        packed.extend(base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| unclear().text())?);
+        packed.extend(
+            base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .map_err(|_| unclear().text())?,
+        );
         if answer["last"] == true {
             let mut copy = Vec::new();
             flate2::read::GzDecoder::new(packed.as_slice())
                 .take(MAX_COPY)
                 .read_to_end(&mut copy)
                 .map_err(|_| unclear().text())?;
-            let path = std::env::temp_dir().join(format!("polygram-internet-{}.json", random_id()?));
+            let path =
+                std::env::temp_dir().join(format!("polygram-internet-{}.json", random_id()?));
             std::fs::write(&path, copy).map_err(|error| format!("Копия не записана: {error}"))?;
             return Ok(path);
         }
@@ -145,14 +161,20 @@ impl PolygramApp {
             return;
         }
         let links = &mut self.claude.links;
-        let Some(api) = links.account.api().filter(|_| links.account.online()) else { return };
+        let Some(api) = links.account.api().filter(|_| links.account.online()) else {
+            return;
+        };
         links.cloud.next = Some(now + HOUR);
         let print = hash(&json!(shared_map::manifest(&shared_map::capture(self))));
-        if self.engine.command_journal().is_empty() || self.claude.links.map.last_backup() == print {
+        if self.engine.command_journal().is_empty() || self.claude.links.map.last_backup() == print
+        {
             return;
         }
         match persistence::copy_for_internet(self) {
-            Ok(copy) => self.claude.links.cloud.waiting = Some(background(move || Answer::Sent(print, send(&api, &copy)))),
+            Ok(copy) => {
+                self.claude.links.cloud.waiting =
+                    Some(background(move || Answer::Sent(print, send(&api, &copy))))
+            }
             Err(error) => self.claude.links.cloud.notice = error,
         }
     }
@@ -162,7 +184,11 @@ impl PolygramApp {
         let links = &mut self.claude.links;
         links.cloud.confirm_clear = false;
         links.cloud.show_all = false;
-        if let Some(api) = links.account.api().filter(|_| links.cloud.waiting.is_none()) {
+        if let Some(api) = links
+            .account
+            .api()
+            .filter(|_| links.cloud.waiting.is_none())
+        {
             links.cloud.waiting = Some(background(move || Answer::Listed(list(&api))));
         }
     }
@@ -173,14 +199,22 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
     let theme = app.canvas.theme;
     design::section_title(ui, &theme, "Копии в интернете");
     if !app.claude.links.account.signed_in() {
-        design::muted(ui, &theme, "Карта восстановится, даже если пропадут все компьютеры. Сначала войдите через Google.");
+        design::muted(
+            ui,
+            &theme,
+            "Карта восстановится, даже если пропадут все компьютеры. Сначала войдите через Google.",
+        );
         ui.add_space(8.0);
         if crate::app::controls::plain(ui, "Войти").clicked() {
             app.open_settings(Section::Accounts);
         }
         return;
     }
-    let choice = crate::app::controls::checkbox(ui, &mut app.sidebar.internet_backups, "Хранить копии карты в интернете");
+    let choice = crate::app::controls::checkbox(
+        ui,
+        &mut app.sidebar.internet_backups,
+        "Хранить копии карты в интернете",
+    );
     guide::mark_response(ui, "setting:internet_backups", &choice);
     if choice.changed() {
         app.claude.links.cloud.next = None;
@@ -199,10 +233,18 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
     ui.add_space(8.0);
     let busy = cloud.waiting.is_some();
     if cloud.copies.is_empty() {
-        let state = if busy { "Проверяю…" } else { "Копий в интернете пока нет." };
+        let state = if busy {
+            "Проверяю…"
+        } else {
+            "Копий в интернете пока нет."
+        };
         design::muted(ui, &theme, state);
     }
-    let shown = if cloud.show_all { cloud.copies.len() } else { SHOWN };
+    let shown = if cloud.show_all {
+        cloud.copies.len()
+    } else {
+        SHOWN
+    };
     for copy in cloud.copies.iter().take(shown) {
         ui.push_id(&copy.id, |ui| {
             ui.horizontal(|ui| {
@@ -219,15 +261,22 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
             ui.separator();
         });
     }
-    if cloud.copies.len() > shown && crate::app::controls::plain(ui, "Показать все").clicked() {
+    if cloud.copies.len() > shown && crate::app::controls::plain(ui, "Показать все").clicked()
+    {
         cloud.show_all = true;
     }
     if !enabled && !cloud.copies.is_empty() && !busy {
-        let text = if cloud.confirm_clear { "Точно удалить все? Вернуть их нельзя" } else { "Удалить копии из интернета" };
+        let text = if cloud.confirm_clear {
+            "Точно удалить все? Вернуть их нельзя"
+        } else {
+            "Удалить копии из интернета"
+        };
         if crate::app::controls::plain(ui, text).clicked() {
             if cloud.confirm_clear {
                 if let Some(api) = app.claude.links.account.api() {
-                    let clear = move || Answer::Listed(api.backup("clear", &json!({})).and_then(|_| list(&api)));
+                    let clear = move || {
+                        Answer::Listed(api.backup("clear", &json!({})).and_then(|_| list(&api)))
+                    };
                     app.claude.links.cloud.waiting = Some(background(clear));
                 }
             }
@@ -241,7 +290,9 @@ pub(crate) fn render_internet_backups(app: &mut PolygramApp, ui: &mut Ui) {
 fn render_confirmation(app: &mut PolygramApp, ctx: &egui::Context) {
     let theme = app.canvas.theme;
     let links = &mut app.claude.links;
-    let Some(copy) = links.cloud.confirm.clone() else { return };
+    let Some(copy) = links.cloud.confirm.clone() else {
+        return;
+    };
     let mut answer = None;
     egui::Modal::new(egui::Id::new("restore_internet_backup"))
         .backdrop_color(egui::Color32::from_black_alpha(128))
@@ -303,7 +354,9 @@ mod tests {
                     let part = body["part"].as_u64().unwrap() as usize;
                     Ok(json!({ "data": parts[part], "last": part + 1 == parts.len() }))
                 }
-                _ => Ok(json!({ "backups": [{ "id": "1", "created": 0, "size": 1, "device": "Ноутбук" }] })),
+                _ => Ok(
+                    json!({ "backups": [{ "id": "1", "created": 0, "size": 1, "device": "Ноутбук" }] }),
+                ),
             }
         }));
         // Случайные байты не сжимаются, поэтому копия идёт несколькими частями.
@@ -326,7 +379,13 @@ mod tests {
             seen.lock().unwrap().push(path.to_owned());
             Ok(json!({ "backups": [] }))
         })));
-        app.apply_cmd(polygram_core::Command::AddMetricDef { id: Some("d".to_owned()), name: "Доля".to_owned(), kind: Default::default(), unit: String::new(), api: None });
+        app.apply_cmd(polygram_core::Command::AddMetricDef {
+            id: Some("d".to_owned()),
+            name: "Доля".to_owned(),
+            kind: Default::default(),
+            unit: String::new(),
+            api: None,
+        });
         let context = egui::Context::default();
         let run = |app: &mut PolygramApp| {
             app.claude.links.cloud.next = None;

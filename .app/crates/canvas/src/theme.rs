@@ -157,7 +157,6 @@ impl Theme {
             status_ok: Color32::from_rgb(0xA1, 0xA1, 0xAA),
             status_warning: Color32::from_rgb(0xFB, 0xBF, 0x24),
             status_deficit: Color32::from_rgb(0xF8, 0x71, 0x71),
-
         }
     }
 

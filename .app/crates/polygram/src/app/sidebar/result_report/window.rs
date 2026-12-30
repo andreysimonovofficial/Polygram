@@ -28,36 +28,41 @@ pub(in super::super) fn render(app: &mut PolygramApp, ctx: &egui::Context) {
                     bottom: 16,
                 })
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(352.0).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        for metric in &metrics {
-                            let value = report.values.entry(metric.id.clone()).or_default();
-                            // Имя и единица видны рядом, поэтому в подсказке только сам факт.
-                            let hint = if metric.fact.is_null() {
-                                "Значение".to_owned()
-                            } else {
-                                metric.fact.to_string()
-                            };
-                            let field = ui
-                                .push_id(&metric.id, |ui| {
-                                    render_value_row(
-                                        ui,
-                                        metric.kind,
-                                        &metric.title,
-                                        value,
-                                        &hint,
-                                        &metric.unit,
-                                    )
-                                })
-                                .inner;
-                            if field.changed() {
-                                report.error = None;
+                    egui::ScrollArea::vertical()
+                        .max_height(352.0)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            for metric in &metrics {
+                                let value = report.values.entry(metric.id.clone()).or_default();
+                                // Имя и единица видны рядом, поэтому в подсказке только сам факт.
+                                let hint = if metric.fact.is_null() {
+                                    "Значение".to_owned()
+                                } else {
+                                    metric.fact.to_string()
+                                };
+                                let field = ui
+                                    .push_id(&metric.id, |ui| {
+                                        render_value_row(
+                                            ui,
+                                            metric.kind,
+                                            &metric.title,
+                                            value,
+                                            &hint,
+                                            &metric.unit,
+                                        )
+                                    })
+                                    .inner;
+                                if field.changed() {
+                                    report.error = None;
+                                }
+                                confirm |= field.lost_focus()
+                                    && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                                field.on_hover_text(format!(
+                                    "Сейчас: {}",
+                                    metric.shown(&metric.fact)
+                                ));
                             }
-                            confirm |= field.lost_focus()
-                                && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                            field.on_hover_text(format!("Сейчас: {}", metric.shown(&metric.fact)));
-                        }
-                    });
+                        });
                     if let Some(error) = &report.error {
                         ui.add_space(8.0);
                         ui.label(RichText::new(error).color(style::LIVE_RED));

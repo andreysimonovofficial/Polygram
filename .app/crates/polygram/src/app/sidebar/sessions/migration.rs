@@ -12,8 +12,7 @@ impl SidebarState {
             .map(|(id, _)| id.clone())
             .collect();
         for target_id in &targets {
-            let human =
-                target_id != AGENT_ROOT_ID && self.node_entity(target_id).is_person();
+            let human = target_id != AGENT_ROOT_ID && self.node_entity(target_id).is_person();
             let id = format!("legacy-{target_id}");
             let mut waiting = false;
             if let Some(messages) = self.chats.get_mut(target_id) {
@@ -44,12 +43,12 @@ impl SidebarState {
                         cycle_id: None,
                         open_cycles: Vec::new(),
                         source: None,
-            branch: None,
-            claude: None,
-            usage: None,
-            seen_state: String::new(),
-            approval: None,
-            outside: false,
+                        branch: None,
+                        claude: None,
+                        usage: None,
+                        seen_state: String::new(),
+                        approval: None,
+                        outside: false,
                         archived: !waiting,
                         keep: false,
                         device: String::new(),

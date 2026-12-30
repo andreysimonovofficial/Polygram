@@ -1,10 +1,10 @@
 //! Инлайн-редактирование названия объекта прямо на холсте (Figma-стиль).
 //! Поле ввода рисуется поверх текста названия процесса.
 
-use crate::app::PolygramApp;
 use crate::app::log::LogCategory;
-use polygram_core::{Command, Published};
+use crate::app::PolygramApp;
 use egui::{Context, Key, Pos2, Rect, Vec2};
+use polygram_core::{Command, Published};
 
 /// Инлайн-редактор названия объекта (процесса/отдела) прямо на холсте.
 pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &Published) {
@@ -27,7 +27,10 @@ pub fn inline_rename_editor(app: &mut PolygramApp, ctx: &Context, _published: &P
             LogCategory::Ui,
             "modal_open",
             Some(&target),
-            format!("Открыт инлайн-редактор переименования для объекта «{}» (#{})", object.name, target),
+            format!(
+                "Открыт инлайн-редактор переименования для объекта «{}» (#{})",
+                object.name, target
+            ),
             None,
             None,
             true,

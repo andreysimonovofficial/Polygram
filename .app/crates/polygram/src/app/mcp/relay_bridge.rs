@@ -50,7 +50,12 @@ impl RelayBridge {
     }
 
     /// Поднимает мост снова, если он завершился. Замещённый другим Polygram не спорит за связь.
-    pub(crate) fn tick(&mut self, ctx: &egui::Context, purpose: Purpose, key: &str) -> Result<(), String> {
+    pub(crate) fn tick(
+        &mut self,
+        ctx: &egui::Context,
+        purpose: Purpose,
+        key: &str,
+    ) -> Result<(), String> {
         if self.link() == Link::Replaced {
             return Ok(());
         }
@@ -68,7 +73,12 @@ impl RelayBridge {
         Ok(())
     }
 
-    pub(crate) fn start(&mut self, ctx: &egui::Context, purpose: Purpose, key: &str) -> Result<(), String> {
+    pub(crate) fn start(
+        &mut self,
+        ctx: &egui::Context,
+        purpose: Purpose,
+        key: &str,
+    ) -> Result<(), String> {
         self.stop();
         // Своя ячейка состояния у каждого моста: прежний уже не изменит новую.
         self.link = Arc::new(Mutex::new(Link::Connecting));
@@ -92,7 +102,10 @@ impl RelayBridge {
         self.child = Some(child);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            for line in output.into_iter().flat_map(|output| BufReader::new(output).lines()) {
+            for line in output
+                .into_iter()
+                .flat_map(|output| BufReader::new(output).lines())
+            {
                 let state = match line.as_deref() {
                     Ok("connected") => Link::Connected,
                     Ok("replaced") => Link::Replaced,

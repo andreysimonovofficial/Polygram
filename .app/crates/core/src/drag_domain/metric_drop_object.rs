@@ -1,9 +1,9 @@
 //! Расчёт команд при дропе показателя (Запрос/Результат) как объекта.
 
 use crate::command::Command;
+use crate::drag_domain::free_cell::{find_free_cell_in_dept_domain, opposite_dir};
 use crate::geometry::{Geometry, ObjectGeom};
 use crate::types::{ContainerDirection, NodeKind};
-use crate::drag_domain::free_cell::{find_free_cell_in_dept_domain, opposite_dir};
 use crate::MetricValue;
 
 /// Результат расчёта команд при дропе показателя как объекта.
@@ -35,9 +35,19 @@ pub fn compute_metric_drop_object(
 
     // Определяем целевую клетку для нового процесса (или показателя).
     let final_cell = if let Some(dept_id) = over_dept {
-        if geometry.objects.iter().any(|o| o.id == dept_id && o.kind == NodeKind::Department) {
-            find_free_cell_in_dept_domain(geometry, dept_id, dragged_size.0, dragged_size.1, source_object)
-                .unwrap_or(drop_cell)
+        if geometry
+            .objects
+            .iter()
+            .any(|o| o.id == dept_id && o.kind == NodeKind::Department)
+        {
+            find_free_cell_in_dept_domain(
+                geometry,
+                dept_id,
+                dragged_size.0,
+                dragged_size.1,
+                source_object,
+            )
+            .unwrap_or(drop_cell)
         } else {
             drop_cell
         }
@@ -76,7 +86,11 @@ pub fn compute_metric_drop_object(
             // Отдел (через over_dept) или Свободное место: создаём новый процесс.
             // Иная цель (иное) — отмена.
             if let Some(dept_id) = over_dept {
-                if geometry.objects.iter().any(|o| o.id == dept_id && o.kind == NodeKind::Department) {
+                if geometry
+                    .objects
+                    .iter()
+                    .any(|o| o.id == dept_id && o.kind == NodeKind::Department)
+                {
                     commands.push(Command::AddObject {
                         id: Some(process_id.clone()),
                         name: format!("Процесс {}", process_id),

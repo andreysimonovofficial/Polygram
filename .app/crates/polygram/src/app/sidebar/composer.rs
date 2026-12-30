@@ -3,8 +3,8 @@
 use egui::{
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
-    Align, Context, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers,
-    Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
+    Align, Context, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Rect, Response,
+    RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 use super::{
@@ -60,18 +60,33 @@ pub fn input_id(target_id: &str) -> Id {
 pub(super) fn dictation_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
     let (status, enabled, hint) = match voice_data.dictation {
         DictationStep::Starting => (Some("Включаю…"), false, "Включаю микрофон"),
-        DictationStep::Listening => (Some("Говорите…"), true, "Закончить и превратить сказанное в текст"),
+        DictationStep::Listening => (
+            Some("Говорите…"),
+            true,
+            "Закончить и превратить сказанное в текст",
+        ),
         DictationStep::Writing => (Some("Пишу…"), false, "Превращаю сказанное в текст"),
         _ => (None, !voice_data.dictation_busy, "Диктовать"),
     };
-    let button = ui.add_enabled_ui(enabled, |ui| controls::live(ui, Lucide::Mic, hint, status)).inner;
-    let off = if status.is_some() { hint } else { "Идёт звонок, микрофон занят. Завершите звонок, чтобы диктовать" };
+    let button = ui
+        .add_enabled_ui(enabled, |ui| controls::live(ui, Lucide::Mic, hint, status))
+        .inner;
+    let off = if status.is_some() {
+        hint
+    } else {
+        "Идёт звонок, микрофон занят. Завершите звонок, чтобы диктовать"
+    };
     button.on_disabled_hover_text(off).clicked()
 }
 
 /// Показывает слова диктовки прямо в поле, пока человек говорит. Каждый раз заменяет прежние.
 pub fn show_dictated(ctx: &Context, state: &mut SidebarState, target_id: &str, words: &str) {
-    if words.is_empty() || state.dictating.as_ref().is_some_and(|(target, shown)| target == target_id && shown == words) {
+    if words.is_empty()
+        || state
+            .dictating
+            .as_ref()
+            .is_some_and(|(target, shown)| target == target_id && shown == words)
+    {
         return;
     }
     forget_dictated(state, target_id);
@@ -249,7 +264,11 @@ pub(super) fn show_mention_menu(
 
 /// Поле текста сообщения. Enter отправляет, Shift+Enter начинает новую строку.
 pub(super) fn message_field(ui: &mut Ui, text: &mut String, id: Id, hint: &str) -> Response {
-    let area = egui::ScrollArea::vertical().id_salt(("message", id)).max_height(INPUT).min_scrolled_height(INPUT).auto_shrink([false, false]);
+    let area = egui::ScrollArea::vertical()
+        .id_salt(("message", id))
+        .max_height(INPUT)
+        .min_scrolled_height(INPUT)
+        .auto_shrink([false, false]);
     ui.allocate_ui(Vec2::new(ui.available_width(), INPUT), |ui| {
         area.show(ui, |ui| {
             ui.add(
@@ -257,7 +276,11 @@ pub(super) fn message_field(ui: &mut Ui, text: &mut String, id: Id, hint: &str) 
                     .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
                     .id(id)
                     .min_size(Vec2::new(0.0, INPUT))
-                    .hint_text(RichText::new(hint).font(style::regular(14.0)).color(style::TEXT_DIM)),
+                    .hint_text(
+                        RichText::new(hint)
+                            .font(style::regular(14.0))
+                            .color(style::TEXT_DIM),
+                    ),
             )
         })
         .inner
@@ -324,10 +347,13 @@ pub fn render_composer(
                         super::attach::chips(ui, state, EXTRA_ROW);
                     }
                     if !voice_data.dictation_notice.is_empty() {
-                        close_dictation_notice = extra_row(ui, &voice_data.dictation_notice, "Закрыть");
+                        close_dictation_notice =
+                            extra_row(ui, &voice_data.dictation_notice, "Закрыть");
                     }
                     let hint = match outgoing {
-                        _ if voice_data.dictation == DictationStep::Listening => "Говорите…".to_owned(),
+                        _ if voice_data.dictation == DictationStep::Listening => {
+                            "Говорите…".to_owned()
+                        }
                         Some(recipient) if recipient.kind == SidebarTargetKind::Department => {
                             format!("Написать отделу «{}»...", recipient.name)
                         }
@@ -397,7 +423,9 @@ fn render_footer(
             action.send = controls::main_icon(ui, Lucide::SendHorizontal, "Отправить").clicked();
             action.dictate = dictation_button(ui, voice_data);
             match reply {
-                Some(reply) => action.human_reply = controls::icon(ui, Lucide::User, reply).clicked(),
+                Some(reply) => {
+                    action.human_reply = controls::icon(ui, Lucide::User, reply).clicked()
+                }
                 None => action.talk = talk_button(ui, voice_data),
             }
         });
@@ -415,8 +443,14 @@ fn talk_button(ui: &mut Ui, voice_data: &VoicePanelData) -> bool {
         _ => "Звонок",
     };
     let enabled = voice_data.in_call || !voice_data.calls_off;
-    let button = ui.add_enabled_ui(enabled, |ui| controls::live(ui, Lucide::Phone, hint, status)).inner;
-    button.on_disabled_hover_text("Звонки выключены в настройках").clicked()
+    let button = ui
+        .add_enabled_ui(enabled, |ui| {
+            controls::live(ui, Lucide::Phone, hint, status)
+        })
+        .inner;
+    button
+        .on_disabled_hover_text("Звонки выключены в настройках")
+        .clicked()
 }
 
 #[cfg(test)]
@@ -439,19 +473,30 @@ mod tests {
             let context = egui::Context::default();
             let mut state = SidebarState::default();
             let target = SidebarTarget::poly();
-            let voice_data = VoicePanelData { in_call, dictation_busy: in_call, button_status: "Слушает".to_owned(), ..Default::default() };
+            let voice_data = VoicePanelData {
+                in_call,
+                dictation_busy: in_call,
+                button_status: "Слушает".to_owned(),
+                ..Default::default()
+            };
             let (mut row, mut area) = (Rect::NOTHING, Rect::NOTHING);
             let mut output = context.run_ui(egui::RawInput::default(), |context| {
                 egui::CentralPanel::default().show(context, |ui| {
                     ui.allocate_ui(Vec2::new(width, 600.0), |ui| {
                         area = ui.max_rect();
-                        row = ui.scope(|ui| render_footer(ui, &mut state, &target, &voice_data, None)).response.rect;
+                        row = ui
+                            .scope(|ui| render_footer(ui, &mut state, &target, &voice_data, None))
+                            .response
+                            .rect;
                     });
                 });
             });
             output.textures_delta.clear();
             assert_eq!(row.height(), controls::HEIGHT);
-            assert!(row.left() >= area.left() - 0.1 && row.right() <= area.right() + 0.1, "{width}: {row:?} / {area:?}");
+            assert!(
+                row.left() >= area.left() - 0.1 && row.right() <= area.right() + 0.1,
+                "{width}: {row:?} / {area:?}"
+            );
         }
     }
 

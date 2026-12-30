@@ -53,8 +53,8 @@ impl PolygramApp {
             return false;
         }
 
-        let fullscreen = self.startup.fullscreen
-            || ctx.input(|input| input.viewport().fullscreen == Some(true));
+        let fullscreen =
+            self.startup.fullscreen || ctx.input(|input| input.viewport().fullscreen == Some(true));
         self.set_fullscreen(ctx, !fullscreen);
         true
     }
@@ -322,11 +322,17 @@ mod tests {
                 .commands
                 .contains(&egui::ViewportCommand::Minimized(true))
         };
-        assert!(!minimized(&mut app, true), "обычный запуск не сворачивается");
+        assert!(
+            !minimized(&mut app, true),
+            "обычный запуск не сворачивается"
+        );
         app.startup.minimize = true;
         assert!(!minimized(&mut app, false));
         assert!(minimized(&mut app, true));
-        assert!(!minimized(&mut app, true), "развёрнутое окно больше не сворачивается");
+        assert!(
+            !minimized(&mut app, true),
+            "развёрнутое окно больше не сворачивается"
+        );
         drop(app);
         std::fs::remove_dir_all(directory).expect("remove quiet start test directory");
     }

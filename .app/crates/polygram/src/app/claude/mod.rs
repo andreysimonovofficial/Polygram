@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::sidebar::model::{SidebarTarget, AGENT_ROOT_ID};
 use super::sidebar::sessions::SessionStatus;
-use super::sidebar::state::{MessageRole, ChatAction, ChatActionKind, ChatWidget, SidebarMessage};
+use super::sidebar::state::{ChatAction, ChatActionKind, ChatWidget, MessageRole, SidebarMessage};
 use super::usage::Usage;
 use super::{persistence, PolygramApp};
 use approval::Decision;
@@ -27,11 +27,14 @@ pub(crate) use run::PlanLimit;
 use run::{Event, Run};
 mod ask_web;
 pub use approval::Approval;
-pub(crate) use ask_web::{ask_web, installed};
 pub(crate) use approval::{render_autopilot, ASKED};
+pub(crate) use ask_web::{ask_web, installed};
 pub(crate) use connect::{render as render_executor, render_key};
-pub(crate) use link::{render_confirmation as render_device_link, render_account, render_devices, render_drive, render_internet_backups};
 pub(crate) use connections::words as plugin_words;
+pub(crate) use link::{
+    render_account, render_confirmation as render_device_link, render_devices, render_drive,
+    render_internet_backups,
+};
 pub(crate) use settings::render as render_settings;
 pub(crate) use tools::{show as show_tools, ToolsView, Toolset};
 
@@ -90,6 +93,8 @@ impl ClaudeAccess {
 #[serde(default)]
 pub struct ClaudeLink {
     pub enabled: bool,
+    /// Исполнитель поручений этого узла. Старые карты продолжают использовать Claude Code.
+    pub executor: Executor,
     pub folder: String,
     /// Папка на сервере: она живёт отдельно от папки этого компьютера.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -110,6 +115,25 @@ pub struct ClaudeLink {
     /// Предел расходов узла и всех внутри него на день, в миллионных долях доллара.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_limit: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Executor {
+    /// Claude Code.
+    #[default]
+    Claude,
+    /// Codex CLI, авторизованный через ChatGPT.
+    Codex,
+}
+
+impl Executor {
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+        }
+    }
 }
 
 impl ClaudeLink {
@@ -138,7 +162,9 @@ impl ClaudeState {
     /// Идёт работа агента. Задача, которая ждёт сервер, обновлению не мешает: она сохраняется.
     pub fn working(&self) -> bool {
         let ready = self.links.ready();
-        !self.runs.is_empty() || self.queue.iter().any(|request| !request.server || ready) || self.links.working()
+        !self.runs.is_empty()
+            || self.queue.iter().any(|request| !request.server || ready)
+            || self.links.working()
     }
 
     pub(crate) fn link_lost(&self) -> bool {
@@ -146,12 +172,17 @@ impl ClaudeState {
     }
 
     pub(crate) fn plan_limit(&self) -> Option<PlanLimit> {
-        self.plan_limit.filter(|limit| limit.resets > chrono::Local::now().timestamp())
+        self.plan_limit
+            .filter(|limit| limit.resets > chrono::Local::now().timestamp())
     }
 
     /// Расход ещё не законченного ответа.
     pub(crate) fn live_usage(&self, target_id: &str, session: &str) -> Usage {
-        self.runs.iter().find(|run| run.request.in_session(target_id, session)).map(|run| run.live).unwrap_or_default()
+        self.runs
+            .iter()
+            .find(|run| run.request.in_session(target_id, session))
+            .map(|run| run.live)
+            .unwrap_or_default()
     }
 
     pub(crate) fn has_key(&self) -> bool {
@@ -179,7 +210,14 @@ impl ClaudeState {
 
     /// Незаконченные работы. Они переживают перезапуск Polygram.
     pub fn unfinished(&self) -> Vec<Request> {
-        self.runs.iter().map(|run| Request { started: true, ..run.request.clone() }).chain(self.queue.iter().cloned()).collect()
+        self.runs
+            .iter()
+            .map(|run| Request {
+                started: true,
+                ..run.request.clone()
+            })
+            .chain(self.queue.iter().cloned())
+            .collect()
     }
 
     pub fn restore_unfinished(&mut self, requests: Vec<Request>) {
@@ -187,14 +225,18 @@ impl ClaudeState {
     }
 
     fn run_of(&self, target_id: &str, chat_session: &str) -> Option<&Run> {
-        self.runs.iter().find(|run| run.request.in_session(target_id, chat_session))
+        self.runs
+            .iter()
+            .find(|run| run.request.in_session(target_id, chat_session))
     }
 
     /// Задача этой сессии ждёт, пока сервер сможет её принять.
     pub fn waits_for_server(&self, target_id: &str, chat_session: &str) -> bool {
         !self.links.ready()
             && self.run_of(target_id, chat_session).is_none()
-            && self.queue.iter().any(|request| request.server && !request.started && request.in_session(target_id, chat_session))
+            && self.queue.iter().any(|request| {
+                request.server && !request.started && request.in_session(target_id, chat_session)
+            })
     }
 
     /// Часть ответа, которую Claude Code уже написал в этой сессии.
@@ -209,10 +251,19 @@ impl ClaudeState {
         if self.waits_for_server(target_id, chat_session) {
             return Some(self.links.why_waiting().to_owned());
         }
-        let running = self.run_of(target_id, chat_session).map(|run| format!("Агент {}…", run.activity));
+        let running = self
+            .run_of(target_id, chat_session)
+            .map(|run| format!("Агент {}…", run.activity));
         running.or_else(|| {
-            let request = self.queue.iter().find(|request| request.in_session(target_id, chat_session))?;
-            let text = if request.started { "ждёт связи с сервером, работа там продолжается…" } else { "ждёт очереди…" };
+            let request = self
+                .queue
+                .iter()
+                .find(|request| request.in_session(target_id, chat_session))?;
+            let text = if request.started {
+                "ждёт связи с сервером, работа там продолжается…"
+            } else {
+                "ждёт очереди…"
+            };
             Some(format!("Агент {text}"))
         })
     }

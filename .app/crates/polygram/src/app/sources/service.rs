@@ -111,8 +111,14 @@ fn fetch_json_with_oauth_endpoint(
     if matches!(service, Service::Buffer | Service::LinkedIn) {
         let only = (service == Service::LinkedIn).then_some("linkedin");
         return buffer::read(only, chrono::Utc::now(), |query| {
-            let request = agent().post(&config.url).set("Authorization", &format!("Bearer {secret}")).set("Content-Type", "application/json");
-            answer(request.send_string(&serde_json::json!({ "query": query }).to_string()), &[&secret])
+            let request = agent()
+                .post(&config.url)
+                .set("Authorization", &format!("Bearer {secret}"))
+                .set("Content-Type", "application/json");
+            answer(
+                request.send_string(&serde_json::json!({ "query": query }).to_string()),
+                &[&secret],
+            )
         });
     }
     let agent = agent();
@@ -152,20 +158,32 @@ fn fetch_json_with_oauth_endpoint(
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).build()
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(20))
+        .build()
 }
 
 /// Ответ сервиса как JSON или понятная ошибка без секретов.
-fn answer(response: Result<ureq::Response, ureq::Error>, secrets: &[&str]) -> Result<JsonValue, String> {
+fn answer(
+    response: Result<ureq::Response, ureq::Error>,
+    secrets: &[&str],
+) -> Result<JsonValue, String> {
     match response {
-        Ok(response) => response.into_json().map_err(|error| format!("ответ не является JSON: {error}")),
-        Err(ureq::Error::Status(code, response)) => Err(match response_error_detail(response, secrets) {
-            Some(detail) => format!("источник вернул HTTP {code}: {detail}"),
-            None => format!("источник вернул HTTP {code}"),
-        }),
+        Ok(response) => response
+            .into_json()
+            .map_err(|error| format!("ответ не является JSON: {error}")),
+        Err(ureq::Error::Status(code, response)) => {
+            Err(match response_error_detail(response, secrets) {
+                Some(detail) => format!("источник вернул HTTP {code}: {detail}"),
+                None => format!("источник вернул HTTP {code}"),
+            })
+        }
         Err(ureq::Error::Transport(error)) => {
             let message = redact_known_secrets(&error.to_string(), secrets);
-            Err(format!("ошибка соединения: {}", redact_url_secrets(&message)))
+            Err(format!(
+                "ошибка соединения: {}",
+                redact_url_secrets(&message)
+            ))
         }
     }
 }
@@ -787,7 +805,9 @@ mod tests {
 
         for name in ["sessions", "totalUsers", "screenPageViews"] {
             assert!(metrics.iter().any(|metric| {
-                metric.path == format!("$.{name}") && metric.name == name && metric.value == json!(0)
+                metric.path == format!("$.{name}")
+                    && metric.name == name
+                    && metric.value == json!(0)
             }));
         }
         assert!(!metrics.iter().any(|metric| metric.path.contains("kind")));

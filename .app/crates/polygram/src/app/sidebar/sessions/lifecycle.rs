@@ -70,14 +70,25 @@ impl SidebarState {
         let shown = if from_user {
             self.conversation_session(AGENT_ROOT_ID)
         } else {
-            self.last_talk(AGENT_ROOT_ID).filter(|session| !session.is_apart()).map(|session| session.id.clone())
+            self.last_talk(AGENT_ROOT_ID)
+                .filter(|session| !session.is_apart())
+                .map(|session| session.id.clone())
         };
         let id = shown.unwrap_or_else(|| {
             // Поли говорила только на Совещаниях.
             self.start_poly_session();
-            self.chat_sessions(AGENT_ROOT_ID).last().map(|session| session.id.clone()).unwrap_or_default()
+            self.chat_sessions(AGENT_ROOT_ID)
+                .last()
+                .map(|session| session.id.clone())
+                .unwrap_or_default()
         });
-        self.make_current(AGENT_ROOT_ID, &id, from_user.then_some(initiator), text, widgets);
+        self.make_current(
+            AGENT_ROOT_ID,
+            &id,
+            from_user.then_some(initiator),
+            text,
+            widgets,
+        );
         if from_user {
             self.viewed_sessions.remove(AGENT_ROOT_ID);
             self.session_list_open = false;
@@ -119,9 +130,13 @@ impl SidebarState {
     pub fn conversation_session(&self, target_id: &str) -> Option<String> {
         let shown = self.shown_session(target_id)?;
         let session = match shown.initiator {
-            SessionInitiator::System | SessionInitiator::Meeting { .. } | SessionInitiator::Helper => self.chat_sessions(target_id).iter().rev().find(|session| {
-                session.initiator != SessionInitiator::System && !session.is_apart()
-            })?,
+            SessionInitiator::System
+            | SessionInitiator::Meeting { .. }
+            | SessionInitiator::Helper => {
+                self.chat_sessions(target_id).iter().rev().find(|session| {
+                    session.initiator != SessionInitiator::System && !session.is_apart()
+                })?
+            }
             _ => shown,
         };
         Some(session.id.clone())
@@ -129,7 +144,12 @@ impl SidebarState {
 
     /// Звонок начинается приветствием собеседника, поэтому название сессии
     /// появляется позже — по первым словам человека.
-    pub(in super::super) fn name_new_session(&mut self, target_id: &str, session_id: &str, text: &str) {
+    pub(in super::super) fn name_new_session(
+        &mut self,
+        target_id: &str,
+        session_id: &str,
+        text: &str,
+    ) {
         if let Some(session) = self.session_mut(target_id, session_id) {
             if session.title == NEW_TITLE {
                 session.title = session_title(text, &[]);
@@ -189,7 +209,11 @@ impl SidebarState {
         if !matches!(initiator, SessionInitiator::User | SessionInitiator::Voice) {
             return self.push_session(target_id, initiator, session_title(text, widgets), status);
         }
-        let continued = if human { None } else { self.conversation_session(target_id) };
+        let continued = if human {
+            None
+        } else {
+            self.conversation_session(target_id)
+        };
         let id = match continued {
             Some(id) => {
                 self.make_current(target_id, &id, Some(initiator), text, widgets);
@@ -201,7 +225,8 @@ impl SidebarState {
         if human {
             self.viewed_sessions.remove(target_id);
         } else {
-            self.viewed_sessions.insert(target_id.to_owned(), id.clone());
+            self.viewed_sessions
+                .insert(target_id.to_owned(), id.clone());
         }
         self.session_list_open = false;
         id
@@ -256,7 +281,8 @@ impl SidebarState {
         }
         let shown = self.viewed_sessions.get(target_id);
         for session in &mut sessions[..index] {
-            if session.status == SessionStatus::Done && !session.keep && shown != Some(&session.id) {
+            if session.status == SessionStatus::Done && !session.keep && shown != Some(&session.id)
+            {
                 session.archived = true;
             }
         }
@@ -317,7 +343,9 @@ impl SidebarState {
             .sessions
             .values()
             .flatten()
-            .filter(|session| session.status == SessionStatus::AwaitingHuman || waiting.contains(&session.id))
+            .filter(|session| {
+                session.status == SessionStatus::AwaitingHuman || waiting.contains(&session.id)
+            })
             .filter_map(|session| session.own_work().cloned())
             .collect();
         let interrupted: Vec<(String, String)> = self
@@ -330,7 +358,9 @@ impl SidebarState {
                         session.status == SessionStatus::Running
                             && session.device.is_empty()
                             && !waiting.contains(&session.id)
-                            && !handed.iter().any(|link| link.target_id == **target_id && link.session_id == session.id)
+                            && !handed.iter().any(|link| {
+                                link.target_id == **target_id && link.session_id == session.id
+                            })
                     })
                     .map(|session| (target_id.clone(), session.id.clone()))
             })

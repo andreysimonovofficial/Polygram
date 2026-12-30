@@ -8,7 +8,8 @@ use crate::app::sidebar::sessions::SessionStatus;
 use crate::app::sidebar::state::{ChatWidget, MessageRole};
 use crate::app::{autostart, persistence, PolygramApp};
 
-pub(super) const HELLO: &str = "Здравствуйте! Я Поли. Помогу освоиться: покажу нужную кнопку или поменяю настройку.";
+pub(super) const HELLO: &str =
+    "Здравствуйте! Я Поли. Помогу освоиться: покажу нужную кнопку или поменяю настройку.";
 const HIDDEN: &str = "Ключ скрыт";
 /// Короче ключи не бывают.
 const KEY_LENGTH: usize = 24;
@@ -38,16 +39,27 @@ fn is_key(word: &str) -> bool {
     if word.starts_with("AIza") || word.starts_with("sk-") && word.len() > 12 {
         return true;
     }
-    let solid = word.len() >= KEY_LENGTH && word.bytes().all(|sign| sign.is_ascii_alphanumeric() || sign == b'_' || sign == b'-');
-    let mixed = word.bytes().any(|sign| sign.is_ascii_digit()) && word.bytes().any(|sign| sign.is_ascii_alphabetic());
-    let number = word.bytes().all(|sign| sign.is_ascii_hexdigit() || sign == b'-') && matches!(word.len(), 36 | 40 | 64);
+    let solid = word.len() >= KEY_LENGTH
+        && word
+            .bytes()
+            .all(|sign| sign.is_ascii_alphanumeric() || sign == b'_' || sign == b'-');
+    let mixed = word.bytes().any(|sign| sign.is_ascii_digit())
+        && word.bytes().any(|sign| sign.is_ascii_alphabetic());
+    let number = word
+        .bytes()
+        .all(|sign| sign.is_ascii_hexdigit() || sign == b'-')
+        && matches!(word.len(), 36 | 40 | 64);
     solid && mixed && !number
 }
 
 /// Ключ Claude вставляют в другое поле, поэтому важно, чей он.
 fn found_key(text: &str) -> Option<bool> {
-    let words = text.split(|sign: char| sign.is_whitespace() || matches!(sign, '=' | '"' | '\'' | ',' | ';' | '«' | '»'));
-    let word = words.filter(|word| !word.contains("://") && !word.contains(['/', '\\'])).find(|word| is_key(word))?;
+    let words = text.split(|sign: char| {
+        sign.is_whitespace() || matches!(sign, '=' | '"' | '\'' | ',' | ';' | '«' | '»')
+    });
+    let word = words
+        .filter(|word| !word.contains("://") && !word.contains(['/', '\\']))
+        .find(|word| is_key(word))?;
     Some(word.contains("sk-ant"))
 }
 
@@ -66,7 +78,8 @@ fn topic(text: &str) -> Option<Topic> {
         Topic::Autopilot
     } else if has("копи") {
         Topic::Backups
-    } else if has("процесс") && (has("созда") || has("добав") || has("сдела")) {
+    } else if has("процесс") && (has("созда") || has("добав") || has("сдела"))
+    {
         Topic::Process
     } else if has("windows") || has("виндовс") {
         Topic::Windows
@@ -92,7 +105,9 @@ fn exact(text: &str) -> Option<Topic> {
 fn agreed(text: &str) -> Option<bool> {
     let text = text.to_lowercase();
     match text.trim_matches(|sign: char| !sign.is_alphanumeric()) {
-        "да" | "да, включить" | "включить" | "включай" | "включайте" | "давай" | "давайте" => Some(true),
+        "да" | "да, включить" | "включить" | "включай" | "включайте" | "давай" | "давайте" => {
+            Some(true)
+        }
         "нет" | "не надо" | "не нужно" => Some(false),
         _ => None,
     }
@@ -101,27 +116,52 @@ fn agreed(text: &str) -> Option<bool> {
 impl PolygramApp {
     /// Готовые вопросы над полем ввода и отметка, что вопрос уже задавали.
     pub(crate) fn guide_questions(&self) -> Vec<(String, bool)> {
-        let poly = self.sidebar.chats.get(AGENT_ROOT_ID).map_or(&[][..], Vec::as_slice);
-        let shown = self.sidebar.shown_session(AGENT_ROOT_ID).map(|session| &session.id);
-        let last = poly.iter().rfind(|message| message.session_id.as_ref() == shown);
+        let poly = self
+            .sidebar
+            .chats
+            .get(AGENT_ROOT_ID)
+            .map_or(&[][..], Vec::as_slice);
+        let shown = self
+            .sidebar
+            .shown_session(AGENT_ROOT_ID)
+            .map(|session| &session.id);
+        let last = poly
+            .iter()
+            .rfind(|message| message.session_id.as_ref() == shown);
         // В разговоре с моделью подсказки не мешают.
-        if last.is_some_and(|message| !message.event_id.as_deref().is_some_and(|event| event.starts_with(SAID))) {
+        if last.is_some_and(|message| {
+            !message
+                .event_id
+                .as_deref()
+                .is_some_and(|event| event.starts_with(SAID))
+        }) {
             return Vec::new();
         }
-        let mut questions: Vec<String> = [START, PROCESS, BACKUPS, BACKGROUND].map(str::to_owned).into();
+        let mut questions: Vec<String> = [START, PROCESS, BACKUPS, BACKGROUND]
+            .map(str::to_owned)
+            .into();
         if autostart::available() {
             questions.push(WINDOWS.to_owned());
         }
         if let Some((_, name)) = self.first_department() {
             questions.push(format!("{AUTOPILOT}{name}»"));
         }
-        let asked = |text: &String| poly.iter().any(|message| message.role == MessageRole::User && message.text == *text);
-        questions.into_iter().map(|text| (asked(&text), text)).map(|(asked, text)| (text, asked)).collect()
+        let asked = |text: &String| {
+            poly.iter()
+                .any(|message| message.role == MessageRole::User && message.text == *text)
+        };
+        questions
+            .into_iter()
+            .map(|text| (asked(&text), text))
+            .map(|(asked, text)| (text, asked))
+            .collect()
     }
 
     /// Прячет ключ, попавший в сообщение: он не сохраняется и не уходит модели.
     pub(crate) fn hide_key(&mut self, text: &str) -> bool {
-        let Some(claude) = found_key(text) else { return false };
+        let Some(claude) = found_key(text) else {
+            return false;
+        };
         self.put_question(HIDDEN);
         let show = vec![reply("Показать поле", Ask::Show(Place::Key { claude }))];
         self.say("Ключ в чат не отправляйте: Я Его скрыла и не сохранила. Для ключа есть отдельное поле.", replies(show));
@@ -144,7 +184,13 @@ impl PolygramApp {
                 match topic(text) {
                     Some(topic) => self.answer_topic(topic, text),
                     None => {
-                        let show = vec![reply("Показать", Ask::Show(Place::Start)), reply("Позже", Ask::Nothing("Хорошо, спросите, когда понадобится.".to_owned()))];
+                        let show = vec![
+                            reply("Показать", Ask::Show(Place::Start)),
+                            reply(
+                                "Позже",
+                                Ask::Nothing("Хорошо, спросите, когда понадобится.".to_owned()),
+                            ),
+                        ];
                         self.say("Чтобы отвечать на любые вопросы, Мне нужно подключение. Показать, куда нажать?", replies(show));
                     }
                 }
@@ -164,21 +210,42 @@ impl PolygramApp {
 
     fn put_question(&mut self, text: &str) {
         let event = unique_id(SAID);
-        self.sidebar.append_widget_message_once(AGENT_ROOT_ID, MessageRole::User, text.to_owned(), event, Vec::new());
+        self.sidebar.append_widget_message_once(
+            AGENT_ROOT_ID,
+            MessageRole::User,
+            text.to_owned(),
+            event,
+            Vec::new(),
+        );
         // Модель не отвечает, поэтому работа на этом и кончается, если другой в сессии нет.
-        let quiet = self.sidebar.shown_session(AGENT_ROOT_ID).filter(|session| session.open_cycles.is_empty()).map(|session| session.id.clone());
+        let quiet = self
+            .sidebar
+            .shown_session(AGENT_ROOT_ID)
+            .filter(|session| session.open_cycles.is_empty())
+            .map(|session| session.id.clone());
         if let Some(session) = quiet.filter(|_| !self.voice.active()) {
-            self.sidebar.finish_session(AGENT_ROOT_ID, &session, SessionStatus::Done);
+            self.sidebar
+                .finish_session(AGENT_ROOT_ID, &session, SessionStatus::Done);
         }
     }
 
     /// Слова Поли в открытой сессии её чата: ответ стоит рядом с вопросом.
     pub(crate) fn say(&mut self, text: &str, widgets: Vec<ChatWidget>) {
-        let Some(session) = self.sidebar.shown_session(AGENT_ROOT_ID).map(|session| session.id.clone()) else {
+        let Some(session) = self
+            .sidebar
+            .shown_session(AGENT_ROOT_ID)
+            .map(|session| session.id.clone())
+        else {
             self.append_agent_chat(AGENT_ROOT_ID, text, SAID, widgets);
             return;
         };
-        self.sidebar.append_to_session(AGENT_ROOT_ID, &session, text.to_owned(), unique_id(SAID), widgets);
+        self.sidebar.append_to_session(
+            AGENT_ROOT_ID,
+            &session,
+            text.to_owned(),
+            unique_id(SAID),
+            widgets,
+        );
         self.reveal_chat();
     }
 
@@ -198,8 +265,14 @@ impl PolygramApp {
         if let Some(change) = change {
             return self.show_change(change);
         }
-        let place = Place::Setting { setting, node: node.to_owned() };
-        self.say("Так уже стоит, менять нечего.", replies(vec![reply("Показать, где", Ask::Show(place))]));
+        let place = Place::Setting {
+            setting,
+            node: node.to_owned(),
+        };
+        self.say(
+            "Так уже стоит, менять нечего.",
+            replies(vec![reply("Показать, где", Ask::Show(place))]),
+        );
     }
 
     fn answer_topic(&mut self, topic: Topic, text: &str) {
@@ -266,7 +339,12 @@ mod tests {
 
     #[test]
     fn keys_are_recognised_and_ordinary_words_are_not() {
-        for text in ["AIzaSyExample", "вот sk-ant-api03-abc123def", "key=abcdefghij1234567890abcd", "«sk-proj-0123456789»"] {
+        for text in [
+            "AIzaSyExample",
+            "вот sk-ant-api03-abc123def",
+            "key=abcdefghij1234567890abcd",
+            "«sk-proj-0123456789»",
+        ] {
             assert!(found_key(text).is_some(), "{text}");
         }
         assert_eq!(found_key("sk-ant-api03-abc123def"), Some(true));

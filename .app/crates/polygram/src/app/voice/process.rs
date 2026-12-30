@@ -141,7 +141,8 @@ impl VoiceState {
                 "POLYGRAM_CALL_GREETED": if call.greeted { "1" } else { "" },
             },
         });
-        let child = Helper::ready(self.helper.take(), &self.requests_path).and_then(|helper| helper.assign_and_hold(&order));
+        let child = Helper::ready(self.helper.take(), &self.requests_path)
+            .and_then(|helper| helper.assign_and_hold(&order));
         match child {
             Ok((child, input)) => {
                 self.started(child);
@@ -159,12 +160,20 @@ impl VoiceState {
 
     fn send_news(&mut self, news: &News) -> bool {
         let line = serde_json::json!({ "id": news.id, "from": news.from, "text": news.text });
-        self.call_input.as_mut().is_some_and(|input| writeln!(input, "{line}").and_then(|()| input.flush()).is_ok())
+        self.call_input.as_mut().is_some_and(|input| {
+            writeln!(input, "{line}")
+                .and_then(|()| input.flush())
+                .is_ok()
+        })
     }
 
     /// Ответ агента для идущего звонка: Поли скажет его, когда человек договорит. `false` — звонка с ней нет.
     pub(crate) fn tell_poly(&mut self, id: &str, from: &str, text: &str) -> bool {
-        let news = News { id: id.to_owned(), from: from.to_owned(), text: text.chars().take(NEWS_LIMIT).collect() };
+        let news = News {
+            id: id.to_owned(),
+            from: from.to_owned(),
+            text: text.chars().take(NEWS_LIMIT).collect(),
+        };
         let told = self.calls_poly() && self.send_news(&news);
         if told {
             self.news.push(news);
@@ -179,11 +188,17 @@ impl VoiceState {
     /// Пока работает клавиша быстрого звонка, помощник загружен всегда. Иначе он ждёт недолго.
     pub(super) fn keep_helper_ready(&mut self) {
         let always = self.quick.ready() && !self.gemini_key.trim().is_empty();
-        if let Some(helper) = self.helper.take_if(|helper| !helper.alive() || !always && helper.idle()) {
+        if let Some(helper) = self
+            .helper
+            .take_if(|helper| !helper.alive() || !always && helper.idle())
+        {
             helper.stop();
         }
         // Помощник, который не загружается, не запускается снова и снова.
-        if always && self.helper.is_none() && self.helper_started.is_none_or(|at| at.elapsed() > RESTART) {
+        if always
+            && self.helper.is_none()
+            && self.helper_started.is_none_or(|at| at.elapsed() > RESTART)
+        {
             self.helper_started = Some(Instant::now());
             self.prepare_text_helper();
         }
@@ -246,13 +261,19 @@ impl VoiceState {
 
     pub(super) fn start_text_request(&mut self, spec: TextRequestSpec) -> Result<(), String> {
         // Память подождёт: она разберёт разговор позже вместе с этим сообщением.
-        if let Some(mut memory) = self.text_request.take_if(|request| request.target_id() == MEMORY) {
+        if let Some(mut memory) = self
+            .text_request
+            .take_if(|request| request.target_id() == MEMORY)
+        {
             memory.stop();
         }
         if self.text_request.is_some() {
             // Слова человека (hop 0) не ждут работ, которые агенты начали сами.
             let queue = &mut self.pending_text_requests;
-            let at = queue.iter().position(|waiting| spec.hop == 0 && waiting.hop > 0).unwrap_or(queue.len());
+            let at = queue
+                .iter()
+                .position(|waiting| spec.hop == 0 && waiting.hop > 0)
+                .unwrap_or(queue.len());
             queue.insert(at, spec);
             return Ok(());
         }
@@ -306,7 +327,12 @@ impl VoiceState {
     /// Вместо звонка — программа, которая возвращает переданные ей строки.
     #[cfg(test)]
     pub(crate) fn call_for_tests(&mut self) -> impl FnOnce() -> String {
-        let mut child = paths::hidden_command("findstr").arg("^").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = paths::hidden_command("findstr")
+            .arg("^")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
         self.call_input = child.stdin.take();
         let mut heard = child.stdout.take().unwrap();
         self.child = Some(child);

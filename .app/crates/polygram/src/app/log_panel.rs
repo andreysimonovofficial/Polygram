@@ -30,10 +30,18 @@ pub(super) fn render_log_panel(app: &mut PolygramApp, ui: &mut egui::Ui) {
             .resizable(false)
             .collapsible(false)
             .show(ui.ctx(), |ui| {
-                if controls::head(ui, "Журнал", "Что происходило в Polygram", None) {
+                if controls::head(ui, "Журнал", "Что происходило в Polygram", None)
+                {
                     app.log_panel_open = false;
                 }
-                egui::Frame::new().inner_margin(egui::Margin { left: 24, top: 0, right: 24, bottom: 16 }).show(ui, |ui| app.log_state.render_sidebar(ui));
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: 24,
+                        top: 0,
+                        right: 24,
+                        bottom: 16,
+                    })
+                    .show(ui, |ui| app.log_state.render_sidebar(ui));
             });
     }
     if app.log_panel_was_open && !app.log_panel_open {

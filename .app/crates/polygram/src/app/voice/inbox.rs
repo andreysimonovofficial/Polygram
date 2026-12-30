@@ -20,9 +20,17 @@ impl VoiceState {
     }
 
     pub(crate) fn has_text_request(&self, request_id: &str) -> bool {
-        self.text_request.as_ref().is_some_and(|request| request.request_id() == request_id)
-            || self.pending_text_requests.iter().any(|request| request.request_id == request_id)
-            || self.pending_events.iter().any(|event| event.event_id == request_id)
+        self.text_request
+            .as_ref()
+            .is_some_and(|request| request.request_id() == request_id)
+            || self
+                .pending_text_requests
+                .iter()
+                .any(|request| request.request_id == request_id)
+            || self
+                .pending_events
+                .iter()
+                .any(|event| event.event_id == request_id)
     }
 
     pub(crate) fn text_request_active(&self) -> bool {
@@ -50,8 +58,12 @@ impl VoiceState {
 
     /// Ответ больше не нужен: модель останавливается, а очередь идёт дальше.
     pub(crate) fn cancel_text_request(&mut self, request_id: &str) {
-        self.pending_text_requests.retain(|request| request.request_id != request_id);
-        if let Some(mut request) = self.text_request.take_if(|request| request.request_id() == request_id) {
+        self.pending_text_requests
+            .retain(|request| request.request_id != request_id);
+        if let Some(mut request) = self
+            .text_request
+            .take_if(|request| request.request_id() == request_id)
+        {
             request.stop();
         }
     }

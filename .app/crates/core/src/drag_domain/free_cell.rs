@@ -12,7 +12,10 @@ pub fn find_free_cell_in_dept_domain(
     h: i32,
     exclude_id: &str,
 ) -> Option<(i32, i32)> {
-    let dept = geometry.objects.iter().find(|o| o.id == dept_id && o.kind == NodeKind::Department)?;
+    let dept = geometry
+        .objects
+        .iter()
+        .find(|o| o.id == dept_id && o.kind == NodeKind::Department)?;
     let inner_x0 = dept.rect.x + 1;
     let inner_y0 = dept.rect.y + 2;
     let inner_x1 = dept.rect.x + dept.rect.w - 1;
@@ -23,9 +26,10 @@ pub fn find_free_cell_in_dept_domain(
     for y in inner_y0..=inner_y1.saturating_sub(h) {
         for x in inner_x0..=inner_x1.saturating_sub(w) {
             let r = Rect::new(x, y, w, h);
-            let free = geometry.objects.iter().all(|o| {
-                o.id == exclude_id || o.id == dept_id || !o.rect.overlaps(&r)
-            });
+            let free = geometry
+                .objects
+                .iter()
+                .all(|o| o.id == exclude_id || o.id == dept_id || !o.rect.overlaps(&r));
             if free {
                 return Some((x, y));
             }
@@ -43,8 +47,10 @@ pub fn target_object_at<'a>(
 ) -> Option<&'a ObjectGeom> {
     geometry.objects.iter().find(|o| {
         o.id != exclude_id
-            && o.rect.x <= cx && cx < o.rect.x + o.rect.w
-            && o.rect.y <= cy && cy < o.rect.y + o.rect.h
+            && o.rect.x <= cx
+            && cx < o.rect.x + o.rect.w
+            && o.rect.y <= cy
+            && cy < o.rect.y + o.rect.h
     })
 }
 
