@@ -19,27 +19,29 @@
 - `create_image(prompt,input_path,name)` — создать или изменить изображение; инструмент ждёт готовый файл.
 - `control_execution(object_id,action)` — start/pause/resume.
 - `configure_model(capability,provider,model,base_url?)` — text/image/video/voice, gemini/litellm только по указанию.
-- `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (me — пользователь, agent — агент, human — другой человек, department — Отдел сам выполняет свой Процесс), собственную модель и приём звонков; пустая модель возвращает наследование.
+- `configure_node(object_id,entity?,model?,accepts_calls?)` — назначить исполнителя (claude — агент Claude, agent — быстрый агент для разговора, me — пользователь, human — другой человек, department — Отдел сам выполняет свой Процесс), собственную модель и приём звонков; пустая модель возвращает наследование.
 - `configure_node_models(department_model?,process_model?)` — модели по умолчанию для Отделов и Процессов.
 - `mark_result(object_id,values?)` — отметить последний проверенный ответ Процесса результатом со значениями показателей.
 - `ask_agent(task)` — отдать сложное дело: [[Помощник Поли.md]]. Есть только у Поли.
+- `call_node(object_id,question)` — после согласия человека соединить его голосом с Отделом или Процессом. Есть только у Поли.
 - `send_message(target_id,text,event_id?)` — поручить дело Отделу или Процессу. Поли пишет любому узлу, агент узла — разрешённым соседям; ответ возвращается сам.
 - `get_workspace` — обзор живой карты, а с `object_id` или `query` — подробно нужное ([[Санитизированное состояние MCP.md]]).
 - `get_execution_status(object_id?)` — состояния, ошибки, файлы и подтверждение.
 - `get_tour(object_id?,direction?,entry_id?,depth?)` — начать экскурсию по явной просьбе: подсвечивает первый объект и возвращает его текст.
 - `next_tour_step` — следующий объект экскурсии: ждёт конца речи, переносит подсветку, возвращает текст.
 - `get_tour_details` — подробности о текущем объекте без сдвига маршрута.
-- `create_object(name,kind,icon,description,parent_id?,at?,entity?)` — #Отдел/#Процесс с ID приложения; #Иконка и описание обязательны.
+- `create_object(name,kind,icon,description,parent_id?,at?,entity?)` — #Отдел/#Процесс с ID приложения; #Иконка и описание обязательны. Исполнитель не назван — работает агент, а Процесс внутри его Отдела выполняет Отдел.
 - `rename_object(object_id,name)`.
 - `move_object(object_id,parent_id?,at?)` — null означает корень.
+- `arrange_objects` — расставить несколько объектов одним действием, без наложений.
 - `set_object_icon(object_id,icon)`.
 - `set_description(object_id,description,entry_id?,direction?)` — для записи обязательны адрес и направление.
 - `focus_object(object_id,direction?,entry_id?)` — объект, #Контейнер или #Показатель.
 - `delete_objects(object_ids)` — с подтверждением и потомками.
 - `add_metric(object_id,name,description,direction?,kind?,unit?)` — человекочитаемое имя, обязательное описание и все MetricKind.
-- `update_metric(object_id,entry_id,name?,unit?,value?,required?,fact?,max?,clear?)` — ID и непереданные поля сохраняются, очистка только через `clear`.
+- `update_metric(object_id,entry_id,name?,unit?,kind?,value?,required?,fact?,max?,formula?,clear?)` — ID и непереданные поля сохраняются, `kind` меняет тип, `formula` работает и в Запросе, очистка только через `clear`.
 - `delete_metric(object_id,entry_id)` — с подтверждением.
-- `connect_metrics(from_object/from_entry,to_object/to_entry)` — одинаковый ID, полная передача.
+- `connect_metrics(from_object/from_entry,to_object/to_entry)` — названия могут отличаться, тип и единица совпадают; дальше это одно число.
 - `disconnect_metrics(...)` — только #Связь.
 - `list_sources` — подключения API, внешние поля и привязки без секретов.
 - `get_source(source_id)`.

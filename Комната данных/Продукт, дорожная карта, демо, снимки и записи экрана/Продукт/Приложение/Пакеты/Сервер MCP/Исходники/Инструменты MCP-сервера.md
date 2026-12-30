@@ -40,7 +40,7 @@
 - результат mark_result — отметить ответ Процесса результатом со значениями показателей;
 - request_secret — просьба к человеку ввести ключ в защищённое поле Polygram; агент получает только ссылку;
 - работа control_execution, get_execution_status, create_image, configure_model;
-- объекты create_object, rename_object, move_object, set_object_icon, set_description, focus_object, delete_objects;
+- объекты create_object, configure_node (исполнитель, доступ, плагины и модель; Отдел даёт прямым детям не больше прав, чем есть у него), rename_object, move_object, arrange_objects, set_object_icon, set_description, focus_object, delete_objects;
 - метрики add_metric, update_metric, delete_metric, connect_metrics, disconnect_metrics;
 - подключения API (в описаниях для агента слово «источник» заменено на «подключение API», имена инструментов прежние) add_source, update_source, refresh_source, bind_source_metric, delete_source.
 

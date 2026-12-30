@@ -59,7 +59,8 @@
 - output transcription накапливается, передаётся `audio.set_assistant_text`, state speaking;
 - interrupted сохраняет turn, очищает playback и оба open, возвращает listening;
 - turn_complete сохраняет turn и также закрывает границы;
-- каждый function call выполняется GeminiToolExecutor, результат возвращается `FunctionResponse(id,name,response)` через `send_tool_response`; по ответу обновляются признаки `creation_completed` и `tool_failed`.
+- function call отдаётся задаче `_run_calls`: действия выполняются по порядку, а Поли в это время слышит и говорит. Результат возвращается `FunctionResponse(id,name,response)` через `send_tool_response`; по ответу обновляются признаки `creation_completed` и `tool_failed`;
+- tool_call_cancellation отменяет ещё не начатые действия. Уже сделанное изменение запоминается на минуту (`unreported`): повтор той же просьбы возвращает готовый ответ, а не создаёт второй объект.
 
 # Диагностика
 
