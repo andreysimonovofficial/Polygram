@@ -429,7 +429,8 @@ impl Host {
         if full || in_use(&start) {
             return Ok(json!({ "busy": true }));
         }
-        let run = Run::start(request, &start, key?.as_deref())?;
+        let key = if request.codex { None } else { key? };
+        let run = Run::start(request, &start, key.as_deref())?;
         if self.jobs.len() >= MAX_KEPT {
             if let Some(index) = self.jobs.iter().position(|job| job.finished.is_some()) {
                 self.jobs.remove(index);
@@ -455,7 +456,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         folder => {
             return Err(format!(
                 "Папки «{folder}» на сервере нет. Измените её в настройках чата."
-            ))
+            ));
         }
     };
     let access: ClaudeAccess = serde_json::from_value(command["access"].clone())
@@ -484,7 +485,7 @@ fn checked(id: &str, command: &JsonValue, on_map: bool) -> Result<Request, Strin
         again: false,
         event_id: String::new(),
         prompt: text("prompt"),
-        codex: false,
+        codex: command["codex"] == true,
         system,
         folder,
         from_user: command["from_user"] == true,
@@ -534,4 +535,31 @@ fn checked_start(start: &JsonValue, request: &Request) -> Result<Start, String> 
         }),
         _ => return Err("Неизвестное начало работы.".to_owned()),
     })
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::checked;
+    use serde_json::json;
+
+    #[test]
+    fn remote_start_preserves_codex_executor() {
+        let folder =
+            std::env::temp_dir().join(format!("polygram-codex-server-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let request = checked(
+            "remote-codex",
+            &json!({
+                "folder": folder,
+                "access": "read",
+                "codex": true,
+                "prompt": "Inspect the project",
+            }),
+            false,
+        )
+        .unwrap();
+        assert!(request.codex);
+        assert_eq!(request.folder, folder.to_string_lossy());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

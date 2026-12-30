@@ -43,7 +43,8 @@ impl PolygramApp {
                     .sidebar
                     .session(&target.id, chat_session)
                     .is_some_and(|session| session.outside);
-        let server = link.executor == Executor::Claude && self.claude.links.work_server().is_some();
+        // Исполнитель и его учётная запись живут на выбранном серверном устройстве.
+        let server = self.claude.links.work_server().is_some();
         let folder = if server {
             self.node_folder(&target.id, true)
         } else {

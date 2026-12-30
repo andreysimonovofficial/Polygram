@@ -320,6 +320,27 @@ fn a_task_waits_for_the_sleeping_server_or_runs_here_by_choice() {
 }
 
 #[test]
+fn codex_runs_on_the_selected_server() {
+    let (mut app, directory) = app_with_claude("codex_server_chat", ClaudeAccess::Edit);
+    let mut config = app.sidebar.node_config("205");
+    config.claude.executor = super::Executor::Codex;
+    config
+        .claude
+        .server_folder
+        .clone_from(&config.claude.folder);
+    app.sidebar.set_node_config("205", config.clone());
+    app.claude.sleeping_server_for_tests();
+
+    let request = say(&mut app, "Проверь проект");
+    assert!(request.codex);
+    assert!(request.server);
+    assert_eq!(request.folder, config.claude.server_folder);
+
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn a_person_does_not_wait_for_work_the_agents_started_themselves() {
     let (mut app, directory) = app_with_claude("claude_places", ClaudeAccess::Edit);
     let work = |session: &str| Request {

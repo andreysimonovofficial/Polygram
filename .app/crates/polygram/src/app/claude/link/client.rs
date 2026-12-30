@@ -214,6 +214,7 @@ impl Remote {
             };
             let command = json!({
                 "op": "start", "boot": info["boot"], "run": run, "prompt": prompt, "system": request.system,
+                "codex": request.codex,
                 "folder": request.folder, "access": request.access, "start": start,
                 "map": if request.map { self.shared_map.as_str() } else { "" }, "node": request.target_id, "hop": request.hop,
                 "autopilot": request.autopilot, "allowed": request.allowed, "connections": request.connections, "skills_off": request.skills_off, "decision": request.decision,
