@@ -810,3 +810,79 @@ fn a_department_hires_with_no_more_rights_than_its_own() {
     drop(app);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Цепочка из эфира целиком, теми же командами, что у Поли: Финансы → Продукт → Лиды → Продажи.
+#[test]
+fn poly_builds_finance_product_leads_and_sales() {
+    let (mut app, directory) = test_app("mcp_chain");
+    let node = |app: &mut PolygramApp, id: &str, kind: &str, parent: Option<&str>| {
+        call(app, "create_object", json!({ "id": id, "name": id, "kind": kind, "parent_id": parent, "icon": "folder", "description": id }));
+    };
+    let metric = |app: &mut PolygramApp, node: &str, id: &str, direction: &str, kind: &str, unit: &str| {
+        call(app, "add_metric", json!({ "object_id": node, "id": id, "name": id, "direction": direction, "kind": kind, "unit": unit, "description": id }));
+    };
+    let set = |app: &mut PolygramApp, node: &str, id: &str, fields: JsonValue| {
+        let mut params = json!({ "object_id": node, "entry_id": id });
+        params.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        commands::execute(app, "update_metric", params)
+    };
+    let link = |app: &mut PolygramApp, from: (&str, &str), to: (&str, &str)| {
+        call(app, "connect_metrics", json!({ "from_object": from.0, "from_entry": from.1, "to_object": to.0, "to_entry": to.1 }));
+    };
+    for (department, processes) in [("Финансы", vec!["Карта", "Курсы", "Бюджет"]), ("Продукт", vec!["Релиз"]), ("Рост", vec!["Лиды", "Продажи"])] {
+        node(&mut app, department, "department", None);
+        processes.into_iter().for_each(|process| node(&mut app, process, "process", Some(department)));
+    }
+    metric(&mut app, "Карта", "Баланс карты", "result", "number", "$");
+    metric(&mut app, "Курсы", "Курс доллара", "result", "number", "₴");
+    metric(&mut app, "Бюджет", "Деньги", "request", "number", "₴");
+    metric(&mut app, "Бюджет", "На продукт", "result", "number", "₴");
+    metric(&mut app, "Релиз", "На продукт", "request", "number", "₴");
+    metric(&mut app, "Релиз", "Версия", "result", "text", "");
+    metric(&mut app, "Лиды", "Версия", "request", "text", "");
+    metric(&mut app, "Лиды", "Заявки", "result", "number", "заявок");
+    metric(&mut app, "Продажи", "Заявки", "request", "number", "заявок");
+    metric(&mut app, "Продажи", "Сделки", "result", "number", "сделок");
+    link(&mut app, ("Бюджет", "На продукт"), ("Релиз", "На продукт"));
+    link(&mut app, ("Релиз", "Версия"), ("Лиды", "Версия"));
+    link(&mut app, ("Лиды", "Заявки"), ("Продажи", "Заявки"));
+    set(&mut app, "Бюджет", "Деньги", json!({ "formula": "Баланс карты (Карта) * Курс доллара (Курсы)" })).unwrap();
+    for (node, id, value) in [("Карта", "Баланс карты", json!(1000)), ("Курсы", "Курс доллара", json!(42)), ("Бюджет", "На продукт", json!(20000)), ("Релиз", "Версия", json!("0.1.18")), ("Лиды", "Заявки", json!(40)), ("Продажи", "Сделки", json!(2))] {
+        set(&mut app, node, id, json!({ "value": value })).unwrap_or_else(|error| panic!("{id}: {error}"));
+    }
+    let value = |app: &PolygramApp, node: &str, id: &str| {
+        let object = app.canvas.objects.iter().find(|object| object.id == node).unwrap();
+        object.requests.iter().find(|entry| entry.name == id).unwrap().value.clone()
+    };
+    let number = |value: f64| polygram_core::MetricValue::Number(value);
+    assert_eq!(value(&app, "Бюджет", "Деньги"), number(42_000.0), "формула в Запросе");
+    assert_eq!(value(&app, "Релиз", "На продукт"), number(20_000.0));
+    assert_eq!(value(&app, "Лиды", "Версия"), polygram_core::MetricValue::Text("0.1.18".to_owned()));
+    assert_eq!(value(&app, "Продажи", "Заявки"), number(40.0));
+    let map = call(&mut app, "get_workspace", json!({}));
+    assert_eq!(map["edges"].as_array().map(Vec::len), Some(3));
+    for object in map["objects"].as_array().unwrap() {
+        assert_ne!(object["entity"], "me", "никакой узел не ждёт человека: {}", object["name"]);
+    }
+    let places: Vec<_> = app.canvas.objects.iter().filter(|object| object.kind == polygram_core::NodeKind::Process).map(|object| object.rect).collect();
+    for (index, one) in places.iter().enumerate() {
+        for other in &places[index + 1..] {
+            assert!(one.x + one.w <= other.x || other.x + other.w <= one.x || one.y + one.h <= other.y || other.y + other.h <= one.y, "процессы не лежат друг на друге");
+        }
+    }
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Узел с карты убирают, а подключение остаётся: его ключ и числа нужны другим.
+#[test]
+fn deleting_a_node_keeps_the_connection() {
+    let (mut app, directory) = test_app("mcp_delete_keeps_source");
+    call(&mut app, "create_object", json!({ "id": "card", "name": "Карта", "kind": "process", "icon": "wallet", "description": "Карта" }));
+    call(&mut app, "add_source", json!({ "name": "Monobank", "url": "http://127.0.0.1:9/personal" }));
+    app.apply_cmd(polygram_core::Command::RemoveObject { object: "card".to_owned() });
+    assert!(app.canvas.objects.is_empty());
+    assert_eq!(call(&mut app, "list_sources", json!({}))["sources"].as_array().map(Vec::len), Some(1));
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}

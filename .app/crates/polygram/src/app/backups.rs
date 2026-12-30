@@ -124,7 +124,7 @@ impl BackupEntry {
 }
 
 /// Папка версионных копий одного рабочего файла.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct BackupStore {
     dir: PathBuf,
     last_save_backup: Option<Instant>,

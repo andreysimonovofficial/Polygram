@@ -57,11 +57,33 @@ impl Notes {
 
     /// Копирует выбранный файл к карте и ставит ссылку на него в конец заметки.
     pub fn attach(&mut self, id: &str, path: &Path) -> Result<(), String> {
-        let fail = |error: std::io::Error| format!("Файл не добавлен: {error}");
-        std::fs::create_dir_all(&self.files).map_err(fail)?;
         let part = |part: Option<&std::ffi::OsStr>| clean_title(&part.unwrap_or_default().to_string_lossy());
         let (stem, extension) = (part(path.file_stem()), path.extension().map(|text| format!(".{}", text.to_string_lossy())).unwrap_or_default());
         let stem = if self.shared { format!("{stem} {}", chrono::Local::now().format("%Y-%m-%d %H%M%S")) } else { stem };
+        let name = self.store_file(&stem, &extension, |target| std::fs::copy(path, target).map(|_| ()))?;
+        if let Some(note) = self.get(id) {
+            let text = format!("{}\n\n![[{name}]]\n", note.text.trim_end());
+            self.write(id, text.trim_start().to_owned());
+        }
+        Ok(())
+    }
+
+    /// Снимок из буфера обмена становится вложением. Возвращает строку, которая показывает его в заметке.
+    pub(in crate::app::sidebar) fn paste_image(&mut self, picture: &egui::ColorImage) -> Result<String, String> {
+        let [width, height] = picture.size.map(|side| u32::try_from(side).unwrap_or(0));
+        let pixels: Vec<u8> = picture.pixels.iter().flat_map(egui::Color32::to_srgba_unmultiplied).collect();
+        let picture = image::RgbaImage::from_raw(width, height, pixels).ok_or("Снимок в буфере обмена повреждён.")?;
+        let stem = format!("Снимок {}", chrono::Local::now().format("%Y-%m-%d %H%M%S"));
+        let name = self.store_file(&stem, ".png", |target| {
+            picture.save_with_format(target, image::ImageFormat::Png).map_err(std::io::Error::other)
+        })?;
+        Ok(format!("![[{name}]]"))
+    }
+
+    /// Кладёт файл в папку вложений под свободным именем.
+    fn store_file(&mut self, stem: &str, extension: &str, put: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<String, String> {
+        let fail = |error: std::io::Error| format!("Файл не добавлен: {error}");
+        std::fs::create_dir_all(&self.files).map_err(fail)?;
         let mut name = format!("{stem}{extension}");
         for number in 2.. {
             if !self.files.join(&name).exists() {
@@ -69,13 +91,9 @@ impl Notes {
             }
             name = format!("{stem} {number}{extension}");
         }
-        std::fs::copy(path, self.files.join(&name)).map_err(fail)?;
+        put(&self.files.join(&name)).map_err(fail)?;
         self.disk.attachments_changed();
-        if let Some(note) = self.get(id) {
-            let text = format!("{}\n\n![[{name}]]\n", note.text.trim_end());
-            self.write(id, text.trim_start().to_owned());
-        }
-        Ok(())
+        Ok(name)
     }
 
     /// Добавляет загруженные заметки. Уже загруженные раньше не трогает: их могли изменить здесь.

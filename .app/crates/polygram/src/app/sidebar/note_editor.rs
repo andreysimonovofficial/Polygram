@@ -131,6 +131,28 @@ fn focus_later(ctx: &egui::Context, id: Id) {
     ctx.request_repaint();
 }
 
+/// Картинка, вставленная через Ctrl+V. Событие забирается: повторный проход кадра её не удвоит.
+pub(super) fn pasted_image(ctx: &egui::Context, id: Id) -> Option<Arc<egui::ColorImage>> {
+    if !ctx.memory(|memory| memory.has_focus(id)) {
+        return None;
+    }
+    ctx.input_mut(|input| {
+        let at = input.events.iter().position(|event| matches!(event, Event::PasteImage(_)))?;
+        let Event::PasteImage(picture) = input.events.remove(at) else { return None };
+        Some(picture)
+    })
+}
+
+/// Ставит отдельную строку вместо выделения; курсор остаётся на следующей.
+pub(super) fn insert_line(ctx: &egui::Context, id: Id, text: &mut String, line: &str) {
+    let range = selection(ctx, id, text).unwrap_or(text.len()..text.len());
+    let before = if range.start == 0 || text[..range.start].ends_with('\n') { "" } else { "\n" };
+    let after = if text[range.end..].starts_with('\n') { "" } else { "\n" };
+    text.replace_range(range.clone(), &format!("{before}{line}{after}"));
+    let at = range.start + before.len() + line.len() + 1;
+    select(ctx, id, text, &(at..at));
+}
+
 /// Кнопка «Отметить»: ставит «@» у курсора, и список открывается сам.
 pub(super) fn begin_mention(ctx: &egui::Context, id: Id, text: &mut String) {
     let at = selection(ctx, id, text).map_or(text.len(), |range| range.end);

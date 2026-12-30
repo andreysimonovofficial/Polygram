@@ -254,7 +254,9 @@ impl PolygramApp {
             && self.drag.metric_source.is_none()
             && self.dialogs.metric.is_none()
         {
-            if let Some(pos) = canvas_response.interact_pointer_pos() {
+            // Быстрая мышь к началу перетаскивания уже ушла со строки: важно, где её нажали.
+            let pressed = ui.input(|input| input.pointer.press_origin());
+            if let Some(pos) = pressed.or(canvas_response.interact_pointer_pos()) {
                 // Не начинаем драг, если клик на кнопке "+ Добавить показатель":
                 let on_add_metric = self.canvas.add_metric_hotspots.iter()
                     .any(|(_, _, rect)| rect.contains(pos));
@@ -432,6 +434,47 @@ mod tests {
         let saved = app.engine.geometry();
         let saved = saved.objects.iter().find(|object| object.id == "226").unwrap();
         assert_eq!((saved.rect.x, saved.rect.y), dropped);
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Связь мышью: строку Результата бросают на соседний Процесс, и число идёт дальше.
+    #[test]
+    fn a_result_dropped_on_a_process_becomes_its_request_and_carries_the_number() {
+        let (mut app, directory) = test_app("drag_metric");
+        let context = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&context);
+        let mut time = 0.0;
+        for _ in 0..3 {
+            frame(&context, &mut app, &mut time, vec![]);
+        }
+        let (zero, one) = (app.canvas.cell_to_screen(0, 0), app.canvas.cell_to_screen(1, 1));
+        let cell = |x: f32, y: f32| [((x - zero.x) / (one.x - zero.x)) as i32, ((y - zero.y) / (one.y - zero.y)) as i32];
+        for (id, name, at) in [("leads", "Лиды", cell(520.0, 260.0)), ("sales", "Продажи", cell(1080.0, 260.0))] {
+            crate::app::mcp::commands::execute(&mut app, "create_object", serde_json::json!({ "id": id, "name": name, "kind": "process", "at": at, "icon": "play", "description": name })).unwrap();
+        }
+        crate::app::mcp::commands::execute(&mut app, "add_metric", serde_json::json!({ "object_id": "leads", "id": "count", "name": "Заявки", "direction": "result", "unit": "заявок", "description": "Заявки" })).unwrap();
+        (app.camera_navigation, app.sidebar.pinned) = (Default::default(), false);
+        for _ in 0..3 {
+            frame(&context, &mut app, &mut time, vec![]);
+        }
+        let row = app.canvas.drag_metric_hotspots.iter().find(|(id, ..)| id == "leads").expect("строка на экране").3.center();
+        let target = app.canvas.objects.iter().find(|object| object.id == "sales").unwrap().rect;
+        let target = app.canvas.cell_to_screen(target.x, target.y) + vec2(40.0, 40.0);
+        let click = |pos: Pos2, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&context, &mut app, &mut time, vec![Event::PointerMoved(row)]);
+        frame(&context, &mut app, &mut time, vec![click(row, true)]);
+        for step in 1..=8 {
+            frame(&context, &mut app, &mut time, vec![Event::PointerMoved(row + (target - row) * (step as f32 / 8.0))]);
+        }
+        frame(&context, &mut app, &mut time, vec![click(target, false)]);
+        frame(&context, &mut app, &mut time, vec![]);
+        let map = crate::app::mcp::commands::execute(&mut app, "get_workspace", serde_json::json!({})).unwrap();
+        assert_eq!(map["edges"].as_array().map(Vec::len), Some(1), "{map}");
+        crate::app::mcp::commands::execute(&mut app, "update_metric", serde_json::json!({ "object_id": "leads", "entry_id": "count", "value": 40 })).unwrap();
+        let sales = app.canvas.objects.iter().find(|object| object.id == "sales").unwrap();
+        assert_eq!(sales.requests.len(), 1);
+        assert_eq!(sales.requests[0].value, polygram_core::MetricValue::Number(40.0), "число дошло");
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }

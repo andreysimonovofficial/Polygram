@@ -200,6 +200,14 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
     }
     let mut text = now.to_owned();
     let ctx = ui.ctx().clone();
+    let mut pasted = false;
+    if let Some(picture) = note_editor::pasted_image(&ctx, field) {
+        match notes.paste_image(&picture) {
+            Ok(line) => note_editor::insert_line(&ctx, field, &mut text, &line),
+            Err(error) => notes.notice = error,
+        }
+        pasted = text != now;
+    }
     let catalog = state.catalog.clone();
     let mut missing = Vec::new();
     let mut picture = |name: &str| {
@@ -220,7 +228,7 @@ pub(super) fn text_field(ui: &mut Ui, state: &mut SidebarState, notes: &mut Note
     if let Some(mark) = output.mention {
         notes.asked = Some(Asked::Mark(mark));
     }
-    output.changed.then_some(text)
+    (output.changed || pasted).then_some(text)
 }
 
 /// Открытая заметка. `back` — подпись кнопки возврата к списку, когда он не виден рядом.
@@ -315,4 +323,44 @@ pub(super) fn part(ui: &mut Ui, rect: Rect, contents: impl FnOnce(&mut Ui)) {
         ui.set_width(rect.width());
         contents(ui);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Снимок по Ctrl+V встаёт у курсора, лежит файлом рядом с картой и не удваивается следующим кадром.
+    #[test]
+    fn a_screenshot_is_pasted_where_the_cursor_is() {
+        let root = std::env::temp_dir().join(crate::app::id::unique_id("note_paste"));
+        let mut notes = Notes::default();
+        notes.files.clone_from(&root);
+        let mut state = SidebarState::default();
+        let ctx = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&ctx);
+        let mut text = "Идея".to_owned();
+        let mut frame = |text: &mut String, focus: bool, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(900.0, 700.0))), events, ..Default::default() };
+            let mut drawn = ctx.run_ui(input, |ui| {
+                if let Some(new) = text_field(ui, &mut state, &mut notes, "note", text, focus, "") {
+                    *text = new;
+                }
+            });
+            drawn.textures_delta.clear();
+        };
+        let picture = std::sync::Arc::new(egui::ColorImage::filled([4, 3], egui::Color32::RED));
+        frame(&mut text, false, vec![egui::Event::PasteImage(std::sync::Arc::clone(&picture))]);
+        assert_eq!(text, "Идея", "курсора в заметке нет");
+        for _ in 0..2 {
+            frame(&mut text, true, Vec::new());
+        }
+        frame(&mut text, false, Vec::new());
+        frame(&mut text, false, vec![egui::Event::PasteImage(picture)]);
+        frame(&mut text, false, vec![egui::Event::Text("дальше".to_owned())]);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.len() == 3 && lines[0] == "Идея" && lines[1].starts_with("![[Снимок ") && lines[2] == "дальше", "{text}");
+        let name = lines[1].trim_start_matches("![[").trim_end_matches("]]");
+        assert_eq!(image::image_dimensions(root.join(name)).unwrap(), (4, 3));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

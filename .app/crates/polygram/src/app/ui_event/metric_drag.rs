@@ -95,12 +95,6 @@ impl PolygramApp {
                 ((cur.x / zoom - offset.x) / cell_size).round() as i32,
                 ((cur.y / zoom - offset.y) / cell_size).round() as i32,
             );
-            let under_any = self.canvas.objects.iter().any(|o| {
-                o.rect.x <= cur_cell.0
-                    && cur_cell.0 < o.rect.x + o.rect.w
-                    && o.rect.y <= cur_cell.1
-                    && cur_cell.1 < o.rect.y + o.rect.h
-            });
 
             // Реордер строки внутри того же контейнера (ЗАПРОС/РЕЗУЛЬТАТ одного объекта).
             let hovered_same = self.canvas.drag_metric_hotspots.iter()
@@ -138,30 +132,23 @@ impl PolygramApp {
                 Direction::Result => ContainerDirection::Result,
             };
             let geometry = self.engine.geometry();
-            let (target_geom, over_dept) =
-                if let Some(dst_id) = self.canvas.object_at_any(cur, &published.dynamic) {
-                    let obj = self.canvas.objects.iter().find(|o| o.id == dst_id);
-                    match obj.map(|o| o.kind) {
-                        Some(polygram_core::types::NodeKind::Department) => {
-                            (None, Some(dst_id))
-                        }
-                        _ => (obj.cloned(), None),
-                    }
-                } else if under_any {
-                    self.canvas.objects
-                        .iter()
-                        .find(|o| {
-                            o.id != src_id
-                                && o.rect.x <= cur_cell.0
-                                && cur_cell.0 < o.rect.x + o.rect.w
-                                && o.rect.y <= cur_cell.1
-                                && cur_cell.1 < o.rect.y + o.rect.h
-                        })
-                        .map(|o| (Some(o.clone()), None))
-                        .unwrap_or((None, None))
-                } else {
-                    (None, None)
-                };
+            let hit = match self.canvas.object_at_any(cur, &published.dynamic) {
+                Some(id) => self.canvas.objects.iter().find(|object| object.id == id),
+                // Мимо карточки, но в её клетках: ближе всего самый маленький объект, а не Отдел вокруг него.
+                None => self
+                    .canvas
+                    .objects
+                    .iter()
+                    .filter(|object| {
+                        let rect = &object.rect;
+                        object.id != src_id && (rect.x..rect.x + rect.w).contains(&cur_cell.0) && (rect.y..rect.y + rect.h).contains(&cur_cell.1)
+                    })
+                    .min_by_key(|object| object.rect.w * object.rect.h),
+            };
+            let (target_geom, over_dept) = match hit {
+                Some(object) if object.kind == NodeKind::Department => (None, Some(object.id.clone())),
+                hit => (hit.cloned(), None),
+            };
 
             // Не соединять объект с самим собой.
             let is_self = target_geom.as_ref().map_or(false, |t| t.id == src_id);
