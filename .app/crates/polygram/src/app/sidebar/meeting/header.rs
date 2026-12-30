@@ -6,6 +6,8 @@ pub(super) fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pre
     let top = Frame::new().inner_margin(Margin { left: 16, top: 14, right: 16, bottom: 12 }).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
         let buttons = view.call.is_none();
+        // В звонке с одним собеседником выбирать участников незачем.
+        let group = !view.meeting.is_direct();
         let members = format!("Участники: {}", view.meeting.members.len());
         let wide = ui.available_width() > WIDE;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
@@ -27,7 +29,7 @@ pub(super) fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pre
             right -= 32.0;
             pressed.archive = header_button(ui, egui::pos2(right, rect.top()), archive.0, archive.1, false).1;
         }
-        if buttons && wide {
+        if buttons && group && wide {
             let area = Rect::from_min_max(egui::pos2(right - 180.0, rect.top()), egui::pos2(right - 8.0, rect.bottom()));
             let mut row = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
             pressed.members = controls::button(&mut row, Some(Lucide::UserPlus), &members).clicked();
@@ -40,7 +42,7 @@ pub(super) fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pre
         if !buttons {
             return;
         }
-        if !wide {
+        if !wide && group {
             pressed.members = controls::button(ui, Some(Lucide::UserPlus), &members).clicked();
         }
         if state.confirm_meeting_delete.as_ref() == Some(&view.meeting.id) {
@@ -51,6 +53,9 @@ pub(super) fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pre
                     state.confirm_meeting_delete = None;
                 }
             });
+        }
+        if !group {
+            return;
         }
         let (speaker, next) = (view.speaker(), view.next());
         ui.horizontal_wrapped(|ui| {
