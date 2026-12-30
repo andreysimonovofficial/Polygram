@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from bridge import PolygramBridge
-from gemini_live import SYSTEM_INSTRUCTION, poly_instruction, safe_error
+from gemini_live import safe_error
+from poly_rules import SYSTEM_INSTRUCTION, poly_instruction
 from gemini_tools import GeminiToolExecutor, declarations, has_tool_error, is_successful_creation
 from status import VoiceStatus, write_json_atomic
 import attached
