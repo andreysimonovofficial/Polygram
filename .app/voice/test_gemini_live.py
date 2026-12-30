@@ -40,6 +40,9 @@ class FakeAudio:
     def play(self, data):
         self.played.append(data)
 
+    def person_heard(self):
+        pass
+
     def clear_playback(self):
         self.cleared += 1
 
@@ -98,6 +101,7 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         await self.live.handle_response(self.session, self.audio, response)
+        await self.live.calls
 
         self.assertEqual(self.live.resumption_handle, "resume-1")
         self.assertEqual(self.audio.played, [b"pcm"])
@@ -107,6 +111,35 @@ class GeminiLiveEventTests(unittest.IsolatedAsyncioTestCase):
         tool_response = self.session.tool_responses[0]
         self.assertEqual(tool_response.id, "call-1")
         self.assertTrue(tool_response.response["result"]["saved"])
+
+    async def test_poly_hears_while_an_action_runs_and_never_repeats_it(self):
+        done, gate = [], asyncio.Event()
+
+        async def slow(name, args):
+            await gate.wait()
+            done.append(args["name"])
+            return {"result": {"saved": True}}
+
+        def asked(id, name):
+            call = SimpleNamespace(id=id, name="create_object", args={"name": name})
+            return SimpleNamespace(tool_call=SimpleNamespace(function_calls=[call]))
+
+        self.live.tools.execute = slow
+        await self.live.handle_response(self.session, self.audio, asked("1", "Отдел"))
+        await self.live.handle_response(self.session, self.audio, asked("2", "Процесс"))
+        words = SimpleNamespace(input_transcription=SimpleNamespace(text="И ещё одно дело"))
+        await self.live.handle_response(self.session, self.audio, SimpleNamespace(server_content=words))
+        self.assertEqual((self.status.last_heard, done), ("И ещё одно дело", []))
+        await asyncio.sleep(0)
+        await self.live.handle_response(self.session, self.audio, SimpleNamespace(tool_call_cancellation=SimpleNamespace(ids=["1"])))
+        gate.set()
+        await self.live.calls
+        self.assertEqual(done, ["Отдел", "Процесс"], "по порядку")
+        self.assertEqual([answer.id for answer in self.session.tool_responses], ["2"])
+        await self.live.handle_response(self.session, self.audio, asked("3", "Отдел"))
+        await self.live.calls
+        self.assertEqual(done, ["Отдел", "Процесс"], "сделанное не повторяется")
+        self.assertEqual(self.session.tool_responses[-1].id, "3")
 
     async def test_last_token_count_of_a_turn_goes_with_the_turn(self):
         self.live.input_text = "Привет"

@@ -33,7 +33,7 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
         for heard in ("отдел", "маркетинг", "внутри два", "реклама отдел", "ага"):
             self.assertNotEqual(speech_decision(heard, spoken), BARGE_IN, heard)
         self.assertEqual(speech_decision("", spoken), WAIT)
-        for heard, decision in (("стоп", STOP), ("подробнее", STOP), ("расскажи про продажи", BARGE_IN)):
+        for heard, decision in (("стоп", STOP), ("подробнее", STOP), ("расскажи про продажи", BARGE_IN), ("создай ещё процесс продажи книг", STOP)):
             self.assertEqual(speech_decision(heard, spoken), decision, heard)
 
     def test_speakers_do_not_interrupt_but_a_louder_person_does(self):
@@ -98,6 +98,39 @@ class EchoTests(unittest.IsolatedAsyncioTestCase):
         gate.close()
         worker.join(2)
         self.assertFalse(worker.is_alive())
+
+    async def test_answer_goes_on_when_nobody_spoke(self):
+        for spoken in (False, True):
+            audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([STOP, WAIT]))
+            audio.play(b"first1")
+            audio.set_assistant_text("Поли слушает вас")
+            audio._route_input(b"echo")
+            audio.play(b"second")
+            self.assertFalse(audio.playback_active, "замолчала сразу")
+            if spoken:
+                audio.person_heard()
+            audio.held_until = 0.0
+            audio._route_input(b"quiet")
+            self.assertEqual(audio.playback_active, not spoken)
+            self.assertEqual(audio.quality["resumed"], int(not spoken))
+            if not spoken:
+                output = bytearray(12)
+                audio._output_callback(output, 6, None, None)
+                self.assertEqual(bytes(output), b"first1second", "ни слова не пропало")
+            audio.close()
+
+    async def test_new_answer_replaces_the_held_one(self):
+        audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([STOP]))
+        audio.play(b"old answer")
+        audio.set_assistant_text("Поли слушает вас")
+        audio.end_turn()
+        audio._route_input(b"user")
+        audio.discard_until = 0.0
+        audio.play(b"new1")
+        output = bytearray(4)
+        audio._output_callback(output, 2, None, None)
+        self.assertEqual(bytes(output), b"new1")
+        audio.close()
 
     async def test_rest_of_interrupted_answer_is_not_played(self):
         audio = LiveAudio(FakeStatus(), echo_gate=ScriptedGate([BARGE_IN]))

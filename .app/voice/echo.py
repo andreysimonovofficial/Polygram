@@ -13,8 +13,10 @@ from pathlib import Path
 WAIT = "wait"
 SUPPRESS = "suppress"
 BARGE_IN = "barge_in"
-# Прямая просьба остановиться: ей верят и тогда, когда громкость эха ещё неизвестна.
+# Прямая просьба остановиться или длинная чужая фраза: им верят без сравнения громкости.
 STOP = "stop"
+# Столько незнакомых слов подряд — это человек, как бы тихо он ни говорил.
+SURE_WORDS = 4
 # Одного такого слова хватает, чтобы остановить речь Поли.
 STOP_WORDS = {"стоп", "хватит", "подожди", "погоди", "остановись", "тихо", "дальше", "подробнее"}
 
@@ -60,7 +62,7 @@ def speech_decision(text, assistant_text):
     new = [word for word in words if not _was_said(word, assistant_words)]
     if not new:
         return SUPPRESS
-    if STOP_WORDS.intersection(new):
+    if STOP_WORDS.intersection(new) or len(new) >= SURE_WORDS and len(new) * 4 >= len(words) * 3:
         return STOP
     if len(new) >= 2 and len(new) * 2 >= len(words):
         return BARGE_IN

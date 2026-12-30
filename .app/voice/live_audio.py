@@ -18,6 +18,12 @@ ECHO_GRACE = 0.8
 ECHO_TAIL = 0.4
 # Сколько не играть остаток прерванного ответа, если сервер не подтвердил прерывание.
 DISCARD_LIMIT = 3.0
+# Если за это время слов человека не слышно, перебивания не было: Поли договаривает.
+RESUME_AFTER = 2.5
+# И сам человек столько молчит.
+RESUME_QUIET = 1.0
+# Начало перебившей фразы: пока слова распознаются, она уже звучит.
+BARGE_BEFORE = 20
 # Частоты, которые понимает модель.
 INPUT_RATE = 16000
 OUTPUT_RATE = 24000
@@ -64,7 +70,7 @@ class LiveAudio:
         self.turn_open = False
         self.started = time.monotonic()
         # Как прошёл звонок: только числа, без слов.
-        self.quality = {"gaps": 0, "longest_gap": 0.0, "interruptions": 0, "ignored_echo": 0, "dropped_seconds": 0.0}
+        self.quality = {"gaps": 0, "longest_gap": 0.0, "interruptions": 0, "resumed": 0, "ignored_echo": 0, "dropped_seconds": 0.0}
         self.assistant_text = ""
         self.previous_text = ""
         self.playback_ended = 0.0
@@ -72,6 +78,11 @@ class LiveAudio:
         self.echo_grace_until = 0.0
         self.barging = False
         self.barge_buffer = []
+        # Недосказанный ответ: он прозвучит, если перебивание не подтвердится.
+        self.held = None
+        self.held_until = 0.0
+        self.held_whole = False
+        self.last_loud = 0.0
         self.loop = asyncio.get_running_loop()
         self.input_chunks = asyncio.Queue(maxsize=INPUT_LIMIT)
         self.playback_chunks = queue.Queue()
@@ -173,6 +184,12 @@ class LiveAudio:
         """Ставит PCM-ответ модели в ограниченную очередь воспроизведения."""
         if not self.speech_enabled or not self.active or not data:
             return
+        if self.held is not None:
+            if not self.held_whole:
+                self.held.append(self._prepared(data))
+                return
+            # Модель уже отвечает на новое: прежний ответ не нужен.
+            self.held = None
         if time.monotonic() < self.discard_until:
             self.quality["dropped_seconds"] += len(data) / 2 / OUTPUT_RATE
             return
@@ -189,17 +206,59 @@ class LiveAudio:
         self.playback_active = True
         self.turn_open = True
         self.barging = False
-        data = bytes(data)
-        if self.loudness:
-            data = self.loudness.convert(data)
-        data = self.to_speaker.convert(data)
+        data = self._prepared(data)
         with self.playback_lock:
             self.buffered += len(data)
             self.playback_chunks.put(data)
 
+    def _prepared(self, data):
+        data = bytes(data)
+        if self.loudness:
+            data = self.loudness.convert(data)
+        return self.to_speaker.convert(data)
+
+    def _hold_playback(self):
+        """Замолкает сразу, но остаток ответа бережёт: перебивание могло показаться."""
+        with self.playback_lock:
+            held = [self.playback_remainder] if self.playback_remainder else []
+            while not self.playback_chunks.empty():
+                held.append(self.playback_chunks.get_nowait())
+            self.playback_remainder = b""
+            self.buffered = 0
+        self._finish_playback()
+        self.held = held
+        self.held_whole = not self.turn_open
+        self.held_until = time.monotonic() + RESUME_AFTER
+
+    def person_heard(self):
+        """Модель услышала слова человека: прежний ответ больше не нужен."""
+        self.held = None
+
+    def _resume(self):
+        """Слов человека не было: Поли договаривает с того же места."""
+        if self.held is None:
+            return
+        now = time.monotonic()
+        if now < self.held_until or now - self.last_loud < RESUME_QUIET:
+            return
+        held, self.held = self.held, None
+        self.barging = False
+        self.discard_until = 0.0
+        if not held:
+            return
+        self.quality["resumed"] += 1
+        self.barge_buffer.clear()
+        self.hold_until = 0.0
+        self.playback_active = True
+        with self.playback_lock:
+            self.buffered = sum(map(len, held))
+            for data in held:
+                self.playback_chunks.put(data)
+
     def end_turn(self):
         """Ответ закончен или прерван сервером: следующий звук относится к новому."""
         self.turn_open = False
+        self.held_whole = True
         self.discard_until = 0.0
         # Завершённый звонок Polygram закрывает сразу, поэтому числа пишутся после каждого ответа.
         self._save_quality()
@@ -223,6 +282,7 @@ class LiveAudio:
 
     def clear_playback(self):
         """Удаляет буферизованную речь после barge-in или завершения сеанса."""
+        self.held = None
         self._finish_playback()
         with self.playback_lock:
             self.playback_remainder = b""
@@ -246,6 +306,8 @@ class LiveAudio:
             data = without_ring(data, INPUT_RATE)
         level = pcm16_level(data)
         self.loud_chunks += level >= SPEECH_LEVEL
+        if level >= SPEECH_LEVEL:
+            self.last_loud = time.monotonic()
         if self.ring and self.heard_speech():
             self.stop_ringing()
         self.status.set_level(level)
@@ -258,6 +320,7 @@ class LiveAudio:
         """Не отправляет self-echo в Live, но пропускает речь пользователя."""
         if not self.active:
             return
+        self._resume()
         gated = self.playback_active or time.monotonic() < self.echo_grace_until
         if self.barging or not gated:
             # Короткий ответ сразу после Поли не теряется.
@@ -274,7 +337,7 @@ class LiveAudio:
         )
         if self.playback_active:
             self.echo_level.add(pcm16_rms(data) if len(data) % 2 == 0 else 0.0)
-        believed = decision == STOP and not self.echo_level.known()
+        believed = decision == STOP
         if decision == STOP:
             decision = BARGE_IN
         if decision == BARGE_IN and self.playback_active and not self.assistant_text.strip():
@@ -285,11 +348,11 @@ class LiveAudio:
         if decision == BARGE_IN:
             self.quality["interruptions"] += 1
             self.barging = True
-            buffered = self.barge_buffer[-10:]
+            buffered = self.barge_buffer[-BARGE_BEFORE:]
             self.barge_buffer.clear()
             if self.playback_active:
                 self.discard_until = time.monotonic() + DISCARD_LIMIT
-            self.clear_playback()
+                self._hold_playback()
             for _, chunk in buffered:
                 self._enqueue_input(chunk)
         elif decision == SUPPRESS and self.playback_active:
