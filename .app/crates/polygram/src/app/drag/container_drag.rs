@@ -198,11 +198,14 @@ impl PolygramApp {
             dragged_size: (obj.rect.w, obj.rect.h),
             dragged_dir: self.drag.object_dir,
         };
-        let result = compute_object_drop_commands_with_target(
+        let mut result = compute_object_drop_commands_with_target(
             &ctx,
             self.drag.drop_target.as_deref(),
         );
 
+        if let (Some(source), Some(dir)) = (self.drag.objects.first(), self.drag.object_dir) {
+            self.keep_metric_identity(&mut result.commands, source, dir.into_direction());
+        }
         if !result.commands.is_empty() {
             // Подсчитаем типы команд до перемещения.
             let mut created_processes = 0;

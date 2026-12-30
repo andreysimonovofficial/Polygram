@@ -63,23 +63,15 @@ pub fn compute_container_drop(
                 name: format!("Процесс {}", process_id),
                 kind: NodeKind::Process,
                 at: Some([final_cell.0, final_cell.1]),
-                parent: None,
+                parent: over_dept
+                    .filter(|id| geometry.objects.iter().any(|o| o.id == *id && o.kind == NodeKind::Department))
+                    .map(str::to_owned),
                 direction: None,
                 icon: None,
                 description: None,
                 author: None,
             });
             target_object_id = process_id.clone();
-
-            // Привязываем родителя Отдел к новому Процессу.
-            if let Some(dept_id) = over_dept {
-                if geometry.objects.iter().any(|o| o.id == dept_id && o.kind == NodeKind::Department) {
-                    commands.push(Command::SetObjectParent {
-                        object: dept_id.to_owned(),
-                        parent: Some(process_id.clone()),
-                    });
-                }
-            }
         }
         _ if target.is_none() => {
             // Свободное место: создаём новый процесс.

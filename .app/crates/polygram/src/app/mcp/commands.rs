@@ -2,7 +2,7 @@
 
 use serde_json::{Value as JsonValue, json};
 
-use super::{brief::Brief, descriptions, metrics, notes, objects, room::Room, state};
+use super::{arrange, brief::Brief, descriptions, metrics, notes, objects, room::Room, state};
 use crate::app::PolygramApp;
 use crate::app::runs::RunControl;
 use crate::app::sidebar::state::ChatWidget;
@@ -223,6 +223,7 @@ fn run(app: &mut PolygramApp, method: &str, params: JsonValue) -> Result<JsonVal
         "create_object" => objects::create(app, &params),
         "rename_object" => objects::rename(app, &params),
         "move_object" => objects::move_object(app, &params),
+        "arrange_objects" => arrange::arrange(app, &params),
         "set_object_icon" => objects::set_icon(app, &params),
         "set_description" => descriptions::set(app, &params),
         "focus_object" => objects::focus(app, &params),

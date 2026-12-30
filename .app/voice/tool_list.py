@@ -225,9 +225,20 @@ _DECLARATIONS = [
     _tool("rename_object", "Переименовать существующий Отдел или Процесс.", {**_OBJECT_ID, "name": {"type": "STRING"}}, ["object_id", "name"]),
     _tool(
         "move_object",
-        "Переместить существующий объект в Отдел или на корневой уровень. Для корня parent_id=null.",
-        {**_OBJECT_ID, "parent_id": {"type": "STRING", "nullable": True}, "at": {"type": "ARRAY", "items": {"type": "INTEGER"}}},
+        "Переместить существующий объект: parent_id — в другой Отдел, to_root=true — на корневой уровень, "
+        "только at — новое место внутри прежнего Отдела. Расставить несколько узлов — arrange_objects, а не серия переносов.",
+        {**_OBJECT_ID, "parent_id": {"type": "STRING"}, "to_root": {"type": "BOOLEAN"}, "at": {"type": "ARRAY", "items": {"type": "INTEGER"}}},
         ["object_id"],
+    ),
+    _tool(
+        "arrange_objects",
+        "Аккуратно расставить содержимое Отдела одним действием: компактно, внутри, без наложений. "
+        "Без parent_id расставляет верхний уровень карты.",
+        {
+            "parent_id": {"type": "STRING", "description": "ID Отдела из get_workspace."},
+            "layout": {"type": "STRING", "enum": ["row", "column", "grid"]},
+            "order": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "ID узлов по порядку."},
+        },
     ),
     _tool("set_object_icon", "Установить или очистить иконку обложки объекта.", {**_OBJECT_ID, "icon": {"type": "STRING"}}, ["object_id", "icon"]),
     _tool(
@@ -280,11 +291,16 @@ _DECLARATIONS = [
             **_ENTRY_ID,
             "name": {"type": "STRING"},
             "unit": {"type": "STRING"},
+            "kind": {
+                "type": "STRING",
+                "enum": ["number", "percentage", "text", "binary", "date", "duration", "deadline", "repeat"],
+                "description": "Сменить тип. Записанное значение переходит в новый тип, если в нём что-то значит.",
+            },
             "value": {},
             "required": {},
             "fact": {},
             "max": {},
-            "formula": {"type": "STRING", "description": "Результат по формуле из показателей этого же Процесса: «Комментарии / Просмотры * 100». Пустая строка убирает формулу."},
+            "formula": {"type": "STRING", "description": "Значение по формуле из показателей любого Процесса, и у Результата, и у Запроса: «Комментарии / Просмотры * 100», «Баланс карты (Финансы) / Курс доллара (Курсы)». У чужого показателя в скобках стоит название его Процесса. Пустая строка убирает формулу."},
             "clear": {"type": "ARRAY", "items": {"type": "STRING", "enum": ["value", "required", "fact", "max"]}},
         },
         ["object_id", "entry_id"],
@@ -292,7 +308,7 @@ _DECLARATIONS = [
     _tool("delete_metric", "Удалить конкретный показатель и его связи после подтверждения.", {**_OBJECT_ID, **_ENTRY_ID}, ["object_id", "entry_id"]),
     _tool(
         "connect_metrics",
-        "Связать Результат одного Процесса с Запросом другого только при одинаковом ID (имени) Показателя. Передача всегда полная.",
+        "Связать Результат одного Процесса с Запросом другого. Названия могут отличаться, тип и единица обязаны совпасть. Связанные показатели — одно число.",
         {
             "from_object": {"type": "STRING"}, "from_entry": {"type": "STRING"},
             "to_object": {"type": "STRING"}, "to_entry": {"type": "STRING"},
@@ -330,8 +346,8 @@ _DECLARATIONS = [
     ),
     _tool(
         "connect_service",
-        "Подключить сервис по названию, чтобы брать из него числа: YouTube, Vimeo, Stripe и любой другой. Открывает окно, где Polygram сам находит способ, а человек вставляет ключ в форму и выбирает числа. Если число нужно известному показателю, передай object_id и entry_id.",
-        {"name": {"type": "STRING", "description": "Название сервиса, как его назвал человек."}, "object_id": {"type": "STRING", "nullable": True}, "entry_id": {"type": "STRING", "nullable": True}},
+        "Подключить сервис по названию, чтобы брать из него числа: YouTube, Vimeo, Stripe и любой другой. Открывает окно, где Polygram сам находит способ, а человек вставляет ключ в форму и выбирает числа. Если число нужно известному показателю, передай object_id и entry_id. Уже подключённый сервис ключа не просит: вернутся его числа для bind_source_metric. Не отправляй человека подключать самому — вызови этот инструмент.",
+        {"name": {"type": "STRING", "description": "Название сервиса, как его назвал человек."}, "object_id": {"type": "STRING", "nullable": True}, "entry_id": {"type": "STRING", "nullable": True}, "another": {"type": "BOOLEAN", "description": "true — подключить второй аккаунт того же сервиса."}},
         ["name"],
     ),
     _tool(

@@ -701,20 +701,20 @@ fn object_drop_container_request_on_department_creates_process_and_reparents_dep
         dragged_size: (2, 2),
             dragged_dir: None,
     });
-    assert_eq!(result.commands.len(), 4);
+    assert_eq!(result.commands.len(), 3);
     assert_eq!(result.reparent_dept.as_deref(), Some("d"));
     let process_id = new_process_id(&result.commands, &["c", "d"]);
     assert!(matches!(
         &result.commands[0],
         Command::AddObject { at: Some([12, 12]), .. }
     ));
-    // SetObjectParent: department → process (not process → container!)
-    match &result.commands[1] {
-        Command::SetObjectParent { object, parent } => {
-            assert_eq!(object, "d");
-            assert_eq!(parent.as_deref(), Some(process_id.as_str()));
+    // Новый процесс ложится внутрь отдела, а не отдел внутрь процесса.
+    match &result.commands[0] {
+        Command::AddObject { id, parent, .. } => {
+            assert_eq!(id.as_deref(), Some(process_id.as_str()));
+            assert_eq!(parent.as_deref(), Some("d"));
         }
-        other => panic!("expected SetObjectParent, got {:?}", other),
+        other => panic!("expected AddObject, got {:?}", other),
     }
 }
 
@@ -800,15 +800,16 @@ fn object_drop_metric_request_on_department_creates_process_and_reparents() {
         dragged_size: (2, 2),
             dragged_dir: None,
     });
-    assert_eq!(result.commands.len(), 4);
+    assert_eq!(result.commands.len(), 3);
     assert_eq!(result.reparent_dept.as_deref(), Some("d"));
     let process_id = new_process_id(&result.commands, &["m", "d"]);
-    match &result.commands[1] {
-        Command::SetObjectParent { object, parent } => {
-            assert_eq!(object, "d");
-            assert_eq!(parent.as_deref(), Some(process_id.as_str()));
+    // Новый процесс ложится внутрь отдела, а не отдел внутрь процесса.
+    match &result.commands[0] {
+        Command::AddObject { id, parent, .. } => {
+            assert_eq!(id.as_deref(), Some(process_id.as_str()));
+            assert_eq!(parent.as_deref(), Some("d"));
         }
-        other => panic!("expected SetObjectParent, got {:?}", other),
+        other => panic!("expected AddObject, got {:?}", other),
     }
 }
 
@@ -1369,17 +1370,18 @@ fn object_drop_metric_request_on_department_connects_result_to_request() {
         (2, 2),
         None,
     );
-    assert_eq!(result.commands.len(), 4);
+    assert_eq!(result.commands.len(), 3);
     assert_eq!(result.reparent_dept.as_deref(), Some("d"));
     let process_id = new_process_id(&result.commands, &["m", "d"]);
-    match &result.commands[1] {
-        Command::SetObjectParent { object, parent } => {
-            assert_eq!(object, "d");
-            assert_eq!(parent.as_deref(), Some(process_id.as_str()));
+    // Новый процесс ложится внутрь отдела, а не отдел внутрь процесса.
+    match &result.commands[0] {
+        Command::AddObject { id, parent, .. } => {
+            assert_eq!(id.as_deref(), Some(process_id.as_str()));
+            assert_eq!(parent.as_deref(), Some("d"));
         }
-        other => panic!("expected SetObjectParent, got {:?}", other),
+        other => panic!("expected AddObject, got {:?}", other),
     }
-    match &result.commands[2] {
+    match &result.commands[1] {
         Command::AddMetricEntry { object, dir, name, .. } => {
             assert_eq!(object, &process_id);
             assert_eq!(*dir, Direction::Result);

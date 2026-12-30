@@ -78,4 +78,27 @@ impl PolygramApp {
             self.record_service(service);
         }
     }
+
+    /// Привязывает число сервиса к показателю. Доллары с гривнами не путает: разные единицы сводит формула.
+    pub(crate) fn bind_service_value(&mut self, source: &str, metric: &str, binding: sources::model::MetricBinding) -> Result<(), String> {
+        let found = self.sources.registry().get(source).and_then(|source| source.metrics.iter().find(|known| known.id == metric));
+        let unit = found.ok_or("Сервис больше не присылает это число")?.unit.trim().to_owned();
+        let (_, entry) = self.engine.find_entry(&binding.object, &binding.entry).map_err(|error| error.to_string())?;
+        let hierarchy = self.engine.hierarchy();
+        let definition = hierarchy.metric_def(hierarchy.object_metric(entry).metric_def);
+        if definition.kind == polygram_core::MetricKind::Number && !unit.is_empty() {
+            let own = definition.unit.trim();
+            if own.is_empty() {
+                let metric_def = definition.ext_id.clone();
+                self.apply_batch(vec![Command::SetMetricDefUnit { metric_def, unit }]);
+            } else if own.trim_end_matches('.') != unit.trim_end_matches('.') {
+                return Err(format!(
+                    "Сервис присылает «{unit}», а показатель считается в «{own}». Покажите это число отдельным показателем в «{unit}», а здесь поставьте формулу, например «Баланс карты / Курс доллара»."
+                ));
+            }
+        }
+        self.sources.unbind(&binding);
+        self.sources.add_binding(source, metric, binding);
+        Ok(())
+    }
 }

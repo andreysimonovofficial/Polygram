@@ -129,6 +129,9 @@ impl Engine {
                         continue;
                     }
                     match &command {
+                        Command::SetFormula { .. } if matches!(error, EngineError::InvalidConnection(_)) => {
+                            warnings.push(format!("Команда {}: формула ходила по кругу и не восстановлена", index + 1));
+                        }
                         Command::Connect { .. } => {
                             warnings.push(format!(
                                 "Команда {}: недопустимая, повторная или устаревшая связь не восстановлена ({error})",

@@ -117,15 +117,22 @@ pub(super) fn inverse(journal: &[Command], index: usize) -> Vec<Command> {
             })
             .unwrap_or_default(),
         }),
-        Command::SetFormula { object, entry, .. } => Some(Command::SetFormula {
+        Command::SetFormula { object, entry, direction, .. } => Some(Command::SetFormula {
+            direction: *direction,
             object: object.clone(),
             entry: entry.clone(),
             formula: before(past, |command| match command {
-                Command::SetFormula { object: o, entry: e, formula } if o == object && e == entry => Some(formula.clone()),
+                Command::SetFormula { object: o, entry: e, formula, direction: side } if o == object && e == entry && side == direction => Some(formula.clone()),
                 _ => None,
             })
             .unwrap_or_default(),
         }),
+        Command::SetMetricDefKind { metric_def, .. } => before(past, |command| match command {
+            Command::SetMetricDefKind { metric_def: known, kind } if known == metric_def => Some(*kind),
+            Command::AddMetricDef { id, kind, .. } if is(id, metric_def) => Some(*kind),
+            _ => None,
+        })
+        .map(|kind| Command::SetMetricDefKind { metric_def: metric_def.clone(), kind }),
         Command::SetMetricDefUnit { metric_def, .. } => before(past, |command| match command {
             Command::SetMetricDefUnit { metric_def: known, unit } if known == metric_def => Some(unit.clone()),
             Command::AddMetricDef { id, unit, .. } if is(id, metric_def) => Some(unit.clone()),
@@ -331,7 +338,7 @@ pub(super) fn describe(app: &PolygramApp, command: &Command, index: usize) -> Op
             }
             (object.clone(), format!("{}, нужно: {} → {}", title(object, entry), shown(object, entry, &old), shown(object, entry, required)))
         }
-        Command::SetFormula { object, entry, formula } => {
+        Command::SetFormula { object, entry, formula, .. } => {
             let text = if formula.is_empty() { "убрана".to_owned() } else { formula.clone() };
             (object.clone(), format!("{}, формула: {text}", title(object, entry)))
         }
@@ -340,6 +347,7 @@ pub(super) fn describe(app: &PolygramApp, command: &Command, index: usize) -> Op
         Command::Disconnect { from_object, to_object, .. } => {
             (from_object.clone(), format!("Связь убрана: «{}» → «{}»", node(from_object), node(to_object)))
         }
+        Command::SetMetricDefKind { .. } => (String::new(), "Новый тип показателя".to_owned()),
         Command::SetMetricDefUnit { unit, .. } => (String::new(), format!("Единица измерения: {unit}")),
         _ => return None,
     })

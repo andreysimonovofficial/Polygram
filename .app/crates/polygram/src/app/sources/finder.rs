@@ -306,12 +306,32 @@ impl PolygramApp {
             }
             _ => None,
         };
+        let another = params.get("another").and_then(JsonValue::as_bool).unwrap_or_default();
+        let known = self.sources.registry().sources().iter().filter(|source| source.enabled && !source.deleted && is_named(source, name));
+        // Из нескольких подключений одного сервиса берётся работающее.
+        let known = known.max_by_key(|source| source.last_sync).cloned().filter(|_| !another);
+        if let Some(source) = known.as_ref().filter(|source| source.last_sync.is_some()) {
+            let numbers: Vec<JsonValue> = source.metrics.iter().map(|metric| json!({ "external_metric_id": metric.id, "name": metric.name, "value": metric.value, "unit": metric.unit })).collect();
+            return Ok(json!({
+                "already_connected": true,
+                "source_id": source.id,
+                "numbers": numbers,
+                "message": "Сервис уже подключён, ключ не нужен. Привяжи число через bind_source_metric. Если подходят несколько счетов или чисел, назови их человеку и спроси, какое взять. Другой аккаунт того же сервиса — another=true."
+            }));
+        }
         if self.sources.ui.editor.is_some() {
             return Err("Окно подключения уже открыто: пусть человек закончит или закроет его.".to_owned());
         }
         self.close_settings();
         self.sources.ui.pending_binding = binding;
-        self.find_service(name);
+        match known {
+            // Начатое, но не законченное подключение продолжается, а не заводится второй раз.
+            Some(source) => {
+                self.sources.edit_source(&source.id);
+                self.sources.ui.window = Some(Step::Connect);
+            }
+            None => self.find_service(name),
+        }
         if let Some(error) = &self.sources.ui.error {
             return Err(error.clone());
         }
@@ -320,6 +340,13 @@ impl PolygramApp {
             "message": "Открыто окно «Подключения». Если сервис не из готовых, поиск займёт до двух минут. Человек вставит ключ в форму и выберет числа. Скажи об этом одной фразой, ключ в чат не проси."
         }))
     }
+}
+
+/// Человек называет сервис так, как подписано подключение, или его обычным именем.
+fn is_named(source: &SourceConfig, name: &str) -> bool {
+    let name = name.to_lowercase();
+    let service = Service::by_url(&source.url);
+    source.name.trim().to_lowercase() == name || service != Service::Other && service.name().to_lowercase() == name
 }
 
 #[cfg(test)]
@@ -350,6 +377,27 @@ mod tests {
         let named = name_values(&draft.config, read);
         assert_eq!(named.iter().map(|item| (item.name.as_str(), item.unit.as_str())).collect::<Vec<_>>(), [("Просмотры", ""), ("Доход", "$"), ("id", "")]);
         assert_eq!(named[1].value, json!(12.5));
+    }
+
+    /// В эфире Поли дважды просила ключ Monobank, хотя он был подключён.
+    #[test]
+    fn a_connected_service_does_not_ask_for_the_key_again() {
+        let (mut app, folder) = test_app("finder_known");
+        let mut bank = Service::Monobank.config();
+        bank.last_sync = Some(chrono::Utc::now());
+        let id = bank.id.clone();
+        app.sources.registry_mut().add_source(bank);
+        let answer = app.connect_service(&json!({ "name": "monobank" })).unwrap();
+        assert_eq!((&answer["already_connected"], &answer["source_id"]), (&json!(true), &json!(id)));
+        assert!(app.sources.ui.window.is_none(), "форма с ключом не нужна");
+        let started = Service::Analytics.config();
+        app.sources.registry_mut().add_source(started);
+        let name = Service::Analytics.name();
+        app.connect_service(&json!({ "name": name })).unwrap();
+        assert!(app.sources.ui.editor.is_some());
+        assert_eq!(app.sources.registry().sources().len(), 2, "второго такого же подключения нет");
+        drop(app);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

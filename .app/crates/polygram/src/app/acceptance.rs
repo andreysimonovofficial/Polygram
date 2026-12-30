@@ -59,7 +59,7 @@ impl PolygramApp {
             return format!("источник: «{service}», {}", time(at));
         }
         let metadata = self.engine.hierarchy().object_metric(entry);
-        if metadata.direction == Direction::Result && !metadata.formula.is_empty() {
+        if !metadata.formula.is_empty() {
             return "считается по формуле".to_owned();
         }
         match self.history.origin(object, &metadata.ext_id) {

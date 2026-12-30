@@ -268,9 +268,22 @@ pub struct RenameObjectArgs {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct MoveObjectArgs {
     pub object_id: String,
-    /// Отдел назначения или null для корневого уровня.
+    /// Отдел назначения. Без него и с at узел остаётся в своём Отделе.
     pub parent_id: Option<String>,
+    /// true — вынести на корневой уровень карты.
+    pub to_root: Option<bool>,
+    /// Новое место [x, y] в клетках.
     pub at: Option<[i32; 2]>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ArrangeObjectsArgs {
+    /// Отдел, содержимое которого расставить. Пусто — верхний уровень карты.
+    pub parent_id: Option<String>,
+    /// row — в ряд, column — в колонку, grid — сеткой.
+    pub layout: Option<String>,
+    /// Порядок: ID узлов слева направо и сверху вниз. Остальные идут следом.
+    pub order: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -308,12 +321,14 @@ pub struct UpdateMetricArgs {
     pub entry_id: String,
     pub name: Option<String>,
     pub unit: Option<String>,
+    /// Новый тип: number, percentage, text, binary, date, duration, deadline или repeat. Записанное переходит в него, если в нём что-то значит.
+    pub kind: Option<String>,
     pub value: Option<JsonValue>,
     /// Дата — RFC3339; повтор — словами: «каждый день в 09:00», «пн, ср в 10:30», «каждые 3 ч».
     pub required: Option<JsonValue>,
     pub fact: Option<JsonValue>,
     pub max: Option<JsonValue>,
-    /// Результат по формуле из показателей этого же Процесса: «Комментарии / Просмотры * 100». Пустая строка убирает формулу.
+    /// Значение по формуле из показателей любого Процесса, и у Результата, и у Запроса: «Комментарии / Просмотры * 100», «Баланс карты (Финансы) / Курс доллара (Курсы)». У чужого показателя в скобках стоит название его Процесса. Пустая строка убирает формулу.
     pub formula: Option<String>,
     /// Какие значения очистить: value, required, fact или max. Непереданные поля не меняются.
     pub clear: Option<Vec<String>>,

@@ -30,6 +30,8 @@ const KINDS: [(MetricKind, &str); 8] = [
     (MetricKind::Deadline, "Срок"),
     (MetricKind::Repeat, "Повтор"),
 ];
+/// Больше кнопок окно превращают в стену названий.
+const SUGGESTED: usize = 8;
 const UNITS: [&str; 6] = ["$", "€", "₴", "шт", "кг", "ч"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -251,6 +253,20 @@ impl Draft {
         })
     }
 
+    /// Введённое переходит в новый тип, если в нём что-то значит: текст «5 шт.» становится числом 5.
+    pub(super) fn change_kind(&mut self, kind: MetricKind) {
+        let value = self.value().unwrap_or(MetricValue::Null).converted(kind);
+        let typed = Self::of(kind, &value, String::new());
+        self.kind = kind;
+        (self.text, self.flag, self.minutes, self.moment, self.repeat) = (typed.text, typed.flag, typed.minutes, typed.moment, typed.repeat);
+        // Прежнее точное значение принадлежало прежнему типу.
+        if let Some((original, shown)) = &mut self.original {
+            *original = value;
+            (shown.text, shown.flag, shown.minutes, shown.moment, shown.repeat) =
+                (self.text.clone(), self.flag, self.minutes, self.moment.clone(), self.repeat.clone());
+        }
+    }
+
     /// Восемь типов сеткой: виден весь выбор сразу.
     pub fn kinds_ui(&mut self, ui: &mut Ui, side: Direction) {
         let width = (ui.available_width() - 24.0) / 4.0;
@@ -260,7 +276,7 @@ impl Draft {
             for (index, (kind, title)) in kinds.enumerate() {
                 let picked = self.kind == *kind;
                 if controls::tile(ui, metric_kind_icon(*kind), title, picked, vec2(width, 40.0)).clicked() && !picked {
-                    self.kind = *kind;
+                    self.change_kind(*kind);
                     if self.from == From::Formula && !number_kind(*kind) {
                         self.from = From::Me;
                     }
@@ -303,19 +319,26 @@ impl Draft {
             return false;
         }
         heading(ui, "Откуда значение: сколько уже есть");
-        let from_service = service.is_some() && !self.leaves_service && !linked;
+        let formula = self.from == From::Formula && number_kind(self.kind) && !linked;
+        let from_service = service.is_some() && !self.leaves_service && !linked && !formula;
         let mut open = false;
         row(ui, |ui| {
-            if controls::tab(ui, "По связи на карте", !from_service) {
+            if controls::tab(ui, "По связи на карте", !from_service && !formula) {
                 self.leaves_service = service.is_some();
+                self.from = From::Me;
             }
             if !linked && controls::tab(ui, service.unwrap_or("Из сервиса"), from_service) {
                 // Прежний сервис возвращается одним нажатием, повторное открывает выбор.
-                open = !std::mem::take(&mut self.leaves_service);
+                open = !std::mem::take(&mut self.leaves_service) && self.from != From::Formula || service.is_none();
+                self.from = From::Me;
+            }
+            if !linked && number_kind(self.kind) && controls::tab(ui, "Формула", formula) {
+                self.from = From::Formula;
+                self.leaves_service = service.is_some();
             }
         });
         if linked {
-            note(ui, "Число приходит по связи. Чтобы брать его из сервиса, уберите связь на карте.");
+            note(ui, "Число приходит по связи. Чтобы брать его из сервиса или считать формулой, уберите связь на карте.");
         }
         open
     }
@@ -329,6 +352,9 @@ impl Draft {
         } else if result && self.from == From::Agent && !matches!(self.kind, MetricKind::Deadline) {
             note(ui, "Значение запишет агент процесса, когда закончит работу.");
         } else {
+            if !result && self.from == From::Formula && number_kind(self.kind) {
+                self.formula_ui(ui, object, engine);
+            }
             self.typed_ui(ui, side);
         }
         if self.kind == MetricKind::Number {
@@ -429,14 +455,23 @@ impl Draft {
     }
 
     fn formula_ui(&mut self, ui: &mut Ui, object: &str, engine: &Engine) {
-        ui.add(controls::field(&mut self.formula).font(style::semibold(16.0)).hint_text("Комментарии / Просмотры * 100"));
+        ui.add(controls::field(&mut self.formula).font(style::semibold(16.0)).hint_text("Баланс карты / Курс доллара"));
         // Себя в формулу взять нельзя, поэтому собственного названия среди кнопок нет.
         let own = self.original.as_ref().map_or("", |(_, shown)| shown.name.as_str());
         let names = engine.formula_names(object);
         let mut add = None;
+        // Показателей на карте много: видны подходящие к набираемому слову, а пока его нет — первые.
+        let word = self.formula.rsplit(['+', '-', '−', '*', '/', '(', ')']).next().unwrap_or_default().trim().to_lowercase();
+        let finished = names.iter().any(|name| name.label.to_lowercase() == word);
+        let suits = |label: &str| word.is_empty() || finished || label.to_lowercase().contains(&word);
         row(ui, |ui| {
-            for name in names.iter().filter(|name| own.is_empty() || name.label != own) {
+            for name in names.iter().filter(|name| (own.is_empty() || name.label != own) && suits(&name.label)).take(SUGGESTED) {
                 if controls::tab(ui, &name.label, false) {
+                    if !word.is_empty() && !finished {
+                        // Название заменяет недописанное слово.
+                        let kept = self.formula.trim_end().chars().count() - word.chars().count().min(self.formula.trim_end().chars().count());
+                        self.formula = self.formula.chars().take(kept).collect();
+                    }
                     add = Some(name.label.clone());
                 }
             }
@@ -450,11 +485,11 @@ impl Draft {
             self.formula = format!("{} {add}", self.formula.trim_end()).trim_start().to_owned();
         }
         if names.is_empty() {
-            note(ui, "Сначала добавьте в этот процесс показатели с числами.");
+            note(ui, "Сначала добавьте на карту показатели с числами.");
             return;
         }
         if self.formula.trim().is_empty() {
-            note(ui, "Выберите показатели и поставьте между ними знак.");
+            note(ui, "Начните писать название показателя из любого процесса и поставьте между показателями знак.");
             return;
         }
         match engine.read_formula(object, &self.formula) {

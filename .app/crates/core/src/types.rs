@@ -95,6 +95,28 @@ impl MetricValue {
     pub fn is_null(&self) -> bool {
         matches!(self, MetricValue::Null)
     }
+
+    /// То же значение в другом типе. `Null` — в новом типе оно ничего не значит.
+    pub fn converted(&self, kind: MetricKind) -> MetricValue {
+        let number = || match self {
+            MetricValue::Number(value) | MetricValue::Percentage(value) => Some(*value),
+            MetricValue::Duration(milliseconds) => Some(*milliseconds as f64 / 3_600_000.0),
+            MetricValue::Text(text) => leading_number(text),
+            _ => None,
+        };
+        match (kind, self) {
+            (_, MetricValue::Null) => MetricValue::Null,
+            (MetricKind::Number, _) => number().map_or(MetricValue::Null, MetricValue::Number),
+            (MetricKind::Percentage, _) => number().map_or(MetricValue::Null, MetricValue::Percentage),
+            (MetricKind::Duration, _) => number().map_or(MetricValue::Null, |hours| MetricValue::Duration((hours * 3_600_000.0).round() as i64)),
+            (MetricKind::Text, value) => MetricValue::Text(value.to_string()),
+            (MetricKind::Binary, MetricValue::Binary(flag)) => MetricValue::Binary(*flag),
+            (MetricKind::Date, MetricValue::Date(at) | MetricValue::Deadline(at)) => MetricValue::Date(*at),
+            (MetricKind::Deadline, MetricValue::Date(at) | MetricValue::Deadline(at)) => MetricValue::Deadline(*at),
+            (MetricKind::Repeat, MetricValue::Repeat(repeat)) => MetricValue::Repeat(repeat.clone()),
+            _ => MetricValue::Null,
+        }
+    }
 }
 
 impl std::fmt::Display for MetricValue {
@@ -119,6 +141,24 @@ impl std::fmt::Display for MetricValue {
             MetricValue::Text(s) => write!(f, "{s}"),
         }
     }
+}
+
+/// Число в начале текста: «5», «1 240,5 ₴», «5 шт.».
+pub fn leading_number(text: &str) -> Option<f64> {
+    let mut plain = String::new();
+    let mut signs = text.trim().chars().peekable();
+    while let Some(sign) = signs.next() {
+        match sign {
+            '0'..='9' => plain.push(sign),
+            '-' | '−' if plain.is_empty() => plain.push('-'),
+            '.' | ',' if !plain.contains('.') && signs.peek().is_some_and(char::is_ascii_digit) => plain.push('.'),
+            sign if sign.is_whitespace() && signs.peek().is_some_and(char::is_ascii_digit) => {}
+            // «5-6 шт» и «12.10.2026» — не одно число.
+            '.' | ',' | '-' | '−' | '/' | ':' if signs.peek().is_some_and(char::is_ascii_digit) => return None,
+            _ => break,
+        }
+    }
+    plain.parse().ok().filter(|value: &f64| value.is_finite())
 }
 
 /// Число, как его пишут люди: с запятой, без хвоста двоичной дроби и без «-0».

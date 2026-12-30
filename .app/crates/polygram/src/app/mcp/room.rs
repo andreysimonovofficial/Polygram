@@ -175,6 +175,12 @@ impl Room {
                 }
                 self.inside(params, "parent_id")
             }
+            "arrange_objects" => {
+                if text(params, "parent_id").is_none() {
+                    params["parent_id"] = json!(self.node);
+                }
+                self.inside(params, "parent_id")
+            }
             "delete_objects" => {
                 let ids = params.get("object_ids").and_then(JsonValue::as_array).ok_or("Укажите object_ids.")?;
                 ids.iter().try_for_each(|id| self.child(id.as_str().unwrap_or_default()))

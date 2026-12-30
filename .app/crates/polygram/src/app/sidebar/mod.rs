@@ -238,7 +238,12 @@ impl PolygramApp {
             return;
         }
         let numbered = catalog::number_metrics(published, &mut self.sidebar.metric_ids);
-        polygram_core::id_allocator::reserve(self.sidebar.metric_ids.values().cloned().collect());
+        // Номер удалённого узла новому не достаётся: иначе он получил бы чужие привязки, чат и историю.
+        let past = self.engine.command_journal().iter().filter_map(|command| match command {
+            polygram_core::Command::AddObject { id, .. } => id.clone(),
+            _ => None,
+        });
+        polygram_core::id_allocator::reserve(self.sidebar.metric_ids.values().cloned().chain(past).collect());
         let fresh = catalog::Catalog::new(published, self.engine.hierarchy(), &self.sidebar.metric_ids, &user);
         let renamed = fresh.renamed(&self.sidebar.catalog);
         self.sidebar.catalog = std::sync::Arc::new(fresh);

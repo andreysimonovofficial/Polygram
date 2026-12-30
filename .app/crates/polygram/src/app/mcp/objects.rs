@@ -3,6 +3,7 @@
 use polygram_core::{id_allocator::allocate_id, Command, Direction, NodeKind, Scope};
 use serde_json::{json, Value as JsonValue};
 
+use super::arrange;
 use super::commands::{optional_str, required_str};
 use crate::app::drag::free_cell::find_free_cell_in_dept;
 use crate::app::sidebar::state::NodeEntityKind;
@@ -140,7 +141,8 @@ pub(super) fn set_icon(app: &mut PolygramApp, params: &JsonValue) -> Result<Json
 
 pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let object_id = required_str(params, "object_id")?;
-    let parent = optional_str(params, "parent_id")?;
+    let named = optional_str(params, "parent_id")?;
+    let to_root = params.get("to_root").and_then(JsonValue::as_bool).unwrap_or_default();
     let current = app
         .canvas
         .objects
@@ -151,7 +153,16 @@ pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<J
     if !matches!(current.kind, NodeKind::Department | NodeKind::Process) {
         return Err("Only Departments and Processes can be moved".to_owned());
     }
-    if current.parent == parent && params.get("at").is_none() {
+    let placed = params.get("at").is_some_and(|at| !at.is_null());
+    // Новое место само по себе не вынимает узел из его Отдела.
+    let parent = match (named, to_root) {
+        (Some(_), true) => return Err("Укажите что-то одно: parent_id или to_root.".to_owned()),
+        (named, true) => named,
+        (Some(named), false) => Some(named),
+        (None, false) if placed => current.parent.clone(),
+        (None, false) => return Err("Укажите, куда перенести: parent_id Отдела, to_root=true для корня карты или место at внутри прежнего Отдела.".to_owned()),
+    };
+    if current.parent == parent && !placed {
         return Ok(json!({ "updated": false, "object_id": object_id, "parent_id": parent }));
     }
     if let Some(parent_id) = &parent {
@@ -174,7 +185,7 @@ pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<J
         (None, Some(parent_id)) => {
             find_free_cell_in_dept(app, parent_id, current.rect.w, current.rect.h, object_id)
                 .map(|(x, y)| [x, y])
-                .unwrap_or([current.rect.x, current.rect.y])
+                .unwrap_or_else(|| below_children(app, parent_id, object_id))
         }
         (None, None) => [current.rect.x, current.rect.y],
     };
@@ -209,8 +220,19 @@ pub(super) fn move_object(app: &mut PolygramApp, params: &JsonValue) -> Result<J
         "object_id": object_id,
         "parent_id": parent,
         "at": at,
+        "overlaps": arrange::overlaps(app, &[object_id.to_owned()]),
         "saved": true,
     }))
+}
+
+/// Место под содержимым Отдела: рамка растёт вниз, а не тянется к прежнему месту узла.
+fn below_children(app: &PolygramApp, parent: &str, moved: &str) -> [i32; 2] {
+    let children: Vec<_> = app.canvas.objects.iter().filter(|object| object.parent.as_deref() == Some(parent) && object.id != moved).map(|object| object.rect).collect();
+    let own = app.canvas.objects.iter().find(|object| object.id == parent).map_or((0, 0), |object| (object.rect.x + 1, object.rect.y + arrange::HEADER));
+    [
+        children.iter().map(|rect| rect.x).min().unwrap_or(own.0),
+        children.iter().map(|rect| rect.y + rect.h + arrange::GAP).max().unwrap_or(own.1),
+    ]
 }
 
 pub(super) fn focus(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
@@ -283,7 +305,7 @@ pub(super) fn delete(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
     actions::delete_objects_request(app, object_ids)
 }
 
-fn descendants(app: &PolygramApp, object_id: &str) -> Vec<polygram_core::ObjectGeom> {
+pub(super) fn descendants(app: &PolygramApp, object_id: &str) -> Vec<polygram_core::ObjectGeom> {
     let mut result = Vec::new();
     let mut parents = vec![object_id.to_owned()];
     while let Some(parent) = parents.pop() {

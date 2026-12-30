@@ -1,12 +1,14 @@
-//! Формула показателя: значение, которое Polygram считает из соседних показателей Процесса.
+//! Формула показателя: значение, которое Polygram считает из других показателей.
 //!
-//! В карте хранится запись со стабильными ID — `{result/views} / {request/budget} * 100`,
+//! В карте хранится запись со стабильными ID — `{result/views} / {request/budget} * 100`, у показателя
+//! другого Процесса — `{@028/result/rate}`,
 //! поэтому переименование показателя формулу не ломает. Человек видит и пишет названия.
 
 use crate::{
     engine::Engine,
-    types::{Direction, EntryIx, MetricKind, MetricValue, NodeKind},
+    types::{Direction, EntryIx, MetricKind, MetricValue, NodeKind, ObjectIx},
 };
+use std::collections::{HashMap, HashSet};
 
 const HOUR: f64 = 3_600_000.0;
 
@@ -16,28 +18,48 @@ pub struct FormulaName {
     pub label: String,
     pub entry: EntryIx,
     key: String,
+    /// Название без Процесса в скобках.
+    title: String,
+    direction: Direction,
 }
 
 impl Engine {
-    /// Числовые показатели Процесса. Одинаковые названия различает сторона.
+    /// Числовые показатели: сначала своего Процесса, затем всей карты. У чужих в скобках стоит их Процесс.
     pub fn formula_names(&self, object: &str) -> Vec<FormulaName> {
         let Some(process) = self.hier.find_object(object) else { return Vec::new() };
-        let entries: Vec<EntryIx> = [Direction::Result, Direction::Request]
-            .into_iter()
-            .flat_map(|side| self.process_entries(process, side))
-            .filter(|entry| number_kind(self.kind_of(*entry)))
-            .collect();
+        let titles: HashMap<EntryIx, &str> =
+            self.hier.objects.iter().filter(|object| object.alive).filter_map(|object| Some((object.entry_ix?, object.name.as_str()))).collect();
+        let title = |entry: EntryIx| {
+            titles.get(&entry).map_or_else(|| self.hier.metric_def(self.hier.object_metric(entry).metric_def).name.clone(), |title| (*title).to_owned())
+        };
+        let own: Vec<EntryIx> = [Direction::Result, Direction::Request].into_iter().flat_map(|side| self.process_entries(process, side)).collect();
+        let mut others: Vec<EntryIx> = self.hier.live_object_metrics().filter(|entry| !own.contains(entry)).collect();
+        others.sort_by_key(|entry| (self.hier.object_metric(*entry).direction == Direction::Request, entry.0));
         let mut names: Vec<FormulaName> = Vec::new();
-        for entry in entries {
+        let mut taken = HashSet::new();
+        let mut add = |label: String, entry: EntryIx, key: String| {
+            if !label.trim().is_empty() && taken.insert(label.to_lowercase()) {
+                names.push(FormulaName { label, entry, key, title: title(entry), direction: self.hier.object_metric(entry).direction });
+                return true;
+            }
+            false
+        };
+        for entry in own.into_iter().filter(|entry| number_kind(self.kind_of(*entry))) {
             let meta = self.hier.object_metric(entry);
-            let title = self.title_of(entry);
-            let taken = |label: &str| names.iter().any(|name| same_text(&name.label, label));
-            let label = match meta.direction {
-                Direction::Request if taken(&title) => format!("{title} (Запрос)"),
-                _ => title,
-            };
-            if !taken(&label) && !label.trim().is_empty() {
-                names.push(FormulaName { label, entry, key: key(meta.direction, &meta.ext_id) });
+            let key = key(meta.direction, &meta.ext_id);
+            if !add(title(entry), entry, key.clone()) && meta.direction == Direction::Request {
+                add(format!("{} (Запрос)", title(entry)), entry, key);
+            }
+        }
+        for entry in others.into_iter().filter(|entry| number_kind(self.kind_of(*entry))) {
+            let meta = self.hier.object_metric(entry);
+            let holder = self.hier.object(self.holder(entry));
+            let key = far_key(&holder.id, meta.direction, &meta.ext_id);
+            let side = if meta.direction == Direction::Request { "Запрос, " } else { "" };
+            let label = format!("{} ({side}{})", title(entry), holder.name);
+            if !add(label, entry, key.clone()) {
+                // Два процесса с одинаковым названием различает номер.
+                add(format!("{} ({side}{} {})", title(entry), holder.name, holder.id), entry, key);
             }
         }
         names
@@ -55,6 +77,9 @@ impl Engine {
                 .min_by_key(|(_, left)| left.len());
             if let Some((name, left)) = named {
                 stored += &name.key;
+                rest = left;
+            } else if let Some((key, left)) = by_title(&names, rest)? {
+                stored += key;
                 rest = left;
             } else if sign.is_ascii_digit() {
                 let end = rest.find(|sign: char| !sign.is_ascii_digit() && sign != '.' && sign != ',').unwrap_or(rest.len());
@@ -89,21 +114,28 @@ impl Engine {
     /// Значение готовой записи. `Null` — не хватает данных или деление на ноль.
     pub fn formula_value(&self, object: &str, stored: &str, kind: MetricKind) -> MetricValue {
         let Some(process) = self.hier.find_object(object) else { return MetricValue::Null };
-        let entries: Vec<EntryIx> =
-            [Direction::Result, Direction::Request].into_iter().flat_map(|side| self.process_entries(process, side)).collect();
-        self.evaluate(&entries, stored, kind)
+        self.evaluate(process, stored, kind)
     }
 
-    fn evaluate(&self, entries: &[EntryIx], stored: &str, kind: MetricKind) -> MetricValue {
-        let look = |wanted: &str| {
-            let entry = entries.iter().find(|entry| {
-                let meta = self.hier.object_metric(**entry);
-                meta.alive && key(meta.direction, &meta.ext_id) == wanted
-            })?;
-            match self.vals.value[entry.idx()] {
-                MetricValue::Duration(milliseconds) => Some(milliseconds as f64 / HOUR),
-                ref value => value.as_f64(),
+    /// Показатель, на который указывает `{result/views}` или `{@028/result/views}` чужого Процесса.
+    fn entry_by_key(&self, process: ObjectIx, wanted: &str) -> Option<EntryIx> {
+        let inner = wanted.strip_prefix('{')?.strip_suffix('}')?;
+        let (process, inner) = match inner.strip_prefix('@') {
+            Some(far) => {
+                let (object, inner) = far.split_once('/')?;
+                (self.hier.find_object(object)?, inner)
             }
+            None => (process, inner),
+        };
+        let (side, id) = inner.split_once('/')?;
+        let side = if side == "request" { Direction::Request } else { Direction::Result };
+        self.process_entries(process, side).into_iter().find(|entry| self.hier.object_metric(*entry).ext_id == id)
+    }
+
+    fn evaluate(&self, process: ObjectIx, stored: &str, kind: MetricKind) -> MetricValue {
+        let look = |wanted: &str| match self.vals.value[self.entry_by_key(process, wanted)?.idx()] {
+            MetricValue::Duration(milliseconds) => Some(milliseconds as f64 / HOUR),
+            ref value => value.as_f64(),
         };
         let Some(value) = Parser::new(stored, &look).run().ok().flatten().filter(|value| value.is_finite()) else {
             return MetricValue::Null;
@@ -122,53 +154,52 @@ impl Engine {
             self.hier.live_object_metrics().filter(|entry| !self.hier.object_metric(*entry).formula.is_empty()).collect();
         let mut changed = false;
         for entry in formulas {
-            let entries = self.neighbours(entry);
-            let value = self.evaluate(&entries, &self.hier.object_metric(entry).formula, self.kind_of(entry));
-            if self.vals.value[entry.idx()] != value {
-                self.vals.value[entry.idx()] = value;
+            let meta = self.hier.object_metric(entry);
+            let value = self.evaluate(self.holder(entry), &meta.formula, self.kind_of(entry));
+            // Значение Запроса складывает `values`: связь на карте важнее посчитанного.
+            let place = if meta.direction == Direction::Request { &mut self.vals.given } else { &mut self.vals.value };
+            if place[entry.idx()] != value {
+                place[entry.idx()] = value;
                 changed = true;
             }
         }
         changed
     }
 
-    /// Приведёт ли новая формула показателя обратно к нему же через формулы этого Процесса.
+    /// Приведёт ли новая формула показателя обратно к нему же: через формулы или через связи на карте.
     pub(crate) fn formula_loops(&self, entry: EntryIx, stored: &str) -> bool {
-        let entries = self.neighbours(entry);
-        let uses = |formula: &str| -> Vec<EntryIx> {
-            entries
-                .iter()
-                .filter(|other| {
-                    let meta = self.hier.object_metric(**other);
-                    formula.contains(&key(meta.direction, &meta.ext_id))
-                })
-                .copied()
-                .collect()
+        let uses = |entry: EntryIx, formula: &str| -> Vec<EntryIx> {
+            let process = self.holder(entry);
+            let named = formula.split_inclusive('}').filter_map(|part| self.entry_by_key(process, &part[part.find('{')?..]));
+            let linked = self.hier.in_entries(entry).map(|edge| self.hier.edge(edge).from);
+            named.chain(linked).collect()
         };
-        let mut open = uses(stored);
-        let mut seen = Vec::new();
+        if stored.trim().is_empty() {
+            return false;
+        }
+        let mut open = uses(entry, stored);
+        let mut seen = HashSet::new();
         while let Some(next) = open.pop() {
             if next == entry {
                 return true;
             }
-            if !seen.contains(&next) {
-                seen.push(next);
-                open.extend(uses(&self.hier.object_metric(next).formula));
+            if seen.insert(next) {
+                open.extend(uses(next, &self.hier.object_metric(next).formula));
             }
         }
         false
     }
 
-    fn neighbours(&self, entry: EntryIx) -> Vec<EntryIx> {
+    /// Процесс, которому принадлежит показатель: сам или через его Запрос и Результат.
+    fn holder(&self, entry: EntryIx) -> ObjectIx {
         let holder = self.hier.object_metric(entry).object;
-        let process = match self.hier.object(holder).kind {
+        match self.hier.object(holder).kind {
             NodeKind::Container => self.hier.object(holder).parent.unwrap_or(holder),
             _ => holder,
-        };
-        [Direction::Result, Direction::Request].into_iter().flat_map(|side| self.process_entries(process, side)).collect()
+        }
     }
 
-    fn process_entries(&self, process: crate::types::ObjectIx, side: Direction) -> Vec<EntryIx> {
+    fn process_entries(&self, process: ObjectIx, side: Direction) -> Vec<EntryIx> {
         let holders = std::iter::once(process).chain(self.hier.object(process).children.iter().copied());
         let mut entries: Vec<EntryIx> = Vec::new();
         for holder in holders {
@@ -187,14 +218,6 @@ impl Engine {
 
     fn kind_of(&self, entry: EntryIx) -> MetricKind {
         self.hier.metric_def(self.hier.object_metric(entry).metric_def).kind
-    }
-
-    fn title_of(&self, entry: EntryIx) -> String {
-        self.hier
-            .objects
-            .iter()
-            .find(|object| object.alive && object.entry_ix == Some(entry))
-            .map_or_else(|| self.hier.metric_def(self.hier.object_metric(entry).metric_def).name.clone(), |object| object.name.clone())
     }
 }
 
@@ -216,6 +239,12 @@ fn key(direction: Direction, id: &str) -> String {
     format!("{{{side}/{id}}}")
 }
 
+/// Показатель другого Процесса.
+fn far_key(object: &str, direction: Direction, id: &str) -> String {
+    let near = key(direction, id);
+    format!("{{@{object}/{}", &near[1..])
+}
+
 fn same_text(left: &str, right: &str) -> bool {
     left.to_lowercase() == right.to_lowercase()
 }
@@ -225,6 +254,23 @@ fn after_name<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     let end = text.char_indices().nth(label.chars().count()).map_or(text.len(), |(index, _)| index);
     let ends_word = !text[end..].starts_with(char::is_alphanumeric) || !label.ends_with(char::is_alphanumeric);
     (same_text(&text[..end], label) && ends_word).then(|| &text[end..])
+}
+
+/// Показатель другого Процесса, написанный без его названия. Результат главнее Запроса, который от него зависит.
+fn by_title<'a, 'b>(names: &'a [FormulaName], text: &'b str) -> Result<Option<(&'a str, &'b str)>, String> {
+    let found: Vec<(&FormulaName, &str)> = names.iter().filter_map(|name| Some((name, after_name(text, &name.title)?))).collect();
+    let Some(shortest) = found.iter().map(|(_, left)| left.len()).min() else { return Ok(None) };
+    let mut same: Vec<_> = found.into_iter().filter(|(_, left)| left.len() == shortest).collect();
+    if same.iter().any(|(name, _)| name.direction == Direction::Result) {
+        same.retain(|(name, _)| name.direction == Direction::Result);
+    }
+    match same.as_slice() {
+        [(name, left)] => Ok(Some((&name.key, left))),
+        many => {
+            let labels: Vec<String> = many.iter().map(|(name, _)| format!("«{}»", name.label)).collect();
+            Err(format!("Таких показателей несколько, уточните: {}", labels.join(", ")))
+        }
+    }
 }
 
 struct Parser<'a> {
@@ -358,7 +404,7 @@ mod tests {
     fn set(engine: &mut Engine, entry: &str, text: &str) -> Result<(), String> {
         let formula = if text.is_empty() { String::new() } else { engine.read_formula("1", text)? };
         engine
-            .apply(Scope::Root, Command::SetFormula { object: "1".to_owned(), entry: entry.to_owned(), formula })
+            .apply(Scope::Root, Command::SetFormula { object: "1".to_owned(), entry: entry.to_owned(), formula, direction: Direction::Result })
             .map(|_| ())
             .map_err(|error| error.to_string())
     }
@@ -418,5 +464,78 @@ mod tests {
         set(&mut engine, "comments", "Просмотры * 2").unwrap();
         assert!(set(&mut engine, "comments", "Комментарии + 1").is_err());
         assert!(set(&mut engine, "views", "Комментарии / 2").is_err(), "формулы не ходят по кругу");
+    }
+
+    fn add(engine: &mut Engine, object: &str, name: &str, dir: Direction, value: f64) {
+        let known = engine.hier.find_object(object).is_some();
+        let process = Command::AddObject { id: Some(object.to_owned()), name: format!("Процесс {object}"), kind: NodeKind::Process, author: None, at: None, parent: None, direction: None, icon: None, description: None };
+        let definition = format!("{object}{name}{dir:?}");
+        let mut commands = if known { Vec::new() } else { vec![process] };
+        commands.push(Command::AddMetricDef { id: Some(definition.clone()), name: name.to_owned(), kind: MetricKind::Number, unit: String::new(), api: None });
+        commands.push(Command::AddMetricEntry {
+            object: object.to_owned(), dir, id: Some(name.to_owned()), metric_def: definition, name: name.to_owned(),
+            value: MetricValue::Number(value), required: MetricValue::Null, max: None, fact: MetricValue::Null,
+        });
+        engine.apply_batch(Scope::Root, commands).unwrap();
+    }
+
+    /// Баланс карты в гривнах, курс в другом процессе, а Запрос бюджета — в долларах.
+    #[test]
+    fn a_request_counts_a_balance_in_dollars_from_other_processes() {
+        let mut engine = Engine::new();
+        add(&mut engine, "061", "Баланс карты", Direction::Result, 43_000.0);
+        add(&mut engine, "062", "Курс доллара", Direction::Result, 43.0);
+        add(&mut engine, "028", "Бюджет", Direction::Request, 0.0);
+        let formula = engine.read_formula("028", "Баланс карты (Процесс 061) / Курс доллара (Процесс 062)").unwrap();
+        assert_eq!(formula, "{@061/result/Баланс карты} / {@062/result/Курс доллара}");
+        assert_eq!(engine.read_formula("028", "Баланс карты / Курс доллара").unwrap(), formula, "единственный показатель узнаётся и без процесса");
+        let set = |engine: &mut Engine, object: &str, entry: &str, formula: &str, direction| {
+            engine.apply(Scope::Root, Command::SetFormula { object: object.to_owned(), entry: entry.to_owned(), formula: formula.to_owned(), direction })
+        };
+        let budget = |engine: &Engine| engine.values().value[engine.find_entry_in_direction("028", "Бюджет", Direction::Request).unwrap().1.idx()].clone();
+        set(&mut engine, "028", "Бюджет", &formula, Direction::Request).unwrap();
+        assert_eq!(budget(&engine), MetricValue::Number(1000.0));
+        engine.apply(Scope::Root, Command::SetValue { object: "061".to_owned(), entry: "Баланс карты".to_owned(), value: MetricValue::Number(86_000.0) }).unwrap();
+        assert_eq!(budget(&engine), MetricValue::Number(2000.0));
+        assert_eq!(engine.show_formula("028", &formula), "Баланс карты (Процесс 061) / Курс доллара (Процесс 062)");
+        let mut again = Engine::from_command_journal(engine.command_journal().to_vec()).unwrap();
+        assert_eq!(budget(&again), MetricValue::Number(2000.0));
+
+        assert!(set(&mut again, "061", "Баланс карты", "{@028/request/Бюджет} * 2", Direction::Result).is_err(), "круг через другой процесс");
+        set(&mut again, "028", "Бюджет", "", Direction::Request).unwrap();
+        assert_eq!(budget(&again), MetricValue::Number(0.0));
+        let written = serde_json::to_string(&Command::SetFormula { object: "1".to_owned(), entry: "a".to_owned(), formula: "1".to_owned(), direction: Direction::Result }).unwrap();
+        assert!(!written.contains("direction"), "прежние журналы не меняются");
+        let old: Command = serde_json::from_str(&written).unwrap();
+        assert!(matches!(old, Command::SetFormula { direction: Direction::Result, .. }));
+    }
+
+    /// В эфире «Релиз» был создан текстом: норма 5 не показывалась, а сменить тип было нечем.
+    #[test]
+    fn a_text_metric_shows_its_goal_and_becomes_a_number() {
+        let mut engine = Engine::new();
+        add(&mut engine, "028", "Релиз", Direction::Result, 0.0);
+        add(&mut engine, "580", "Релиз", Direction::Request, 0.0);
+        let kind = |engine: &mut Engine, kind| engine.apply(Scope::Root, Command::SetMetricDefKind { metric_def: "028РелизResult".to_owned(), kind }).unwrap();
+        engine
+            .apply(Scope::Root, Command::Connect { from_object: "028".to_owned(), from_entry: "Релиз".to_owned(), to_object: "580".to_owned(), to_entry: "Релиз".to_owned(), throughput: 100.0 })
+            .unwrap();
+        kind(&mut engine, MetricKind::Text);
+        let text = |text: &str| MetricValue::Text(text.to_owned());
+        engine
+            .apply_batch(
+                Scope::Root,
+                vec![
+                    Command::SetValue { object: "028".to_owned(), entry: "Релиз".to_owned(), value: text("1") },
+                    Command::SetRequired { object: "580".to_owned(), entry: "Релиз".to_owned(), required: text("5 шт.") },
+                ],
+            )
+            .unwrap();
+        let place = engine.find_entry_in_direction("028", "Релиз", Direction::Result).unwrap().1.idx();
+        assert_eq!((&engine.values().value[place], &engine.values().required[place]), (&text("1"), &text("5 шт.")));
+        kind(&mut engine, MetricKind::Number);
+        assert_eq!((&engine.values().value[place], &engine.values().required[place]), (&MetricValue::Number(1.0), &MetricValue::Number(5.0)));
+        let request = engine.find_entry_in_direction("580", "Релиз", Direction::Request).unwrap().1;
+        assert_eq!(engine.kind_of(request), MetricKind::Number, "связанный показатель меняет тип вместе с ним");
     }
 }

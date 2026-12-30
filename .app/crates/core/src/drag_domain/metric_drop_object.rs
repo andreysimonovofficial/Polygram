@@ -82,15 +82,11 @@ pub fn compute_metric_drop_object(
                         name: format!("Процесс {}", process_id),
                         kind: NodeKind::Process,
                         at: Some([final_cell.0, final_cell.1]),
-                        parent: None,
+                        parent: Some(dept_id.to_owned()),
                         direction: None,
                         icon: None,
                         description: None,
                         author: None,
-                    });
-                    commands.push(Command::SetObjectParent {
-                        object: dept_id.to_owned(),
-                        parent: Some(process_id.clone()),
                     });
                     target_object_id = process_id.clone();
                 } else {

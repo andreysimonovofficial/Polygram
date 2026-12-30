@@ -33,9 +33,10 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
     for metric in source.metrics.iter().filter(|metric| {
         search.is_empty() || metric.name.to_lowercase().contains(&search) || metric.path.to_lowercase().contains(&search)
     }) {
-        let shown = !metric.bindings.is_empty();
+        let live = |binding: &&MetricBinding| app.engine.find_entry(&binding.object, &binding.entry).is_ok();
+        let shown = metric.bindings.iter().any(|binding| live(&binding));
         let place = if shown {
-            metric.bindings.iter().map(|binding| place(app, binding)).collect::<Vec<_>>().join(", ")
+            metric.bindings.iter().filter(live).map(|binding| place(app, binding)).collect::<Vec<_>>().join(", ")
         } else {
             "Не показывается".to_owned()
         };
@@ -51,10 +52,14 @@ pub(super) fn render(ui: &mut Ui, app: &mut PolygramApp, id: &str, next: &mut Op
     if let Some(metric) = clicked {
         app.sources.ui.error = None;
         if let Some(binding) = app.sources.ui.pending_binding.take() {
-            app.sources.unbind(&binding);
-            app.sources.add_binding(id, &metric.id, binding);
-            *next = None;
-        } else if metric.bindings.is_empty() {
+            match app.bind_service_value(id, &metric.id, binding.clone()) {
+                Ok(()) => *next = None,
+                Err(error) => {
+                    app.sources.ui.error = Some(error);
+                    app.sources.ui.pending_binding = Some(binding);
+                }
+            }
+        } else if !metric.bindings.iter().any(|binding| app.engine.find_entry(&binding.object, &binding.entry).is_ok()) {
             if let Err(error) = app.show_on_map(id, &metric) {
                 app.sources.ui.error = Some(error);
             }
@@ -171,8 +176,7 @@ impl PolygramApp {
             }
         };
         let binding = MetricBinding { object: process, entry };
-        self.sources.unbind(&binding);
-        self.sources.add_binding(source, &metric.id, binding);
+        self.bind_service_value(source, &metric.id, binding)?;
         Ok(())
     }
 }

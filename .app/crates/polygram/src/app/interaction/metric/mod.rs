@@ -97,7 +97,8 @@ impl PolygramApp {
         if name.is_empty() {
             return Err("Введите название показателя".to_owned());
         }
-        let formula = if draft.from == From::Formula && dialog.direction == Direction::Result {
+        let counts = draft.from == From::Formula && polygram_core::formula::number_kind(draft.kind);
+        let formula = if counts {
             self.engine.read_formula(object, &draft.formula)?
         } else {
             String::new()
@@ -113,6 +114,9 @@ impl PolygramApp {
                     self.engine.find_entry_in_direction(object, entry, dialog.direction).map_err(|error| error.to_string())?;
                 let definition = self.engine.hierarchy().metric_def(self.engine.hierarchy().object_metric(ix).metric_def);
                 commands.push(Command::RenameMetricEntry { object: object.clone(), entry: entry.clone(), name });
+                if definition.kind != draft.kind {
+                    commands.push(Command::SetMetricDefKind { metric_def: definition.ext_id.clone(), kind: draft.kind });
+                }
                 if definition.unit != unit {
                     commands.push(Command::SetMetricDefUnit { metric_def: definition.ext_id.clone(), unit });
                 }
@@ -150,8 +154,9 @@ impl PolygramApp {
                 name
             }
         };
-        if dialog.direction == Direction::Result {
-            commands.push(Command::SetFormula { object: object.clone(), entry: entry.clone(), formula });
+        let had = self.engine.find_entry_in_direction(object, &entry, dialog.direction).is_ok_and(|(_, ix)| !self.engine.hierarchy().object_metric(ix).formula.is_empty());
+        if dialog.direction == Direction::Result || counts || had {
+            commands.push(Command::SetFormula { object: object.clone(), entry: entry.clone(), formula, direction: dialog.direction });
         }
         let leaves = dialog.direction == Direction::Request && draft.leaves_service;
         if leaves {
@@ -230,9 +235,7 @@ pub fn render(app: &mut PolygramApp, ctx: &Context) {
             let room = (screen.height() - 230.0).max(160.0);
             egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
                 ui.set_width(width - 48.0);
-                if dialog.entry_id.is_none() {
-                    dialog.draft.kinds_ui(ui, dialog.direction);
-                }
+                dialog.draft.kinds_ui(ui, dialog.direction);
                 open_service = dialog.draft.from_ui(ui, dialog.direction, service.as_deref(), linked);
                 ui.add_space(4.0);
                 dialog.draft.value_ui(ui, dialog.direction, &dialog.object_id, &app.engine, service.is_some());

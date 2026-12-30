@@ -741,7 +741,7 @@ fn description_commands_validate_target_without_journaling_errors() {
 }
 
 #[test]
-fn connection_requires_same_metric_identity_and_entry_id() {
+fn a_renamed_metric_connects_but_another_kind_or_unit_does_not() {
     let mut engine = Engine::new();
     engine
         .apply_batch(
@@ -778,18 +778,43 @@ fn connection_requires_same_metric_identity_and_entry_id() {
         )
         .unwrap();
 
-    let error = engine.apply(
-        Scope::Root,
-        Command::Connect {
-            from_object: "producer".to_owned(),
-            from_entry: "output".to_owned(),
-            to_object: "consumer".to_owned(),
-            to_entry: "another_name".to_owned(),
-            throughput: 100.0,
-        },
-    );
-    assert!(error.is_err());
-    assert_eq!(engine.hierarchy().live_edges().count(), 0);
+    for (id, kind, unit) in [("money", MetricKind::Number, "$"), ("words", MetricKind::Text, "")] {
+        engine
+            .apply_batch(
+                Scope::Root,
+                vec![
+                    Command::AddMetricDef { id: Some(id.to_owned()), name: id.to_owned(), kind, unit: unit.to_owned(), api: None },
+                    Command::AddMetricEntry {
+                        object: "consumer".to_owned(),
+                        dir: Direction::Request,
+                        id: Some(id.to_owned()),
+                        metric_def: id.to_owned(),
+                        name: id.to_owned(),
+                        value: MetricValue::Null,
+                        required: MetricValue::Null,
+                        max: None,
+                        fact: MetricValue::Null,
+                    },
+                ],
+            )
+            .unwrap();
+    }
+    let mut connect = |entry: &str| {
+        engine.apply(
+            Scope::Root,
+            Command::Connect {
+                from_object: "producer".to_owned(),
+                from_entry: "output".to_owned(),
+                to_object: "consumer".to_owned(),
+                to_entry: entry.to_owned(),
+                throughput: 100.0,
+            },
+        )
+    };
+    assert!(connect("money").is_err(), "штуки не складываются с долларами");
+    assert!(connect("words").is_err());
+    connect("another_name").unwrap();
+    assert_eq!(engine.hierarchy().live_edges().count(), 1);
 }
 
 #[test]
@@ -925,6 +950,13 @@ fn legacy_journal_migrates_request_values_and_skips_only_invalid_edges() {
             unit: "шт.".to_owned(),
             api: None,
         },
+        Command::AddMetricDef {
+            id: Some("money".to_owned()),
+            name: "Деньги".to_owned(),
+            kind: MetricKind::Number,
+            unit: "$".to_owned(),
+            api: None,
+        },
         add_object("producer", NodeKind::Process, [0, 0], None),
         add_object("consumer", NodeKind::Process, [40, 0], None),
         add_metric(
@@ -946,7 +978,7 @@ fn legacy_journal_migrates_request_values_and_skips_only_invalid_edges() {
             object: "consumer".to_owned(),
             dir: Direction::Request,
             id: Some("other".to_owned()),
-            metric_def: "widgets".to_owned(),
+            metric_def: "money".to_owned(),
             name: "Другое имя".to_owned(),
             value: MetricValue::Null,
             required: MetricValue::Number(1.0),

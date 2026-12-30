@@ -16,7 +16,7 @@ pub use auto_layout::handle_auto_layout;
 pub use layout::handle_move_object;
 pub use metric_defs::{
     handle_add_metric_def, handle_remove_metric_def, handle_rename_metric_def,
-    handle_set_metric_def_unit,
+    handle_set_metric_def_kind, handle_set_metric_def_unit,
 };
 pub use metric_entries::{
     handle_add_metric_entry, handle_remove_metric_entry, handle_rename_metric_entry,
@@ -82,6 +82,7 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
         Command::RenameMetricDef { metric_def, name } => {
             handle_rename_metric_def(engine, &metric_def, name)
         }
+        Command::SetMetricDefKind { metric_def, kind } => handle_set_metric_def_kind(engine, &metric_def, kind),
         Command::SetMetricDefUnit { metric_def, unit } => {
             handle_set_metric_def_unit(engine, &metric_def, unit)
         }
@@ -149,7 +150,7 @@ pub fn exec(engine: &mut Engine, cmd: Command) -> Result<Applied> {
             direction,
             description,
         } => handle_set_entry_description(engine, &object, &entry, direction, description),
-        Command::SetFormula { object, entry, formula } => handle_set_formula(engine, &object, &entry, formula),
+        Command::SetFormula { object, entry, formula, direction } => handle_set_formula(engine, &object, &entry, formula, direction),
         Command::Connect {
             from_object,
             from_entry,

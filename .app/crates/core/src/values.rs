@@ -62,6 +62,15 @@ impl Values {
         self.status[i] = StatusCode::Ok;
     }
 
+    /// Переводит всё записанное в новый тип показателя.
+    pub(crate) fn convert(&mut self, e: EntryIx, kind: MetricKind) {
+        let i = e.idx();
+        for value in [&mut self.value[i], &mut self.required[i], &mut self.fact[i], &mut self.given[i], &mut self.supplied[i]] {
+            *value = value.converted(kind);
+        }
+        self.max[i] = self.max[i].take().map(|max| max.converted(kind)).filter(|max| !max.is_null());
+    }
+
     pub fn mark_out(&mut self, e: EntryIx) {
         self.dirty_out[e.idx()] = true;
         self.out_list.push(e);
@@ -188,7 +197,11 @@ impl Values {
             return;
         }
 
-        self.required[i] = MetricValue::Null;
+        // Норма у связанных Запросов одна — она и есть норма Результата. Разные нормы одним текстом не сложить.
+        let mut plans = h.out_entries(e).map(|edge| &self.required[h.edge(edge).to.idx()]).filter(|plan| !plan.is_null());
+        let plan = plans.next().cloned().unwrap_or(MetricValue::Null);
+        let plan = if plans.all(|other| same_val(other, &plan)) { plan } else { MetricValue::Null };
+        self.required[i] = plan;
         let satisfied = !self.value[i].is_null() && h.out_entries(e).all(|edge| {
             let target = h.edge(edge).to;
             let target_plan = &self.required[target.idx()];
@@ -362,6 +375,11 @@ fn same_val(left: &MetricValue, right: &MetricValue) -> bool {
         (MetricValue::Number(a), MetricValue::Number(b)) => (a - b).abs() <= EPS,
         (MetricValue::Percentage(a), MetricValue::Percentage(b)) => (a - b).abs() <= EPS,
         (MetricValue::Duration(a), MetricValue::Duration(b)) => a == b,
+        // «5», «5 » и «5,0» человек читает одинаково.
+        (MetricValue::Text(a), MetricValue::Text(b)) => {
+            let number = |text: &str| text.trim().replace(',', ".").parse::<f64>().ok();
+            a.trim() == b.trim() || matches!((number(a), number(b)), (Some(a), Some(b)) if (a - b).abs() <= EPS)
+        }
         _ => left == right,
     }
 }

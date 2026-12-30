@@ -116,6 +116,10 @@ impl Hierarchy {
         self.metric_defs[ix.idx()].name = name;
     }
 
+    pub fn set_metric_def_kind(&mut self, ix: MetricDefIx, kind: MetricKind) {
+        self.metric_defs[ix.idx()].kind = kind;
+    }
+
     pub fn set_metric_def_unit(&mut self, ix: MetricDefIx, unit: String) {
         self.metric_defs[ix.idx()].unit = unit;
     }
@@ -264,10 +268,19 @@ impl Hierarchy {
                 "связь идёт только от записи Результата к записи Запроса".to_owned(),
             ));
         }
-        if fm.metric_def != tm.metric_def || fm.ext_id != tm.ext_id {
+        // Названия могут разойтись: «Расходы» одного Процесса — «Бюджет» другого. Тип и единица обязаны совпасть,
+        // иначе доллары сложатся с гривнами.
+        let (from_def, to_def) = (self.metric_def(fm.metric_def), self.metric_def(tm.metric_def));
+        if from_def.kind != to_def.kind {
             return Err(crate::error::EngineError::InvalidConnection(
-                "связывать можно только записи с одинаковым ID (именем) Показателя".to_owned(),
+                "у показателей разный тип, сначала сделайте его одинаковым".to_owned(),
             ));
+        }
+        let (from_unit, to_unit) = (from_def.unit.trim().trim_end_matches('.'), to_def.unit.trim().trim_end_matches('.'));
+        if !from_unit.is_empty() && !to_unit.is_empty() && from_unit != to_unit {
+            return Err(crate::error::EngineError::InvalidConnection(format!(
+                "у показателей разные единицы: «{from_unit}» и «{to_unit}». Пересчитать поможет формула в Запросе"
+            )));
         }
         if fm.object == tm.object {
             return Err(crate::error::EngineError::InvalidConnection(

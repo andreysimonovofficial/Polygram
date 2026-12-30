@@ -126,6 +126,20 @@ impl PolygramApp {
     }
 
     /// Является ли `dept_id` предком `obj` по цепочке `parent` (включая прямую).
+    /// Копия показателя, созданная перетаскиванием, сохраняет его название, тип и единицу.
+    pub(crate) fn keep_metric_identity(&self, commands: &mut [Command], source: &str, side: Direction) {
+        for command in commands {
+            let Command::AddMetricEntry { id: Some(id), metric_def, name, .. } = command else { continue };
+            let Ok((_, entry)) = self.engine.find_entry_in_direction(source, id, side) else { continue };
+            let hierarchy = self.engine.hierarchy();
+            *metric_def = hierarchy.metric_def(hierarchy.object_metric(entry).metric_def).ext_id.clone();
+            let own = self.canvas.objects.iter().filter(|object| object.id == source).flat_map(|object| if side == Direction::Request { &object.requests } else { &object.results });
+            if let Some(metric) = own.into_iter().find(|metric| metric.name == *id) {
+                *name = metric.title.clone();
+            }
+        }
+    }
+
     fn is_ancestor_of(&self, dept_id: &str, obj: &ObjectGeom) -> bool {
         let mut parent = obj.parent.as_deref();
         while let Some(pid) = parent {

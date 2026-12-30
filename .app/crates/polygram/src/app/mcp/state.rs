@@ -105,7 +105,8 @@ pub fn source_json(app: &PolygramApp, source: &SourceConfig) -> JsonValue {
             "scale": metric.scale,
             "value": with_zone(&metric.value),
             "updated_at": metric.updated_at,
-            "bindings": metric.bindings,
+            // Показатель могли удалить с карты: такая привязка никуда не ведёт.
+            "bindings": metric.bindings.iter().filter(|binding| app.engine.find_entry(&binding.object, &binding.entry).is_ok()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
 }

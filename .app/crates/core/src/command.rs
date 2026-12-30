@@ -81,6 +81,11 @@ pub enum Command {
         metric_def: String,
         name: String,
     },
+    /// Меняет тип показателя вместе со связанными: у связи он один.
+    SetMetricDefKind {
+        metric_def: String,
+        kind: MetricKind,
+    },
     SetMetricDefUnit {
         metric_def: String,
         unit: String,
@@ -156,11 +161,14 @@ pub enum Command {
         direction: Direction,
         description: String,
     },
-    /// Результат считается по формуле; пустая строка возвращает обычный ввод.
+    /// Значение считается по формуле; пустая строка возвращает обычный ввод.
     SetFormula {
         object: String,
         entry: String,
         formula: String,
+        /// Прежние журналы знают формулу только у Результата и стороны не пишут.
+        #[serde(default = "result_side", skip_serializing_if = "is_result")]
+        direction: Direction,
     },
 
     Connect {
@@ -270,4 +278,12 @@ pub struct Applied {
     pub rev: u64,
     pub created: Option<String>,
     pub at: Option<[i32; 2]>,
+}
+
+fn result_side() -> Direction {
+    Direction::Result
+}
+
+fn is_result(side: &Direction) -> bool {
+    *side == Direction::Result
 }

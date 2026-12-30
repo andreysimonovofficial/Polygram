@@ -166,7 +166,7 @@ impl PolygramApp {
             // Не соединять объект с самим собой.
             let is_self = target_geom.as_ref().map_or(false, |t| t.id == src_id);
             if !is_self {
-                let cmds = compute_metric_drop_object(
+                let mut cmds = compute_metric_drop_object(
                     &geometry,
                     &src_id,
                     &src_name,
@@ -177,6 +177,7 @@ impl PolygramApp {
                     (2, 2),
                     target_geom.as_ref(),
                 );
+                self.keep_metric_identity(&mut cmds.commands, &src_id, src_dir);
                 let mut applied = false;
 
                 // Подсчитаем типы команд до перемещения в apply_batch.

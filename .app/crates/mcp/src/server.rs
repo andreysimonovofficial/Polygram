@@ -212,7 +212,7 @@ impl PolygramMcp {
     }
 
     #[tool(
-        description = "Связать Результат и Запрос только с одинаковым ID (именем) Показателя; передача всегда полная."
+        description = "Связать Результат одного Процесса с Запросом другого. Названия могут отличаться, тип и единица обязаны совпасть. Связанные показатели — одно число."
     )]
     fn connect_metrics(
         &self,
@@ -329,6 +329,19 @@ impl PolygramMcp {
     ) -> Result<CallToolResult, ErrorData> {
         tool_result(self.call(
             "move_object",
+            serde_json::to_value(args).unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
+        description = "Аккуратно расставить содержимое Отдела одним действием: компактно, внутри, без наложений. Используй вместо серии move_object. Без parent_id расставляет верхний уровень карты."
+    )]
+    fn arrange_objects(
+        &self,
+        Parameters(args): Parameters<ArrangeObjectsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(self.call(
+            "arrange_objects",
             serde_json::to_value(args).unwrap_or_default(),
         ))
     }

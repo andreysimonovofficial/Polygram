@@ -5,6 +5,10 @@ use super::*;
 pub(super) fn add_source(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
     let mut config = SourceConfig::new();
     configure_source(&mut config, params, true)?;
+    let same = |source: &&SourceConfig| !source.deleted && source.name.trim().to_lowercase() == config.name.to_lowercase();
+    if let Some(known) = app.sources.registry().sources().iter().find(same) {
+        return Err(format!("Подключение «{}» уже есть: source_id {}. Продолжай с ним через update_source или authorize_source. Для второго аккаунта дай другое название.", known.name, known.id));
+    }
     let source_id = config.id.clone();
     let needs_google_authorization = config.auth_mode == AuthMode::OAuth2Refresh
         && config.auth_secret_ref.is_empty()
@@ -190,8 +194,8 @@ pub(super) fn bind_source_metric(app: &mut PolygramApp, params: &JsonValue) -> R
         object: object_id.to_owned(),
         entry: entry_id.to_owned(),
     };
-    app.sources
-        .add_binding(source_id, external_metric_id, binding.clone());
+    let source_id = &source_id.to_owned();
+    app.bind_service_value(source_id, external_metric_id, binding.clone())?;
     app.tick_sources();
     app.sources.refresh_source(source_id, false);
     persistence::save_now_result(app)?;

@@ -25,18 +25,11 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
             .as_deref()
             .unwrap_or("result"),
     )?;
+    let unit = optional_str(params, "unit")?;
     let kind = match optional_str(params, "kind")?.as_deref() {
-        // Прежние названия принимаются от агентов со старым описанием инструмента.
-        None | Some("number" | "money" | "time" | "formula" | "timestamp") => MetricKind::Number,
-        Some("date") => MetricKind::Date,
-        Some("deadline") => MetricKind::Deadline,
-        Some("repeat") if direction == Direction::Request => MetricKind::Repeat,
-        Some("repeat") => return Err("Повтор бывает только в Запросе: по нему Процесс начинает работу сам".to_owned()),
-        Some("percentage") => MetricKind::Percentage,
-        Some("binary") => MetricKind::Binary,
-        Some("duration") => MetricKind::Duration,
-        Some("text") => MetricKind::Text,
-        Some(other) => return Err(format!("Unsupported metric kind: {other}")),
+        // Единица бывает только у числа: «5 шт.» текстом не складывается и не сравнивается.
+        Some("text") if unit.as_ref().is_some_and(|unit| !unit.trim().is_empty()) => MetricKind::Number,
+        named => parse_kind(named, direction)?,
     };
     // Как и в UI, человекочитаемое имя является ID записи по умолчанию.
     // Gemini не получает аргумент id и не может подставить техническое имя вместо названия.
@@ -48,20 +41,13 @@ pub(super) fn add(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue
         .published()
         .metric_defs
         .iter()
-        .find(|definition| definition.name == name)
+        .find(|definition| definition.name == name && definition.kind == kind)
         .cloned();
-    if let Some(definition) = &existing {
-        if definition.kind != kind {
-            return Err(format!(
-                "Metric definition already exists with another kind: {name}"
-            ));
-        }
-    }
     let definition_id = existing
         .as_ref()
         .map(|definition| definition.id.clone())
-        .unwrap_or_else(|| name.clone());
-    let unit = optional_str(params, "unit")?.unwrap_or_else(|| {
+        .unwrap_or_else(|| if app.engine.find_metric_def(&name).is_ok() { crate::app::id::unique_id("metric") } else { name.clone() });
+    let unit = unit.unwrap_or_else(|| {
         existing
             .as_ref()
             .map(|definition| definition.unit.clone())
@@ -132,8 +118,13 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         .hierarchy()
         .metric_def(metadata.metric_def)
         .clone();
+    let kind = match optional_str(params, "kind")? {
+        Some(name) => parse_kind(Some(&name), metadata.direction)?,
+        None => definition.kind,
+    };
     if metadata.direction == Direction::Request && ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null())) {
-        return Err("Значение Запроса приходит по связи из Результата другого Процесса. Здесь задаётся только нужное: required".to_owned());
+        return Err("Значение Запроса приходит по связи из Результата другого Процесса. Здесь задаётся только нужное: required. \
+Связанные показатели — одно и то же число: разными в двух Процессах они быть не могут, так человеку и скажи".to_owned());
     }
     let mut commands = Vec::new();
     if let Some(name) = optional_str(params, "name")? {
@@ -146,6 +137,9 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             name,
         });
     }
+    if kind != definition.kind {
+        commands.push(Command::SetMetricDefKind { metric_def: definition.ext_id.clone(), kind });
+    }
     if let Some(unit) = optional_str(params, "unit")? {
         commands.push(Command::SetMetricDefUnit {
             metric_def: definition.ext_id,
@@ -157,7 +151,7 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         let given = params.get(key).is_some_and(|value| !value.is_null());
         match (given, cleared.contains(&key)) {
             (true, true) => Err(format!("Field is both set and cleared: {key}")),
-            (true, false) => parse_metric_value(params, key, definition.kind).map(Some),
+            (true, false) => parse_metric_value(params, key, kind).map(Some),
             (false, true) => Ok(Some(MetricValue::Null)),
             (false, false) => Ok(None),
         }
@@ -168,16 +162,17 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
             "" => String::new(),
             text => app.engine.read_formula(object_id, text)?,
         };
-        commands.push(Command::SetFormula { object: object_id.to_owned(), entry: entry_id.to_owned(), formula });
+        commands.push(Command::SetFormula { object: object_id.to_owned(), entry: entry_id.to_owned(), formula, direction: metadata.direction });
     } else if !metadata.formula.is_empty() && ["value", "fact"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null())) {
         return Err("Это значение считает формула. Чтобы записать своё, сначала убери её: formula=\"\"".to_owned());
     }
     for (key, required) in [("value", false), ("required", true)] {
         if let Some(value) = field(key)? {
             commands.push(if required {
+                let (object, entry) = goal_place(app, object_id, entry_id, entry_ix)?;
                 Command::SetRequired {
-                    object: object_id.to_owned(),
-                    entry: entry_id.to_owned(),
+                    object,
+                    entry,
                     required: value,
                 }
             } else {
@@ -208,12 +203,55 @@ pub(super) fn update(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonVa
         return Err("No metric fields to update".to_owned());
     }
     apply_batch(app, commands)?;
+    // Что получилось на самом деле: по этим числам Поли и отвечает человеку.
+    let values = app.engine.values();
+    let hierarchy = app.engine.hierarchy();
     Ok(json!({
         "updated": true,
         "object_id": object_id,
         "entry_id": entry_id,
+        "kind": hierarchy.metric_def(hierarchy.object_metric(entry_ix).metric_def).kind,
+        "value": values.value[entry_ix.idx()],
+        "required": values.required[entry_ix.idx()],
         "saved": true,
     }))
+}
+
+/// Где записана норма. У Результата своей нет: он обеспечивает Запросы, с которыми связан.
+fn goal_place(app: &PolygramApp, object: &str, entry: &str, ix: polygram_core::EntryIx) -> Result<(String, String), String> {
+    let hierarchy = app.engine.hierarchy();
+    if hierarchy.object_metric(ix).direction == Direction::Request {
+        return Ok((object.to_owned(), entry.to_owned()));
+    }
+    let linked: Vec<(String, String)> = hierarchy
+        .out_entries(ix)
+        .map(|edge| hierarchy.edge(edge).to)
+        .map(|to| (crate::app::node_agents::entry_owner(hierarchy, to), hierarchy.object_metric(to).ext_id.clone()))
+        .collect();
+    match linked.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err("Норму Результата задаёт Запрос следующего Процесса. Сначала свяжи этот показатель с Запросом, потом запиши required.".to_owned()),
+        many => {
+            let places: Vec<String> = many.iter().map(|(object, entry)| format!("{object}/{entry}")).collect();
+            Err(format!("Этот Результат нужен нескольким Процессам. Запиши required в нужном Запросе: {}.", places.join(", ")))
+        }
+    }
+}
+
+fn parse_kind(name: Option<&str>, direction: Direction) -> Result<MetricKind, String> {
+    Ok(match name {
+        // Прежние названия принимаются от агентов со старым описанием инструмента.
+        None | Some("number" | "money" | "time" | "formula" | "timestamp") => MetricKind::Number,
+        Some("date") => MetricKind::Date,
+        Some("deadline") => MetricKind::Deadline,
+        Some("repeat") if direction == Direction::Request => MetricKind::Repeat,
+        Some("repeat") => return Err("Повтор бывает только в Запросе: по нему Процесс начинает работу сам".to_owned()),
+        Some("percentage") => MetricKind::Percentage,
+        Some("binary") => MetricKind::Binary,
+        Some("duration") => MetricKind::Duration,
+        Some("text") => MetricKind::Text,
+        Some(other) => return Err(format!("Unsupported metric kind: {other}")),
+    })
 }
 
 pub(super) fn connect(app: &mut PolygramApp, params: &JsonValue) -> Result<JsonValue, String> {
@@ -350,7 +388,7 @@ fn parse_metric_value(
             .or_else(|| {
                 value
                     .as_str()
-                    .and_then(|text| text.trim().replace(',', ".").parse().ok())
+                    .and_then(polygram_core::types::leading_number)
             })
             .filter(|number: &f64| number.is_finite())
             .ok_or_else(|| format!("{key} must be a finite number"))
@@ -385,7 +423,9 @@ fn parse_metric_value(
         }
         _ => value
             .as_str()
-            .map(|text| MetricValue::Text(text.to_owned()))
+            .map(str::to_owned)
+            .or_else(|| (value.is_number() || value.is_boolean()).then(|| value.to_string()))
+            .map(MetricValue::Text)
             .ok_or_else(|| format!("{key} must be a string")),
     }
 }
