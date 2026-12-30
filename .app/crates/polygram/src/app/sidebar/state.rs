@@ -83,6 +83,8 @@ pub struct SidebarState {
     pub meetings: BTreeMap<String, Meeting>,
     /// Состав Совещания, который отмечают в древе.
     pub meeting_draft: Option<Draft>,
+    /// Совещание, об удалении которого сейчас спрашивают.
+    pub confirm_meeting_delete: Option<String>,
     /// Другой человек, чей ответ сейчас вписывают в Совещание.
     pub reply_for: Option<String>,
     pub dropped_node: Option<Dragged>,
@@ -157,6 +159,7 @@ impl Default for SidebarState {
             tree_hidden: false,
             meetings: BTreeMap::new(),
             meeting_draft: None,
+            confirm_meeting_delete: None,
             reply_for: None,
             dropped_node: None,
             dictating: None,

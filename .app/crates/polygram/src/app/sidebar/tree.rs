@@ -193,9 +193,13 @@ fn line(ui: &mut Ui, state: &SidebarState, selected: bool, icon_name: &str, name
 
 /// Под этим именем древо помнит, что список Совещаний раскрыт.
 pub(super) const MEETINGS: &str = "meetings";
+pub(super) const ARCHIVE: &str = "meetings-archive";
 
 /// Точка у Совещания: красная — ждёт человека, белая — обсуждение закончено.
 fn meeting_dot(state: &SidebarState, meeting: &crate::app::meetings::Meeting) -> Option<(Color32, &'static str)> {
+    if meeting.archived {
+        return None;
+    }
     if state.meeting_waits(meeting) {
         return Some((style::LIVE_RED, "Ждёт Вас"));
     }
@@ -243,35 +247,69 @@ fn render_meetings(ui: &mut Ui, state: &mut SidebarState) -> Option<String> {
         text::paint_single_line(ui, rect.with_min_x(rect.left() + 28.0), "Совещаний пока нет", style::regular(12.0), style::TEXT_DIM);
     }
     let mut opened = None;
-    for meeting in state.meetings.values().rev().filter(|meeting| meeting.topic.to_lowercase().contains(&query)) {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
-        let selected = state.meeting_draft.is_none() && state.selected_tree.as_deref() == Some(&meeting.id);
-        let active = selected || response.hovered();
-        if active {
-            let fill = if selected { style::HOVER_BG } else { style::INPUT_BG };
-            ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
-        }
-        if selected {
-            ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
-        }
-        let icon = Rect::from_center_size(egui::pos2(rect.left() + 35.0, rect.center().y), Vec2::splat(14.0));
-        style::paint_icon(ui, icon, "users", style::TEXT_SECONDARY);
-        let dot = meeting_dot(state, meeting);
-        let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if dot.is_some() { 20.0 } else { 8.0 }, 0.0));
-        text::paint_single_line(ui, label, &meeting.topic, style::medium(14.0), if active { style::TEXT } else { style::TEXT_MUTED });
-        let name = meeting.topic.clone();
-        response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        if response.clicked() {
+    let found = |meeting: &&crate::app::meetings::Meeting| meeting.topic.to_lowercase().contains(&query);
+    for meeting in state.meetings.values().rev().filter(|meeting| !meeting.archived).filter(found) {
+        if meeting_row(ui, state, meeting) {
             opened = Some(meeting.id.clone());
         }
-        if let Some((color, hint)) = dot {
-            ui.painter().circle_filled(egui::pos2(rect.right() - 11.0, rect.center().y), 3.0, color);
-            response.on_hover_text(hint);
+    }
+    let archived: Vec<_> = state.meetings.values().rev().filter(|meeting| meeting.archived).filter(found).cloned().collect();
+    if !archived.is_empty() {
+        let unfolded = !query.is_empty() || state.expanded.contains(ARCHIVE);
+        if archive_row(ui, unfolded, archived.len()) && !state.expanded.remove(ARCHIVE) {
+            state.expanded.insert(ARCHIVE.to_owned());
+        }
+        for meeting in archived.iter().filter(|_| unfolded) {
+            if meeting_row(ui, state, meeting) {
+                opened = Some(meeting.id.clone());
+            }
         }
     }
     // Пока отмечают состав, древо занято галочками.
     opened.filter(|_| state.meeting_draft.is_none())
+}
+
+/// Одно Совещание в списке. `true` — его открывают.
+fn meeting_row(ui: &mut Ui, state: &SidebarState, meeting: &crate::app::meetings::Meeting) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
+    let selected = state.meeting_draft.is_none() && state.selected_tree.as_deref() == Some(&meeting.id);
+    let active = selected || response.hovered();
+    if active {
+        let fill = if selected { style::HOVER_BG } else { style::INPUT_BG };
+        ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+    }
+    if selected {
+        ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, style::BORDER), StrokeKind::Inside);
+    }
+    let icon = Rect::from_center_size(egui::pos2(rect.left() + 35.0, rect.center().y), Vec2::splat(14.0));
+    style::paint_icon(ui, icon, "users", style::TEXT_SECONDARY);
+    let dot = meeting_dot(state, meeting);
+    let label = Rect::from_min_max(egui::pos2(icon.right() + 6.0, rect.top()), rect.max - Vec2::new(if dot.is_some() { 20.0 } else { 8.0 }, 0.0));
+    text::paint_single_line(ui, label, &meeting.topic, style::medium(14.0), if active { style::TEXT } else { style::TEXT_MUTED });
+    let name = meeting.topic.clone();
+    response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let clicked = response.clicked();
+    if let Some((color, hint)) = dot {
+        ui.painter().circle_filled(egui::pos2(rect.right() - 11.0, rect.center().y), 3.0, color);
+        response.on_hover_text(hint);
+    }
+    clicked
+}
+
+/// Сворачивает и раскрывает архив Совещаний.
+fn archive_row(ui: &mut Ui, unfolded: bool, count: usize) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), style::ROW_HEIGHT), Sense::click());
+    if response.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), style::INPUT_BG);
+    }
+    let arrow = Rect::from_center_size(egui::pos2(rect.left() + 35.0, rect.center().y), Vec2::splat(14.0));
+    style::paint_icon(ui, arrow, if unfolded { "chevron-down" } else { "chevron-right" }, style::TEXT_SECONDARY);
+    let name = format!("Архив: {count}");
+    let label = Rect::from_min_max(egui::pos2(arrow.right() + 6.0, rect.top()), rect.max - Vec2::new(8.0, 0.0));
+    text::paint_single_line(ui, label, &name, style::medium(14.0), if response.hovered() { style::TEXT } else { style::TEXT_MUTED });
+    response.widget_info(move || egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// Красная точка — ждёт человека, белая — новый ответ. Свёрнутая ветвь показывает точку за всех внутри.

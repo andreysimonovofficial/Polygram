@@ -116,6 +116,36 @@ impl PolygramApp {
         persistence::save_now(self);
     }
 
+    /// В архиве Совещание молчит и человека не ждёт.
+    pub(crate) fn archive_meeting(&mut self, id: &str, archived: bool) {
+        if archived {
+            self.quiet_meeting(id);
+        }
+        if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
+            meeting.archived = archived;
+        }
+        persistence::save_now(self);
+    }
+
+    /// Удаляет разговор насовсем. Сессии участников остаются в их чатах.
+    pub(crate) fn delete_meeting(&mut self, id: &str) {
+        self.quiet_meeting(id);
+        self.sidebar.meetings.remove(id);
+        if self.sidebar.selected_tree.as_deref() == Some(id) {
+            self.sidebar.selected_tree = None;
+        }
+        persistence::save_now(self);
+    }
+
+    fn quiet_meeting(&mut self, id: &str) {
+        if self.in_meeting_call(id) {
+            self.end_meeting_call();
+        }
+        self.stop_round(id);
+        self.sidebar.unread.remove(id);
+        self.sidebar.confirm_meeting_delete = None;
+    }
+
     /// Слово человека прерывает спор и начинает новый круг.
     pub(crate) fn say_in_meeting(&mut self, id: &str, text: &str, to: Option<&str>) {
         let text = text.trim();
@@ -126,6 +156,8 @@ impl PolygramApp {
         let name = self.person_name(USER_ROOT_ID).unwrap_or_default();
         if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
             meeting.push(USER_ROOT_ID, &name, LineKind::Speech, text.to_owned(), Vec::new());
+            // Разговор продолжился: ему место в общем списке.
+            meeting.archived = false;
             if let (Some(line), Some(to)) = (meeting.messages.last_mut(), to) {
                 line.to = to.to_owned();
             }

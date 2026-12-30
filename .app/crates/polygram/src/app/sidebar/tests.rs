@@ -490,6 +490,36 @@ fn meetings_are_folded_until_opened_and_stay_open() {
 }
 
 #[test]
+fn a_meeting_goes_to_the_archive_comes_back_and_is_deleted_only_after_a_question() {
+    let (mut app, directory) = crate::app::test_support::test_app("sidebar_meetings_archive");
+    let id = "meeting-1".to_owned();
+    let meeting = crate::app::meetings::Meeting { id: id.clone(), topic: "Старт года".to_owned(), ..Default::default() };
+    app.sidebar.meetings.insert(id.clone(), meeting);
+    app.sidebar.expanded.insert(super::tree::MEETINGS.to_owned());
+    app.sidebar.unread.insert(id.clone());
+    app.archive_meeting(&id, true);
+    assert!(!app.sidebar.unread.contains(&id));
+    let context = egui::Context::default();
+    frame_text(&mut app, &context, input());
+    let shown = frame_text(&mut app, &context, input());
+    assert!(shown.contains("Архив: 1") && !shown.contains("Старт года"), "{shown}");
+
+    app.sidebar.selected_tree = Some(id.clone());
+    app.sidebar.pinned = true;
+    app.sidebar.confirm_meeting_delete = Some(id.clone());
+    frame_text(&mut app, &context, input());
+    assert!(frame_text(&mut app, &context, input()).contains("Точно удалить"));
+    assert!(app.sidebar.meetings.contains_key(&id), "без ответа ничего не удаляется");
+
+    app.say_in_meeting(&id, "Продолжим", None);
+    assert!(!app.sidebar.meetings[&id].archived, "слово возвращает разговор в список");
+    app.delete_meeting(&id);
+    assert!(app.sidebar.meetings.is_empty() && app.sidebar.selected_tree.is_none());
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn every_chat_shows_the_sessions_bar_and_the_description_field() {
     let (mut app, directory) = crate::app::test_support::test_app("sidebar_every_chat");
     add_test_objects(&mut app);

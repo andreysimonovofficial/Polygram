@@ -278,6 +278,9 @@ impl PolygramApp {
         self.meetings.call_error = None;
         self.end_meeting_call();
         self.stop_round(id);
+        if let Some(meeting) = self.sidebar.meetings.get_mut(id) {
+            meeting.archived = false;
+        }
         let started = self.voice.start_meeting_helper();
         match started {
             Ok((child, input, path)) => {

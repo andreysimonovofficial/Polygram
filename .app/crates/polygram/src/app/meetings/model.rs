@@ -88,6 +88,9 @@ pub struct Meeting {
     pub device: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub round: Option<Round>,
+    /// Убрано из списка в архив; разговор цел.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 /// Состав, который человек сейчас отмечает в древе.

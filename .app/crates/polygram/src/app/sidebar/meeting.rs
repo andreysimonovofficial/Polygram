@@ -69,6 +69,8 @@ struct CallView {
 
 #[derive(Default)]
 struct Pressed {
+    archive: bool,
+    delete: bool,
     members: bool,
     ring: bool,
     stop: bool,
@@ -215,6 +217,14 @@ fn view(app: &PolygramApp, meeting: Meeting) -> View {
 }
 
 fn apply(app: &mut PolygramApp, ui: &Ui, id: &str, pressed: Pressed) {
+    if pressed.delete {
+        app.delete_meeting(id);
+        return;
+    }
+    if pressed.archive {
+        let archived = app.sidebar.meetings.get(id).is_some_and(|meeting| meeting.archived);
+        app.archive_meeting(id, !archived);
+    }
     if let Some(chair) = pressed.chair {
         app.set_chair(id, chair);
     }

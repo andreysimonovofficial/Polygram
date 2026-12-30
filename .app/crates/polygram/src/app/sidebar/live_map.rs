@@ -17,7 +17,7 @@ pub(super) fn sync_with_live_map(app: &mut PolygramApp, published: &Published) {
     }
     app.sidebar
         .expanded
-        .retain(|id| model::is_root_id(id) || id == tree::MEETINGS || live_objects.contains(id.as_str()));
+        .retain(|id| model::is_root_id(id) || id == tree::MEETINGS || id == tree::ARCHIVE || live_objects.contains(id.as_str()));
     app.sidebar
         .chats
         .retain(|id, _| id == model::AGENT_ROOT_ID || live_objects.contains(id.as_str()));

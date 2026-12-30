@@ -18,6 +18,15 @@ pub(super) fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pre
             state.full = !state.full;
             state.pinned = true;
         }
+        if buttons {
+            let archive = if view.meeting.archived { ("archive-restore", "Вернуть из архива") } else { ("archive", "В архив") };
+            right -= 32.0;
+            if header_button(ui, egui::pos2(right, rect.top()), "trash", "Удалить совещание", false).1 {
+                state.confirm_meeting_delete = Some(view.meeting.id.clone());
+            }
+            right -= 32.0;
+            pressed.archive = header_button(ui, egui::pos2(right, rect.top()), archive.0, archive.1, false).1;
+        }
         if buttons && wide {
             let area = Rect::from_min_max(egui::pos2(right - 180.0, rect.top()), egui::pos2(right - 8.0, rect.bottom()));
             let mut row = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
@@ -33,6 +42,15 @@ pub(super) fn render_top(ui: &mut Ui, state: &mut SidebarState, view: &View, pre
         }
         if !wide {
             pressed.members = controls::button(ui, Some(Lucide::UserPlus), &members).clicked();
+        }
+        if state.confirm_meeting_delete.as_ref() == Some(&view.meeting.id) {
+            ui.horizontal_wrapped(|ui| {
+                note(ui, "Удалить совещание со всеми сообщениями?");
+                pressed.delete = controls::button(ui, Some(Lucide::Trash), "Точно удалить").clicked();
+                if controls::button(ui, None, "Оставить").clicked() {
+                    state.confirm_meeting_delete = None;
+                }
+            });
         }
         let (speaker, next) = (view.speaker(), view.next());
         ui.horizontal_wrapped(|ui| {
