@@ -132,8 +132,9 @@ impl PolygramApp {
         );
 
         // Человек получает сообщение, но никогда не запускает автоматический ответ модели.
-        if target.kind != SidebarTargetKind::Poly
-            && self.sidebar.node_entity(&target_id).is_person()
+        if target.kind == SidebarTargetKind::User
+            || (target.kind != SidebarTargetKind::Poly
+                && self.sidebar.node_entity(&target_id).is_person())
         {
             persistence::save_now(self);
             return;
@@ -147,7 +148,8 @@ impl PolygramApp {
         let text = self.sidebar.composer.trim().to_owned();
         if (text.is_empty() && self.sidebar.pending_attachments.is_empty())
             || target.kind == SidebarTargetKind::Poly
-            || !self.sidebar.node_entity(&target.id).is_person()
+            || (target.kind != SidebarTargetKind::User
+                && !self.sidebar.node_entity(&target.id).is_person())
         {
             return;
         }

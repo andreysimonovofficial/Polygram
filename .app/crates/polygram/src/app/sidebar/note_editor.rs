@@ -238,6 +238,44 @@ pub(super) fn begin_mention(ctx: &egui::Context, id: Id, text: &mut String) {
     focus_later(ctx, id);
 }
 
+/// Пункт списка, который сейчас перетаскивают внутри заметки.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct CarriedListLine {
+    field: Id,
+    line: usize,
+}
+
+/// Автозакрытие скобок, кавычек и `` ` `` при вводе одного символа.
+fn auto_pair_event(ui: &Ui, text: &mut String, range: &Range<usize>) -> Option<Range<usize>> {
+    let (event_index, ch) = ui.input(|input| {
+        if input.events.iter().any(|event| matches!(event, Event::Paste(_))) {
+            return None;
+        }
+        let mut found = None;
+        for (index, event) in input.events.iter().enumerate() {
+            if let Event::Text(piece) = event {
+                if found.is_some() {
+                    return None;
+                }
+                let mut chars = piece.chars();
+                let ch = chars.next()?;
+                if chars.next().is_some() {
+                    return None;
+                }
+                found = Some((index, ch));
+            }
+        }
+        found
+    })?;
+    let new = note_text::auto_pair(text, range, ch)?;
+    ui.input_mut(|input| {
+        if event_index < input.events.len() {
+            input.events.remove(event_index);
+        }
+    });
+    Some(new)
+}
+
 /// Клавиши, у которых в заметке своё действие.
 fn keys(ui: &Ui, text: &mut String, range: &Range<usize>) -> Option<Range<usize>> {
     let events = ui.input(|input| {
@@ -302,7 +340,10 @@ pub(super) fn show(
     if focused && menu.is_none() {
         if let Some(range) = selection(&ctx, id, text) {
             let named = note_mention::keys(ui, id, text, &range, catalog).map(|at| at..at);
-            if let Some(new) = named.or_else(|| keys(ui, text, &range)) {
+            if let Some(new) = named
+                .or_else(|| auto_pair_event(ui, text, &range))
+                .or_else(|| keys(ui, text, &range))
+            {
                 select(&ctx, id, text, &new);
                 result.changed = true;
             }
@@ -396,6 +437,10 @@ pub(super) fn show(
     let painter = ui.painter().clone();
     let (left, right) = (origin.x, origin.x + response.rect.width());
     let mut checked = None;
+    let mut moved_line: Option<(usize, usize, bool)> = None;
+    let dragging_here = egui::DragAndDrop::payload::<CarriedListLine>(&ctx)
+        .is_some_and(|carried| carried.field == id);
+    let pointer_now = ctx.pointer_interact_pos();
     for (index, line) in known.iter().enumerate() {
         for piece in line.pieces.iter().filter(|piece| date_mark(&piece.role)) {
             let sign = starts[index] + text[line.range.start..piece.range.start].chars().count();
@@ -410,6 +455,93 @@ pub(super) fn show(
                     "calendar",
                     style::TEXT,
                 );
+            }
+        }
+        if note_text::is_list_block(&line.block) && origin.x - clip.left() >= 14.0 {
+            let first_row = place(starts[index]);
+            let last_row = place(starts[index] + text[line.range.clone()].chars().count());
+            let row_rect = Rect::from_min_max(
+                egui::pos2(left, first_row.top()),
+                egui::pos2(right, last_row.bottom().max(first_row.bottom())),
+            );
+            if clip.intersects(row_rect) {
+                let grip_rect = Rect::from_center_size(
+                    egui::pos2(origin.x - 10.0, first_row.center().y),
+                    Vec2::new(14.0, first_row.height().max(size * 1.3)),
+                );
+                let handle = ui.interact(
+                    grip_rect,
+                    id.with(("list_drag", index)),
+                    Sense::drag(),
+                );
+                let hovered = handle.hovered()
+                    || pointer_now.is_some_and(|pos| {
+                        row_rect.with_min_x(grip_rect.left()).contains(pos)
+                    });
+                let grip_color = if handle.dragged() || hovered {
+                    style::TEXT_SECONDARY
+                } else {
+                    style::TEXT_DIM.gamma_multiply(0.55)
+                };
+                crate::app::icons::paint_lucide_image(
+                    ui,
+                    Rect::from_center_size(grip_rect.center(), Vec2::splat(12.0)),
+                    Lucide::GripVertical,
+                    grip_color,
+                );
+                if handle.hovered() && !handle.dragged() {
+                    ctx.set_cursor_icon(CursorIcon::Grab);
+                }
+                if handle.dragged() {
+                    handle.dnd_set_drag_payload(CarriedListLine {
+                        field: id,
+                        line: index,
+                    });
+                    ctx.set_cursor_icon(CursorIcon::Grabbing);
+                    if let Some(at) = pointer_now {
+                        let preview = text[line.range.clone()].trim().to_owned();
+                        let layer = ctx.layer_painter(egui::LayerId::new(
+                            egui::Order::Tooltip,
+                            egui::Id::new("carried_list_line"),
+                        ));
+                        layer.text(
+                            at + Vec2::new(14.0, 0.0),
+                            egui::Align2::LEFT_CENTER,
+                            preview,
+                            style::regular(size),
+                            style::TEXT,
+                        );
+                    }
+                }
+                if dragging_here {
+                    let drop_zone = row_rect.with_min_x(grip_rect.left());
+                    let target_resp = ui.interact(
+                        drop_zone,
+                        id.with(("list_drop", index)),
+                        Sense::hover(),
+                    );
+                    let lower = pointer_now.is_some_and(|at| at.y > row_rect.center().y);
+                    if target_resp
+                        .dnd_hover_payload::<CarriedListLine>()
+                        .is_some_and(|carried| carried.field == id && carried.line != index)
+                    {
+                        let y = if lower {
+                            row_rect.bottom() + 1.0
+                        } else {
+                            row_rect.top() - 1.0
+                        };
+                        painter.hline(
+                            grip_rect.left()..=row_rect.right(),
+                            y,
+                            Stroke::new(2.0, style::TEXT),
+                        );
+                    }
+                    if let Some(carried) = target_resp.dnd_release_payload::<CarriedListLine>() {
+                        if carried.field == id && carried.line != index {
+                            moved_line = Some((carried.line, index, lower));
+                        }
+                    }
+                }
             }
         }
         if matches!(
@@ -618,6 +750,16 @@ pub(super) fn show(
     if let Some(index) = checked {
         note_text::check(text, &known[index]);
         result.changed = true;
+    }
+    if let Some((from, to, lower)) = moved_line {
+        if note_text::move_list_line(text, from, to, lower) {
+            if let Some(range) = selection(&ctx, id, text) {
+                let end = range.end.min(text.len());
+                let start = range.start.min(end);
+                select(&ctx, id, text, &(start..end));
+            }
+            result.changed = true;
+        }
     }
 
     if response.secondary_clicked() {
@@ -855,5 +997,79 @@ mod tests {
         page.key(Key::Escape);
         page.frame(Vec::new());
         assert!(!page.found.iter().any(|text| text == "Январь 2027"));
+    }
+
+    #[test]
+    fn typing_auto_closes_brackets_quotes_and_backtick() {
+        let mut page = Page::new("");
+        page.write("(a)");
+        page.write(" ");
+        page.write("[b]");
+        page.write(" ");
+        page.write("{c}");
+        page.write(" ");
+        page.write("\"d\"");
+        page.write(" ");
+        page.write("'e'");
+        page.write(" ");
+        page.write("«f»");
+        page.write(" ");
+        page.write("`g`");
+        assert_eq!(page.text, "(a) [b] {c} \"d\" 'e' «f» `g`");
+    }
+
+    #[test]
+    fn list_item_is_dragged_with_the_mouse() {
+        let ctx = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&ctx);
+        let mut text = "1. Первый\n2. Второй\n3. Третий".to_owned();
+        let mut line_y = |line: usize| 11.0 + line as f32 * 22.0;
+        let from = egui::pos2(8.0, line_y(2));
+        let to = egui::pos2(8.0, line_y(0) - 4.0);
+        for frame in 0..10 {
+            let press = |pos, pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let events = match frame {
+                2 => vec![Event::PointerMoved(from), press(from, true)],
+                3..=7 => vec![Event::PointerMoved(
+                    from + (to - from) * ((frame - 2) as f32 / 5.0),
+                )],
+                8 => vec![press(to, false)],
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 700.0))),
+                time: Some(f64::from(frame) * 0.05),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: 18,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    })
+                    .show(ui, |ui| {
+                        let _ = show(
+                            ui,
+                            Id::new("drag_list"),
+                            &mut text,
+                            14.0,
+                            "",
+                            &mut |_| None,
+                            &Catalog::default(),
+                        );
+                    });
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(text, "1. Третий\n2. Первый\n3. Второй");
+        let _ = &mut line_y;
     }
 }

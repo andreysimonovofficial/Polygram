@@ -243,6 +243,11 @@ mod tests {
         .unwrap();
         ask("delete_note", json!({ "title": "старая" }), poly).unwrap();
         assert_eq!(app.sidebar.notes.items().len(), 1);
+        assert_eq!(
+            app.sidebar.notes.items().values().next().unwrap().owner,
+            poly,
+            "заметка Поли принадлежит Поли, а не пользователю"
+        );
         let deleted = app.sidebar.notes.disk.vault().deleted();
         assert_eq!(
             deleted[0].id,

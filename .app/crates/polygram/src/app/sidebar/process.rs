@@ -227,17 +227,62 @@ pub fn show(
     action
 }
 
-/// «Я» — человек, а не агент: чата и сессий здесь нет, только заметки.
-pub fn show_user(ui: &mut Ui, state: &mut SidebarState) {
+/// «Я» — человек: свой чат (личные сообщения без запуска ИИ) и свои заметки.
+pub fn show_user(
+    ui: &mut Ui,
+    state: &mut SidebarState,
+    recipients: &[SidebarTarget],
+) -> composer::ComposerAction {
     if !state.is_shown() {
-        return;
+        return composer::ComposerAction::default();
     }
     let target = SidebarTarget::user(&state.user_name);
+    let voice_data = voice::VoicePanelData {
+        calls_off: true,
+        ..Default::default()
+    };
+    let mut action = composer::ComposerAction::default();
     panel(ui, state, |ui, state| {
         render_header(ui, state, &target, None);
         render_tabs(ui, state, &target);
-        render_notes(ui, state, &target);
+        if state.tab != Tab::Chat {
+            render_notes(ui, state, &target);
+            return;
+        }
+        let composer_height = composer::composer_height(state, &voice_data);
+        let messages_height = (ui.available_height() - composer_height).max(0.0);
+        ui.allocate_ui(Vec2::new(ui.available_width(), messages_height), |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("workspace_process_chat_scroll", &target.id))
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    column(ui, COLUMN, |ui| {
+                        Frame::new()
+                            .inner_margin(Margin {
+                                left: 16,
+                                top: 8,
+                                right: 16,
+                                bottom: 12,
+                            })
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                action.widget_actions = chat::render_messages(
+                                    ui, state, &target.id, recipients, false, false,
+                                );
+                            });
+                    })
+                });
+        });
+        let composer_action = column(ui, COLUMN, |ui| {
+            composer::render_composer(ui, state, &target, recipients, &voice_data)
+        });
+        action = composer::ComposerAction {
+            widget_actions: std::mem::take(&mut action.widget_actions),
+            ..composer_action
+        };
     });
+    action
 }
 
 /// Панель рядом с картой или вместо неё, если чат развёрнут.
@@ -306,6 +351,11 @@ fn render_notes(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
             .inner_margin(Margin::same(16))
             .show(ui, |ui| notes_view::render_tab(ui, state, &target.id));
     });
+}
+
+#[cfg(test)]
+pub(super) fn tabs_for_test(target: &SidebarTarget) -> &'static [Tab] {
+    header::tabs(target)
 }
 
 #[cfg(test)]

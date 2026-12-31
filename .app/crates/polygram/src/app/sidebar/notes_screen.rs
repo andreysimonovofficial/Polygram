@@ -635,4 +635,67 @@ mod tests {
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn open_note_shows_owner_and_all_entities_have_chat_notes_and_mentions_tabs() {
+        let (mut app, directory) = app("notes_owner_tabs");
+        let dept_note = app.sidebar.notes.add(
+            "370",
+            "План",
+            "Задача для [@Сайт](polygram:504) и [@Поли](polygram:agent-poly)",
+        );
+        app.sidebar.notes.show(&dept_note);
+        app.select_node(NOTES_ID);
+        let shown = drawn(&mut app, 1200.0, |app, ui| assert!(show(app, ui)));
+        assert!(
+            shown.contains("Отдел «Маркетинг» (#370)"),
+            "нет владельца: {shown}"
+        );
+
+        let user = crate::app::sidebar::model::SidebarTarget::user("Андрей");
+        let poly = crate::app::sidebar::model::SidebarTarget::poly();
+        let dept = crate::app::sidebar::model::SidebarTarget::resolve(
+            &app.canvas.objects,
+            Some("370"),
+        );
+        let proc_target = crate::app::sidebar::model::SidebarTarget::resolve(
+            &app.canvas.objects,
+            Some("504"),
+        );
+        for target in [user, poly, dept, proc_target] {
+            assert_eq!(
+                crate::app::sidebar::process::tabs_for_test(&target),
+                &[
+                    crate::app::sidebar::state::Tab::Chat,
+                    crate::app::sidebar::state::Tab::Notes,
+                ]
+            );
+        }
+
+        let mut state = std::mem::take(&mut app.sidebar);
+        state.notes.section = super::super::notes::NotesSection::Mentions;
+        let ctx = egui::Context::default();
+        polygram_canvas::register_inter_fonts(&ctx);
+        let mut output = ctx.run_ui(
+            crate::app::test_support::viewport_input(false, false, [0.0, 0.0], [900.0, 700.0]),
+            |ui| super::super::notes_view::render_tab(ui, &mut state, "504"),
+        );
+        output.textures_delta.clear();
+        let text: String = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("Заметки") && text.contains("Упоминания") && text.contains("План"),
+            "вкладка Упоминания: {text}"
+        );
+        app.sidebar = state;
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

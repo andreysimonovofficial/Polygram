@@ -32,7 +32,8 @@ mod talk;
 const REQUEST_SOURCE: &str = "request";
 
 /// Что показано под шапкой узла.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Tab {
     #[default]
     Chat,
@@ -91,6 +92,8 @@ pub struct SidebarState {
     /// Слова диктовки, которые сейчас стоят в конце поля.
     pub dictating: Option<(String, String)>,
     pub tab: Tab,
+    /// Запомненная вкладка («Чат» / «Заметки») для каждого узла.
+    pub node_tabs: BTreeMap<String, Tab>,
     /// Введённое имя пользователя; пустое показывается как «Я».
     pub user_name: String,
     pub editing_description: bool,
@@ -164,6 +167,7 @@ impl Default for SidebarState {
             dropped_node: None,
             dictating: None,
             tab: Tab::default(),
+            node_tabs: BTreeMap::new(),
             user_name: String::new(),
             editing_description: false,
             description_input: String::new(),
@@ -189,9 +193,29 @@ impl Default for SidebarState {
 }
 
 impl SidebarState {
+    pub fn tab_for(&self, target_id: &str) -> Tab {
+        self.node_tabs.get(target_id).copied().unwrap_or_else(|| {
+            if target_id == USER_ROOT_ID {
+                Tab::Notes
+            } else {
+                Tab::Chat
+            }
+        })
+    }
+
+    pub fn set_tab(&mut self, target_id: &str, tab: Tab) {
+        self.tab = tab;
+        if !super::model::is_screen_id(target_id) {
+            self.node_tabs.insert(target_id.to_owned(), tab);
+        }
+    }
+
     pub fn select_target(&mut self, target_id: String) {
         if self.selected_tree.as_deref() == Some(target_id.as_str()) {
             return;
+        }
+        if !super::model::is_screen_id(&target_id) {
+            self.tab = self.tab_for(&target_id);
         }
         self.selected_tree = Some(target_id);
         self.editing_description = false;
@@ -568,5 +592,34 @@ mod tests {
         assert_eq!(state.chats["205"].len(), 1);
         assert_eq!(state.chats["205"][0].widgets.len(), 1);
         assert!(state.chats["205"][0].text.is_empty());
+    }
+
+    #[test]
+    fn entity_tabs_persist_and_legacy_poly_memory_moves_to_poly() {
+        let mut state = SidebarState::default();
+        state.set_tab(USER_ROOT_ID, Tab::Chat);
+        state.set_tab(AGENT_ROOT_ID, Tab::Notes);
+        state.set_tab("370", Tab::Notes);
+        state.select_target("370".to_owned());
+        state.notes.set(
+            "note_about_me".to_owned(),
+            Some(std::sync::Arc::new(super::super::notes::Note {
+                owner: USER_ROOT_ID.to_owned(),
+                title: "Обо мне".to_owned(),
+                text: "- Кратко".to_owned(),
+                ..Default::default()
+            })),
+        );
+        let json = serde_json::to_string(&state.snapshot()).unwrap();
+        let mut restored = SidebarState::default();
+        restored.restore(serde_json::from_str(&json).unwrap());
+        assert_eq!(restored.tab_for(USER_ROOT_ID), Tab::Chat);
+        assert_eq!(restored.tab_for(AGENT_ROOT_ID), Tab::Notes);
+        assert_eq!(restored.tab_for("370"), Tab::Notes);
+        assert_eq!(restored.tab, Tab::Notes);
+        assert_eq!(
+            restored.notes.get("note_about_me").unwrap().owner,
+            AGENT_ROOT_ID
+        );
     }
 }

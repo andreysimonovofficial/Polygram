@@ -327,6 +327,7 @@ pub fn enter(text: &mut String, selection: &Selection) -> Option<Selection> {
 }
 
 /// Backspace в начале пункта снимает его, а после отметки удаляет её целиком.
+/// Между пустой парой скобок/кавычек/обратных кавычек удаляет оба знака.
 pub fn backspace(text: &mut String, selection: &Selection) -> Option<Selection> {
     if !selection.is_empty() {
         return None;
@@ -344,6 +345,12 @@ pub fn backspace(text: &mut String, selection: &Selection) -> Option<Selection> 
                 && line.block != Block::Code
                 && line.block != Block::Math)
                 .then_some(start..start + length)
+        })
+        .or_else(|| {
+            let before = text[..selection.start].chars().next_back()?;
+            let after = text[selection.start..].chars().next()?;
+            (closing_pair(before) == Some(after))
+                .then_some(selection.start - before.len_utf8()..selection.start + after.len_utf8())
         })?;
     text.replace_range(range.clone(), "");
     Some(range.start..range.start)
@@ -427,4 +434,128 @@ pub fn check(text: &mut String, line: &Line) {
     let start = lead.start + open + 1;
     let end = lead.end - "] ".len();
     text.replace_range(start..end, if *done { " " } else { "x" });
+}
+
+/// Является ли строка пунктом списка (маркированного, нумерованного или с флажком).
+pub fn is_list_block(block: &Block) -> bool {
+    matches!(block, Block::Bullet | Block::Number | Block::Task(_))
+}
+
+/// Закрывающий знак для автозакрытия скобок, кавычек и обратных кавычек.
+pub fn closing_pair(ch: char) -> Option<char> {
+    match ch {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '"' => Some('"'),
+        '\'' => Some('\''),
+        '«' => Some('»'),
+        '`' => Some('`'),
+        _ => None,
+    }
+}
+
+fn is_closing_char(ch: char) -> bool {
+    matches!(ch, ')' | ']' | '}' | '"' | '\'' | '»' | '`')
+}
+
+/// Автозакрытие скобок, кавычек и `` ` ``, а также перепрыгивание через закрывающий знак.
+pub fn auto_pair(text: &mut String, selection: &Selection, ch: char) -> Option<Selection> {
+    if !selection.is_empty() {
+        let close = closing_pair(ch)?;
+        let selected = text[selection.clone()].to_owned();
+        let replacement = format!("{ch}{selected}{close}");
+        text.replace_range(selection.clone(), &replacement);
+        let shift = ch.len_utf8();
+        return Some(selection.start + shift..selection.end + shift);
+    }
+    let at = selection.start;
+    if is_closing_char(ch) && text[at..].chars().next() == Some(ch) {
+        let next = at + ch.len_utf8();
+        return Some(next..next);
+    }
+    let close = closing_pair(ch)?;
+    // Апостроф внутри слова (don't) не удваивается.
+    if ch == '\'' && text[..at].chars().next_back().is_some_and(char::is_alphanumeric) {
+        return None;
+    }
+    // Третья обратная кавычка для блока кода ``` не оборачивается в пару.
+    if ch == '`' && text[..at].ends_with("``") {
+        return None;
+    }
+    let pair = format!("{ch}{close}");
+    text.insert_str(at, &pair);
+    let inner = at + ch.len_utf8();
+    Some(inner..inner)
+}
+
+/// Переносит пункт списка на место перед или после другой строки и перенумеровывает нумерованные списки.
+pub fn move_list_line(text: &mut String, from: usize, to: usize, lower: bool) -> bool {
+    let parsed = parse(text);
+    let Some(source_block) = parsed.get(from).map(|line| &line.block) else {
+        return false;
+    };
+    if !is_list_block(source_block) || to >= parsed.len() || from == to {
+        return false;
+    }
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    if from >= lines.len() || to >= lines.len() {
+        return false;
+    }
+    let mut target = to + usize::from(lower);
+    if from < target {
+        target -= 1;
+    }
+    if target == from {
+        return false;
+    }
+    let moved = lines.remove(from);
+    lines.insert(target, moved);
+    renumber_lists(&mut lines);
+    let updated = lines.join("\n");
+    if updated == *text {
+        return false;
+    }
+    *text = updated;
+    true
+}
+
+fn number_parts(line: &str) -> Option<(String, char, String)> {
+    let indent_len = line.len() - line.trim_start().len();
+    let body = &line[indent_len..];
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=9).contains(&digits) {
+        return None;
+    }
+    let rest = &body[digits..];
+    let sep = if rest.starts_with(". ") {
+        '.'
+    } else if rest.starts_with(") ") {
+        ')'
+    } else {
+        return None;
+    };
+    Some((line[..indent_len].to_owned(), sep, rest[2..].to_owned()))
+}
+
+fn renumber_lists(lines: &mut [String]) {
+    let mut index = 0;
+    while index < lines.len() {
+        let Some((indent, sep, _)) = number_parts(&lines[index]) else {
+            index += 1;
+            continue;
+        };
+        let mut number = 1_usize;
+        while index < lines.len() {
+            let Some((next_indent, next_sep, body)) = number_parts(&lines[index]) else {
+                break;
+            };
+            if next_indent != indent || next_sep != sep {
+                break;
+            }
+            lines[index] = format!("{indent}{number}{sep} {body}");
+            number += 1;
+            index += 1;
+        }
+    }
 }

@@ -96,6 +96,11 @@ pub struct SidebarSnapshot {
     /// До какого места разговоры с Поли записаны в её память.
     #[serde(default, skip_serializing_if = "MemoryMark::is_empty")]
     pub poly_memory: MemoryMark,
+    /// Активная вкладка панели («Чат» / «Заметки») и выбор по каждому узлу.
+    #[serde(default)]
+    pub tab: Tab,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub node_tabs: BTreeMap<String, Tab>,
 }
 
 impl Default for SidebarSnapshot {
@@ -132,6 +137,8 @@ impl Default for SidebarSnapshot {
             full: false,
             tree_hidden: false,
             meetings: BTreeMap::new(),
+            tab: Tab::default(),
+            node_tabs: BTreeMap::new(),
         }
     }
 }
@@ -174,6 +181,8 @@ impl SidebarState {
             full: self.full,
             tree_hidden: self.tree_hidden,
             meetings: self.meetings.clone(),
+            tab: self.tab,
+            node_tabs: self.node_tabs.clone(),
         }
     }
 
@@ -214,7 +223,28 @@ impl SidebarState {
         self.internet_backups = snapshot.internet_backups;
         self.poly_memory = snapshot.poly_memory;
         self.notes.replace(snapshot.notes);
+        // Заметки памяти Поли из прежних версий принадлежали пользователю: переносим их к самой Поли.
+        for id in ["note_about_me", "note_begun"] {
+            if self
+                .notes
+                .get(id)
+                .is_some_and(|note| note.owner == USER_ROOT_ID)
+            {
+                self.notes.set_owner(id, AGENT_ROOT_ID);
+            }
+        }
         self.notes.by_day = snapshot.notes_by_day;
+        self.tab = snapshot.tab;
+        self.node_tabs = snapshot.node_tabs;
+        if let Some(selected) = self
+            .selected_tree
+            .clone()
+            .filter(|id| !super::super::model::is_screen_id(id))
+        {
+            if let Some(saved_tab) = self.node_tabs.get(&selected).copied() {
+                self.tab = saved_tab;
+            }
+        }
         self.metric_ids = snapshot.metric_ids;
         self.catalog = std::sync::Arc::default();
         self.unread = snapshot.unread;

@@ -7,10 +7,11 @@ use egui::{CornerRadius, CursorIcon, Label, Rect, RichText, Sense, Ui, Vec2};
 use egui_lucide::Lucide;
 
 use super::{
+    catalog::TargetKind,
     markdown::Link,
-    model::USER_ROOT_ID,
+    model::{user_display_name, AGENT_ROOT_ID, USER_ROOT_ID},
     note_editor,
-    notes::{Asked, Note, Notes},
+    notes::{Asked, Note, Notes, NotesSection},
     state::SidebarState,
     style, text,
 };
@@ -28,22 +29,20 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
     marks.push(target_id.to_owned());
     // Открытая заметка соседнего узла не остаётся на экране после выбора другого.
     if let Some(id) = notes.open.clone() {
-        let here =
-            target_id == USER_ROOT_ID || notes.get(&id).is_some_and(|note| note.owner == target_id);
-        if notes.get(&id).is_none()
-            || !here
-                && !marks.iter().any(|mark| {
-                    notes
-                        .marked()
-                        .get(mark)
-                        .is_some_and(|ids| ids.contains(&id))
-                })
-        {
+        let here = notes.get(&id).is_some_and(|note| note.owner == target_id);
+        let mentioned = marks.iter().any(|mark| {
+            notes
+                .marked()
+                .get(mark)
+                .is_some_and(|ids| ids.contains(&id))
+        });
+        if notes.get(&id).is_none() || (!here && !mentioned) {
             notes.open = None;
         }
     }
     if wide || notes.open.is_none() {
         toolbar(ui, &mut notes, target_id);
+        section_tabs(ui, &mut notes, target_id, &marks);
     }
     notice(ui, &mut notes);
     if wide {
@@ -64,6 +63,36 @@ pub(super) fn render_tab(ui: &mut Ui, state: &mut SidebarState, target_id: &str)
         list(ui, state, &mut notes, target_id, &marks);
     }
     state.notes = notes;
+}
+
+fn section_tabs(ui: &mut Ui, notes: &mut Notes, target_id: &str, marks: &[String]) {
+    let own_count = notes
+        .items()
+        .values()
+        .filter(|note| note.owner == target_id)
+        .count();
+    let mentions_count = notes
+        .list_section(target_id, marks, NotesSection::Mentions)
+        .len();
+    let own_label = if own_count > 0 {
+        format!("Заметки {own_count}")
+    } else {
+        "Заметки".to_owned()
+    };
+    let mentions_label = if mentions_count > 0 {
+        format!("Упоминания {mentions_count}")
+    } else {
+        "Упоминания".to_owned()
+    };
+    ui.horizontal_wrapped(|ui| {
+        if controls::tab(ui, &own_label, notes.section == NotesSection::Own) {
+            notes.section = NotesSection::Own;
+        }
+        if controls::tab(ui, &mentions_label, notes.section == NotesSection::Mentions) {
+            notes.section = NotesSection::Mentions;
+        }
+    });
+    ui.add_space(8.0);
 }
 
 pub(super) fn notice(ui: &mut Ui, notes: &mut Notes) {
@@ -91,6 +120,7 @@ pub(super) fn search_and_new(ui: &mut Ui, notes: &mut Notes, target_id: &str) {
         |ui| {
             ui.spacing_mut().item_spacing.x = controls::GAP;
             if controls::main_icon(ui, Lucide::Plus, "Новая заметка").clicked() {
+                notes.section = NotesSection::Own;
                 notes.new_note(target_id, "");
             }
             controls::search(ui, &mut notes.query, "Найти в заметках");
@@ -239,9 +269,41 @@ pub(super) fn scroll_near_edge(ui: &mut Ui) {
     ui.ctx().request_repaint();
 }
 
+/// Явная подпись владельца заметки: тип узла и его имя.
+pub(super) fn owner_label(state: &SidebarState, owner_id: &str) -> (Lucide, String) {
+    if let Some(target) = state.catalog.get(owner_id) {
+        return match target.kind {
+            TargetKind::Department => (
+                target.icon,
+                format!("Отдел «{}» (#{})", target.name, target.id),
+            ),
+            TargetKind::Process => (
+                target.icon,
+                format!("Процесс «{}» (#{})", target.name, target.id),
+            ),
+            TargetKind::Person if target.id == AGENT_ROOT_ID => {
+                (target.icon, format!("Агент «{}»", target.name))
+            }
+            TargetKind::Person => (target.icon, format!("Пользователь «{}»", target.name)),
+            TargetKind::Metric => (
+                target.icon,
+                format!("Показатель «{}» (#{})", target.name, target.id),
+            ),
+        };
+    }
+    match owner_id {
+        USER_ROOT_ID => (
+            Lucide::User,
+            format!("Пользователь «{}»", user_display_name(&state.user_name)),
+        ),
+        AGENT_ROOT_ID => (Lucide::Bot, "Агент «Поли»".to_owned()),
+        _ => (Lucide::FileText, format!("Узел #{owner_id}")),
+    }
+}
+
 /// Чья заметка и в какой папке лежит; у заметки открытого узла имя узла не повторяется.
 pub(super) fn place(state: &SidebarState, note: &Note, target_id: &str) -> String {
-    let owner = (target_id == USER_ROOT_ID || note.owner != target_id)
+    let owner = (note.owner != target_id)
         .then(|| state.catalog.get(&note.owner))
         .flatten();
     let parts = [
@@ -255,12 +317,15 @@ pub(super) fn place(state: &SidebarState, note: &Note, target_id: &str) -> Strin
 }
 
 fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, target_id: &str, marks: &[String]) {
-    let ids = notes.list(target_id, marks).to_vec();
+    let section = notes.section;
+    let ids = notes.list_section(target_id, marks, section).to_vec();
     if ids.is_empty() {
-        let hint = if notes.query.trim().is_empty() {
-            "Заметок пока нет"
-        } else {
+        let hint = if !notes.query.trim().is_empty() {
             "Ничего не найдено"
+        } else if section == NotesSection::Mentions {
+            "Упоминаний пока нет"
+        } else {
+            "Заметок пока нет"
         };
         ui.label(
             RichText::new(hint)
@@ -271,21 +336,27 @@ fn list(ui: &mut Ui, state: &SidebarState, notes: &mut Notes, target_id: &str, m
     }
     ui.spacing_mut().item_spacing.y = 4.0;
     let (mut opened, mut moved) = (None, None);
+    let movable = notes.movable_in_section();
     egui::ScrollArea::vertical()
-        .id_salt(("notes_list", target_id))
+        .id_salt(("notes_list", target_id, section == NotesSection::Mentions))
         .auto_shrink([false, false])
         .show_rows(ui, ROW, ids.len(), |ui, range| {
             for id in &ids[range] {
                 let Some(note) = notes.get(id) else { continue };
                 let picked = notes.open.as_ref() == Some(id);
+                let below = if section == NotesSection::Mentions && note.owner != target_id {
+                    owner_label(state, &note.owner).1
+                } else {
+                    place(state, note, target_id)
+                };
                 if own_row(
                     ui,
                     ROW,
                     id,
                     &note.name(),
-                    &place(state, note, target_id),
+                    &below,
                     picked,
-                    notes.movable(),
+                    movable,
                     &mut moved,
                 ) {
                     opened = Some(id.clone());
@@ -435,23 +506,41 @@ pub(super) fn article(
             notes.title_input = notes.get(&id).map(shown).unwrap_or_default();
         }
     }
-    if !note.folder.is_empty() {
-        ui.add(
-            Label::new(
-                RichText::new(&note.folder)
+    let (owner_icon, owner_text) = owner_label(state, &note.owner);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+        crate::app::icons::paint_lucide_image(ui, icon_rect, owner_icon, style::TEXT_MUTED);
+        ui.label(
+            RichText::new(&owner_text)
+                .font(style::regular(12.0))
+                .color(style::TEXT_MUTED),
+        );
+        if !note.folder.is_empty() {
+            ui.label(
+                RichText::new(format!("/ {}", note.folder))
                     .font(style::regular(12.0))
                     .color(style::TEXT_DIM),
-            )
-            .truncate(),
-        );
-    }
+            );
+        }
+    });
     ui.add_space(8.0);
     egui::ScrollArea::vertical().id_salt(("note", &id)).auto_shrink([false, false]).show(ui, |ui| {
-        let focus = std::mem::take(&mut notes.focus);
-        let hint = "Просто пишите. Знак «@» ставит дату или выбирает отдел, процесс, показатель, «## » делает заголовок.";
-        if let Some(text) = text_field(ui, state, notes, &id, &note.text, focus, hint) {
-            notes.write(&id, text);
-        }
+        // Левый отступ внутри области прокрутки оставляет место для ручек перетаскивания пунктов списка.
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: 18,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            })
+            .show(ui, |ui| {
+                let focus = std::mem::take(&mut notes.focus);
+                let hint = "Просто пишите. Знак «@» ставит дату или выбирает отдел, процесс, показатель, «## » делает заголовок.";
+                if let Some(text) = text_field(ui, state, notes, &id, &note.text, focus, hint) {
+                    notes.write(&id, text);
+                }
+            });
         let sources = notes.linked_from(&id);
         if !sources.is_empty() {
             ui.add_space(16.0);

@@ -118,15 +118,25 @@ struct Marks {
     dates: Vec<Dated>,
 }
 
+/// Вкладка внутри раздела «Заметки» узла.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NotesSection {
+    #[default]
+    Own,
+    Mentions,
+}
+
 #[derive(Default)]
 pub struct Notes {
     items: NoteMap,
     revision: u64,
     index: Index,
     marks: HashMap<String, Marks>,
-    found: Option<((u64, bool, String, String, Vec<String>), Vec<String>)>,
+    found: Option<((u64, bool, String, String, Vec<String>, Option<NotesSection>), Vec<String>)>,
     pub(super) open: Option<String>,
     pub(super) query: String,
+    /// Активная вкладка внутри заметок узла: свои заметки или упоминания.
+    pub section: NotesSection,
     /// Показать только заметки с этой отметкой.
     pub(super) filter: Option<String>,
     /// Список стоит по дням изменения, а не в порядке человека.
@@ -279,6 +289,17 @@ impl Notes {
     pub fn put_in_folder(&mut self, id: &str, folder: &str) {
         if let Some(note) = self.items.get_mut(id) {
             Arc::make_mut(note).folder = folder.to_owned();
+            self.disk.changed.insert(id.to_owned(), true);
+            self.revision += 1;
+        }
+    }
+
+    pub fn set_owner(&mut self, id: &str, owner: &str) {
+        if let Some(note) = self.items.get_mut(id) {
+            if note.owner == owner {
+                return;
+            }
+            Arc::make_mut(note).owner = owner.to_owned();
             self.disk.changed.insert(id.to_owned(), true);
             self.revision += 1;
         }
@@ -528,5 +549,54 @@ mod tests {
             "Моя правка\n\n![[схема 2.png]]\n"
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sections_separate_own_notes_and_mentions() {
+        let mut notes = Notes::default();
+        let mine = notes.add(USER_ROOT_ID, "Моё", "Упомянул [@Маркетинг](polygram:370)");
+        let poly_note = notes.add(
+            super::super::model::AGENT_ROOT_ID,
+            "Заметка Поли",
+            "Для [@Я](polygram:user-me)",
+        );
+        let dept_note = notes.add("370", "План отдела", "Спросить [@Поли](polygram:agent-poly)");
+
+        assert_eq!(
+            notes.list_section(USER_ROOT_ID, &[USER_ROOT_ID.to_owned()], NotesSection::Own),
+            [mine.clone()]
+        );
+        assert_eq!(
+            notes.list_section(
+                USER_ROOT_ID,
+                &[USER_ROOT_ID.to_owned()],
+                NotesSection::Mentions
+            ),
+            [poly_note.clone()]
+        );
+        assert_eq!(
+            notes.list_section(
+                super::super::model::AGENT_ROOT_ID,
+                &[super::super::model::AGENT_ROOT_ID.to_owned()],
+                NotesSection::Own
+            ),
+            [poly_note]
+        );
+        assert_eq!(
+            notes.list_section(
+                super::super::model::AGENT_ROOT_ID,
+                &[super::super::model::AGENT_ROOT_ID.to_owned()],
+                NotesSection::Mentions
+            ),
+            [dept_note.clone()]
+        );
+        assert_eq!(
+            notes.list_section("370", &["370".to_owned()], NotesSection::Own),
+            [dept_note]
+        );
+        assert_eq!(
+            notes.list_section("370", &["370".to_owned()], NotesSection::Mentions),
+            [mine]
+        );
     }
 }

@@ -98,12 +98,12 @@ impl SidebarState {
         self.node_config(target_id).entity
     }
 
-    /// Исполнитель открытого чата; Поли — всегда агент.
+    /// Исполнитель открытого чата; Поли — всегда агент, «Я» — всегда сам человек.
     pub fn chat_entity(&self, target: &SidebarTarget) -> NodeEntityKind {
-        if target.kind == SidebarTargetKind::Poly {
-            NodeEntityKind::Agent
-        } else {
-            self.node_entity(&target.id)
+        match target.kind {
+            SidebarTargetKind::Poly => NodeEntityKind::Agent,
+            SidebarTargetKind::User => NodeEntityKind::Me,
+            _ => self.node_entity(&target.id),
         }
     }
 

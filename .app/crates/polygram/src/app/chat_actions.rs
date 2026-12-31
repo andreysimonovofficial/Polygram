@@ -185,7 +185,12 @@ impl PolygramApp {
     }
 
     pub(crate) fn reveal_chat(&mut self) {
-        self.sidebar.tab = crate::app::sidebar::state::Tab::Chat;
+        if let Some(target) = self.sidebar.selected_tree.clone() {
+            self.sidebar
+                .set_tab(&target, crate::app::sidebar::state::Tab::Chat);
+        } else {
+            self.sidebar.tab = crate::app::sidebar::state::Tab::Chat;
+        }
         if !self.sidebar.pinned && !self.sidebar.full {
             self.sidebar.pinned = true;
             self.sidebar.tree_preview = false;

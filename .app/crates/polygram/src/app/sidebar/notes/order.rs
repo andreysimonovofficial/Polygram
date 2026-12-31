@@ -8,6 +8,11 @@ impl Notes {
         !self.by_day && self.query.trim().is_empty()
     }
 
+    /// Вкладка заметок узла всегда в порядке человека, пока нет поиска.
+    pub(in super::super) fn movable_in_section(&self) -> bool {
+        self.query.trim().is_empty()
+    }
+
     /// Ставит заметку над строкой `at` списка `ids`; `at` за последней строкой — в самый низ.
     pub(in super::super) fn put(&mut self, id: &str, ids: &[String], at: usize) {
         const STEP: i64 = 1_000_000;
@@ -49,25 +54,57 @@ impl Notes {
     /// Заметки узла и те, где он отмечен; у «Я» — всей карты: в порядке человека, а в поиске и по дням — недавно изменённые.
     /// `marks` — номера, под которыми отмечают узел.
     pub(in super::super) fn list(&mut self, owner: &str, marks: &[String]) -> &[String] {
+        self.list_filtered(owner, marks, None)
+    }
+
+    /// Заметки выбранной вкладки узла: свои (`Own`) или где узел отмечен через `@` (`Mentions`).
+    pub(in super::super) fn list_section(
+        &mut self,
+        owner: &str,
+        marks: &[String],
+        section: NotesSection,
+    ) -> &[String] {
+        self.list_filtered(owner, marks, Some(section))
+    }
+
+    fn list_filtered(
+        &mut self,
+        owner: &str,
+        marks: &[String],
+        section: Option<NotesSection>,
+    ) -> &[String] {
         let key = (
             self.revision,
             self.by_day,
             owner.to_owned(),
             self.query.trim().to_lowercase(),
             marks.to_vec(),
+            section,
         );
         if self.found.as_ref().is_none_or(|(known, _)| *known != key) {
-            let index = self.marked();
-            let marked: HashSet<String> = marks
-                .iter()
-                .filter_map(|mark| index.get(mark))
-                .flatten()
-                .cloned()
-                .collect();
-            let mut ids = self.search_by(&key.3, |id, note| {
-                owner == USER_ROOT_ID || note.owner == owner || marked.contains(id)
+            let marked: HashSet<String> = match section {
+                Some(NotesSection::Own) => HashSet::new(),
+                _ => {
+                    let index = self.marked();
+                    marks
+                        .iter()
+                        .filter_map(|mark| index.get(mark))
+                        .flatten()
+                        .cloned()
+                        .collect()
+                }
+            };
+            let mut ids = self.search_by(&key.3, |id, note| match section {
+                Some(NotesSection::Own) => note.owner == owner,
+                Some(NotesSection::Mentions) => marked.contains(id),
+                None => owner == USER_ROOT_ID || note.owner == owner || marked.contains(id),
             });
-            if self.movable() {
+            let ordered = if section.is_some() {
+                self.movable_in_section()
+            } else {
+                self.movable()
+            };
+            if ordered {
                 ids.sort_by_cached_key(|id| {
                     std::cmp::Reverse((height(id, &self.items[id]), id.clone()))
                 });

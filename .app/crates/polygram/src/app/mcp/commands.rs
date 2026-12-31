@@ -39,6 +39,15 @@ pub fn execute(
     if poly && method == "save_skill" {
         params["object_id"] = json!(crate::app::sidebar::model::AGENT_ROOT_ID);
     }
+    if poly
+        && method == "write_note"
+        && params
+            .get("object_id")
+            .and_then(JsonValue::as_str)
+            .is_none_or(|id| id.trim().is_empty())
+    {
+        params["object_id"] = json!(crate::app::sidebar::model::AGENT_ROOT_ID);
+    }
     if poly && method == "send_message" {
         // Ответ вернётся в этот же разговор.
         params["source_session"] = json!(app.poly_session());

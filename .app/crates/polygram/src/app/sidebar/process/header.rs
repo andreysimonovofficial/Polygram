@@ -2,13 +2,9 @@
 
 use super::*;
 
-/// Вкладки узла: у «Я» нет чата, у Поли — своих заметок.
-pub(super) fn tabs(target: &SidebarTarget) -> &'static [Tab] {
-    match target.kind {
-        SidebarTargetKind::User => &[Tab::Notes],
-        SidebarTargetKind::Poly => &[Tab::Chat],
-        SidebarTargetKind::Department | SidebarTargetKind::Process => &[Tab::Chat, Tab::Notes],
-    }
+/// Вкладки узла: у каждой сущности («Я», Поли, Отдел, Процесс) есть Чат и Заметки.
+pub(super) fn tabs(_target: &SidebarTarget) -> &'static [Tab] {
+    &[Tab::Chat, Tab::Notes]
 }
 
 pub(super) fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &SidebarTarget) {
@@ -60,7 +56,7 @@ pub(super) fn render_tabs(ui: &mut Ui, state: &mut SidebarState, target: &Sideba
                         );
                     }
                     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                        state.tab = *tab;
+                        state.set_tab(&target.id, *tab);
                     }
                 }
             });

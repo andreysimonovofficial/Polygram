@@ -88,7 +88,21 @@ pub fn render(app: &mut PolygramApp, ui: &mut egui::Ui, published: &Published) {
         return;
     }
     if app.sidebar.selected_tree.as_deref() == Some(model::USER_ROOT_ID) {
-        process::show_user(ui, &mut app.sidebar);
+        let target = model::SidebarTarget::user(&app.sidebar.user_name);
+        let recipients = app.allowed_message_targets(&target.id);
+        let action = process::show_user(ui, &mut app.sidebar, &recipients);
+        for widget_action in action.widget_actions {
+            app.execute_chat_action(widget_action);
+        }
+        if action.attach_files {
+            app.pick_sidebar_attachments();
+        }
+        if action.send {
+            app.submit_sidebar_text(&target);
+        }
+        if action.human_reply {
+            app.submit_human_reply(&target);
+        }
         app.serve_notes(&ctx, model::USER_ROOT_ID);
         return;
     }
@@ -244,7 +258,7 @@ fn save_description(app: &mut PolygramApp, object_id: String, description: Strin
 impl PolygramApp {
     pub(crate) fn open_session(&mut self, link: &sessions::SessionLink) {
         self.select_node(&link.target_id);
-        self.sidebar.tab = state::Tab::Chat;
+        self.sidebar.set_tab(&link.target_id, state::Tab::Chat);
         self.sidebar.view_session(&link.target_id, &link.session_id);
     }
 
@@ -281,9 +295,25 @@ impl PolygramApp {
             &user,
         );
         let renamed = fresh.renamed(&self.sidebar.catalog);
+        let was_empty = self.sidebar.catalog.targets().is_empty();
         self.sidebar.catalog = std::sync::Arc::new(fresh);
         for (id, name) in renamed {
             self.sidebar.notes.rename_mentions(&id, &name);
+        }
+        if was_empty {
+            let stale: Vec<(String, String)> = self
+                .sidebar
+                .notes
+                .marked()
+                .keys()
+                .filter_map(|mark| {
+                    let target = self.sidebar.catalog.get(mark)?;
+                    Some((target.id.clone(), target.name.clone()))
+                })
+                .collect();
+            for (id, name) in stale {
+                self.sidebar.notes.rename_mentions(&id, &name);
+            }
         }
         if numbered {
             persistence::save_now(self);

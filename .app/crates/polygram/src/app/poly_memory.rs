@@ -134,7 +134,12 @@ impl PolygramApp {
                 let (id, note) = notes
                     .items()
                     .iter()
-                    .find(|(_, note)| note.owner == USER_ROOT_ID && note.title == page.title)?;
+                    .find(|(_, note)| note.owner == AGENT_ROOT_ID && note.title == page.title)
+                    .or_else(|| {
+                        notes.items().iter().find(|(_, note)| {
+                            note.owner == USER_ROOT_ID && note.title == page.title
+                        })
+                    })?;
                 Some((id.clone(), note.as_ref()))
             })
     }
@@ -330,14 +335,20 @@ impl PolygramApp {
         let text = super::mcp::tidy_note(text);
         let known = self
             .memory_note(page)
-            .map(|(id, note)| (id, note.text.trim() == text));
+            .map(|(id, note)| (id, note.text.trim() == text, note.owner == AGENT_ROOT_ID));
         match known {
-            Some((_, true)) => {}
-            Some((id, false)) => self.sidebar.notes.rewrite(&id, text),
+            Some((_, true, true)) => {}
+            Some((id, true, false)) => self.sidebar.notes.set_owner(&id, AGENT_ROOT_ID),
+            Some((id, false, owns)) => {
+                if !owns {
+                    self.sidebar.notes.set_owner(&id, AGENT_ROOT_ID);
+                }
+                self.sidebar.notes.rewrite(&id, text);
+            }
             None if text.is_empty() => {}
             None => {
                 let note = Note {
-                    owner: USER_ROOT_ID.to_owned(),
+                    owner: AGENT_ROOT_ID.to_owned(),
                     title: page.title.to_owned(),
                     text,
                     changed: chrono::Utc::now(),
@@ -395,7 +406,7 @@ mod tests {
             app.sidebar.notes.get(ABOUT.id).unwrap().text,
             "## Правила\n- Говорить короче"
         );
-        assert_eq!(app.sidebar.notes.get(BEGUN.id).unwrap().owner, USER_ROOT_ID);
+        assert_eq!(app.sidebar.notes.get(BEGUN.id).unwrap().owner, AGENT_ROOT_ID);
         assert!(
             !app.sidebar.poly_memory.pending && app.new_talk().is_none(),
             "разобранное не разбирается снова"

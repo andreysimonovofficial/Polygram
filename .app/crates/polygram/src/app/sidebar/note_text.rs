@@ -613,4 +613,70 @@ mod tests {
         check(&mut text, &line);
         assert_eq!(text, "- [x] раз");
     }
+
+    #[test]
+    fn auto_pair_closes_brackets_quotes_backtick_and_overtypes() {
+        let pair = |marked: &str, ch: char| {
+            let (mut text, selection) = at(marked);
+            let new = auto_pair(&mut text, &selection, ch)?;
+            if !new.is_empty() {
+                text.insert(new.end, '|');
+            }
+            text.insert(new.start, '|');
+            Some(text)
+        };
+        assert_eq!(pair("|", '(').as_deref(), Some("(|)"));
+        assert_eq!(pair("|", '[').as_deref(), Some("[|]"));
+        assert_eq!(pair("|", '{').as_deref(), Some("{|}"));
+        assert_eq!(pair("|", '"').as_deref(), Some("\"|\""));
+        assert_eq!(pair("|", '\'').as_deref(), Some("'|'"));
+        assert_eq!(pair("|", '«').as_deref(), Some("«|»"));
+        assert_eq!(pair("|", '`').as_deref(), Some("`|`"));
+
+        // Повторный ввод закрывающего знака перепрыгивает через существующий.
+        assert_eq!(pair("(|)", ')').as_deref(), Some("()|"));
+        assert_eq!(pair("[|]", ']').as_deref(), Some("[]|"));
+        assert_eq!(pair("{|}", '}').as_deref(), Some("{}|"));
+        assert_eq!(pair("\"|\"", '"').as_deref(), Some("\"\"|"));
+        assert_eq!(pair("'|'", '\'').as_deref(), Some("''|"));
+        assert_eq!(pair("«|»", '»').as_deref(), Some("«»|"));
+        assert_eq!(pair("`|`", '`').as_deref(), Some("``|"));
+
+        // Выделение оборачивается в пару, внутренний текст остаётся выделенным.
+        assert_eq!(pair("|код|", '`').as_deref(), Some("`|код|`"));
+        assert_eq!(pair("|текст|", '«').as_deref(), Some("«|текст|»"));
+
+        // Апостроф в слове и третья обратная кавычка блока кода не удваиваются.
+        assert_eq!(pair("don|", '\''), None);
+        assert_eq!(pair("``|", '`'), None);
+
+        // Backspace внутри пустой пары удаляет оба знака.
+        let mut text = "`|`".to_owned();
+        let (mut text_clean, sel) = at(&text);
+        assert_eq!(backspace(&mut text_clean, &sel), Some(0..0));
+        assert_eq!(text_clean, "");
+        text = "«|»".to_owned();
+        let (mut guillemet, sel) = at(&text);
+        assert_eq!(backspace(&mut guillemet, &sel), Some(0..0));
+        assert_eq!(guillemet, "");
+    }
+
+    #[test]
+    fn moving_list_items_reorders_and_renumbers() {
+        let mut bullets = "- первый\n- второй\n- третий".to_owned();
+        assert!(move_list_line(&mut bullets, 2, 0, false));
+        assert_eq!(bullets, "- третий\n- первый\n- второй");
+        assert!(move_list_line(&mut bullets, 0, 2, true));
+        assert_eq!(bullets, "- первый\n- второй\n- третий");
+
+        let mut tasks = "- [ ] один\n- [x] два\n- [ ] три".to_owned();
+        assert!(move_list_line(&mut tasks, 0, 2, true));
+        assert_eq!(tasks, "- [x] два\n- [ ] три\n- [ ] один");
+
+        let mut numbered = "1. альфа\n2. бета\n3. гамма".to_owned();
+        assert!(move_list_line(&mut numbered, 2, 0, false));
+        assert_eq!(numbered, "1. гамма\n2. альфа\n3. бета");
+        assert!(!move_list_line(&mut numbered, 0, 0, false));
+        assert!(!move_list_line(&mut numbered, 0, 1, false));
+    }
 }

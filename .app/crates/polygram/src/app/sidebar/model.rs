@@ -114,7 +114,7 @@ impl SidebarTarget {
 
     pub fn composer_hint(&self) -> String {
         match self.kind {
-            SidebarTargetKind::User => String::new(),
+            SidebarTargetKind::User => "Написать себе...".to_owned(),
             SidebarTargetKind::Poly => "Написать Поли...".to_owned(),
             SidebarTargetKind::Department => "Написать агенту отдела...".to_owned(),
             SidebarTargetKind::Process => "Написать агенту процесса...".to_owned(),
